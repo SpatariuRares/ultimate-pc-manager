@@ -11,6 +11,8 @@ mod system_info;
 mod disks;
 mod fs_root;
 mod linux_facts;
+#[cfg(any(target_os = "macos", test))]
+mod mac_facts;
 #[cfg(target_os = "linux")]
 mod proc_fast;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

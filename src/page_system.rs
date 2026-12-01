@@ -193,6 +193,37 @@ mod tests {
         }
     }
 
+    fn mac_page() -> SystemInfoPage {
+        use crate::mac_facts::{disk_line, parse_hardware, MacFacts, Security};
+        use crate::mac_facts::tests::{sysctl, NOW, PROFILE};
+        let disks = vec![disk_line("APPLE SSD AP0512Z", "NVMe", 500_277_790_720)];
+        let extra = MacFacts::read(&sysctl, NOW, parse_hardware(PROFILE), Security { sip: Some(true), gatekeeper: Some(true) }, disks).fields();
+        SystemInfoPage { extra: Some(extra) }
+    }
+
+    #[test]
+    fn on_macos_the_page_shows_the_system_the_mac_its_disks_and_its_security() {
+        let snap = Snapshot { cpu_freq_mhz: 0, ..snapshot() };
+        let drawn = draw(&mut mac_page(), &Settings::default(), &snap);
+        let has = |t: &str| drawn.texts.iter().any(|s| s == t);
+        for t in [
+            "macOS Tahoe", "26.6.1 (25G76)", "Darwin 25.6.0", "studio.local", "1:01:01:01", "MacBook Air (Mac16,12)", "Apple M4", "16 GB",
+            "LPDDR5", "APPLE SSD AP0512Z \u{b7} NVMe \u{b7} 465.9 GB", "Security", "System Integrity Protection", "Gatekeeper", "Enabled",
+        ] {
+            assert!(has(t), "{t}: {:?}", drawn.texts);
+        }
+        for t in ["Vendor", "BIOS", "Session", "Desktop", "\u{2014}"] {
+            assert!(!has(t), "{t} must not be drawn: {:?}", drawn.texts);
+        }
+    }
+
+    #[test]
+    fn a_clock_speed_the_system_does_not_give_is_left_out_not_zero() {
+        let drawn = draw(&mut mac_page(), &Settings::default(), &Snapshot { cpu_freq_mhz: 0, ..snapshot() });
+        assert!(!drawn.texts.iter().any(|s| s == "Speed" || s == "0.00 GHz"), "{:?}", drawn.texts);
+    }
+
+    #[test]
     #[test]
     fn extra_facts_replace_the_field_of_their_name_and_add_the_others() {
         let merged = merge_fields(vec![("Kernel", "old".into()), ("Cores", "4".into())], vec![("Kernel", "new".into()), ("Board", "b".into())]);

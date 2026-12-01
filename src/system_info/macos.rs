@@ -1,5 +1,6 @@
-//! macOS adds nothing yet: the snapshot and the OS name are what the page shows.
+//! macOS adds the facts read from sysctl, the hardware profile and the
+//! security status tools (see [`crate::mac_facts`]).
 
 pub fn fields() -> Vec<(&'static str, String)> {
-    Vec::new()
+    crate::mac_facts::system_fields()
 }
