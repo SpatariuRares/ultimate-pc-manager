@@ -2687,15 +2687,56 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_no_page_or_addon_shows_a_windows_only_control() {
+        use crate::sampler::{DiskRow, NetRow, ProcRow};
         let _mac = as_on_macos();
-        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        // A hand-built Mac's snapshot, so each page has rows to draw.
+        let proc = |pid: u32, parent: Option<u32>, name: &str, user: &str| ProcRow {
+            pid,
+            parent,
+            name: name.into(),
+            status: "Running".into(),
+            user: user.into(),
+            cpu: 3.5,
+            mem: 120 << 20,
+            exe: format!("/Applications/{name}.app/Contents/MacOS/{name}"),
+            cmd: name.into(),
+            threads: 12,
+            run_time: 3_600,
+            ..Default::default()
+        };
+        let snap = Snapshot {
+            procs: vec![proc(1, None, "launchd", "root"), proc(612, Some(1), "Safari", "me"), proc(613, Some(612), "Safari Networking", "me")],
+            cpu_total: 12.0,
+            cpu_per_core: vec![10.0, 20.0, 5.0, 15.0, 2.0, 1.0, 3.0, 4.0, 6.0, 7.0],
+            cpu_freq_mhz: 4_400,
+            mem_total: 16 << 30,
+            mem_used: 9 << 30,
+            mem_avail: 7 << 30,
+            swap_total: 2 << 30,
+            swap_used: 1 << 30,
+            net: vec![NetRow { name: "en0".into(), rx_bps: 2e5, tx_bps: 5e4, total_rx: 1 << 30, total_tx: 1 << 28 }],
+            disks: vec![DiskRow { name: "Macintosh HD".into(), mount: "/".into(), fs: "apfs".into(), kind: "SSD".into(), total: 500 << 30, free: 200 << 30, removable: false }],
+            uptime: 90_061,
+            seq: 3,
+            ..Default::default()
+        };
+        let mut app = TaskApp::headless(Settings::default(), snap);
         // The Package Manager's tests run on winget whatever the system (see
         // `catalog::home_system`); its Homebrew wording is pinned by its own tests.
         let test_source = crate::addons::package_manager::catalog::SOURCES[0].name();
         let mut found = Vec::new();
-        for id in app.addons.ids() {
-            app.page = Page::of(id);
-            for word in page_texts(&mut app) {
+        let cores = [Core::Summary, Core::Performance, Core::Processes, Core::Services, Core::Startup, Core::Users, Core::SystemInfo, Core::Settings];
+        let pages: Vec<Page> = cores.into_iter().map(Page::Core).chain(app.addons.ids().into_iter().map(Page::of).filter(|p| matches!(p, Page::Addon(_)))).collect();
+        for page in pages {
+            let id = page.id();
+            app.page = page;
+            let words = page_texts(&mut app);
+            match page {
+                Page::Core(Core::Processes) => assert!(words.iter().any(|w| w.contains("Safari")), "the snapshot's processes are drawn: {words:?}"),
+                Page::Core(Core::SystemInfo) => assert!(words.iter().any(|w| w == "Swap"), "the snapshot's memory is drawn: {words:?}"),
+                _ => {}
+            }
+            for word in words {
                 if id == "package-manager" && word.contains(test_source) {
                     continue;
                 }
