@@ -459,6 +459,20 @@ impl Prefs {
 /// What it may load, shown in Settings › Add-ons ("Runs ...").
 const VENDOR_LIBRARIES: &str = "the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed";
 
+/// What it needs on `system`. Windows (and Linux): administrator only for
+/// some sensors (S.M.A.R.T., AMD's SDK), no internet, the hardware makers'
+/// libraries when they are installed. macOS: no administrator, `pmset` for
+/// Low Power Mode; the figures that need root stay hidden.
+pub fn requirements_on(system: crate::system::System) -> Requirements {
+    match system {
+        crate::system::System::MacOs => Requirements { admin: false, network: false, programs: &["pmset"], note: Some(MAC_ROOT_NOTE), ..Requirements::default() },
+        _ => Requirements { admin: true, network: false, programs: &[VENDOR_LIBRARIES], note: None, ..Requirements::default() },
+    }
+}
+
+/// The note of its requirements on macOS.
+const MAC_ROOT_NOTE: &str = "Clocks, temperatures, fans and CPU and GPU power need root on macOS: they are not shown.";
+
 /// Everything it saves under `addons.power-freq.settings`: the selected
 /// sensor, the closed rows and its [`Prefs`], under their field names.
 /// Settings it cannot read give the defaults ([`read_settings`]).
@@ -665,10 +679,8 @@ impl Addon for PowerFreq {
     fn description(&self) -> &'static str {
         "Hardware sensors of the CPU, GPUs, NPU, disks, power and battery: clocks, load, temperatures, power and S.M.A.R.T."
     }
-    /// Administrator only for some sensors (S.M.A.R.T., AMD's SDK); no
-    /// internet; the hardware makers' libraries when they are installed.
     fn requirements(&self) -> Requirements {
-        Requirements { admin: true, network: false, programs: &[VENDOR_LIBRARIES], note: None, ..Requirements::default() }
+        requirements_on(crate::system::System::current())
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Low", network: "None", disk: "None", when: "While its page or its Summary tile is shown, or while an alert is set" }
@@ -1741,6 +1753,19 @@ mod tests {
     }
 
     #[test]
+    fn the_requirements_describe_macos_on_a_mac_and_stay_as_they_were_elsewhere() {
+        use crate::system::System;
+        let mac = requirements_on(System::MacOs);
+        assert!(!mac.admin, "no sensor asks for administrator on a Mac");
+        assert_eq!(mac.programs, ["pmset"]);
+        assert_eq!(mac.note, Some("Clocks, temperatures, fans and CPU and GPU power need root on macOS: they are not shown."));
+        let windows = requirements_on(System::Windows);
+        assert!(windows.admin);
+        assert_eq!(windows.programs, [VENDOR_LIBRARIES]);
+        assert_eq!(windows.note, None);
+    }
+
+    #[test]
     fn the_power_settings_link_is_named_in_the_words_of_each_system() {
         use crate::system::System;
         assert_eq!(power_options_label(System::Windows), "Open Windows power options", "Windows is as it was");
@@ -1797,14 +1822,19 @@ mod tests {
     fn settings_add_ons_tells_what_it_needs_before_it_is_turned_on() {
         let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "power-freq": { "enabled": false } }));
         let d = crate::addons::overview::Overview::of(&host, Some("power-freq")).detail.unwrap();
-        assert_eq!(
-            d.requirements,
-            [
-                "Asks for administrator rights for some actions",
-                "Runs the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"
-            ],
-            "administrator for some sensors, no internet, the vendors' DLLs"
-        );
+        if cfg!(target_os = "macos") {
+            assert_eq!(d.requirements, ["Runs pmset"], "no administrator, no internet, no vendor libraries on a Mac");
+            assert_eq!(d.note, Some(MAC_ROOT_NOTE));
+        } else {
+            assert_eq!(
+                d.requirements,
+                [
+                    "Asks for administrator rights for some actions",
+                    "Runs the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"
+                ],
+                "administrator for some sensors, no internet, the vendors' DLLs"
+            );
+        }
     }
 
     #[test]
