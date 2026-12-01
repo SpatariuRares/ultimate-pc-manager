@@ -122,6 +122,8 @@ impl MenuSlot {
     fn feature(self) -> Option<Feature> {
         match self {
             MenuSlot::EfficiencyMode => Some(Feature::ProcessEfficiency),
+            MenuSlot::SetAffinity => Some(Feature::ProcessAffinity),
+            MenuSlot::FileActivity => Some(Feature::ProcessFileActivity),
             MenuSlot::AnalyzeWaitChain => Some(Feature::ProcessWaitChain),
             MenuSlot::UacVirtualization => Some(Feature::ProcessUacVirtualization),
             MenuSlot::CreateDump => Some(Feature::ProcessDump),

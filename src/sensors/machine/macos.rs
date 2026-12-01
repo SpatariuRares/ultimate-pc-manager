@@ -1,16 +1,18 @@
-//! macOS: the machine's fixed facts. The disks' are read (I/O Kit, see
-//! `mac_disks`); the rest is not read yet and gives none.
+//! macOS: the machine's fixed facts. The processor's are read (from
+//! `sysctl`) and the disks' (I/O Kit, see `mac_disks`); the memory modules
+//! are not read yet.
 
 use crate::perfdata::{DiskInfo, StaticInfo};
 
-/// Everything this PC's fixed facts say: the disks so far.
+/// Everything this Mac's fixed facts say.
 pub fn static_info() -> StaticInfo {
-    StaticInfo { disks: disk_info(), ..StaticInfo::default() }
+    StaticInfo { cpu: crate::cpu_topology::cpu_facts(), disks: disk_info(), ..StaticInfo::default() }
 }
 
-/// The processor's rated clock in MHz: 0, not available yet.
+/// The processor's rated clock in MHz: 0 when the system does not give it
+/// (Apple Silicon).
 pub fn base_mhz() -> u32 {
-    0
+    crate::cpu_topology::cpu_facts().base_mhz
 }
 
 /// The physical disks, with their model, type (NVMe, SSD, HDD or External) and size.

@@ -380,6 +380,20 @@ pub fn bring_to_front(pid: u32) -> Result<(), String> {
     }
 }
 
+/// The name a process is listed under, from the system's short name and
+/// its program's path: on macOS the program's file name when there is one
+/// (the short name is cut at 16 characters, or stale); elsewhere the short
+/// name as it is.
+pub fn process_name(short: &str, exe: &str) -> String {
+    #[cfg(target_os = "macos")]
+    return imp::display_name(short, exe);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = exe;
+        short.to_string()
+    }
+}
+
 /// The service units that run (Linux: from the processes' cgroups), each
 /// with the PID of the process that hosts it.
 #[cfg(target_os = "linux")]

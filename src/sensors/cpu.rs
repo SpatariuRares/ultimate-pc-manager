@@ -136,6 +136,11 @@ impl CpuSample {
             let parked = Unit::YesNo { yes: "Parked", no: "Active" };
             out.push(row(&format!("cpu.core{i}.parked"), Group::Clocks, &format!("CPU {i} Parked"), parked, c.parked.map(f64::from)).counter());
         }
+        // Without the clocks (macOS needs root for them) their rows are left
+        // out, not listed as having no counter.
+        if !crate::availability::is_available(crate::availability::Feature::CpuClocks) {
+            out.retain(|r| r.group == Group::Utilization);
+        }
         out
     }
 
@@ -291,6 +296,14 @@ mod tests {
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, Some(2_900.0), Some(3_000.0)), Some(2_900.0), "then the counter");
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, None, Some(3_000.0)), Some(3_000.0), "then the power API");
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, None, None), None, "else unknown");
+    }
+
+    #[test]
+    fn without_the_processor_clocks_only_the_utilisation_rows_are_listed() {
+        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuClocks]);
+        let rows = twelve_cores().readings(Instant::now());
+        assert_eq!(rows.len(), 1 + 12, "CPU Total and one row per processor");
+        assert!(rows.iter().all(|r| r.group == Group::Utilization), "{:?}", rows.iter().map(|r| &r.name).collect::<Vec<_>>());
     }
 
     fn twelve_cores() -> CpuSample {
