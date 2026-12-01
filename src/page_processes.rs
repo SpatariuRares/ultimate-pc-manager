@@ -15,7 +15,9 @@ use crate::addons::{AddonHost, Core, ProcessColumn};
 use crate::app::{Action, ProcCol};
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
 use crate::page_perf::fmt_bytes_rate;
-use crate::process_menu::{end_entries, menu_entries, menu_label, process_links, process_menu, read_menu_state, MenuEntry, MenuState, END_ITEMS, PROCESS_MENU, RESOURCE_VALUES};
+use crate::process_menu::{menu_label, process_menu, read_menu_state, MenuState};
+#[cfg(test)]
+use crate::process_menu::{end_entries, menu_entries, process_links, MenuEntry, END_ITEMS, PROCESS_MENU, RESOURCE_VALUES};
 use crate::process_view::{self, figure_of, percent, Chevron, FileTexts, Figures, Follow, Line, Pick, ProcessLine, Selection, Totals, ViewOptions, ViewState};
 use crate::sampler::ProcRow;
 use crate::settings::{Settings, SPEEDS};
@@ -2483,6 +2485,76 @@ pub(crate) mod tests {
         let choices = column_choices_in(&cols, &app.settings.process_table);
         assert!(choices.iter().all(|c| !WINDOWS_ONLY_COLUMNS.contains(&c.title)), "nor a line in the chooser");
         assert!(app.settings.process_table.column_order.iter().any(|k| k == "handles"), "the saved slot is kept");
+    }
+
+    /// On a Mac: the facts macOS gives fill their columns, and the Windows-only
+    /// columns and menu items are hidden (every feature the system lacks is).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_process_facts_fill_their_columns_and_the_windows_only_items_are_hidden() {
+        use crate::availability::{system_has, Feature};
+        let lacking: Vec<Feature> = Feature::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
+        let _mac = crate::availability::unavailable_in_test(&lacking);
+        let safari = ProcRow {
+            threads: 23,
+            priority: "Normal",
+            arch: "ARM64",
+            cmd: "/Applications/Safari.app/Contents/MacOS/Safari -psn".into(),
+            exe: "/Applications/Safari.app/Contents/MacOS/Safari".into(),
+            status: "Suspended".into(),
+            ..proc(501, "Safari", "spata", 1.0, 300_000_000)
+        };
+        let snapshot = crate::sampler::Snapshot { procs: vec![safari.clone()], mem_total: 16_000_000_000, ..Default::default() };
+        let mut app = Shown::headless(crate::settings::Settings::default(), snapshot);
+        for c in ALL_TITLES {
+            if let Some(col) = PROC_COLUMNS.iter().find(|x| x.title == c) {
+                set_column_shown(&mut app.settings.process_table, col.col, true);
+            }
+        }
+        let headings = headings_drawn(&mut app);
+        for shown in ["Status", "Threads", "Peak memory", "CPU time", "Page faults", "Priority", "Architecture", "Command"] {
+            assert!(headings.iter().any(|h| h == shown), "{shown} missing from {headings:?}");
+        }
+        for hidden in ["GPU", "Handles"] {
+            assert!(!headings.iter().any(|h| h == hidden), "{hidden} shown in {headings:?}");
+        }
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let out = crate::test_ui::run(&ctx, (3000.0, 900.0), vec![], |ui| app.page_processes(ui, &mut Vec::new()));
+        let texts: Vec<String> = text_spots(&out).into_iter().map(|(t, _)| t).collect();
+        for fact in ["23", "Normal", "ARM64", "Suspended", "/Applications/Safari.app/Contents/MacOS/Safari -psn"] {
+            assert!(texts.iter().any(|t| t == fact), "{fact} not drawn: {texts:?}");
+        }
+        let view = process_view_items(&app.settings);
+        let entries = menu_entries(&safari, &[&safari], &no_view_state(&view));
+        let menu = labels(&entries);
+        for gone in ["Efficiency mode", "Set affinity", "Analyze wait chain", "File activity", "UAC virtualization", "Create memory dump file"] {
+            assert!(!menu.contains(&gone), "{gone} in {menu:?}");
+        }
+        for kept in ["Inspect", "Set priority", "Open file location", "Copy process name"] {
+            assert!(menu.contains(&kept), "{kept} missing from {menu:?}");
+        }
+    }
+
+    /// On a Mac: a regular application and a process with an on-screen
+    /// window are Apps; a daemon without either is a Background process.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_apps_and_background_groups_follow_the_running_applications_and_windows() {
+        use crate::proc_info::{classify_mac_windows, WindowEntry};
+        let mut procs = vec![
+            ProcRow { exe: "/Applications/Safari.app/Contents/MacOS/Safari".into(), ..proc(501, "Safari", "spata", 1.0, 300_000_000) },
+            proc(612, "Python", "spata", 0.5, 40_000_000),
+            proc(90, "mds_stores", "root", 0.2, 80_000_000),
+        ];
+        let windows = classify_mac_windows(&[501].into(), &[WindowEntry { pid: 612, layer: 0, title: None }, WindowEntry { pid: 90, layer: 25, title: None }]);
+        for row in &mut procs {
+            row.app = windows.apps.contains(&row.pid);
+        }
+        let snapshot = crate::sampler::Snapshot { procs, mem_total: 16_000_000_000, ..Default::default() };
+        let mut app = Shown::headless(crate::settings::Settings::default(), snapshot);
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let texts = crate::test_ui::texts(&crate::test_ui::run(&ctx, (1800.0, 900.0), vec![], |ui| app.page_processes(ui, &mut Vec::new())));
+        assert!(texts.iter().any(|t| t == "Apps (2)") && texts.iter().any(|t| t == "Background processes (1)"), "{texts:?}");
     }
 
     #[test]

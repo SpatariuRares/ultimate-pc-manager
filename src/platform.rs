@@ -318,7 +318,12 @@ pub enum Launch {
 
 /// The error an elevated launch returns when the UAC prompt was dismissed
 /// (callers compare with it to tell "nothing was changed" from a failure).
+#[cfg(not(target_os = "macos"))]
 pub const ELEVATION_CANCELLED: &str = "Cancelled: Windows did not get administrator permission.";
+/// The error an elevated launch returns when the administrator prompt was
+/// dismissed (callers compare with it to tell "nothing was changed" from a failure).
+#[cfg(target_os = "macos")]
+pub const ELEVATION_CANCELLED: &str = "Cancelled: macOS did not get administrator permission.";
 
 /// Launches external programs. The real one runs them; the test one records.
 pub trait ProcessRunner: Send + Sync {
@@ -364,6 +369,13 @@ pub trait ProcessRunner: Send + Sync {
     /// foreground, until it ends, so call it from a worker thread.
     fn open_elevated(&self, cmdline: &str) -> Result<(), String> {
         crate::action_elevation::run(self.elevation_system(), cmdline, &|name| self.env_var(name), &|argv| self.run_elevated_launcher(argv))
+    }
+    /// Runs `program` with `args` with administrator rights and waits for it
+    /// to end (see [`crate::action_elevation::run_and_wait`]): the exit code
+    /// and error output of the command, or why permission was not granted.
+    /// macOS only so far. Call it from a worker thread.
+    fn run_elevated_and_wait(&self, program: &str, args: &[&str]) -> Result<crate::action_elevation::ElevatedExit, String> {
+        crate::action_elevation::run_and_wait(self.elevation_system(), program, args, &|argv| self.run_elevated_launcher(argv))
     }
     /// Shows a Windows notification (toast) without waiting for it.
     fn notify(&self, title: &str, body: &str) -> Result<(), String>;
@@ -953,6 +965,48 @@ pub fn is_admin() -> bool {
     system::is_admin()
 }
 
+/// Reads the lines a running program adds to its output file (the runners
+/// of Windows and macOS follow a program's output with it).
+#[cfg(any(windows, target_os = "macos"))]
+struct NewLines {
+    file: Option<std::fs::File>,
+    /// Bytes read so far.
+    read: u64,
+    /// The start of a line not finished yet.
+    pending: Vec<u8>,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl NewLines {
+    fn new(path: &std::path::Path) -> Self {
+        NewLines { file: std::fs::File::open(path).ok(), read: 0, pending: Vec::new() }
+    }
+
+    /// Passes every line finished since the last call to `on_line`.
+    fn follow(&mut self, on_line: &mut dyn FnMut(&str)) {
+        use std::io::{Read, Seek, SeekFrom};
+        let Some(file) = self.file.as_mut() else { return };
+        let mut buf = Vec::new();
+        if file.seek(SeekFrom::Start(self.read)).is_err() || file.read_to_end(&mut buf).is_err() {
+            return;
+        }
+        self.read += buf.len() as u64;
+        self.pending.extend_from_slice(&buf);
+        while let Some(at) = self.pending.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=at).collect();
+            on_line(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']));
+        }
+    }
+
+    /// Passes the last line, when the output does not end with one.
+    fn finish(&mut self, on_line: &mut dyn FnMut(&str)) {
+        if !self.pending.is_empty() {
+            on_line(String::from_utf8_lossy(&self.pending).trim_end_matches('\r'));
+            self.pending.clear();
+        }
+    }
+}
+
 // ------------------------------------------------ the running system
 
 #[cfg(target_os = "linux")]
@@ -1021,6 +1075,101 @@ mod tests {
         assert!(runner.open_elevated("notepad").is_err(), "Windows asks through UAC where an action needs it");
         assert!(runner.launches().is_empty(), "no pkexec or osascript launch on Windows");
         assert_eq!(SystemRunner.elevation_system(), System::current());
+    }
+
+    // ---- macOS: restart as administrator and the foreground elevated run ----
+
+    fn strings(words: &[&str]) -> Vec<String> {
+        words.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn macos_restarts_the_app_through_the_administrator_prompt() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
+        let restarted = crate::action_elevation::restart("/Apps/My PC's Manager", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
+        assert_eq!(restarted, Ok(()));
+        let expected = strings(&[
+            "osascript",
+            "-e",
+            "on run argv",
+            "-e",
+            "do shell script (item 1 of argv) with administrator privileges",
+            "-e",
+            "end run",
+            r#"'/Apps/My PC'\''s Manager' '--page' 'Processes' >/dev/null 2>&1 &"#,
+        ]);
+        assert_eq!(runner.launches(), vec![Launch::ElevatedProgram(expected)]);
+    }
+
+    #[test]
+    fn macos_a_cancelled_restart_prompt_is_worded_as_a_cancel() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
+        let restarted = crate::action_elevation::restart("/Apps/pcm", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
+        assert_eq!(restarted, Err(ELEVATION_CANCELLED.to_string()));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_cancel_names_macos() {
+        assert_eq!(ELEVATION_CANCELLED, "Cancelled: macOS did not get administrator permission.");
+    }
+
+    #[test]
+    fn macos_runs_a_command_elevated_in_the_foreground_and_reports_its_exit() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: kill: 99: No such process\rsecond line (1)\n".into() });
+        let ran = runner.run_elevated_and_wait("kill", &["-TERM", "99"]);
+        assert_eq!(ran, Ok(crate::action_elevation::ElevatedExit { code: 1, stderr: "kill: 99: No such process\nsecond line".into() }));
+        let expected = strings(&[
+            "osascript",
+            "-e",
+            "on run argv",
+            "-e",
+            "do shell script (item 1 of argv) with administrator privileges",
+            "-e",
+            "end run",
+            "'kill' '-TERM' '99'",
+        ]);
+        assert_eq!(runner.launches(), vec![Launch::ElevatedProgram(expected)], "no background, no redirection: it waits");
+    }
+
+    #[test]
+    fn macos_a_foreground_elevated_command_that_succeeds_exits_zero() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
+        assert_eq!(runner.run_elevated_and_wait("renice", &["10", "-p", "42"]), Ok(crate::action_elevation::ElevatedExit { code: 0, stderr: String::new() }));
+    }
+
+    #[test]
+    fn macos_a_foreground_elevated_command_whose_prompt_is_cancelled_says_so() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
+        assert_eq!(runner.run_elevated_and_wait("launchctl", &["bootout", "system/x"]), Err(PERMISSION_DISMISSED.to_string()));
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: The administrator user name or password was incorrect. (-60007)\n".into() });
+        assert!(runner.run_elevated_and_wait("launchctl", &["bootout", "system/x"]).unwrap_err().contains("refused"));
+        runner.elevate_as(System::MacOs, Spawned::NotFound);
+        assert!(runner.run_elevated_and_wait("kill", &["1"]).unwrap_err().contains("osascript"));
+    }
+
+    #[test]
+    fn a_foreground_elevated_command_with_a_nul_or_no_program_launches_nothing() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
+        assert!(runner.run_elevated_and_wait("kill", &["a\0b"]).is_err());
+        assert!(runner.run_elevated_and_wait("", &[]).is_err());
+        assert!(runner.launches().is_empty());
+    }
+
+    #[test]
+    fn windows_and_linux_do_not_run_foreground_elevated_commands_this_way_yet() {
+        for system in [System::Windows, System::Linux] {
+            let (_, runner) = AddonContext::recording();
+            runner.elevate_as(system, Spawned::Exited { code: 0, stderr: String::new() });
+            assert!(runner.run_elevated_and_wait("kill", &["1"]).is_err(), "{system:?}");
+            assert!(runner.launches().is_empty(), "{system:?}");
+        }
     }
     use std::sync::atomic::AtomicBool;
 
@@ -1294,5 +1443,41 @@ mod script_tests {
     fn a_stop_set_before_starting_launches_nothing() {
         let result = run_hidden("-NoProfile -Command exit", &AtomicBool::new(true));
         assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
+    }
+}
+
+/// Real-Mac smoke tests: they read the real system and run (not ignored) on
+/// `macos-latest` in CI. Each asserts only what holds on any Mac.
+#[cfg(all(test, target_os = "macos"))]
+mod real_mac {
+    fn utc_now() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+    }
+
+    /// The C library's offset of local time from UTC right now, in seconds.
+    fn c_library_offset() -> i64 {
+        let now = utc_now() as libc::time_t;
+        // SAFETY: localtime_r only fills the plain-data struct it is given.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        assert!(!unsafe { libc::localtime_r(&now, &mut tm) }.is_null());
+        tm.tm_gmtoff as i64
+    }
+
+    /// `date +%z` ("+0100", "-0530") in seconds: the Mac's clock as the shell shows it.
+    fn date_offset() -> i64 {
+        let out = std::process::Command::new("date").arg("+%z").output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let t = text.trim();
+        let sign = if t.starts_with('-') { -1 } else { 1 };
+        let (h, m): (i64, i64) = (t[1..3].parse().unwrap(), t[3..5].parse().unwrap());
+        sign * (h * 3600 + m * 60)
+    }
+
+    #[test]
+    fn the_local_offset_equals_what_the_c_library_reports() {
+        let offset = super::local_secs() - utc_now();
+        // A second may tick between the two reads.
+        assert!((offset - c_library_offset()).abs() <= 1, "offset {offset}, C library {}", c_library_offset());
+        assert!((offset - date_offset()).abs() <= 1, "offset {offset}, date {}", date_offset());
     }
 }

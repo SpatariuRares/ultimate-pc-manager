@@ -207,8 +207,9 @@ pub struct TaskApp {
     pub pages: crate::core_page::CorePages,
     /// Long histories for the Performance page graphs, by series name.
     pub ph: crate::core_page::PerfHistory,
-    /// The machine's fixed facts (base clock, disk models, GPUs) when set (tests);
+    /// The machine's fixed facts (base clock, disk models, GPUs) a test set;
     /// otherwise the machine's are read (see [`TaskApp::machine`]).
+    #[cfg(test)]
     pub machine_info: Option<crate::perfdata::StaticInfo>,
     pub page: Page,
     /// The Processes table's layout as last saved (see
@@ -305,6 +306,7 @@ impl TaskApp {
             mem_hist: VecDeque::new(),
             pages: Default::default(),
             ph: BTreeMap::new(),
+            #[cfg(test)]
             machine_info: None,
             page,
             process_table_saved: Default::default(),
@@ -2670,5 +2672,103 @@ mod tests {
         feed.send(Snapshot { forced: true, ..Default::default() }).expect("sent");
         app.pull_samples();
         assert_eq!(points(&app), running + 1, "Refresh still adds a point");
+    }
+
+    /// #146 headless: a Mac-shaped snapshot whose memory, CPU, disk and GPU
+    /// providers answered (the Mac has no performance-level or page-file
+    /// counter, both optional) draws the Summary band healthy.
+    #[test]
+    fn with_the_mac_providers_answering_the_band_is_not_unavailable() {
+        use crate::perfdata::{counter, DiskLive, GpuLive, PerfLive};
+        let perf = PerfLive {
+            unanswered: [counter::PERF, counter::PAGEFILE].into_iter().collect(),
+            disks: vec![DiskLive { number: 0, active: 12.0, read_bps: 2e6, write_bps: 1e6, ..Default::default() }],
+            gpus: vec![GpuLive { util: 18.0, shared: 1 << 30, ..Default::default() }],
+            kernel_total: 4.0,
+            kernel_per_core: vec![5.0, 3.0],
+            ..Default::default()
+        };
+        let snap = Snapshot { seq: 2, perf, cpu_total: 20.0, cpu_per_core: vec![30.0, 10.0], mem_total: 16 << 30, mem_used: 8 << 30, ..Default::default() };
+        let mut app = TaskApp::headless(Settings::default(), snap);
+        app.page = Page::Core(Core::Summary);
+        let texts = page_texts(&mut app);
+        assert!(!texts.iter().any(|t| t.contains("Native providers unavailable")), "{texts:?}");
+        assert!(texts.iter().any(|t| t.contains("Native providers healthy")), "{texts:?}");
+    }
+
+    /// The features macOS lacks, unavailable as on a Mac (the tests make
+    /// every feature available whatever the system).
+    #[cfg(target_os = "macos")]
+    fn as_on_macos() -> impl Drop {
+        let lacking: Vec<_> = crate::availability::Feature::ALL.iter().copied().filter(|f| !crate::availability::system_has(*f)).collect();
+        crate::availability::unavailable_in_test(&lacking)
+    }
+
+    /// Words that name a Windows facility: none may show on a Mac.
+    #[cfg(target_os = "macos")]
+    const WINDOWS_ONLY: &[&str] = &["Windows", "winget", "Microsoft", "DXCore", "Service Control Manager", "PowerShell", "UAC", "Efficiency mode", "Handles:"];
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_no_page_or_addon_shows_a_windows_only_control() {
+        use crate::sampler::{DiskRow, NetRow, ProcRow};
+        let _mac = as_on_macos();
+        // A hand-built Mac's snapshot, so each page has rows to draw.
+        let proc = |pid: u32, parent: Option<u32>, name: &str, user: &str| ProcRow {
+            pid,
+            parent,
+            name: name.into(),
+            status: "Running".into(),
+            user: user.into(),
+            cpu: 3.5,
+            mem: 120 << 20,
+            exe: format!("/Applications/{name}.app/Contents/MacOS/{name}"),
+            cmd: name.into(),
+            threads: 12,
+            run_time: 3_600,
+            ..Default::default()
+        };
+        let snap = Snapshot {
+            procs: vec![proc(1, None, "launchd", "root"), proc(612, Some(1), "Safari", "me"), proc(613, Some(612), "Safari Networking", "me")],
+            cpu_total: 12.0,
+            cpu_per_core: vec![10.0, 20.0, 5.0, 15.0, 2.0, 1.0, 3.0, 4.0, 6.0, 7.0],
+            cpu_freq_mhz: 4_400,
+            mem_total: 16 << 30,
+            mem_used: 9 << 30,
+            mem_avail: 7 << 30,
+            swap_total: 2 << 30,
+            swap_used: 1 << 30,
+            net: vec![NetRow { name: "en0".into(), rx_bps: 2e5, tx_bps: 5e4, total_rx: 1 << 30, total_tx: 1 << 28 }],
+            disks: vec![DiskRow { name: "Macintosh HD".into(), mount: "/".into(), fs: "apfs".into(), kind: "SSD".into(), total: 500 << 30, free: 200 << 30, removable: false }],
+            uptime: 90_061,
+            seq: 3,
+            ..Default::default()
+        };
+        let mut app = TaskApp::headless(Settings::default(), snap);
+        // The Package Manager's tests run on winget whatever the system (see
+        // `catalog::home_system`); its Homebrew wording is pinned by its own tests.
+        let test_source = crate::addons::package_manager::catalog::SOURCES[0].name();
+        let mut found = Vec::new();
+        let cores = [Core::Summary, Core::Performance, Core::Processes, Core::Services, Core::Startup, Core::Users, Core::SystemInfo, Core::Settings];
+        let pages: Vec<Page> = cores.into_iter().map(Page::Core).chain(app.addons.ids().into_iter().map(Page::of).filter(|p| matches!(p, Page::Addon(_)))).collect();
+        for page in pages {
+            let id = page.id();
+            app.page = page;
+            let words = page_texts(&mut app);
+            match page {
+                Page::Core(Core::Processes) => assert!(words.iter().any(|w| w.contains("Safari")), "the snapshot's processes are drawn: {words:?}"),
+                Page::Core(Core::SystemInfo) => assert!(words.iter().any(|w| w == "Swap"), "the snapshot's memory is drawn: {words:?}"),
+                _ => {}
+            }
+            for word in words {
+                if id == "package-manager" && word.contains(test_source) {
+                    continue;
+                }
+                if let Some(w) = WINDOWS_ONLY.iter().find(|w| word.contains(**w)) {
+                    found.push(format!("{id}: {w:?} in {word:?}"));
+                }
+            }
+        }
+        assert!(found.is_empty(), "Windows-only words on a Mac:\n{}", found.join("\n"));
     }
 }

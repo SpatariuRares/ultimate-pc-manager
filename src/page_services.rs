@@ -26,9 +26,12 @@ fn boot_action(s: &ServiceRow) -> Option<(&'static str, &'static str)> {
     if s.source.is_empty() {
         return None;
     }
+    // launchd's jobs load at boot (the system's) or at login (the user's).
     let offered = match s.start_type.as_str() {
-        "Enabled" => ("Disable at boot", "disable"),
-        "Disabled" => ("Enable at boot", "enable"),
+        "Enabled" | "At boot" => ("Disable at boot", "disable"),
+        "At login" => ("Disable at login", "disable"),
+        "Disabled" | "Disabled at boot" => ("Enable at boot", "enable"),
+        "Disabled at login" => ("Enable at login", "enable"),
         _ => return None,
     };
     // Hidden, not shown and failing, where the row's manager cannot do it.
@@ -129,15 +132,8 @@ impl CorePage for ServicesPage {
             }
             None => Vec::new(),
         };
-        // Rows that carry a scope come from the system's service managers
-        // (not the Service Control Manager).
         let scoped = list.iter().any(|s| !s.scope.is_empty());
-        let source_note = if scoped {
-            "From the service managers of this system, read when the page opens and on Refresh."
-        } else {
-            "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart."
-        };
-        summary_band(ui, Mark::None, &services_headline(&list), source_note);
+        summary_band(ui, Mark::None, &services_headline(&list), source_note(crate::system::System::current(), scoped));
         for notice in &self.notices {
             let t = theme::of_ui(ui);
             ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).size(12.5));
@@ -273,6 +269,10 @@ fn service_detail(ui: &mut Ui, s: &ServiceRow) -> Option<&'static str> {
         values.push(s.source.as_str());
     }
     facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
+    if !s.read_only.is_empty() {
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(s.read_only).color(theme::of_ui(ui).soft));
+    }
     ui.add_space(8.0);
     let mut clicked = None;
     ui.horizontal(|ui| {
@@ -308,11 +308,32 @@ fn services_headline(rows: &[ServiceRow]) -> String {
     format!("{} {noun} ({running} running, {stopped} stopped)", rows.len())
 }
 
+/// Where the list comes from, under the band: launchd on macOS; elsewhere
+/// the service managers when the rows carry a scope, else the Service
+/// Control Manager.
+fn source_note(system: crate::system::System, scoped: bool) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "From launchd, read when the page opens, on Refresh and after each start, stop or restart.",
+        _ if scoped => "From the service managers of this system, read when the page opens and on Refresh.",
+        _ => "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::list_pages::testing::{click, has, texts, Env};
     use crate::widgets::parts::EMPTY_DETAIL;
+
+    #[test]
+    fn the_source_note_names_launchd_on_a_mac_and_stays_as_it_was_elsewhere() {
+        use crate::system::System;
+        for scoped in [false, true] {
+            assert_eq!(source_note(System::MacOs, scoped), "From launchd, read when the page opens, on Refresh and after each start, stop or restart.");
+        }
+        assert_eq!(source_note(System::Windows, false), "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.");
+        assert_eq!(source_note(System::Linux, true), "From the service managers of this system, read when the page opens and on Refresh.");
+    }
 
     fn service(status: &str) -> ServiceRow {
         ServiceRow { name: "Svc".into(), display: String::new(), pid: 0, status: status.into(), start_type: "Manual".into(), ..Default::default() }
@@ -365,7 +386,7 @@ mod tests {
     }
 
     fn systemd_row(name: &str, scope: &str, pid: u32) -> ServiceRow {
-        ServiceRow { name: name.into(), display: "A daemon".into(), pid, status: "Running".into(), start_type: "Enabled".into(), source: "systemd".into(), scope: scope.into(), actions: None }
+        ServiceRow { name: name.into(), display: "A daemon".into(), pid, status: "Running".into(), start_type: "Enabled".into(), source: "systemd".into(), scope: scope.into(), actions: None, read_only: "" }
     }
 
     #[test]
@@ -626,6 +647,33 @@ mod tests {
             service_detail(ui, &fixed);
         });
         assert!(!has(&shown, "Enable at boot") && !has(&shown, "Disable at boot"), "a unit that cannot change has neither: {shown:?}");
+    }
+
+    #[test]
+    fn a_launchd_job_offers_turning_it_off_or_on_at_boot_or_at_login() {
+        let job = |start: &str, scope: &str| ServiceRow { start_type: start.into(), source: "launchd".into(), ..systemd_row("com.example.helper", scope, 0) };
+        for (start, scope, button) in [
+            ("At boot", "System", "Disable at boot"),
+            ("At login", "User", "Disable at login"),
+            ("Disabled at boot", "System", "Enable at boot"),
+            ("Disabled at login", "User", "Enable at login"),
+        ] {
+            let shown = words(|ui| {
+                service_detail(ui, &job(start, scope));
+            });
+            assert!(has(&shown, button), "{start}: {shown:?}");
+        }
+        assert_eq!(boot_action(&job("On demand", "User")), None, "a job without a file loads at neither");
+    }
+
+    #[test]
+    fn a_protected_row_shows_why_it_offers_no_action() {
+        let protected = ServiceRow { actions: Some(&[]), read_only: "Protected by System Integrity Protection.", ..systemd_row("com.apple.Siri.agent", "User", 749) };
+        let shown = words(|ui| {
+            service_detail(ui, &protected);
+        });
+        assert!(has(&shown, "Protected by System Integrity Protection."), "{shown:?}");
+        assert!(!has(&shown, "Stop") && !has(&shown, "Disable at boot"), "{shown:?}");
     }
 
     #[test]

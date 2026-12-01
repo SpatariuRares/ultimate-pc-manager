@@ -34,8 +34,8 @@ impl Descriptions {
 
 /// The FileDescription of the file at `path`, if its version details have
 /// a non-empty one. Windows reads the first language the file lists
-/// (`\VarFileInfo\Translation`), else the usual US English tables; the other
-/// systems have none yet.
+/// (`\VarFileInfo\Translation`), else the usual US English tables; macOS
+/// takes the display name of the bundle the program runs from.
 pub use imp::description;
 
 #[cfg(windows)]

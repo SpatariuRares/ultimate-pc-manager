@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::layout::npu_series;
 use super::thermals::Extras;
-use super::trace::{Header, Panel, PanelSample, Sample, Trace};
+use super::trace::{Figures, Header, Panel, PanelSample, Sample, Trace};
 use crate::platform::lock_state;
 use crate::sensors::npu::NpuSample;
 
@@ -46,6 +46,8 @@ pub struct Reading {
     /// The CPU and GPU temperatures, the GPU clock and the hottest
     /// temperature the sensors gave (None where they read nothing).
     pub extras: Extras,
+    /// The disks, memory pressure and thermal state, kept as they are.
+    pub figures: Figures,
 }
 
 /// The RECORDING card's numbers.
@@ -144,7 +146,7 @@ impl Capture {
         }
         // In the header's order, whatever order they were built in.
         panels.sort_by_key(|p| header.iter().position(|h| h.panel == p.panel));
-        self.trace.samples.push(Sample { t_ms, panels, memory_used_bytes: reading.memory_used_bytes, hottest_c: e.hottest_c });
+        self.trace.samples.push(Sample { t_ms, panels, memory_used_bytes: reading.memory_used_bytes, hottest_c: e.hottest_c, figures: reading.figures });
         if self.trace.samples.len() >= self.limit {
             self.limit_reached = true;
         }
@@ -238,7 +240,7 @@ mod tests {
     fn readings(n: usize, step_ms: u64) -> Vec<Reading> {
         let t0 = Instant::now();
         (0..n)
-            .map(|i| Reading { at: t0 + Duration::from_millis(step_ms * i as u64), cores: vec![i as f32, 50.0], efficiency_cores: Vec::new(), memory_used_bytes: 1000 + i as u64, npus: None, thermals: Vec::new(), gpu_engines: Vec::new(), core_clocks_ghz: Vec::new(), efficiency_clocks_ghz: Vec::new(), extras: Extras::default() })
+            .map(|i| Reading { at: t0 + Duration::from_millis(step_ms * i as u64), cores: vec![i as f32, 50.0], efficiency_cores: Vec::new(), memory_used_bytes: 1000 + i as u64, npus: None, thermals: Vec::new(), gpu_engines: Vec::new(), core_clocks_ghz: Vec::new(), efficiency_clocks_ghz: Vec::new(), extras: Extras::default(), figures: Figures::default() })
             .collect()
     }
 
@@ -357,7 +359,7 @@ mod tests {
         let hybrid = crate::cpu_topology::CoreTopology::from_efficiency_classes(&[1, 1, 0]);
         let header = Header::new("LAPTOP", 0, 250, 4096, 3).split_cores(&hybrid);
         let recorder = Recorder::start(header, 10);
-        recorder.feed(Reading { at: Instant::now(), cores: vec![10.0, 20.0], efficiency_cores: vec![70.0], memory_used_bytes: 1, npus: None, thermals: Vec::new(), gpu_engines: Vec::new(), core_clocks_ghz: Vec::new(), efficiency_clocks_ghz: Vec::new(), extras: Extras::default() });
+        recorder.feed(Reading { at: Instant::now(), cores: vec![10.0, 20.0], efficiency_cores: vec![70.0], memory_used_bytes: 1, npus: None, thermals: Vec::new(), gpu_engines: Vec::new(), core_clocks_ghz: Vec::new(), efficiency_clocks_ghz: Vec::new(), extras: Extras::default(), figures: Figures::default() });
         let trace = recorder.stop();
         let panels: Vec<(Panel, Vec<Vec<f32>>)> = trace.samples[0].panels.iter().map(|p| (p.panel, p.series.clone())).collect();
         assert_eq!(panels, [(Panel::PerformanceCores, vec![vec![10.0, 20.0]]), (Panel::EfficiencyCores, vec![vec![70.0]])], "in the header's order");

@@ -4,6 +4,7 @@
 //! removes the icon (and ends) after [`IDLE`] without a new one, or at once
 //! on [`shutdown`] (the app quits). Windows shows such a notification as a
 //! toast and keeps it in the notification centre while the icon lives.
+//! On macOS [`show`] posts to Notification Center instead (`macos.rs`).
 //!
 //! Only the real executor ([`super::SystemRunner`]) calls it; tests use the
 //! recording executor, which shows nothing.

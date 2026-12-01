@@ -173,6 +173,13 @@ pub struct PerfLive {
     /// The same for memory (some task waited for a page) and for disk I/O.
     pub memory_pressure: Option<f32>,
     pub io_pressure: Option<f32>,
+    /// The macOS memory pressure level; `None` on the systems that have none.
+    pub memory_pressure_level: Option<PressureLevel>,
+    /// The memory the system can hand out without swapping, when the
+    /// counters measured it (macOS); `None` keeps the system's own reading.
+    pub available: Option<u64>,
+    /// The wired memory (macOS), which can never be paged out.
+    pub wired: Option<u64>,
     /// Working set of the "Memory Compression" process (it is protected, so
     /// it is read through the performance counters).
     pub compressed: u64,
@@ -181,6 +188,29 @@ pub struct PerfLive {
     /// The counters (keys of [`COUNTERS`]) that gave no value this sample:
     /// their figures are gaps, not 0. Empty when every counter answered.
     pub unanswered: std::collections::BTreeSet<&'static str>,
+}
+
+/// A memory pressure level, as macOS reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PressureLevel {
+    Normal,
+    Warning,
+    Critical,
+}
+
+impl PressureLevel {
+    /// The level a counted value stands for (0 normal, 1 warning, 2 critical).
+    pub fn of_counted(value: f64) -> Option<Self> {
+        [PressureLevel::Normal, PressureLevel::Warning, PressureLevel::Critical].get(value as usize).copied().filter(|_| value >= 0.0)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PressureLevel::Normal => "Normal",
+            PressureLevel::Warning => "Warning",
+            PressureLevel::Critical => "Critical",
+        }
+    }
 }
 
 /// The performance counters' keys: in `PerfLive::unanswered` and
@@ -247,6 +277,10 @@ impl PerfLive {
 pub struct CpuInfo {
     pub sockets: u32,
     pub cores: u32,
+    /// The physical performance and efficiency cores of a hybrid processor
+    /// (both 0 when it is not hybrid or the system does not say).
+    pub performance_cores: u32,
+    pub efficiency_cores: u32,
     pub l1: u64,
     pub l2: u64,
     pub l3: u64,

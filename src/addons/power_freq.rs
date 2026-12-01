@@ -459,6 +459,20 @@ impl Prefs {
 /// What it may load, shown in Settings › Add-ons ("Runs ...").
 const VENDOR_LIBRARIES: &str = "the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed";
 
+/// What it needs on `system`. Windows (and Linux): administrator only for
+/// some sensors (S.M.A.R.T., AMD's SDK), no internet, the hardware makers'
+/// libraries when they are installed. macOS: no administrator, `pmset` for
+/// Low Power Mode; the figures that need root stay hidden.
+pub fn requirements_on(system: crate::system::System) -> Requirements {
+    match system {
+        crate::system::System::MacOs => Requirements { admin: false, network: false, programs: &["pmset"], note: Some(MAC_ROOT_NOTE), ..Requirements::default() },
+        _ => Requirements { admin: true, network: false, programs: &[VENDOR_LIBRARIES], note: None, ..Requirements::default() },
+    }
+}
+
+/// The note of its requirements on macOS.
+const MAC_ROOT_NOTE: &str = "Clocks, temperatures, fans and CPU and GPU power need root on macOS: they are not shown.";
+
 /// Everything it saves under `addons.power-freq.settings`: the selected
 /// sensor, the closed rows and its [`Prefs`], under their field names.
 /// Settings it cannot read give the defaults ([`read_settings`]).
@@ -665,10 +679,8 @@ impl Addon for PowerFreq {
     fn description(&self) -> &'static str {
         "Hardware sensors of the CPU, GPUs, NPU, disks, power and battery: clocks, load, temperatures, power and S.M.A.R.T."
     }
-    /// Administrator only for some sensors (S.M.A.R.T., AMD's SDK); no
-    /// internet; the hardware makers' libraries when they are installed.
     fn requirements(&self) -> Requirements {
-        Requirements { admin: true, network: false, programs: &[VENDOR_LIBRARIES], note: None, ..Requirements::default() }
+        requirements_on(crate::system::System::current())
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Low", network: "None", disk: "None", when: "While its page or its Summary tile is shown, or while an alert is set" }
@@ -1218,7 +1230,7 @@ impl PowerFreq {
                 if self.pins_offered() && frame.reading(&id).is_some() && ui.link(RichText::new(self.pin_label(&id)).size(12.5)).clicked() {
                     self.toggle_pin(&id);
                 }
-                if is_available(Feature::PowerOptionsPanel) && ui.link(RichText::new("Open Windows power options").size(12.5)).clicked() {
+                if is_available(Feature::PowerOptionsPanel) && ui.link(RichText::new(power_options_label(crate::system::System::current())).size(12.5)).clicked() {
                     page.actions.push(Action::OpenPowerOptions);
                 }
             });
@@ -1243,8 +1255,19 @@ impl PowerFreq {
                     });
                 }
             });
-            neutral_note(ui, panel::ECOQOS_NOTE);
+            // Efficiency mode is a Windows facility: no pointer to it elsewhere.
+            if is_available(Feature::ProcessEfficiency) {
+                neutral_note(ui, panel::ECOQOS_NOTE);
+            }
         });
+    }
+}
+
+/// The words of the link that opens the system's power settings.
+fn power_options_label(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::Windows => "Open Windows power options",
+        _ => "Open power settings",
     }
 }
 
@@ -1722,13 +1745,34 @@ mod tests {
     #[test]
     fn an_unavailable_feature_is_hidden_while_the_power_and_freq_page_stays() {
         use crate::availability::unavailable_in_test;
-        let offers = |words: &[String]| (words.iter().any(|w| w.contains("Restart as administrator")), words.iter().any(|w| w == "Open Windows power options"));
+        let link = power_options_label(crate::system::System::current());
+        let offers = |words: &[String]| (words.iter().any(|w| w.contains("Restart as administrator")), words.iter().any(|w| w == link));
         let on_this_system = side_and_band_words();
         assert_eq!(offers(&on_this_system), (is_available(Feature::Elevation), is_available(Feature::PowerOptionsPanel)), "{on_this_system:?}");
         let _unavailable = unavailable_in_test(&[Feature::Elevation, Feature::PowerOptionsPanel]);
         let words = side_and_band_words();
         assert_eq!(offers(&words), (false, false), "{words:?}");
         assert!(words.iter().any(|w| w == "Sources on this PC"), "the page stays: {words:?}");
+    }
+
+    #[test]
+    fn the_requirements_describe_macos_on_a_mac_and_stay_as_they_were_elsewhere() {
+        use crate::system::System;
+        let mac = requirements_on(System::MacOs);
+        assert!(!mac.admin, "no sensor asks for administrator on a Mac");
+        assert_eq!(mac.programs, ["pmset"]);
+        assert_eq!(mac.note, Some("Clocks, temperatures, fans and CPU and GPU power need root on macOS: they are not shown."));
+        let windows = requirements_on(System::Windows);
+        assert!(windows.admin);
+        assert_eq!(windows.programs, [VENDOR_LIBRARIES]);
+        assert_eq!(windows.note, None);
+    }
+
+    #[test]
+    fn the_power_settings_link_is_named_in_the_words_of_each_system() {
+        use crate::system::System;
+        assert_eq!(power_options_label(System::Windows), "Open Windows power options", "Windows is as it was");
+        assert_eq!(power_options_label(System::MacOs), "Open power settings");
     }
 
     #[test]
@@ -1779,16 +1823,20 @@ mod tests {
 
     #[test]
     fn settings_add_ons_tells_what_it_needs_before_it_is_turned_on() {
+        use crate::system::System;
+        let mac = requirements_on(System::MacOs);
+        assert_eq!((mac.admin, mac.network, mac.programs, mac.note), (false, false, &["pmset"][..], Some(MAC_ROOT_NOTE)), "no administrator, no internet, no vendor libraries on a Mac");
+        for system in [System::Windows, System::Linux] {
+            let r = requirements_on(system);
+            assert_eq!((r.admin, r.network, r.programs, r.note), (true, false, &[VENDOR_LIBRARIES][..], None), "administrator for some sensors, no internet, the vendors' DLLs");
+        }
+        assert_eq!(VENDOR_LIBRARIES, "the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed");
+        // Settings › Add-ons shows the running system's, before it is turned on.
         let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "power-freq": { "enabled": false } }));
         let d = crate::addons::overview::Overview::of(&host, Some("power-freq")).detail.unwrap();
-        assert_eq!(
-            d.requirements,
-            [
-                "Asks for administrator rights for some actions",
-                "Runs the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"
-            ],
-            "administrator for some sensors, no internet, the vendors' DLLs"
-        );
+        let here = requirements_on(System::current());
+        assert_eq!(d.note, here.note);
+        assert!(d.requirements.ends_with(&here.programs.iter().map(|p| format!("Runs {p}")).collect::<Vec<_>>()), "{:?}", d.requirements);
     }
 
     #[test]
@@ -2321,7 +2369,7 @@ mod tests {
         shown(&mut p);
         let frame = ctx.leases().ask(crate::addons::leases::Surface::Page("power-freq")).latest().unwrap();
         let action = p.copy_reading(&frame);
-        let want = format!("Core Average (Test CPU › Clocks): 5.17 GHz, Min 5.17 GHz, Avg 5.17 GHz, Max 5.17 GHz, {}, read from Windows counters", p.stats.since_text());
+        let want = format!("Core Average (Test CPU › Clocks): 5.17 GHz, Min 5.17 GHz, Avg 5.17 GHz, Max 5.17 GHz, {}, read from {}", p.stats.since_text(), crate::sensors::cpu::SOURCE);
         assert!(
             matches!(&action, Some(crate::platform::Action::Copy(t)) if *t == want),
             "got {:?}",

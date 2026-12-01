@@ -1,7 +1,7 @@
 //! The Process Inspector: one window per inspected process, opened by
 //! Inspect or a double-click on a Processes row. It holds Refresh, 23
-//! properties, the command line, the
-//! environment (with Filter and Copy) and the open files, registry keys and
+//! properties, the command line, the windows (where the system lists them),
+//! the environment (with Filter and Copy) and the open files, registry keys and
 //! sockets. Everything but the properties is read off the UI thread.
 
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -12,7 +12,7 @@ use egui::{vec2, Align, Layout, RichText, TextStyle, Ui};
 use crate::app::Action;
 use crate::availability::{unavailable_text, Feature};
 use crate::page_perf::fmt_bytes_rate;
-use crate::proc_info::{self, Missing, Resource, ResourceKind};
+use crate::proc_info::{self, Missing, ProcessWindows, Resource, ResourceKind};
 use crate::sampler::ProcRow;
 use crate::theme::{self, Theme};
 use crate::widgets::{fmt_bytes, fmt_cpu_time, fmt_mb, refresh_button};
@@ -25,6 +25,13 @@ pub const EXITED: &str = "The process exited before its details could be read.";
 pub const DENIED: &str = "Access denied";
 /// A value Windows did not give.
 pub const UNAVAILABLE: &str = "Unavailable";
+/// A window without a title, where the system shows titles.
+pub const UNTITLED: &str = "Untitled window";
+/// Said when the process has no window.
+pub const NO_WINDOWS: &str = "No windows";
+/// Said under the window count when macOS hides the titles.
+pub const TITLES_NEED_SCREEN_RECORDING: &str =
+    "Window titles are hidden: allow Screen Recording for this app in System Settings > Privacy & Security to see them.";
 /// The open resources while they are read.
 const RESOURCES_LOADING: &str = "Open files and keys: Loading";
 /// How long one handle's name may take before it is given up (a named
@@ -63,6 +70,8 @@ pub struct Details {
     pub private_memory: Option<u64>,
     /// The process's working folder, where the system tells it.
     pub working_folder: Option<String>,
+    /// The process's windows, where the system lists them (macOS).
+    pub windows: Option<ProcessWindows>,
 }
 
 impl Details {
@@ -76,13 +85,14 @@ impl Details {
             resources: proc_info::open_resources(pid, NAME_TIMEOUT),
             private_memory: proc_info::private_memory(pid),
             working_folder: proc_info::working_folder(pid),
+            windows: proc_info::windows_of(pid),
         }
     }
 
     /// What shows when the read could not run (its worker did not start
     /// or died): every part "Unavailable".
     fn unavailable() -> Details {
-        Details { command_line: Err(Missing::Unavailable), environment: Err(Missing::Unavailable), resources: Err(Missing::Unavailable), private_memory: None, working_folder: None }
+        Details { command_line: Err(Missing::Unavailable), environment: Err(Missing::Unavailable), resources: Err(Missing::Unavailable), private_memory: None, working_folder: None, windows: None }
     }
 
     /// Whether a read found the process gone.
@@ -282,6 +292,10 @@ impl Inspector {
                 heading(ui, &t, "Working folder");
                 ui.add(egui::TextEdit::singleline(&mut &*folder).desired_width(f32::INFINITY).font(TextStyle::Monospace));
             }
+            if let Some(windows) = self.details.as_ref().and_then(|d| d.windows.as_ref()) {
+                heading(ui, &t, "Windows");
+                window_lines(ui, &t, windows);
+            }
             heading(ui, &t, "Environment");
             let shown = self.shown_environment();
             ui.horizontal(|ui| {
@@ -321,6 +335,23 @@ impl Inspector {
             }
         });
         refresh
+    }
+}
+
+/// The Windows part: each window's title, or, while the system hides the
+/// titles, how many windows there are and the permission that shows them.
+fn window_lines(ui: &mut Ui, t: &Theme, windows: &ProcessWindows) {
+    match windows.titles.len() {
+        0 => soft(ui, t, NO_WINDOWS),
+        n if windows.titles_hidden => {
+            soft(ui, t, &if n == 1 { "1 window".to_string() } else { format!("{n} windows") });
+            soft(ui, t, TITLES_NEED_SCREEN_RECORDING);
+        }
+        _ => {
+            for title in &windows.titles {
+                ui.label(RichText::new(title.as_deref().unwrap_or(UNTITLED)).font(t.fonts.row.clone()).color(t.text));
+            }
+        }
     }
 }
 
@@ -394,6 +425,7 @@ mod tests {
             ]),
             private_memory: Some(349_175_808),
             working_folder: None,
+            windows: None,
         }
     }
 
@@ -455,10 +487,36 @@ mod tests {
         assert!(spots.iter().any(|(t, _)| t.starts_with("Process Inspector") && t.contains("NordVPN.exe (26920)")), "the title names the process");
     }
 
+    fn texts_with_windows(windows: Option<ProcessWindows>) -> Vec<String> {
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let mut inspector = Inspector::with_details(26920, &[nordvpn()], Details { windows, ..read_ok() });
+        frame(&ctx, &mut inspector, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect()
+    }
+
+    #[test]
+    fn the_windows_of_a_process_are_listed_by_title_where_the_system_lists_them() {
+        let texts = texts_with_windows(Some(ProcessWindows { titles: vec![Some("Downloads".into()), None], titles_hidden: false }));
+        assert!(texts.iter().any(|t| t == "Windows"), "{texts:?}");
+        assert!(texts.iter().any(|t| t == "Downloads") && texts.iter().any(|t| t == UNTITLED), "{texts:?}");
+        assert!(!texts.iter().any(|t| t == TITLES_NEED_SCREEN_RECORDING));
+        let none = texts_with_windows(None);
+        assert!(!none.iter().any(|t| t == "Windows"), "no part where the system does not list windows: {none:?}");
+    }
+
+    #[test]
+    fn hidden_window_titles_are_counted_and_name_the_permission_that_shows_them() {
+        let texts = texts_with_windows(Some(ProcessWindows { titles: vec![None, None], titles_hidden: true }));
+        assert!(texts.iter().any(|t| t == "2 windows"), "{texts:?}");
+        assert!(texts.iter().any(|t| t == TITLES_NEED_SCREEN_RECORDING), "{texts:?}");
+        assert!(!texts.iter().any(|t| t == UNTITLED), "no made-up titles: {texts:?}");
+        let empty = texts_with_windows(Some(ProcessWindows { titles: vec![], titles_hidden: true }));
+        assert!(empty.iter().any(|t| t == NO_WINDOWS) && !empty.iter().any(|t| t == TITLES_NEED_SCREEN_RECORDING), "{empty:?}");
+    }
+
     #[test]
     fn parts_that_cannot_be_read_say_access_denied_or_unavailable() {
         let ctx = crate::test_ui::context(Mode::Dark);
-        let details = Details { command_line: Err(Missing::Denied), environment: Err(Missing::Denied), resources: Err(Missing::Unavailable), private_memory: None, working_folder: None };
+        let details = Details { command_line: Err(Missing::Denied), environment: Err(Missing::Denied), resources: Err(Missing::Unavailable), private_memory: None, working_folder: None, windows: None };
         let mut inspector = Inspector::with_details(26920, &[ProcRow { user: String::new(), ..nordvpn() }], details);
         let texts: Vec<String> = frame(&ctx, &mut inspector, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
         let count = |s: &str| texts.iter().filter(|t| *t == s).count();
@@ -472,7 +530,7 @@ mod tests {
         let mut gone = Inspector::open(4_000_000_001, &[nordvpn()]);
         let texts: Vec<String> = frame(&ctx, &mut gone, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
         assert!(texts.iter().any(|t| t == EXITED), "{texts:?}");
-        let ended = Details { command_line: Err(Missing::Exited), environment: Err(Missing::Exited), resources: Err(Missing::Exited), private_memory: None, working_folder: None };
+        let ended = Details { command_line: Err(Missing::Exited), environment: Err(Missing::Exited), resources: Err(Missing::Exited), private_memory: None, working_folder: None, windows: None };
         let mut read_too_late = Inspector::with_details(26920, &[nordvpn()], ended);
         let texts: Vec<String> = frame(&ctx, &mut read_too_late, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
         assert!(texts.iter().any(|t| t == EXITED), "{texts:?}");
@@ -538,6 +596,7 @@ mod tests {
             ]),
             private_memory: None,
             working_folder: Some("/home/user/project".into()),
+            windows: None,
         }
     }
 

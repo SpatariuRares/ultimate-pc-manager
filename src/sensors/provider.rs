@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::model::{CounterSet, Reading};
 use super::service::ProviderGroup;
+use crate::availability::{is_available, Feature};
 use crate::perfdata::StaticInfo;
 
 /// How long a read may take before the provider counts as not responding.
@@ -75,31 +76,70 @@ pub trait Provider {
 pub type Factory = Arc<dyn Fn() -> Box<dyn Provider> + Send + Sync>;
 
 /// The providers of the real app, in the order their sources are listed,
-/// each with the group that wakes it (see [`ProviderGroup`]).
+/// each with the group that wakes it (see [`ProviderGroup`]). A provider
+/// whose facility this system lacks is left out, so its section is hidden.
 pub fn standard() -> Vec<(ProviderGroup, Factory)> {
     use ProviderGroup::{Counters, Hardware};
     fn of(group: ProviderGroup, factory: Factory) -> (ProviderGroup, Factory) {
         (group, factory)
     }
-    vec![
-        of(Counters, Arc::new(|| Box::new(super::cpu::CpuCounters::new()))),
-        of(Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::ryzen::RyzenMaster::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::power_plan::PowerPlan::new()))),
-        of(Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new()))),
-        of(Counters, Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new()))),
-        of(Counters, Arc::new(|| Box::new(super::system_counters::SystemCounters::new()))),
-        of(Counters, Arc::new(|| Box::new(super::machine::MachineFacts::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::power::PowerStatusProvider::new()))),
+    // Each provider with the facility it needs, when it needs one.
+    let all: Vec<(Option<Feature>, (ProviderGroup, Factory))> = vec![
+        (None, of(Counters, Arc::new(|| Box::new(super::cpu::CpuCounters::new())))),
+        (Some(Feature::CpuPower), of(Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new())))),
+        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::ryzen::RyzenMaster::new())))),
+        (None, of(Hardware, Arc::new(|| Box::new(super::power_plan::PowerPlan::new())))),
+        (Some(Feature::DiskCounters), of(Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new())))),
+        (None, of(Counters, Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new())))),
+        (None, of(Counters, Arc::new(|| Box::new(super::system_counters::SystemCounters::new())))),
+        (None, of(Counters, Arc::new(|| Box::new(super::machine::MachineFacts::new())))),
+        (None, of(Hardware, Arc::new(|| Box::new(super::power::PowerStatusProvider::new())))),
         // Vendor GPU providers before DXCore: their values and reasons win
         // over DXCore's grey rows for the same card.
-        of(Hardware, Arc::new(|| Box::new(super::nvml::Nvml::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::adlx::provider()))),
-        of(Hardware, Arc::new(|| Box::new(super::igcl::provider()))),
-        of(Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::board::FirmwareTables::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new()))),
+        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::nvml::Nvml::new())))),
+        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::adlx::provider())))),
+        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::igcl::provider())))),
+        (Some(Feature::GraphicsAdapters), of(Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new())))),
+        (None, of(Hardware, Arc::new(|| Box::new(super::board::FirmwareTables::new())))),
+        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new())))),
         // A new provider: one line here (its module under `sensors/`), in
         // the group that should wake it.
-    ]
+    ];
+    all.into_iter().filter(|(needs, _)| needs.is_none_or(is_available)).map(|(_, p)| p).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::availability::{unavailable_in_test, Feature};
+    use crate::sensors::{adlx, cpu, disk, dxcore, energy, igcl, intel_dtt, nvml, ryzen};
+
+    fn names() -> Vec<&'static str> {
+        super::standard().iter().map(|(_, factory)| factory().name()).collect()
+    }
+
+    #[test]
+    fn without_the_hardware_makers_libraries_their_providers_are_not_registered() {
+        let vendors = [ryzen::SOURCE, nvml::SOURCE, adlx::SOURCE, igcl::SOURCE, intel_dtt::SOURCE];
+        let all = names();
+        assert!(vendors.iter().all(|v| all.contains(v)), "registered where the libraries exist: {all:?}");
+        let _hidden = unavailable_in_test(&[Feature::VendorLibraries]);
+        let left = names();
+        for vendor in vendors {
+            assert!(!left.contains(&vendor), "{vendor} is hidden: {left:?}");
+        }
+        assert_eq!(left.len(), all.len() - vendors.len(), "the others stay: {left:?}");
+    }
+
+    #[test]
+    fn a_provider_whose_facility_is_missing_is_not_registered() {
+        let all = names();
+        assert!([energy::SOURCE, disk::SOURCE, dxcore::SOURCE].iter().all(|p| all.contains(p)), "{all:?}");
+        for (feature, provider) in [(Feature::CpuPower, energy::SOURCE), (Feature::DiskCounters, disk::SOURCE), (Feature::GraphicsAdapters, dxcore::SOURCE)] {
+            let _hidden = unavailable_in_test(&[feature]);
+            let left = names();
+            assert!(!left.contains(&provider), "{provider} is hidden without {feature:?}: {left:?}");
+            assert_eq!(left.len(), all.len() - 1, "{feature:?}");
+        }
+        assert!(all.contains(&cpu::SOURCE), "the CPU counters need nothing more");
+    }
 }

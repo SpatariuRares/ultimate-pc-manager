@@ -3,10 +3,12 @@
 //! A concern laid out like [`crate::app_folders`]: this module holds the
 //! public function every caller uses, and one submodule per system
 //! (`windows`, `linux`, `macos`) holds that system's rule, the same function
-//! on each. Windows and macOS show every disk the system reports. Linux
-//! reports pseudo and image filesystems and every bind mount as disks too,
-//! so it keeps only the real ones, one per filesystem (see
-//! [`crate::linux_mounts`]).
+//! on each. Windows shows every disk the system reports. Linux reports
+//! pseudo and image filesystems and every bind mount as disks too, so it
+//! keeps only the real ones, one per filesystem (see
+//! [`crate::linux_mounts`]). macOS reports the APFS helper volumes and the
+//! Data half of the startup volume too, so it keeps the startup volume and
+//! the volumes under `/Volumes`.
 
 use crate::fs_root::FsRoot;
 use crate::system::System;
@@ -57,10 +59,38 @@ mod tests {
     }
 
     #[test]
-    fn windows_and_macos_keep_every_disk() {
-        for system in [System::Windows, System::MacOs] {
-            assert_eq!(kept(system, &fixture("disk-mounts"), &REPORTED), REPORTED, "{system:?}");
-        }
+    fn windows_keeps_every_disk() {
+        assert_eq!(kept(System::Windows, &fixture("disk-mounts"), &REPORTED), REPORTED);
+    }
+
+    /// The mounts a Mac with one internal disk and a USB stick reports (captured with `mount`).
+    const MAC_MOUNTS: [&str; 15] = [
+        "/",
+        "/dev",
+        "/System/Volumes/VM",
+        "/System/Volumes/Preboot",
+        "/System/Volumes/Update",
+        "/System/Volumes/xarts",
+        "/System/Volumes/iSCPreboot",
+        "/System/Volumes/Hardware",
+        "/System/Volumes/Data",
+        "/System/Volumes/Data/home",
+        "/System/Volumes/Update/SFR/mnt1",
+        "/System/Volumes/Update/mnt1",
+        "/Volumes/USB Stick",
+        "/Volumes/Recovery",
+        "/Volumes/Backup/",
+    ];
+
+    #[test]
+    fn macos_keeps_the_startup_volume_and_the_volumes_mounted_under_volumes() {
+        // The APFS helper volumes and the Data half of the startup volume are not drives, wherever they are mounted.
+        assert_eq!(kept(System::MacOs, &FsRoot::system(), &MAC_MOUNTS), ["/", "/Volumes/USB Stick", "/Volumes/Backup/"]);
+    }
+
+    #[test]
+    fn macos_never_ends_with_no_drive_when_the_system_reported_some() {
+        assert_eq!(kept(System::MacOs, &FsRoot::system(), &["/System/Volumes/Data"]), ["/System/Volumes/Data"]);
     }
 
     #[test]

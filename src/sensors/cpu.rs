@@ -9,9 +9,27 @@ use std::time::Instant;
 
 use super::model::{CounterSet, Device, Group, Reading, Unit};
 use super::provider::Provider;
+use crate::system::System;
+
+/// The names this provider's sources go by in "Sources on this PC" /
+/// "Read from" on one system.
+pub struct SourceNames {
+    pub cpu: &'static str,
+    pub limits: &'static str,
+    pub idle: &'static str,
+}
+
+/// The source names on `system`: on macOS the counters come from the Mach
+/// host statistics, not from Windows.
+pub const fn source_names(system: System) -> SourceNames {
+    match system {
+        System::MacOs => SourceNames { cpu: "macOS counters", limits: "CPU limits (macOS counters)", idle: "Idle states (macOS counters)" },
+        System::Windows | System::Linux => SourceNames { cpu: "Windows counters", limits: "CPU limits (Windows counters)", idle: "Idle states (Windows counters)" },
+    }
+}
 
 /// The provider's name in "Sources on this PC" / "Read from".
-pub const SOURCE: &str = "Windows counters";
+pub const SOURCE: &str = source_names(System::current()).cpu;
 /// The metric of "Core Average": the package's effective clock.
 pub const CORE_AVERAGE: &str = "cpu.package.frequency.average_effective_hz";
 /// The metric of the base (nominal) clock, CPU › General.
@@ -19,9 +37,9 @@ pub const BASE_HZ: &str = "cpu.package.frequency.base_hz";
 /// The CPU package temperature (a vendor SDK fills it; none does yet).
 pub const PACKAGE_TEMPERATURE: &str = "cpu.package.temperature_c";
 /// The source of the Limits rows in "Sources on this PC" / "Read from".
-pub const LIMITS_SOURCE: &str = "CPU limits (Windows counters)";
+pub const LIMITS_SOURCE: &str = source_names(System::current()).limits;
 /// The source of the Idle states rows in "Sources on this PC" / "Read from".
-pub const IDLE_SOURCE: &str = "Idle states (Windows counters)";
+pub const IDLE_SOURCE: &str = source_names(System::current()).idle;
 /// The package's worst `% Performance Limit` (the lowest of every core).
 pub const PERFORMANCE_LIMIT: &str = "cpu.limits.performance_pct";
 /// Every core's limit reasons, decoded into words.
@@ -135,6 +153,11 @@ impl CpuSample {
             out.push(row(&format!("cpu.core{i}.frequency.max_hz"), Group::Clocks, &format!("CPU {i} Max Clock"), Unit::Hz, mhz(c.max_mhz)));
             let parked = Unit::YesNo { yes: "Parked", no: "Active" };
             out.push(row(&format!("cpu.core{i}.parked"), Group::Clocks, &format!("CPU {i} Parked"), parked, c.parked.map(f64::from)).counter());
+        }
+        // Without the clocks (macOS needs root for them) their rows are left
+        // out, not listed as having no counter.
+        if !crate::availability::is_available(crate::availability::Feature::CpuClocks) {
+            out.retain(|r| r.group == Group::Utilization);
         }
         out
     }
@@ -284,6 +307,16 @@ mod tests {
     use crate::sensors::model::{Frame, Group, Kind};
 
     #[test]
+    fn the_sources_are_named_after_the_counters_of_each_system() {
+        let mac = source_names(System::MacOs);
+        assert_eq!([mac.cpu, mac.limits, mac.idle], ["macOS counters", "CPU limits (macOS counters)", "Idle states (macOS counters)"]);
+        for system in [System::Windows, System::Linux] {
+            let names = source_names(system);
+            assert_eq!([names.cpu, names.limits, names.idle], ["Windows counters", "CPU limits (Windows counters)", "Idle states (Windows counters)"], "as it was");
+        }
+    }
+
+    #[test]
     fn the_processors_rated_clock_given_to_the_provider_is_the_first_base_clock_source() {
         let provider = CpuCounters::with_base_mhz(3_400);
         assert_eq!(CpuCounters::base_clock(provider.machine_mhz, Some(2_900.0), Some(3_000.0)), Some(3_400.0), "the machine's clock first");
@@ -291,6 +324,14 @@ mod tests {
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, Some(2_900.0), Some(3_000.0)), Some(2_900.0), "then the counter");
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, None, Some(3_000.0)), Some(3_000.0), "then the power API");
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, None, None), None, "else unknown");
+    }
+
+    #[test]
+    fn without_the_processor_clocks_only_the_utilisation_rows_are_listed() {
+        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuClocks]);
+        let rows = twelve_cores().readings(Instant::now());
+        assert_eq!(rows.len(), 1 + 12, "CPU Total and one row per processor");
+        assert!(rows.iter().all(|r| r.group == Group::Utilization), "{:?}", rows.iter().map(|r| &r.name).collect::<Vec<_>>());
     }
 
     fn twelve_cores() -> CpuSample {

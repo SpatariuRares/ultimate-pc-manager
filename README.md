@@ -39,6 +39,25 @@ macOS". The decision is recorded in [ADR 0001](docs/adr/0001-three-supported-sys
 Some pages do not have native data on Linux and macOS yet; the app lists only
 what works on the system it runs on.
 
+On macOS every page and add-on has native data, with these limits:
+
+- **Not shown:** figures that need root or private interfaces (per-core
+  clocks, CPU and GPU power, SMC temperatures and fans, per-process GPU use,
+  real-time file activity), and Windows facilities with no Mac counterpart
+  (efficiency mode, affinity, wait chains, dump files, UAC virtualisation,
+  handle counts, commit charge, the driver store, minifilters and driver
+  updates, the hardware makers' libraries and DXCore).
+- **Permissions:** window titles need **Screen Recording** and Login Items
+  need **Automation** (System Events). Without them the pages show what they
+  can and say which permission unlocks the rest.
+- **Administrator:** actions on other users' processes and Mac-wide launchd
+  jobs ask through the macOS administrator prompt. Uninstalling an app that
+  is not yours moves it to the Trash through the Finder, which asks for an
+  administrator's password itself, so the app can be put back.
+- **Optional tools:** Homebrew for the Package Manager and for casks on the
+  Installed Apps page.
+- Intel Macs get only what the shared code gives for free.
+
 ## Requirements
 
 - **Stable Rust**, installed with [rustup](https://rustup.rs). Tested with
@@ -156,7 +175,7 @@ compiler pinned in `rust-toolchain.toml`:
 
 | Workflow | When | What it does |
 |---|---|---|
-| `.github/workflows/ci.yml` | pull requests that change `src/`, `assets/`, `tests/`, `build.rs`, `Cargo.toml`/`Cargo.lock`, `rust-toolchain.toml` or the workflow; every push to `main`; manual | `cargo test --release --locked` on `windows-latest`, `ubuntu-latest` and `macos-latest` (tests that read the real PC are `#[ignore]` and skipped; Linux installs the GUI build packages first). Doc-only pull requests do not run it. |
+| `.github/workflows/ci.yml` | pull requests that change `src/`, `assets/`, `tests/`, `build.rs`, `Cargo.toml`/`Cargo.lock`, `rust-toolchain.toml` or the workflow; every push to `main`; manual | `cargo test --release --locked` on `windows-latest`, `ubuntu-latest` and `macos-latest` (tests that read the real PC are `#[ignore]` and skipped; Linux installs the GUI build packages first). The exception is the real-Mac lane: a small set of smoke tests (named `real_mac`, in `src/platform.rs` and `src/platform/macos.rs`) reads the real system and runs on `macos-latest`, asserting only what holds on any Mac (for example, the local time offset equals what the C library reports). Doc-only pull requests do not run it. |
 | `.github/workflows/release.yml` | push of a `v*` tag; manual (builds the files, publishes nothing) | One release build per system, no tests, published as one GitHub Release: `UltimatePCManager.zip` (Windows: `Ultimate PC Manager.exe`, README, font licenses), `UltimatePCManager-x86_64.AppImage` and `UltimatePCManager-linux-x86_64.tar.gz` (Linux, built with zig against glibc 2.17 and checked for the newest glibc symbol it needs). |
 
 CI has a 45-minute timeout per system; the release has 30 minutes for the Windows job and 45 for the Linux job. Both reuse the Cargo cache and the toolchain pinned in `rust-toolchain.toml`. To publish a version:

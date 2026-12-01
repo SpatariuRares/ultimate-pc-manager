@@ -1,5 +1,5 @@
 //! The service managers a system can run side by side (Linux: systemd, OpenRC and
-//! runit), each as one [`ServiceSource`].
+//! runit; macOS: launchd), each as one [`ServiceSource`].
 //!
 //! Several sources coexist at runtime, so a trait is the right shape here:
 //! each source lists its own services, marks every row with itself and the
@@ -41,6 +41,13 @@ pub trait ServiceSource {
 
     /// Every service of this source, in every scope it has.
     fn list(&self, runner: &dyn ProcessRunner) -> Result<Vec<ServiceRow>, SourceError>;
+
+    /// The services of the scopes that could be read, and (scope, why) for
+    /// each scope that could not while the others were. A source whose
+    /// scopes cannot fail apart keeps this default: [`Self::list`], no failed scope.
+    fn list_scoped(&self, runner: &dyn ProcessRunner) -> Result<(Vec<ServiceRow>, Vec<(&'static str, String)>), SourceError> {
+        self.list(runner).map(|rows| (rows, Vec::new()))
+    }
 
     /// Starts, stops or restarts the service `name` of `scope`, or turns it
     /// on or off at boot (`action` is "start", "stop", "restart", "enable"
@@ -97,20 +104,25 @@ pub fn control(sources: &[Box<dyn ServiceSource>], host: &ControlHost, service: 
 }
 
 /// The services of every source, sorted by name, with a notice ("source:
-/// why") for each source that could not be read. A source that is absent is
-/// skipped and one that fails does not hide the others; the list is an error
+/// why", or "source (scope): why" for one scope of it) for each that could not
+/// be read. A source that is absent is skipped and one that fails does not
+/// hide the others, nor a scope that fails the source's other scopes; the list is an error
 /// only when no source is present at all, or every present one failed.
 pub fn list_all(sources: &[Box<dyn ServiceSource>], runner: &dyn ProcessRunner) -> Result<(Vec<ServiceRow>, Vec<String>), String> {
     let mut rows = Vec::new();
     let mut failures = Vec::new();
     let mut present = 0;
+    let mut listed = 0;
     for source in sources {
-        match source.list(runner) {
-            Ok(list) => {
+        match source.list_scoped(runner) {
+            Ok((list, failed_scopes)) => {
                 present += 1;
-                // Each row says which actions its source can do to it.
+                listed += 1;
+                failures.extend(failed_scopes.into_iter().map(|(scope, why)| format!("{} ({scope}): {why}", source.name())));
+                // Each row says which actions its source can do to it (a row
+                // that already names its own keeps them).
                 rows.extend(list.into_iter().map(|row| {
-                    let actions = source.actions(&row.scope);
+                    let actions = row.actions.unwrap_or_else(|| source.actions(&row.scope));
                     ServiceRow { actions: Some(actions), ..row }
                 }));
             }
@@ -124,7 +136,7 @@ pub fn list_all(sources: &[Box<dyn ServiceSource>], runner: &dyn ProcessRunner) 
     if present == 0 {
         return Err(unavailable_error(Feature::ServiceListing));
     }
-    if present == failures.len() {
+    if listed == 0 {
         return Err(failures.join("; "));
     }
     rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.scope.cmp(&b.scope)));
@@ -242,6 +254,29 @@ mod tests {
         let sources = boxed(vec![Fixed("a", Ok(vec![row("x", "a")]))]);
         let rows = list_all(&sources, &RecordingRunner::default()).unwrap().0;
         assert!(ALL_ACTIONS.iter().all(|a| !rows[0].can(a)), "{rows:?}");
+    }
+
+    struct AllActions(Vec<ServiceRow>);
+
+    impl ServiceSource for AllActions {
+        fn name(&self) -> &'static str {
+            "all"
+        }
+        fn list(&self, _: &dyn ProcessRunner) -> Result<Vec<ServiceRow>, SourceError> {
+            Ok(self.0.clone())
+        }
+        fn actions(&self, _: &str) -> &'static [&'static str] {
+            ALL_ACTIONS
+        }
+    }
+
+    #[test]
+    fn a_row_that_names_its_own_actions_keeps_them_and_the_others_get_the_sources() {
+        let fixed = ServiceRow { actions: Some(&["enable"]), ..row("off", "all") };
+        let sources: Vec<Box<dyn ServiceSource>> = vec![Box::new(AllActions(vec![fixed, row("on", "all")]))];
+        let rows = list_all(&sources, &RecordingRunner::default()).unwrap().0;
+        assert_eq!(rows[0].actions, Some(&["enable"][..]));
+        assert_eq!(rows[1].actions, Some(ALL_ACTIONS));
     }
 
     #[test]

@@ -1,22 +1,66 @@
-//! macOS: the system counters are not read yet.
+//! macOS: the system counters. Each reader adds its `CounterSet`s in
+//! [`Counters::read`]:
+//! - kernel time per processor and in total, from the Mach host processor
+//!   information (see `mac_cpu`);
+//! - memory ([`memory`]): the Mach VM statistics, the swap and the pressure level;
+//! - disks (`disk`): the I/O Kit block-storage statistics.
+
+pub(crate) mod memory;
+
+use std::time::Instant;
 
 use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
+use crate::sensors::proc_stat::Stat;
 
-/// The system counters query: none, not available yet.
-pub struct Counters;
+mod disk;
+
+/// The system counters query: the previous tallies, to say what happened since.
+pub struct Counters {
+    previous: Option<Stat>,
+    memory: memory::Reader,
+    disks: disk::Previous,
+}
 
 impl Counters {
     pub fn open() -> Self {
-        Counters
+        Counters { previous: None, memory: memory::Reader::default(), disks: None }
     }
 
+    /// The Mach host processor tallies and VM statistics every Mac has.
     pub fn availability(&self) -> Result<(), String> {
-        Err(unavailable_error(Feature::HardwareSensors))
+        match crate::mac_cpu::read_ticks() {
+            Some(_) => Ok(()),
+            None => Err(unavailable_error(Feature::HardwareSensors)),
+        }
     }
 
-    /// Nothing is counted.
+    /// What the counters count now; `None` when the kernel's tallies cannot be read.
     pub fn read(&mut self) -> Option<Vec<CounterSet>> {
-        None
+        let now = crate::mac_cpu::read_ticks()?;
+        let before = self.previous.replace(now.clone());
+        let mut sets = vec![crate::mac_cpu::kernel_counter(before.as_ref(), &now)];
+        sets.extend(self.memory.read(Instant::now()));
+        sets.extend(disk::read(&mut self.disks));
+        Some(sets)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_mac_counts_kernel_time_per_processor_from_the_second_read() {
+        let mut c = Counters::open();
+        assert_eq!(c.availability(), Ok(()));
+        let first = c.read().expect("the tallies");
+        assert!(first[0].instances.is_empty(), "a rate needs a span");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let second = c.read().expect("the tallies");
+        let n = std::thread::available_parallelism().map_or(0, |n| n.get());
+        assert_eq!(second[0].key, crate::perfdata::counter::KERNEL);
+        assert!(second[0].instance("_Total").is_some(), "{:?}", second[0]);
+        assert!(second[0].instances.len() <= n + 1);
     }
 }

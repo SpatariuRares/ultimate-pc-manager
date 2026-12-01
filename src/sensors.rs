@@ -25,8 +25,10 @@ pub mod disk;
 pub mod gpu_counters;
 /// Kernel time, pages read, compression, page file and the performance info.
 pub mod system_counters;
-/// Linux: the kernel's per-processor time tallies (`/proc/stat`).
-#[cfg(target_os = "linux")]
+/// Linux and macOS: the kernel's per-processor time tallies (`/proc/stat`
+/// on Linux; the Mach tick counts on macOS are converted into the same shape).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub mod proc_stat;
 /// Power source, battery, thermal state and ACPI thermal zones.
 pub mod power;

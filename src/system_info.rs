@@ -22,3 +22,28 @@ use linux as system;
 pub fn fields() -> Vec<(&'static str, String)> {
     system::fields()
 }
+
+/// System Info's name for the swap space on `system`: Windows' page file,
+/// macOS's swap.
+pub const fn swap_label(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "Swap",
+        crate::system::System::Windows | crate::system::System::Linux => "Page file",
+    }
+}
+
+/// [`swap_label`] on the running system.
+pub const SWAP_LABEL: &str = swap_label(crate::system::System::current());
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::system::System;
+
+    #[test]
+    fn the_swap_space_is_named_as_each_system_names_it() {
+        assert_eq!(swap_label(System::MacOs), "Swap");
+        assert_eq!(swap_label(System::Windows), "Page file");
+        assert_eq!(swap_label(System::Linux), "Page file", "as it was");
+    }
+}

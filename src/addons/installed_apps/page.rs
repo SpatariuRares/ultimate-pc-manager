@@ -304,8 +304,21 @@ enum ListNote {
 const SCANNING: (&str, &str) = ("Scanning", "Reading the machine and current-user application inventory.");
 
 /// What the list says while `shown` apps are listed. `total` counts every
-/// app Windows reported, before the group and the search.
+/// app the system reported, before the group and the search.
 fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: ListGroup) -> Option<ListNote> {
+    list_note_on(crate::system::System::current(), listing, shown, total, search, group)
+}
+
+/// Why the system reported no app, in the words of `system`.
+const fn nothing_reported(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "No app bundle or Homebrew cask was found in the application folders.",
+        crate::system::System::Windows | crate::system::System::Linux => "Windows did not publish any visible uninstall entries.",
+    }
+}
+
+/// [`list_note`] on `system`.
+fn list_note_on(system: crate::system::System, listing: bool, shown: usize, total: usize, search: &str, group: ListGroup) -> Option<ListNote> {
     let note = if listing {
         if shown > 0 {
             ListNote::Above(SCANNING.0, SCANNING.1)
@@ -315,7 +328,7 @@ fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: Lis
     } else if shown > 0 {
         return None;
     } else if total == 0 {
-        ListNote::Instead("No installed applications were reported", Some("Windows did not publish any visible uninstall entries."))
+        ListNote::Instead("No installed applications were reported", Some(nothing_reported(system)))
     } else if !search.trim().is_empty() {
         ListNote::Instead("No app or publisher matches what you typed.", None)
     } else if group == ListGroup::Updates {
@@ -331,6 +344,9 @@ fn kind_words(a: &App) -> &'static str {
         Source::Msix => "Microsoft Store app",
         Source::Msi => "Windows Installer (MSI)",
         Source::Registry => "Classic installer",
+        Source::Bundle => "App bundle",
+        Source::AppStore => "Mac App Store app",
+        Source::Cask => "Homebrew cask",
     }
 }
 
@@ -430,16 +446,21 @@ impl AppsPage {
                         self.export_apps_csv(&list);
                         ui.close();
                     }
-                    if ui.add(egui::Button::new("Open Windows Settings \u{203a} Installed apps").min_size(vec2(0.0, 30.0))).clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab("ms-settings:appsfeatures"));
-                        ui.close();
+                    if let Some((label, url)) = settings_link_on(crate::system::System::current()) {
+                        if ui.add(egui::Button::new(label).min_size(vec2(0.0, 30.0))).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            ui.close();
+                        }
                     }
                 });
             });
         });
         ui.add_space(8.0);
 
-        self.apps_band(ui, &list, checked, &checked_at, busy.as_deref(), waiting, message.as_ref(), t, idle);
+        // The updates come from winget: without it there is nothing to check.
+        if is_available(Feature::Winget) {
+            self.apps_band(ui, &list, checked, &checked_at, busy.as_deref(), waiting, message.as_ref(), t, idle);
+        }
         if !output.is_empty() {
             egui::CollapsingHeader::new(RichText::new("Output of the last winget run").color(th.label)).id_salt("apps-output").show(ui, |ui| {
                 egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
@@ -450,7 +471,7 @@ impl AppsPage {
         ui.add_space(12.0);
 
         // ------------------------------------------------ group row
-        let n_store = list.iter().filter(|a| a.source == Source::Msix).count();
+        let n_store = list.iter().filter(|a| a.source.is_store()).count();
         ui.horizontal(|ui| {
             let mut list_groups = Vec::new();
             if checked {
@@ -485,7 +506,7 @@ impl AppsPage {
             .filter(|a| match group {
                 ListGroup::Updates => a.has_update(),
                 ListGroup::All => true,
-                ListGroup::Store => a.source == Source::Msix,
+                ListGroup::Store => a.source.is_store(),
             })
             .filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q) || a.publisher.to_lowercase().contains(&q))
             .collect();
@@ -1214,12 +1235,23 @@ fn tick_box(p: &egui::Painter, r: Rect, on: bool, hovered: bool) {
 }
 
 /// What the confirmation says before one app is uninstalled: a Store app is
-/// removed by Windows for this account, any other runs its own uninstaller.
+/// removed by Windows for this account, a macOS bundle goes to the Trash, a
+/// cask through Homebrew, any other runs its own uninstaller.
 fn single_uninstall_note(a: &App) -> &'static str {
-    if a.source == apps::Source::Msix {
-        "Windows removes this Store app for your account. This can't be undone from here."
-    } else {
-        "The app's own uninstaller will start. It may ask questions of its own, and it decides what is removed. This can't be undone from here."
+    match a.source {
+        apps::Source::Msix => "Windows removes this Store app for your account. This can't be undone from here.",
+        apps::Source::Bundle | apps::Source::AppStore => "The app is moved to the Trash; the Finder asks for your password when the app is not yours. You can put it back from the Trash.",
+        apps::Source::Cask => "Homebrew uninstalls this cask and the app it installed. This can't be undone from here.",
+        apps::Source::Registry | apps::Source::Msi => "The app's own uninstaller will start. It may ask questions of its own, and it decides what is removed. This can't be undone from here.",
+    }
+}
+
+/// The system's own list of installed apps, under More actions: its label
+/// and link; none on macOS, where the Finder's Applications folder is it.
+fn settings_link_on(system: crate::system::System) -> Option<(&'static str, &'static str)> {
+    match system {
+        crate::system::System::MacOs => None,
+        _ => Some(("Open Windows Settings \u{203a} Installed apps", "ms-settings:appsfeatures")),
     }
 }
 
@@ -1228,11 +1260,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_windows_settings_link_is_not_offered_on_a_mac() {
+        use crate::system::System;
+        assert_eq!(settings_link_on(System::MacOs), None);
+        assert_eq!(settings_link_on(System::Windows), Some(("Open Windows Settings \u{203a} Installed apps", "ms-settings:appsfeatures")));
+    }
+
+    #[test]
+    fn the_store_group_holds_microsoft_store_and_mac_app_store_apps() {
+        let store: Vec<apps::Source> = [apps::Source::Registry, apps::Source::Msi, apps::Source::Msix, apps::Source::Bundle, apps::Source::AppStore, apps::Source::Cask]
+            .into_iter()
+            .filter(|s| s.is_store())
+            .collect();
+        assert_eq!(store, [apps::Source::Msix, apps::Source::AppStore]);
+    }
+
+    #[test]
     fn a_store_app_is_not_said_to_run_its_own_uninstaller() {
         let store = App { source: apps::Source::Msix, ..Default::default() };
         let desktop = App { source: apps::Source::Registry, ..Default::default() };
         assert!(single_uninstall_note(&store).starts_with("Windows removes this Store app"));
         assert!(single_uninstall_note(&desktop).starts_with("The app's own uninstaller will start"));
+    }
+
+    #[test]
+    fn a_mac_bundle_goes_to_the_trash_and_a_cask_through_homebrew() {
+        for source in [apps::Source::Bundle, apps::Source::AppStore] {
+            assert!(single_uninstall_note(&App { source, ..Default::default() }).starts_with("The app is moved to the Trash"), "{source:?}");
+        }
+        assert!(single_uninstall_note(&App { source: apps::Source::Cask, ..Default::default() }).starts_with("Homebrew uninstalls this cask"));
     }
 
     /// Installed Apps must keep working with Drivers turned off.
@@ -1362,7 +1418,7 @@ mod tests {
         let nothing = ListNote::Instead("No installed applications were reported", Some("Windows did not publish any visible uninstall entries."));
         let no_match = ListNote::Instead("No app or publisher matches what you typed.", None);
         let no_update = ListNote::Instead("No app has a newer version.", None);
-        let note = |listing, total, search, group| list_note(listing, 0, total, search, group);
+        let note = |listing, total, search, group| list_note_on(crate::system::System::Windows, listing, 0, total, search, group);
 
         // Reading wins over everything else, even with a search typed.
         assert_eq!(note(true, 0, "zip", ListGroup::Updates), Some(reading));
@@ -1375,6 +1431,14 @@ mod tests {
         assert_eq!(note(false, 12, "zip", ListGroup::All), Some(no_match));
         // Apps exist, no search, none has an update.
         assert_eq!(note(false, 12, "   ", ListGroup::Updates), Some(no_update));
+    }
+
+    #[test]
+    fn an_empty_list_on_a_mac_says_where_apps_were_looked_for_not_windows() {
+        let nothing = list_note_on(crate::system::System::MacOs, false, 0, 0, "", ListGroup::All);
+        assert_eq!(nothing, Some(ListNote::Instead("No installed applications were reported", Some("No app bundle or Homebrew cask was found in the application folders."))));
+        let linux = list_note_on(crate::system::System::Linux, false, 0, 0, "", ListGroup::All);
+        assert_eq!(linux, Some(ListNote::Instead("No installed applications were reported", Some("Windows did not publish any visible uninstall entries."))), "as it was");
     }
 
     #[test]

@@ -145,6 +145,27 @@ pub struct Windows {
     pub windowed: std::collections::HashSet<u32>,
 }
 
+/// The windows of one process, as the Inspector lists them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProcessWindows {
+    /// One entry per window: its title, or None for a window without one
+    /// (or whose title the system hides).
+    pub titles: Vec<Option<String>>,
+    /// The system hides the titles until the user grants a permission
+    /// (macOS: Screen Recording).
+    pub titles_hidden: bool,
+}
+
+/// The windows of `pid`; None where the system does not list them (only
+/// macOS does so far).
+pub fn windows_of(pid: u32) -> Option<ProcessWindows> {
+    imp::windows_of_process(pid)
+}
+
+/// The Apps rule of macOS, for the page tests: see `app_windows::classify`.
+#[cfg(all(test, target_os = "macos"))]
+pub use imp::app_windows::{classify as classify_mac_windows, WindowEntry};
+
 /// Whether `pid` has any visible top-level window (one walk of the
 /// windows, as [`Windows`] reads them).
 pub fn has_window(pid: u32) -> bool {
@@ -365,8 +386,8 @@ pub fn dos_path(name: &str, drives: &[(String, String)]) -> String {
 #[allow(unused_imports)] // read by the Windows trace
 pub use imp::drive_devices;
 
-/// Said when Bring to front finds no window to bring up or Windows refuses.
-pub const FRONT_FAILED: &str = "Windows could not bring this process's window to the front.";
+/// Said when Bring to front finds nothing to bring up or the system refuses.
+pub use imp::FRONT_FAILED;
 
 /// Bring to front: the process's first window of the kind that lists it
 /// under Apps (the walk of [`Windows`]), else its first visible top-level
@@ -378,6 +399,14 @@ pub fn bring_to_front(pid: u32) -> Result<(), String> {
     } else {
         Err(FRONT_FAILED.into())
     }
+}
+
+/// The name a process is listed under, from the system's short name and
+/// its program's path: on macOS the program's file name when there is one
+/// (the short name is cut at 16 characters, or stale); elsewhere the short
+/// name as it is.
+pub fn process_name(short: &str, exe: &str) -> String {
+    imp::process_name(short, exe)
 }
 
 /// The service units that run (Linux: from the processes' cgroups), each

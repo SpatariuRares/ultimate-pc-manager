@@ -125,6 +125,29 @@ pub struct Sample {
     /// trace without temperatures or written before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hottest_c: Option<f32>,
+    /// The system's figures beside the panels; each absent where it was not
+    /// read, and in a trace written before they were kept.
+    #[serde(flatten)]
+    pub figures: Figures,
+}
+
+/// The figures a sample keeps beside its panels (#163): the disks'
+/// throughput, the memory pressure level (macOS) and the thermal state,
+/// in the words the app shows them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Figures {
+    /// Bytes read from and written to the disks per second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_read_bps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_write_bps: Option<f64>,
+    /// "Normal", "Warning" or "Critical".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_pressure: Option<String>,
+    /// The thermal state's word ("nominal", "serious", ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal_state: Option<String>,
 }
 
 /// A whole trace: the header, then the samples from 00:00.
@@ -238,8 +261,8 @@ mod tests {
     fn small_trace() -> Trace {
         let header = Header::new("DESK-01", NOV_15_2104, 500, 16 * 1024 * 1024 * 1024, 2);
         let mut trace = Trace::new(header);
-        trace.samples.push(Sample { t_ms: 0, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![12.5, 3.25]] }], memory_used_bytes: 8_000_000_000, hottest_c: None });
-        trace.samples.push(Sample { t_ms: 500, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![99.0, 0.1]] }], memory_used_bytes: 8_100_000_000, hottest_c: None });
+        trace.samples.push(Sample { t_ms: 0, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![12.5, 3.25]] }], memory_used_bytes: 8_000_000_000, hottest_c: None, figures: Default::default() });
+        trace.samples.push(Sample { t_ms: 500, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![99.0, 0.1]] }], memory_used_bytes: 8_100_000_000, hottest_c: None, figures: Default::default() });
         trace
     }
 

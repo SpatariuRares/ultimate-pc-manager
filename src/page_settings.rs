@@ -587,8 +587,13 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>) {
     group_heading(ui, "Processes");
     setting_switch(ui, "Highlight Process Updates", None, &mut s.highlight_updates);
     setting_switch(ui, "Show Task Manager in Reports", None, &mut s.show_self_in_reports);
-    setting_switch(ui, "Hide Microsoft Services and Processes", Some(HIDE_MICROSOFT_NOTE), &mut s.hide_microsoft);
-    setting_switch(ui, "Ask before applying Efficiency mode", None, &mut s.ask_efficiency);
+    use crate::availability::{is_available, Feature};
+    if is_available(Feature::MicrosoftSignatures) {
+        setting_switch(ui, "Hide Microsoft Services and Processes", Some(HIDE_MICROSOFT_NOTE), &mut s.hide_microsoft);
+    }
+    if is_available(Feature::ProcessEfficiency) {
+        setting_switch(ui, "Ask before applying Efficiency mode", None, &mut s.ask_efficiency);
+    }
     group_heading(ui, "Window");
     setting_switch(ui, "Always on top", Some("Keep the app above other windows"), &mut s.always_on_top);
 }
@@ -732,6 +737,17 @@ mod tests {
         for w in ["Highlight Process Updates", "Show Task Manager in Reports", "Hide Microsoft Services and Processes", "Ask before applying Efficiency mode"] {
             assert!(words.iter().any(|x| x == w), "{w:?} in {words:?}");
         }
+    }
+
+    #[test]
+    fn the_switches_of_a_missing_facility_are_hidden() {
+        use crate::availability::{unavailable_in_test, Feature};
+        let _hidden = unavailable_in_test(&[Feature::MicrosoftSignatures, Feature::ProcessEfficiency]);
+        let words = Bench::new().words();
+        for w in ["Hide Microsoft Services and Processes", "Ask before applying Efficiency mode"] {
+            assert!(!words.iter().any(|x| x == w), "{w:?} hidden: {words:?}");
+        }
+        assert!(words.iter().any(|x| x == "Highlight Process Updates"), "the others stay: {words:?}");
     }
     #[test]
     fn a_setting_changed_is_asked_of_the_app_as_a_change_from_the_settings_drawn() {

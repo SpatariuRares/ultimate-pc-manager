@@ -33,6 +33,8 @@ pub mod batch;
 pub mod bundle;
 /// Catalogs: the interface every catalog answers, and winget's.
 pub mod catalog;
+/// Homebrew's formulae and casks: the source on macOS.
+pub mod homebrew;
 /// The installed packages: updates and uninstalls (#118).
 pub mod installed;
 /// The journal of a series on disk, and resuming an interrupted one.
@@ -67,6 +69,26 @@ pub const ID: &str = "package-manager";
 /// The note under its requirements in Settings › Add-ons.
 pub const NEEDS: &str = "Installing needs the internet and winget (App Installer). Some installers ask for administrator \
 rights through their own UAC prompt; this app does not start as administrator.";
+
+/// The note under its requirements on macOS.
+pub const NEEDS_HOMEBREW: &str = "Searching and installing needs the internet and Homebrew (brew.sh). Homebrew runs \
+with your own rights; an app's installer may ask for your password itself.";
+
+/// What it is for, in the words of `system`'s package source.
+pub fn description_on(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "Install, update and remove Homebrew formulae and casks.",
+        _ => "Install, update and remove programs from the winget catalogs.",
+    }
+}
+
+/// What it needs on `system`: the tools of that system's package source.
+pub fn requirements_on(system: crate::system::System) -> Requirements {
+    match system {
+        crate::system::System::MacOs => Requirements { admin: false, network: true, programs: &["Homebrew"], note: Some(NEEDS_HOMEBREW), ..Requirements::default() },
+        _ => Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() },
+    }
+}
 
 /// The status bar's link, from the start of the app, to a run that was
 /// interrupted; it opens the page, which offers to continue it.
@@ -908,7 +930,7 @@ impl PackageManager {
         let st = self.state();
         match st.check {
             Check::NotChecked => self.begin_check(),
-            Check::Known(Readiness::Ready(_)) if st.catalogs == Catalogs::NotUpdated => self.begin_catalog_update(),
+            Check::Known(r) if r.is_ready() && st.catalogs == Catalogs::NotUpdated => self.begin_catalog_update(),
             _ => {}
         }
     }
@@ -1057,10 +1079,10 @@ impl Addon for PackageManager {
         "Package Manager"
     }
     fn description(&self) -> &'static str {
-        "Install, update and remove programs from the winget catalogs."
+        description_on(catalog::home_system())
     }
     fn requirements(&self) -> Requirements {
-        Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() }
+        requirements_on(catalog::home_system())
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Low", network: "While checking, searching or installing", disk: "While installing", when: "Only while its page is open or a job runs" }
@@ -1234,6 +1256,20 @@ mod tests {
         for words in ["internet", "winget", "UAC", "not start as administrator"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
+    }
+
+    #[test]
+    fn on_macos_its_requirements_name_homebrew_not_winget_or_powershell() {
+        let r = requirements_on(crate::system::System::MacOs);
+        assert_eq!(r.programs, ["Homebrew"]);
+        assert!(r.network && !r.admin, "Homebrew never runs as administrator");
+        let note = r.note.expect("a note under the requirements");
+        assert!(note.contains("Homebrew") && note.contains("internet"), "{note}");
+        for windows_only in ["winget", "PowerShell", "UAC", "App Installer"] {
+            assert!(!note.contains(windows_only), "{windows_only:?} in {note}");
+        }
+        assert!(description_on(crate::system::System::MacOs).contains("Homebrew"));
+        assert_eq!(requirements_on(crate::system::System::Windows).programs, ["winget (App Installer)", "PowerShell"]);
     }
 
     #[test]

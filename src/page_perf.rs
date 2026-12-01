@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use egui::{vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
 
 use crate::app::{PerfItem, TaskApp};
-use crate::availability::{unavailable_text, Feature};
+use crate::availability::{is_available, unavailable_text, Feature};
 use crate::core_page::{CorePage, PageCtx, PerfHistory};
 use crate::platform::Action;
 use crate::settings::Settings;
@@ -364,6 +364,7 @@ pub(crate) fn devices(settings: &Settings, snap: &Snapshot, machine: &StaticInfo
     Frame { ph, settings, snap, machine, perf: PerfItem::Cpu }.devices()
 }
 
+#[cfg(test)]
 impl TaskApp {
     /// The figures under the graphs of `item`, from the latest sample.
     pub(crate) fn stats(&self, item: PerfItem) -> Stats {
@@ -811,44 +812,76 @@ impl<'a> Frame<'a> {
                 let c = &info.cpu;
                 // The shared rule; blank when either input is unknown.
                 let speed = crate::metrics::cpu_speed_mhz(self.base_mhz(), Some(pf.cpu_perf_pct as f64));
+                // Without the clocks (macOS needs root for them) the speed
+                // figures are left out, not shown as a dash.
+                let clocks = crate::availability::is_available(Feature::CpuClocks);
                 st.top("Utilization", pct1(s.cpu_total));
-                st.top("Speed", speed.map_or_else(|| dash.into(), |mhz| crate::metrics::fmt_ghz(mhz as f32)));
+                if clocks {
+                    st.top("Speed", speed.map_or_else(|| dash.into(), |mhz| crate::metrics::fmt_ghz(mhz as f32)));
+                }
                 st.top("Processes", s.procs.len().to_string());
                 st.top("Threads", pf.threads.to_string());
                 st.top("Up time", fmt_uptime(s.uptime));
                 let yes_no = |b: bool| if b { "Yes" } else { "No" };
-                st.fact_row("Fast Startup:", c.fast_startup.map(yes_no).unwrap_or(dash));
-                st.fact_row("Base speed:", if c.base_mhz > 0 { format!("{:.2} GHz", c.base_mhz as f32 / 1000.0) } else { dash.into() });
+                // Without the firmware details (a Mac) their rows are left out, not dashed.
+                let firmware = crate::availability::is_available(Feature::FirmwareDetails);
+                if firmware {
+                    st.fact_row("Fast Startup:", c.fast_startup.map(yes_no).unwrap_or(dash));
+                }
+                if clocks {
+                    st.fact_row("Base speed:", if c.base_mhz > 0 { format!("{:.2} GHz", c.base_mhz as f32 / 1000.0) } else { dash.into() });
+                }
                 st.fact_row("Sockets:", c.sockets.max(1).to_string());
                 st.fact_row("Physical cores:", c.cores.to_string());
+                if c.efficiency_cores > 0 {
+                    st.fact_row("Performance cores:", c.performance_cores.to_string());
+                    st.fact_row("Efficiency cores:", c.efficiency_cores.to_string());
+                }
                 st.row("Logical processors:", s.cpu_per_core.len().to_string());
                 st.fact_row("Virtualization:", c.virtualization.map(|v| if v { "Enabled" } else { "Disabled" }).unwrap_or(dash));
                 st.fact_row("Virtual machine:", yes_no(c.vm));
                 st.fact_row("L1 cache:", fmt_size(c.l1));
                 st.fact_row("L2 cache:", fmt_size(c.l2));
                 st.fact_row("L3 cache:", fmt_size(c.l3));
-                st.row("Frequency driver:", "Windows processor power management");
-                st.fact_row("Frequency governor:", if c.plan.is_empty() { dash.to_string() } else { c.plan.clone() });
-                st.fact_row("Power preference:", if c.overlay.is_empty() { dash.to_string() } else { c.overlay.clone() });
-                st.row("Handles:", pf.handles.to_string());
+                if clocks {
+                    st.row("Frequency driver:", "Windows processor power management");
+                    st.fact_row("Frequency governor:", if c.plan.is_empty() { dash.to_string() } else { c.plan.clone() });
+                    st.fact_row("Power preference:", if c.overlay.is_empty() { dash.to_string() } else { c.overlay.clone() });
+                }
+                if is_available(Feature::ProcessHandleCounts) {
+                    st.row("Handles:", pf.handles.to_string());
+                }
                 pressure_row(&mut st, pf.cpu_pressure);
             }
             PerfItem::Memory => {
                 let m = &info.mem;
                 st.top("In use", fmt_size(s.mem_used));
                 st.top("Available", fmt_size(s.mem_avail));
-                st.top("Committed", fmt_size(pf.commit));
+                if is_available(Feature::CommitCharge) {
+                    st.top("Committed", fmt_size(pf.commit));
+                }
                 st.top("Cached", fmt_size(pf.cached));
                 st.top("Swap used", fmt_size(s.swap_used));
                 st.top("Swap available", fmt_size(s.swap_total.saturating_sub(s.swap_used)));
-                st.fact_top("Speed", m.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_else(|| dash.into()));
-                st.fact_top("Slots used", if m.slots > 0 { format!("{} of {}", m.used_slots, m.slots) } else { dash.into() });
-                st.fact_top("Form factor", m.form.unwrap_or(dash));
-                st.fact_top("Type", m.kind.unwrap_or(dash));
+                if crate::availability::is_available(Feature::FirmwareDetails) {
+                    st.fact_top("Speed", m.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_else(|| dash.into()));
+                    st.fact_top("Slots used", if m.slots > 0 { format!("{} of {}", m.used_slots, m.slots) } else { dash.into() });
+                    st.fact_top("Form factor", m.form.unwrap_or(dash));
+                    st.fact_top("Type", m.kind.unwrap_or(dash));
+                } else if let Some(kind) = m.kind {
+                    // A Mac's hardware profile names the memory type only.
+                    st.fact_top("Type", kind);
+                }
                 st.top("Compressed", fmt_size(s.compressed));
                 st.top("Page ins", pf.page_ins.to_string());
                 st.top("Hard faults", format!("{:.0} pages/s", pf.hard_faults));
                 pressure_row(&mut st, pf.memory_pressure);
+                if let Some(level) = pf.memory_pressure_level {
+                    st.row("Pressure:", level.label());
+                }
+                if let Some(wired) = pf.wired {
+                    st.row("Wired:", fmt_size(wired));
+                }
             }
             PerfItem::Disk(n) => {
                 let live = pf.disks.iter().find(|d| d.number == n).cloned().unwrap_or_default();
@@ -1360,6 +1393,86 @@ mod tests {
         assert_eq!(speeds(3_400, 110.0).0, "3.74 GHz", "base clock x performance level");
         assert_eq!(speeds(3_400, 0.0).0, "\u{2014}", "no performance level: blank, by the one shared rule");
         assert_eq!(speeds(0, 110.0).0, "\u{2014}", "no base clock: blank, by the one shared rule");
+    }
+
+    /// The CPU panel's figures and table of a 10-core Apple M4 snapshot (4
+    /// performance and 6 efficiency cores), as the macOS facts give it.
+    fn apple_m4_stats() -> (Vec<(String, String)>, Vec<(String, String)>) {
+        let snap = Snapshot { seq: 1, cpu_per_core: vec![5.0; 10], ..Default::default() };
+        let mut app = TaskApp::headless(crate::settings::Settings::default(), snap);
+        let cpu = crate::perfdata::CpuInfo { sockets: 1, cores: 10, performance_cores: 4, efficiency_cores: 6, l1: 1_966_080, l2: 20 << 20, ..Default::default() };
+        app.machine_info = Some(crate::perfdata::StaticInfo { cpu, ..Default::default() });
+        let stats = app.stats(PerfItem::Cpu);
+        (stats.top, stats.table)
+    }
+
+    /// The Memory panel's figures of a Mac with LPDDR5 memory whose
+    /// modules say nothing else.
+    fn mac_memory_top() -> Vec<(String, String)> {
+        let mut app = TaskApp::headless(crate::settings::Settings::default(), Snapshot { seq: 1, ..Default::default() });
+        let mem = crate::perfdata::MemInfo { kind: Some("LPDDR5"), ..Default::default() };
+        app.machine_info = Some(crate::perfdata::StaticInfo { mem, ..Default::default() });
+        app.stats(PerfItem::Memory).top
+    }
+
+    #[test]
+    fn without_the_firmware_details_the_rows_they_fill_are_left_out_not_dashed() {
+        let _hidden = crate::availability::unavailable_in_test(&[Feature::FirmwareDetails]);
+        let (_, table) = apple_m4_stats();
+        assert!(!table.iter().any(|(k, _)| k == "Fast Startup:"), "{table:?}");
+        let top = mac_memory_top();
+        for gone in ["Speed", "Slots used", "Form factor"] {
+            assert!(!top.iter().any(|(k, _)| k == gone), "{gone} is left out: {top:?}");
+        }
+        assert!(top.iter().any(|(k, v)| k == "Type" && v == "LPDDR5"), "the type the profile names stays: {top:?}");
+        assert!(!top.iter().any(|(_, v)| v == "\u{2014}"), "no dash: {top:?}");
+    }
+
+    #[test]
+    fn without_handle_counts_the_cpu_panel_has_no_handles_row() {
+        let (_, table) = apple_m4_stats();
+        assert!(table.iter().any(|(k, _)| k == "Handles:"), "kept where the system counts handles: {table:?}");
+        let _hidden = crate::availability::unavailable_in_test(&[Feature::ProcessHandleCounts]);
+        let (_, table) = apple_m4_stats();
+        assert!(!table.iter().any(|(k, _)| k == "Handles:"), "{table:?}");
+    }
+
+    #[test]
+    fn with_the_firmware_details_an_unknown_one_is_still_a_dash() {
+        let (_, table) = apple_m4_stats();
+        assert!(table.iter().any(|(k, v)| k == "Fast Startup:" && v == "\u{2014}"), "{table:?}");
+        let top = mac_memory_top();
+        assert!(top.iter().any(|(k, v)| k == "Slots used" && v == "\u{2014}"), "{top:?}");
+    }
+
+    #[test]
+    fn a_hybrid_mac_shows_its_performance_and_efficiency_cores() {
+        let (_, table) = apple_m4_stats();
+        let row = |k: &str| table.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
+        assert_eq!(row("Performance cores:").as_deref(), Some("4"));
+        assert_eq!(row("Efficiency cores:").as_deref(), Some("6"));
+        assert_eq!(row("Physical cores:").as_deref(), Some("10"));
+        assert_eq!(row("Logical processors:").as_deref(), Some("10"));
+    }
+
+    #[test]
+    fn a_processor_that_is_not_hybrid_shows_no_core_type_rows() {
+        let snap = Snapshot { seq: 1, cpu_per_core: vec![5.0; 4], ..Default::default() };
+        let mut app = TaskApp::headless(crate::settings::Settings::default(), snap);
+        app.machine_info = Some(crate::perfdata::StaticInfo { cpu: crate::perfdata::CpuInfo { cores: 4, ..Default::default() }, ..Default::default() });
+        let table = app.stats(PerfItem::Cpu).table;
+        assert!(!table.iter().any(|(k, _)| k == "Performance cores:" || k == "Efficiency cores:"), "{table:?}");
+    }
+
+    #[test]
+    fn without_the_processor_clocks_the_speed_figures_are_left_out_not_dashed() {
+        let _hidden = crate::availability::unavailable_in_test(&[Feature::CpuClocks]);
+        let (top, table) = apple_m4_stats();
+        assert!(!top.iter().any(|(k, _)| k == "Speed"), "{top:?}");
+        for gone in ["Base speed:", "Frequency driver:", "Frequency governor:", "Power preference:"] {
+            assert!(!table.iter().any(|(k, _)| k == gone), "{gone} is left out: {table:?}");
+        }
+        assert!(top.iter().any(|(k, _)| k == "Utilization"), "the rest stays");
     }
 
     #[test]

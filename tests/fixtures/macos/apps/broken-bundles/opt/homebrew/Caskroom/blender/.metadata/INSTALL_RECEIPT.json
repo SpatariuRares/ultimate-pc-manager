@@ -1,0 +1,1 @@
+{"installed_on_request":true,"time":1795726834,"source":{"tap":"homebrew/cask","version":"4.2.0"},"uninstall_artifacts":[{"app":["Blender.app"]},{"zap":[{"trash":["~/Library/Caches/blender"]}]}]}

@@ -38,6 +38,7 @@ pub use system::SystemListing;
 use crate::addons::{checked_tile_lines, is_default, plural, read_settings, summary_tile, write_settings, Addon, Consumption, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
 
+use crate::system::System;
 use std::sync::Arc;
 
 use engine::{DeviceDriver, Hub, KernelDriver, KernelScope};
@@ -46,6 +47,11 @@ use page::{DriversPage, Scope, DEFAULT_OLD_YEARS};
 /// Its id and shown name (also in its install-queue requests).
 const ID: &str = "drivers";
 const NAME: &str = "Drivers";
+
+/// The note under its requirements in Settings › Add-ons on macOS.
+pub const NEEDS_MAC: &str = "Reading the devices (the hardware profile), the loaded kernel extensions, the system extensions, \
+their signatures and the security settings (SIP and Gatekeeper) needs normal rights only; nothing is changed. \
+\nThe internet is used only by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256.";
 
 /// The note under its requirements in Settings › Add-ons.
 pub const NEEDS: &str = "Searching for driver updates needs the internet and the Windows Update service. \
@@ -256,6 +262,26 @@ impl Drivers {
     }
 }
 
+/// What the add-on does on `system`: a Mac has no driver updates to
+/// offer, so its line names what it lists.
+pub fn description_on(system: System) -> &'static str {
+    match system {
+        System::MacOs => "Devices, kernel and system extensions, their versions and signatures.",
+        System::Windows | System::Linux => "Installed drivers, their versions and available updates.",
+    }
+}
+
+/// The programs and rights the add-on needs on `system`: the internet and
+/// Windows Update for the search, administrator rights only to install,
+/// scan and unload; on macOS the hardware profile and the extension and
+/// security tools, without administrator rights.
+pub fn requirements_on(system: System) -> Requirements {
+    match system {
+        System::MacOs => Requirements { admin: false, network: true, programs: &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"], note: Some(NEEDS_MAC), ..Requirements::default() },
+        System::Windows | System::Linux => Requirements { admin: true, network: true, programs: &["PowerShell", "pnputil", "sc"], note: Some(NEEDS), ..Requirements::default() },
+    }
+}
+
 impl Addon for Drivers {
     fn id(&self) -> &'static str {
         ID
@@ -263,13 +289,13 @@ impl Addon for Drivers {
     fn name(&self) -> &'static str {
         NAME
     }
+    /// See [`description_on`].
     fn description(&self) -> &'static str {
-        "Installed drivers, their versions and available updates."
+        description_on(System::current())
     }
-    /// The internet and Windows Update for the search; administrator
-    /// rights only to install, scan and unload.
+    /// See [`requirements_on`].
     fn requirements(&self) -> Requirements {
-        Requirements { admin: true, network: true, programs: &["PowerShell", "pnputil", "sc"], note: Some(NEEDS), ..Requirements::default() }
+        requirements_on(System::current())
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Medium", network: "On update checks", disk: "On install", when: "On open and on your actions" }
@@ -303,7 +329,8 @@ impl Addon for Drivers {
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_number, setting_switch};
         group_heading(ui, "Updates");
-        let mut changed = setting_switch(ui, "Check Windows Update when the page opens", None, &mut self.prefs.check_on_open);
+        let mut changed = crate::availability::is_available(crate::availability::Feature::PowerShell)
+            && setting_switch(ui, "Check Windows Update when the page opens", None, &mut self.prefs.check_on_open);
         changed |= setting_number(ui, "Suggest checking the maker's site for drivers older than", None, &mut self.prefs.maker_years, 1..=20, "years");
         if let (true, Some(page)) = (changed, &mut self.page) {
             self.prefs.apply_options_to(page);
@@ -596,15 +623,45 @@ mod settings_tests {
     }
 
     #[test]
+    fn on_a_mac_its_requirements_name_the_macos_tools_and_no_windows_one() {
+        let r = requirements_on(System::MacOs);
+        assert_eq!((r.admin, r.network, r.programs), (false, true, &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"][..]));
+        let note = r.note.expect("a note under the requirements");
+        for words in ["normal rights only", "kernel extensions", "system extensions", "SIP", "Gatekeeper", "VirusTotal"] {
+            assert!(note.contains(words), "the note says {words:?}: {note}");
+        }
+        for windows in ["PowerShell", "pnputil", "UAC", "Windows"] {
+            assert!(!note.contains(windows), "no {windows:?} on a Mac: {note}");
+        }
+        assert_eq!(description_on(System::MacOs), "Devices, kernel and system extensions, their versions and signatures.", "no updates on a Mac");
+        for system in [System::Windows, System::Linux] {
+            assert_eq!(description_on(system), "Installed drivers, their versions and available updates.", "as it was");
+        }
+    }
+
+    #[test]
+    fn without_windows_tools_opening_the_page_never_searches_windows_update() {
+        let _off = crate::availability::unavailable_in_test(&[crate::availability::Feature::PowerShell]);
+        let (ctx, runner) = AddonContext::recording();
+        let mut addon = Drivers::default();
+        addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
+        addon.start(&ctx);
+        addon.page().unwrap().opened();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(searches(&runner), 0);
+    }
+
+    #[test]
     fn its_requirements_name_windows_update_powershell_pnputil_sc_and_admin_only_through_uac() {
+        for system in [System::Windows, System::Linux] {
+            let r = requirements_on(system);
+            assert_eq!((r.admin, r.network, r.programs), (true, true, &["PowerShell", "pnputil", "sc"][..]), "{system:?}");
+        }
         let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "drivers": { "enabled": false } }));
         let d = crate::addons::overview::Overview::of(&host, Some("drivers")).detail.unwrap();
-        assert_eq!(
-            d.requirements,
-            ["Asks for administrator rights for some actions", "Uses the internet", "Runs PowerShell", "Runs pnputil", "Runs sc"],
-            "shown before turning it on"
-        );
-        let note = d.note.expect("a note under the requirements");
+        let shown: Vec<String> = requirements_on(System::current()).programs.iter().map(|p| format!("Runs {p}")).collect();
+        assert!(d.requirements.ends_with(&shown), "shown before turning it on: {:?}", d.requirements);
+        let note = requirements_on(System::Windows).note.expect("a note under the requirements");
         for words in ["Windows Update service", "UAC", "install", "scan", "unload", "not start this app as administrator"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
@@ -612,8 +669,7 @@ mod settings_tests {
 
     #[test]
     fn the_requirements_list_the_new_needs_administrator_for_changes_and_the_network_for_virustotal() {
-        let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "drivers": { "enabled": false } }));
-        let note = crate::addons::overview::Overview::of(&host, Some("drivers")).detail.unwrap().note.expect("a note");
+        let note = requirements_on(System::Windows).note.expect("a note");
         let (rights, internet) = note.split_once('\n').expect("the internet use of VirusTotal is on its own line");
         for words in ["remove driver packages", "back up drivers", "disable, enable, restart or roll back a device", "restore point"] {
             assert!(rights.contains(words), "administrator rights are asked to {words:?}: {rights}");
@@ -1244,6 +1300,18 @@ mod reader_tests {
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true } })).0
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_a_mac_the_security_strip_shows_sip_and_gatekeeper() {
+        use engine::Reading::Value;
+        let mut host = secure_host(Value(1), Value(0));
+        until("the strip is read", || shown(&mut host).contains("Gatekeeper is off"));
+        let page = shown(&mut host);
+        assert!(page.contains("System Integrity Protection:") && page.contains("Gatekeeper:") && page.contains("Open Privacy & Security"), "{page}");
+        assert!(!page.contains("Windows Security") && !page.contains("Memory integrity"), "{page}");
+    }
+
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_security_strip_shows_each_state_with_its_own_text() {
         use engine::Reading::{Failed, NotSet, Value};
@@ -1326,15 +1394,17 @@ mod reader_tests {
     fn a_reader_without_a_security_read_shows_it_as_unreadable() {
         let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
         let mut host = on(&reader);
-        until("the strip is shown", || shown(&mut host).contains("Windows did not let us read these settings"));
+        let unreadable = engine::security_words(crate::system::System::current()).both_unreadable;
+        until("the strip is shown", || shown(&mut host).contains(unreadable));
     }
 
     #[test]
-    fn open_windows_security_opens_core_isolation_and_nothing_else() {
+    fn the_security_link_opens_the_settings_page_of_this_system_and_nothing_else() {
         let (ctx, runner) = AddonContext::recording();
         let mut addon = Drivers::with_no_drivers();
         addon.start(&ctx);
-        addon.page().unwrap().open_windows_security();
-        assert_eq!(runner.launches(), vec![crate::platform::Launch::Open("windowsdefender://coreisolation".into())]);
+        addon.page().unwrap().open_security_settings();
+        let link = engine::security_words(System::current()).link;
+        assert_eq!(runner.launches(), vec![crate::platform::Launch::Open(link.into())]);
     }
 }

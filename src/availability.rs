@@ -16,6 +16,8 @@
 //! state of a page is exercised on every system. What the running system
 //! really has is [`system_has`], tested on its own.
 
+use crate::system::System;
+
 /// Declares [`Feature`] together with [`Feature::ALL`], so the list of every
 /// feature cannot fall out of step with the enum.
 macro_rules! features {
@@ -38,6 +40,8 @@ features! {
     PowerShell,
     /// The winget package manager.
     Winget,
+    /// The Homebrew package manager.
+    Homebrew,
     /// Starting programs and following their output.
     ProgramLaunch,
     /// Restarting the app with elevated rights.
@@ -52,6 +56,10 @@ features! {
     ProcessControl,
     /// Efficiency mode: lowering a process's priority and power use.
     ProcessEfficiency,
+    /// Choosing the processors a process may run on.
+    ProcessAffinity,
+    /// Tracing the files a process reads and writes.
+    ProcessFileActivity,
     /// Analysing the wait chain of a process's threads.
     ProcessWaitChain,
     /// Turning file and registry virtualisation of a process on or off.
@@ -66,6 +74,9 @@ features! {
     ProcessArchitecture,
     /// The verified signer of a program file.
     FileSignatures,
+    /// The Microsoft Windows signature that marks the system's own programs
+    /// (what "Hide Microsoft Services and Processes" hides).
+    MicrosoftSignatures,
     /// The description in a program file's version details.
     FileVersionInfo,
     /// The entries that start with the system.
@@ -74,8 +85,13 @@ features! {
     PowerOptionsPanel,
     /// The counters and drivers the sensor providers read.
     HardwareSensors,
-    /// The device setup API the driver listing is read from.
+    /// The device setup API the driver listing is read from (on macOS the
+    /// hardware profile and the extension tools).
     DeviceSetupApi,
+    /// The driver store: the driver packages Windows keeps.
+    DriverStore,
+    /// The loaded file-system minifilters (Filter Manager).
+    FilterDrivers,
     /// The registry of installed programs, and their uninstallers.
     UninstallRegistry,
     /// The handles open files and resources are listed from.
@@ -84,16 +100,43 @@ features! {
     ProcessRegistryKeys,
     /// The machine's fixed facts: processor, memory, disks, graphics.
     MachineInformation,
-    /// Moving a file or folder to the desktop's trash (the `gio` tool).
+    /// Moving a file or folder to the desktop's trash (the `gio` tool on
+    /// Linux, the Finder on macOS).
     MoveToTrash,
+    /// The processor's clocks (speed, base clock), performance limits and
+    /// idle states.
+    CpuClocks,
+    /// The memory commit charge and its limit (macOS has none).
+    CommitCharge,
+    /// The processor package's power draw (macOS gives it only to root,
+    /// through `powermetrics`).
+    CpuPower,
+    /// The details the firmware tables and boot settings give: the memory
+    /// modules' speed, slots and form factor, and Fast Startup.
+    FirmwareDetails,
+    /// The hardware makers' monitoring libraries (AMD, NVIDIA, Intel), which
+    /// do not exist on macOS.
+    VendorLibraries,
+    /// Each physical disk's activity counters and health (macOS gives them
+    /// only to root).
+    DiskCounters,
+    /// The graphics and NPU adapters' interface (DXCore), a Windows one.
+    GraphicsAdapters,
 }
 
-/// The reason the app knows for a feature, when it has a specific one.
-fn reason(feature: Feature) -> Option<&'static str> {
+/// The reason the app knows for a feature on `system`, when it has a
+/// specific one.
+fn reason(system: System, feature: Feature) -> Option<&'static str> {
     match feature {
         Feature::Winget => Some("needs winget"),
+        Feature::Homebrew => Some("needs Homebrew"),
         Feature::PowerOptionsPanel => Some("a Windows panel"),
-        Feature::MoveToTrash => Some("needs gio"),
+        // The Finder moves items to the Trash on macOS: no gio there.
+        Feature::MoveToTrash => match system {
+            System::MacOs => None,
+            System::Windows | System::Linux => Some("needs gio"),
+        },
+        Feature::CpuClocks => Some("needs root"),
         _ => None,
     }
 }
@@ -101,8 +144,9 @@ fn reason(feature: Feature) -> Option<&'static str> {
 /// Whether this system has the feature at all.
 pub(crate) fn system_has(feature: Feature) -> bool {
     // Windows has the trash too, but through its own file manager: Disk Space does not offer it there.
+    // Homebrew is the package manager of macOS.
     #[cfg(windows)]
-    return feature != Feature::MoveToTrash;
+    return !matches!(feature, Feature::MoveToTrash | Feature::Homebrew);
     // Linux: signals, nice values and affinity work through kill, renice and taskset;
     // the startup entries are read from the XDG autostart folders and the user's
     // systemd units; the service list and its control come from its sources (they
@@ -128,13 +172,62 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::MachineInformation
             | Feature::ProcessGpuUsage
             | Feature::MoveToTrash
+            | Feature::CpuClocks
+            | Feature::ProcessAffinity
+            | Feature::ProcessFileActivity
+            | Feature::CommitCharge
+            | Feature::FirmwareDetails
+            | Feature::CpuPower
+            // Kept as it was until the Linux slice that shares this gap.
+            | Feature::MicrosoftSignatures
+            // Their sensor providers stay registered on Linux, as they were.
+            | Feature::VendorLibraries
+            | Feature::DiskCounters
+            | Feature::GraphicsAdapters
     );
-    // No current feature has a macOS implementation yet.
+    // macOS: processes are signalled and reniced (through the authorisation
+    // prompt for another user's process or a raised priority), programs are
+    // started directly, the app restarts as administrator
+    // through the authorisation prompt, notifications go to Notification
+    // Center, the trash is the Finder's, and the power settings open in
+    // System Settings. The processor's facts come from sysctl; its clocks
+    // need root (`powermetrics`), so they stay hidden. The architecture is
+    // read from the program's Mach-O header and the open files and sockets
+    // from libproc's file descriptors. The publisher comes from the Security
+    // framework's static-code check and the description from the bundle's
+    // display name. Affinity, file activity, efficiency
+    // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
+    // process and handle counts are Windows facilities. There is no commit
+    // charge. The services are launchd's jobs; the startup entries are the
+    // LaunchAgents and LaunchDaemons that run at load or are kept alive.
+    // Packages come from Homebrew (the Package Manager says when it is not
+    // installed). A Mac has no SMBIOS memory details and no Fast Startup.
+    // The installed programs are the application folders' bundles and
+    // Homebrew's casks.
+    // The Drivers add-on lists the devices, kernel and system extensions; it
+    // has no driver store nor minifilters. No program carries the Microsoft
+    // Windows signature. The CPU's power needs root (`powermetrics`).
     #[cfg(target_os = "macos")]
-    return {
-        let _ = feature;
-        false
-    };
+    return matches!(
+        feature,
+        Feature::ProcessControl
+            | Feature::ProgramLaunch
+            | Feature::Elevation
+            | Feature::Notifications
+            | Feature::MoveToTrash
+            | Feature::PowerOptionsPanel
+            | Feature::MachineInformation
+            | Feature::ProcessArchitecture
+            | Feature::OpenHandles
+            | Feature::FileSignatures
+            | Feature::FileVersionInfo
+            | Feature::ServiceListing
+            | Feature::ServiceControl
+            | Feature::StartupEntries
+            | Feature::Homebrew
+            | Feature::UninstallRegistry
+            | Feature::DeviceSetupApi
+    );
 }
 
 /// Is the feature available on this system.
@@ -149,7 +242,12 @@ pub fn is_available(feature: Feature) -> bool {
 /// knows for it. The one wording of "not available on this system"; the text
 /// a stub off Windows returns, whatever the system the code runs on.
 pub fn unavailable_error(feature: Feature) -> String {
-    match reason(feature) {
+    unavailable_error_on(System::current(), feature)
+}
+
+/// [`unavailable_error`] as `system` words it.
+pub fn unavailable_error_on(system: System, feature: Feature) -> String {
+    match reason(system, feature) {
         Some(reason) => format!("Not available on this system: {reason}."),
         None => "Not available on this system.".to_string(),
     }
@@ -210,9 +308,9 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn every_current_feature_is_available_on_windows_but_the_trash_of_disk_space() {
+    fn every_current_feature_is_available_on_windows_but_the_trash_of_disk_space_and_homebrew() {
         for &feature in Feature::ALL {
-            assert_eq!(system_has(feature), feature != Feature::MoveToTrash, "{feature:?}");
+            assert_eq!(system_has(feature), !matches!(feature, Feature::MoveToTrash | Feature::Homebrew), "{feature:?}");
             assert!(is_available(feature), "{feature:?}");
             assert_eq!(unavailable_text(feature), None);
         }
@@ -221,10 +319,31 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn no_current_feature_is_in_the_system_on_macos() {
+    fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
+        let here = [
+            Feature::ProcessControl,
+            Feature::ProgramLaunch,
+            Feature::Elevation,
+            Feature::Notifications,
+            Feature::MoveToTrash,
+            Feature::PowerOptionsPanel,
+            Feature::MachineInformation,
+            Feature::ProcessArchitecture,
+            Feature::OpenHandles,
+            Feature::FileSignatures,
+            Feature::FileVersionInfo,
+            Feature::ServiceListing,
+            Feature::ServiceControl,
+            Feature::StartupEntries,
+            Feature::Homebrew,
+            Feature::UninstallRegistry,
+            Feature::DeviceSetupApi,
+        ];
         for &feature in Feature::ALL {
-            assert!(!system_has(feature), "{feature:?}");
+            assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
+        assert!(!system_has(Feature::DriverStore) && !system_has(Feature::FilterDrivers), "Windows facilities");
+        assert_eq!(unavailable_error(Feature::CpuClocks), "Not available on this system: needs root.");
     }
 
     #[cfg(target_os = "linux")]
@@ -243,6 +362,16 @@ mod tests {
             Feature::MachineInformation,
             Feature::ProcessGpuUsage,
             Feature::MoveToTrash,
+            Feature::CpuClocks,
+            Feature::ProcessAffinity,
+            Feature::ProcessFileActivity,
+            Feature::CommitCharge,
+            Feature::FirmwareDetails,
+            Feature::CpuPower,
+            Feature::MicrosoftSignatures,
+            Feature::VendorLibraries,
+            Feature::DiskCounters,
+            Feature::GraphicsAdapters,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
@@ -264,7 +393,9 @@ mod tests {
         assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.");
         assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system: a Windows panel.");
         assert_eq!(unavailable_error(Feature::HardwareSensors), "Not available on this system.");
-        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::Linux, Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::Windows, Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::MacOs, Feature::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
     }
 
     #[test]
