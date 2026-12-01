@@ -44,7 +44,10 @@ mod tests {
 
     #[test]
     fn real_mac_the_facts_name_the_memory_type() {
-        assert!(super::static_info().mem.kind.is_some());
+        // The type `system_profiler` itself reports; a virtual machine reports none.
+        let out = std::process::Command::new("system_profiler").args(["-json", "SPMemoryDataType"]).output().expect("system_profiler is part of macOS");
+        let reported = parse_hardware(&String::from_utf8_lossy(&out.stdout)).memory_kind;
+        assert_eq!(super::static_info().mem.kind, reported);
     }
 
     #[test]

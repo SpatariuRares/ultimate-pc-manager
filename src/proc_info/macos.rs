@@ -655,7 +655,10 @@ mod tests {
         assert!(!exe_path(me()).unwrap_or_default().is_empty());
         #[cfg(target_arch = "aarch64")]
         assert_eq!(identity(me()), ("ARM64", 0));
-        assert_eq!(priority_class(me()), Some("Normal"));
+        // A CI runner may start the tests at another nice value, so the class is the
+        // one of the nice value the OS itself reports for this process.
+        let nice = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+        assert_eq!(priority_class(me()), Some(class_of_nice(nice)));
     }
 
     #[test]

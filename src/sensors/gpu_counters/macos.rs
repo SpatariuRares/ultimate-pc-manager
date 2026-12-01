@@ -128,13 +128,28 @@ mod tests {
         assert!(sets.iter().all(|s| s.instances.is_empty()), "{sets:?}");
     }
 
+    /// Whether `ioreg` itself lists `key` for the accelerators: a virtual
+    /// machine's GPU may have no statistics, or statistics without utilisation.
+    fn ioreg_lists(key: &str) -> bool {
+        let out = std::process::Command::new("ioreg").args(["-r", "-c", ACCELERATOR]).output().expect("ioreg is part of macOS");
+        String::from_utf8_lossy(&out.stdout).contains(&format!("\"{key}\""))
+    }
+
     #[test]
     fn real_mac_reads_the_apple_gpus_statistics() {
         let mut counters = Counters::open();
-        assert_eq!(counters.availability(), Ok(()));
-        let sets = counters.read().expect("a Mac has a GPU");
+        let has_statistics = ioreg_lists("PerformanceStatistics");
+        assert_eq!(counters.availability().is_ok(), has_statistics);
+        let Some(sets) = counters.read() else {
+            assert!(!has_statistics, "ioreg lists statistics the reader did not find");
+            return;
+        };
         let engines = pairs(&sets, counter::GPU);
-        assert!(engines.iter().any(|(n, _)| n.ends_with("_eng_0_engtype_Overall")), "{engines:?}");
-        assert!(pairs(&sets, counter::GSH).first().is_some_and(|(_, b)| *b > 0.0), "{sets:?}");
+        let has_utilisation = ioreg_lists("Device Utilization %");
+        assert_eq!(engines.iter().any(|(n, _)| n.ends_with("_eng_0_engtype_Overall")), has_utilisation, "{engines:?}");
+        if has_utilisation {
+            // An Apple GPU counts its utilisation and the memory it has in use.
+            assert!(pairs(&sets, counter::GSH).first().is_some_and(|(_, b)| *b > 0.0), "{sets:?}");
+        }
     }
 }
