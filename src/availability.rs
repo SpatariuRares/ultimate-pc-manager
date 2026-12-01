@@ -98,6 +98,9 @@ features! {
     CpuClocks,
     /// The memory commit charge and its limit (macOS has none).
     CommitCharge,
+    /// The details the firmware tables and boot settings give: the memory
+    /// modules' speed, slots and form factor, and Fast Startup.
+    FirmwareDetails,
 }
 
 /// The reason the app knows for a feature, when it has a specific one.
@@ -148,8 +151,11 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ProcessAffinity
             | Feature::ProcessFileActivity
             | Feature::CommitCharge
+            | Feature::FirmwareDetails
     );
-    // macOS: programs are started directly, the app restarts as administrator
+    // macOS: processes are signalled and reniced (through the authorisation
+    // prompt for another user's process or a raised priority), programs are
+    // started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
     // System Settings. The processor's facts come from sysctl; its clocks
@@ -160,12 +166,15 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // display name. Affinity, file activity, efficiency
     // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
     // process and handle counts are Windows facilities. There is no commit
-    // charge. The services are launchd's jobs. Packages come from Homebrew
-    // (the Package Manager says when it is not installed).
+    // charge. The services are launchd's jobs; the startup entries are the
+    // LaunchAgents and LaunchDaemons that run at load or are kept alive.
+    // Packages come from Homebrew (the Package Manager says when it is not
+    // installed). A Mac has no SMBIOS memory details and no Fast Startup.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
-        Feature::ProgramLaunch
+        Feature::ProcessControl
+            | Feature::ProgramLaunch
             | Feature::Elevation
             | Feature::Notifications
             | Feature::MoveToTrash
@@ -177,6 +186,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::FileVersionInfo
             | Feature::ServiceListing
             | Feature::ServiceControl
+            | Feature::StartupEntries
             | Feature::Homebrew
     );
 }
@@ -267,6 +277,7 @@ mod tests {
     #[test]
     fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
         let here = [
+            Feature::ProcessControl,
             Feature::ProgramLaunch,
             Feature::Elevation,
             Feature::Notifications,
@@ -279,6 +290,7 @@ mod tests {
             Feature::FileVersionInfo,
             Feature::ServiceListing,
             Feature::ServiceControl,
+            Feature::StartupEntries,
             Feature::Homebrew,
         ];
         for &feature in Feature::ALL {
@@ -313,6 +325,7 @@ mod tests {
             Feature::ProcessAffinity,
             Feature::ProcessFileActivity,
             Feature::CommitCharge,
+            Feature::FirmwareDetails,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");

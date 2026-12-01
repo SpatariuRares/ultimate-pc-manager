@@ -2,8 +2,8 @@
 //! on or off.
 //!
 //! The module holds the shared entry type; the `windows`, `linux` and
-//! `macos` submodules read and change them (macOS reports that they are not
-//! available yet). Where several sources of entries coexist (Linux), each is
+//! `macos` submodules read and change them. Where several sources of
+//! entries coexist (Linux, and macOS's launchd job folders), each is
 //! a [`StartupSource`] and the lists are shown together, every entry marked
 //! with its source.
 
@@ -22,19 +22,22 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as system;
 
+// The launchd jobs (macOS; tested on every system).
+#[cfg(any(target_os = "macos", test))]
+mod launch_jobs;
 mod sources;
-#[cfg_attr(not(target_os = "linux"), allow(unused_imports))]
+#[cfg_attr(windows, allow(unused_imports))]
 pub use sources::{list_all, set_enabled_in, StartupSource};
 
 pub use system::{set_startup_enabled, sources_note};
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub use system::list_startup;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use system::list_startup_noticed;
 
 /// The entries, with a notice for each source that could not be read (only
 /// the system's several sources can fail apart).
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub fn list_startup_noticed() -> (Vec<StartupEntry>, Vec<String>) {
     (list_startup(), Vec::new())
 }
