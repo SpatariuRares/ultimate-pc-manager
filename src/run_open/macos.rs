@@ -1,7 +1,6 @@
-//! Opening things on macOS: the file manager and the shell, each
-//! built as a launch (program and arguments) that [`super::spawn`] starts.
-
-use crate::availability::{unavailable_error, Feature};
+//! Opening things on macOS: the file manager, the shell and System
+//! Settings, each built as a launch (program and arguments) that
+//! [`super::spawn`] starts.
 
 /// The launch that shows the folder holding `path`.
 fn file_manager_launch(path: &str) -> Vec<String> {
@@ -24,9 +23,49 @@ pub fn reveal_in_explorer(path: &std::path::Path) -> Result<(), String> {
     super::open_file_location(&path.display().to_string())
 }
 
-/// There is no Power Options panel here: an error.
+/// The System Settings pane of the power settings, by its settings URL:
+/// Battery on a Mac with a battery, Energy (Energy Saver) otherwise.
+fn power_settings_url(has_battery: bool) -> &'static str {
+    if has_battery {
+        "x-apple.systempreferences:com.apple.Battery-Settings.extension"
+    } else {
+        "x-apple.systempreferences:com.apple.EnergySaver-Settings.extension"
+    }
+}
+
+/// Whether this Mac has a battery (IOKit lists a power source).
+fn has_battery() -> bool {
+    type CFTypeRef = *const std::ffi::c_void;
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOPSCopyPowerSourcesInfo() -> CFTypeRef;
+        fn IOPSCopyPowerSourcesList(blob: CFTypeRef) -> CFTypeRef;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFArrayGetCount(array: CFTypeRef) -> isize;
+        fn CFRelease(cf: CFTypeRef);
+    }
+    // SAFETY: both copies follow the Create rule and are released once; a
+    // null result (no power-source information) is never passed on.
+    unsafe {
+        let info = IOPSCopyPowerSourcesInfo();
+        if info.is_null() {
+            return false;
+        }
+        let list = IOPSCopyPowerSourcesList(info);
+        let count = if list.is_null() { 0 } else { CFArrayGetCount(list) };
+        if !list.is_null() {
+            CFRelease(list);
+        }
+        CFRelease(info);
+        count > 0
+    }
+}
+
+/// Opens the power settings in System Settings.
 pub fn open_power_options() -> Result<(), String> {
-    Err(unavailable_error(Feature::PowerOptionsPanel))
+    super::spawn(&["open".to_string(), power_settings_url(has_battery()).to_string()])
 }
 
 /// Starts `cmdline` through the shell.
@@ -41,6 +80,19 @@ mod tests {
     #[test]
     fn the_file_manager_is_asked_for_the_folder_of_the_file() {
         assert_eq!(file_manager_launch("/home/a/b.txt"), ["open", "/home/a"]);
+    }
+
+    #[test]
+    fn the_power_settings_are_the_battery_pane_on_a_mac_with_a_battery_and_energy_otherwise() {
+        assert_eq!(power_settings_url(true), "x-apple.systempreferences:com.apple.Battery-Settings.extension");
+        assert_eq!(power_settings_url(false), "x-apple.systempreferences:com.apple.EnergySaver-Settings.extension");
+    }
+
+    #[test]
+    fn the_power_settings_shortcut_opens_the_settings_url() {
+        let (result, launches) = crate::run_open::recorded::launches(open_power_options);
+        assert_eq!(result, Ok(()));
+        assert_eq!(launches, [vec!["open".to_string(), power_settings_url(has_battery()).to_string()]]);
     }
 
     #[test]
