@@ -8,7 +8,18 @@ use super::*;
 use crate::fs_root::FsRoot;
 
 /// This Mac's apps (their signers are checked after the list is shown).
+/// In the app's tests it is empty: a page test would otherwise measure
+/// every app on the Mac running them. The reader is tested on fixture
+/// roots ([`read_apps`]) and on this Mac by an ignored `real_mac_` test.
 pub fn list_registry() -> Vec<App> {
+    if cfg!(test) {
+        return Vec::new();
+    }
+    system_apps()
+}
+
+/// The apps of this Mac's own application folders and Caskroom.
+fn system_apps() -> Vec<App> {
     let home = std::env::var("HOME").unwrap_or_default();
     read_apps(&FsRoot::system(), &home)
 }
@@ -356,7 +367,7 @@ mod tests {
     #[ignore]
     fn real_mac_lists_its_apps() {
         let t = std::time::Instant::now();
-        let mut apps = list_registry();
+        let mut apps = system_apps();
         println!("{} apps in {:?}", apps.len(), t.elapsed());
         last_opened(&AddonContext::system(), &mut apps);
         println!("last opened in {:?}", t.elapsed());
