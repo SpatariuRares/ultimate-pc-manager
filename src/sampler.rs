@@ -446,10 +446,11 @@ fn system_fill() -> Fill {
                     .map(|s| s.to_string_lossy().into_owned())
                     .collect::<Vec<_>>()
                     .join(" ");
+                let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_default();
                 snap.procs.push(ProcRow {
                     pid: pid.as_u32(),
                     parent: p.parent().map(|x| x.as_u32()),
-                    name: p.name().to_string_lossy().into_owned(),
+                    name: crate::proc_info::process_name(&p.name().to_string_lossy(), &exe),
                     // `proc_info` reads the real status below.
                     status: "Running".into(),
                     user,
@@ -458,7 +459,7 @@ fn system_fill() -> Fill {
                     disk_read: r,
                     disk_write: w,
                     run_time: p.run_time(),
-                    exe: p.exe().map(|e| e.display().to_string()).unwrap_or_default(),
+                    exe,
                     cmd,
                     ..Default::default()
                 });

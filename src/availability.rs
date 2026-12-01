@@ -52,6 +52,10 @@ features! {
     ProcessControl,
     /// Efficiency mode: lowering a process's priority and power use.
     ProcessEfficiency,
+    /// Choosing the processors a process may run on.
+    ProcessAffinity,
+    /// Tracing the files a process reads and writes.
+    ProcessFileActivity,
     /// Analysing the wait chain of a process's threads.
     ProcessWaitChain,
     /// Turning file and registry virtualisation of a process on or off.
@@ -135,16 +139,29 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ProcessGpuUsage
             | Feature::MoveToTrash
             | Feature::CpuClocks
+            | Feature::ProcessAffinity
+            | Feature::ProcessFileActivity
     );
     // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
     // System Settings. The processor's facts come from sysctl; its clocks
-    // need root (`powermetrics`), so they stay hidden.
+    // need root (`powermetrics`), so they stay hidden. The architecture is
+    // read from the program's Mach-O header and the open files and sockets
+    // from libproc's file descriptors. Affinity, file activity, efficiency
+    // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
+    // process and handle counts are Windows facilities.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
-        Feature::ProgramLaunch | Feature::Elevation | Feature::Notifications | Feature::MoveToTrash | Feature::PowerOptionsPanel | Feature::MachineInformation
+        Feature::ProgramLaunch
+            | Feature::Elevation
+            | Feature::Notifications
+            | Feature::MoveToTrash
+            | Feature::PowerOptionsPanel
+            | Feature::MachineInformation
+            | Feature::ProcessArchitecture
+            | Feature::OpenHandles
     );
 }
 
@@ -233,7 +250,16 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
-        let here = [Feature::ProgramLaunch, Feature::Elevation, Feature::Notifications, Feature::MoveToTrash, Feature::PowerOptionsPanel, Feature::MachineInformation];
+        let here = [
+            Feature::ProgramLaunch,
+            Feature::Elevation,
+            Feature::Notifications,
+            Feature::MoveToTrash,
+            Feature::PowerOptionsPanel,
+            Feature::MachineInformation,
+            Feature::ProcessArchitecture,
+            Feature::OpenHandles,
+        ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
@@ -263,6 +289,8 @@ mod tests {
             Feature::ProcessGpuUsage,
             Feature::MoveToTrash,
             Feature::CpuClocks,
+            Feature::ProcessAffinity,
+            Feature::ProcessFileActivity,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
