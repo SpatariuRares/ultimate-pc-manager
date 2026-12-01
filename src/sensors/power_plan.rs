@@ -11,7 +11,11 @@ use super::model::{Device, Group, Reading, Unit};
 use super::provider::Provider;
 
 /// The provider's name in "Sources on this PC" / "Read from".
+#[cfg(not(target_os = "macos"))]
 pub const SOURCE: &str = "Windows power plan";
+/// The provider's name in "Sources on this PC" / "Read from".
+#[cfg(target_os = "macos")]
+pub const SOURCE: &str = "macOS power settings (pmset)";
 /// The metric of the active plan's name ("Governor").
 pub const GOVERNOR: &str = "cpu.power.governor";
 /// The metric of the Windows power mode ("Power Preference").
