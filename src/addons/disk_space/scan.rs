@@ -248,7 +248,7 @@ pub fn walk_without_file_ids(root: &Path, keep_going: &(dyn Fn() -> bool + Sync)
 
 /// [`walk`] where `mounts` are the machine's mount points. Test seam (a
 /// mount cannot be made in a test).
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub fn walk_with_mounts(mounts: Mounts, root: &Path, sink: &mut dyn FnMut(Vec<Event>)) {
     walk_faulty(WORKERS, Some(LINK_CAP), Faults { mounts: Some(mounts), ..Faults::default() }, root, &|| true, sink);
 }
@@ -436,12 +436,12 @@ impl Lister {
 /// [`Links`]). `buf` is the reusable read buffer. `fail_after` makes the listing
 /// fail once that many entries were read, `no_ids` makes the class with file IDs
 /// rejected (test seams). `mounts` tells which folders are mounts of other
-/// filesystems (Linux; the other systems ignore it).
+/// filesystems (Linux and macOS; Windows ignores it).
 use system::list;
 
 /// The mount points of the system a scan runs on: a folder that is one is
 /// another filesystem (or a pseudo one such as /proc), and the walk does not
-/// enter it. Only Linux fills it; on the other systems it stays empty.
+/// enter it. Linux and macOS fill it; on Windows it stays empty.
 #[derive(Clone, Default)]
 pub struct Mounts {
     /// The mount points; None when the mount table could not be read.
@@ -468,6 +468,8 @@ mod linux;
 mod macos;
 #[allow(dead_code)]
 mod portable;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix;
 #[cfg(windows)]
 mod windows;
 
