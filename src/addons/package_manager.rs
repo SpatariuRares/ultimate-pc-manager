@@ -33,6 +33,8 @@ pub mod batch;
 pub mod bundle;
 /// Catalogs: the interface every catalog answers, and winget's.
 pub mod catalog;
+/// Homebrew's formulae and casks: the source on macOS.
+pub mod homebrew;
 /// The installed packages: updates and uninstalls (#118).
 pub mod installed;
 /// The journal of a series on disk, and resuming an interrupted one.
@@ -908,7 +910,7 @@ impl PackageManager {
         let st = self.state();
         match st.check {
             Check::NotChecked => self.begin_check(),
-            Check::Known(Readiness::Ready(_)) if st.catalogs == Catalogs::NotUpdated => self.begin_catalog_update(),
+            Check::Known(r) if r.is_ready() && st.catalogs == Catalogs::NotUpdated => self.begin_catalog_update(),
             _ => {}
         }
     }
@@ -1234,6 +1236,20 @@ mod tests {
         for words in ["internet", "winget", "UAC", "not start as administrator"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
+    }
+
+    #[test]
+    fn on_macos_its_requirements_name_homebrew_not_winget_or_powershell() {
+        let r = requirements_on(crate::system::System::MacOs);
+        assert_eq!(r.programs, ["Homebrew"]);
+        assert!(r.network && !r.admin, "Homebrew never runs as administrator");
+        let note = r.note.expect("a note under the requirements");
+        assert!(note.contains("Homebrew") && note.contains("internet"), "{note}");
+        for windows_only in ["winget", "PowerShell", "UAC", "App Installer"] {
+            assert!(!note.contains(windows_only), "{windows_only:?} in {note}");
+        }
+        assert!(description_on(crate::system::System::MacOs).contains("Homebrew"));
+        assert_eq!(requirements_on(crate::system::System::Windows).programs, ["winget (App Installer)", "PowerShell"]);
     }
 
     #[test]

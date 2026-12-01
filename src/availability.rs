@@ -38,6 +38,8 @@ features! {
     PowerShell,
     /// The winget package manager.
     Winget,
+    /// The Homebrew package manager.
+    Homebrew,
     /// Starting programs and following their output.
     ProgramLaunch,
     /// Restarting the app with elevated rights.
@@ -93,6 +95,7 @@ features! {
 fn reason(feature: Feature) -> Option<&'static str> {
     match feature {
         Feature::Winget => Some("needs winget"),
+        Feature::Homebrew => Some("needs Homebrew"),
         Feature::PowerOptionsPanel => Some("a Windows panel"),
         // The Finder moves items to the Trash on macOS: no gio there.
         Feature::MoveToTrash if !cfg!(target_os = "macos") => Some("needs gio"),
@@ -103,8 +106,9 @@ fn reason(feature: Feature) -> Option<&'static str> {
 /// Whether this system has the feature at all.
 pub(crate) fn system_has(feature: Feature) -> bool {
     // Windows has the trash too, but through its own file manager: Disk Space does not offer it there.
+    // Homebrew is the package manager of macOS.
     #[cfg(windows)]
-    return feature != Feature::MoveToTrash;
+    return !matches!(feature, Feature::MoveToTrash | Feature::Homebrew);
     // Linux: signals, nice values and affinity work through kill, renice and taskset;
     // the startup entries are read from the XDG autostart folders and the user's
     // systemd units; the service list and its control come from its sources (they
@@ -134,11 +138,17 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
-    // System Settings.
+    // System Settings. Packages come from Homebrew (the Package Manager says
+    // when it is not installed).
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
-        Feature::ProgramLaunch | Feature::Elevation | Feature::Notifications | Feature::MoveToTrash | Feature::PowerOptionsPanel
+        Feature::ProgramLaunch
+            | Feature::Elevation
+            | Feature::Notifications
+            | Feature::MoveToTrash
+            | Feature::PowerOptionsPanel
+            | Feature::Homebrew
     );
 }
 
@@ -215,9 +225,9 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn every_current_feature_is_available_on_windows_but_the_trash_of_disk_space() {
+    fn every_current_feature_is_available_on_windows_but_the_trash_of_disk_space_and_homebrew() {
         for &feature in Feature::ALL {
-            assert_eq!(system_has(feature), feature != Feature::MoveToTrash, "{feature:?}");
+            assert_eq!(system_has(feature), !matches!(feature, Feature::MoveToTrash | Feature::Homebrew), "{feature:?}");
             assert!(is_available(feature), "{feature:?}");
             assert_eq!(unavailable_text(feature), None);
         }
@@ -227,7 +237,14 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
-        let here = [Feature::ProgramLaunch, Feature::Elevation, Feature::Notifications, Feature::MoveToTrash, Feature::PowerOptionsPanel];
+        let here = [
+            Feature::ProgramLaunch,
+            Feature::Elevation,
+            Feature::Notifications,
+            Feature::MoveToTrash,
+            Feature::PowerOptionsPanel,
+            Feature::Homebrew,
+        ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }

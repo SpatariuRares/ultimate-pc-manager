@@ -107,6 +107,8 @@ impl ExitClass {
 /// A catalog source (see the module docs). `None` from a method that takes
 /// `stop`: it was set, and the work was ended.
 pub trait PackageSource: Send + Sync {
+    /// Its name in messages ("winget", "Homebrew").
+    fn name(&self) -> &'static str;
     /// The catalogs it serves, by the name packages carry.
     fn catalogs(&self) -> &'static [&'static str];
     /// Whether installing `id` needs administrator rights, when known.
@@ -234,6 +236,9 @@ impl Winget {
 }
 
 impl PackageSource for Winget {
+    fn name(&self) -> &'static str {
+        "winget"
+    }
     fn catalogs(&self) -> &'static [&'static str] {
         WINGET_CATALOGS
     }
@@ -569,6 +574,18 @@ mod tests {
         assert!(source_of("msstore").is_some());
         assert!(source_of("scoop").is_none());
         assert_eq!(source_of("winget").unwrap().needs_admin("Git.Git"), None);
+    }
+
+    #[test]
+    fn on_macos_the_registry_has_homebrew_serving_formulae_and_casks() {
+        use crate::system::System;
+        let mac = sources_on(System::MacOs);
+        assert_eq!(mac.len(), 1);
+        assert_eq!(mac[0].name(), "Homebrew");
+        assert_eq!(mac[0].catalogs(), ["formula", "cask"]);
+        for system in [System::Windows, System::Linux] {
+            assert_eq!(sources_on(system).iter().map(|s| s.name()).collect::<Vec<_>>(), ["winget"], "{system:?}");
+        }
     }
 
     #[test]
