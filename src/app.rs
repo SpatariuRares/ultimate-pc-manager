@@ -2672,6 +2672,28 @@ mod tests {
         assert_eq!(points(&app), running + 1, "Refresh still adds a point");
     }
 
+    /// #146 headless: a Mac-shaped snapshot whose memory, CPU, disk and GPU
+    /// providers answered (the Mac has no performance-level or page-file
+    /// counter, both optional) draws the Summary band healthy.
+    #[test]
+    fn with_the_mac_providers_answering_the_band_is_not_unavailable() {
+        use crate::perfdata::{counter, DiskLive, GpuLive, PerfLive};
+        let perf = PerfLive {
+            unanswered: [counter::PERF, counter::PAGEFILE].into_iter().collect(),
+            disks: vec![DiskLive { number: 0, active: 12.0, read_bps: 2e6, write_bps: 1e6, ..Default::default() }],
+            gpus: vec![GpuLive { util: 18.0, shared: 1 << 30, ..Default::default() }],
+            kernel_total: 4.0,
+            kernel_per_core: vec![5.0, 3.0],
+            ..Default::default()
+        };
+        let snap = Snapshot { seq: 2, perf, cpu_total: 20.0, cpu_per_core: vec![30.0, 10.0], mem_total: 16 << 30, mem_used: 8 << 30, ..Default::default() };
+        let mut app = TaskApp::headless(Settings::default(), snap);
+        app.page = Page::Core(Core::Summary);
+        let texts = page_texts(&mut app);
+        assert!(!texts.iter().any(|t| t.contains("Native providers unavailable")), "{texts:?}");
+        assert!(texts.iter().any(|t| t.contains("Native providers healthy")), "{texts:?}");
+    }
+
     /// The features macOS lacks, unavailable as on a Mac (the tests make
     /// every feature available whatever the system).
     #[cfg(target_os = "macos")]
