@@ -9,10 +9,27 @@ use std::time::Instant;
 
 use super::model::{CounterSet, Device, Group, Reading, Unit};
 use super::provider::Provider;
+use crate::system::System;
 
-/// The provider's name in "Sources on this PC" / "Read from": on macOS
-/// the counters come from the Mach host statistics, not from Windows.
-pub const SOURCE: &str = if cfg!(target_os = "macos") { "macOS counters" } else { "Windows counters" };
+/// The names this provider's sources go by in "Sources on this PC" /
+/// "Read from" on one system.
+pub struct SourceNames {
+    pub cpu: &'static str,
+    pub limits: &'static str,
+    pub idle: &'static str,
+}
+
+/// The source names on `system`: on macOS the counters come from the Mach
+/// host statistics, not from Windows.
+pub const fn source_names(system: System) -> SourceNames {
+    match system {
+        System::MacOs => SourceNames { cpu: "macOS counters", limits: "CPU limits (macOS counters)", idle: "Idle states (macOS counters)" },
+        System::Windows | System::Linux => SourceNames { cpu: "Windows counters", limits: "CPU limits (Windows counters)", idle: "Idle states (Windows counters)" },
+    }
+}
+
+/// The provider's name in "Sources on this PC" / "Read from".
+pub const SOURCE: &str = source_names(System::current()).cpu;
 /// The metric of "Core Average": the package's effective clock.
 pub const CORE_AVERAGE: &str = "cpu.package.frequency.average_effective_hz";
 /// The metric of the base (nominal) clock, CPU › General.
@@ -20,9 +37,9 @@ pub const BASE_HZ: &str = "cpu.package.frequency.base_hz";
 /// The CPU package temperature (a vendor SDK fills it; none does yet).
 pub const PACKAGE_TEMPERATURE: &str = "cpu.package.temperature_c";
 /// The source of the Limits rows in "Sources on this PC" / "Read from".
-pub const LIMITS_SOURCE: &str = if cfg!(target_os = "macos") { "CPU limits (macOS counters)" } else { "CPU limits (Windows counters)" };
+pub const LIMITS_SOURCE: &str = source_names(System::current()).limits;
 /// The source of the Idle states rows in "Sources on this PC" / "Read from".
-pub const IDLE_SOURCE: &str = if cfg!(target_os = "macos") { "Idle states (macOS counters)" } else { "Idle states (Windows counters)" };
+pub const IDLE_SOURCE: &str = source_names(System::current()).idle;
 /// The package's worst `% Performance Limit` (the lowest of every core).
 pub const PERFORMANCE_LIMIT: &str = "cpu.limits.performance_pct";
 /// Every core's limit reasons, decoded into words.
@@ -288,6 +305,16 @@ use macos as imp;
 mod tests {
     use super::*;
     use crate::sensors::model::{Frame, Group, Kind};
+
+    #[test]
+    fn the_sources_are_named_after_the_counters_of_each_system() {
+        let mac = source_names(System::MacOs);
+        assert_eq!([mac.cpu, mac.limits, mac.idle], ["macOS counters", "CPU limits (macOS counters)", "Idle states (macOS counters)"]);
+        for system in [System::Windows, System::Linux] {
+            let names = source_names(system);
+            assert_eq!([names.cpu, names.limits, names.idle], ["Windows counters", "CPU limits (Windows counters)", "Idle states (Windows counters)"], "as it was");
+        }
+    }
 
     #[test]
     fn the_processors_rated_clock_given_to_the_provider_is_the_first_base_clock_source() {

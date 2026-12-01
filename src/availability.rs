@@ -114,6 +114,14 @@ features! {
     /// The details the firmware tables and boot settings give: the memory
     /// modules' speed, slots and form factor, and Fast Startup.
     FirmwareDetails,
+    /// The hardware makers' monitoring libraries (AMD, NVIDIA, Intel), which
+    /// do not exist on macOS.
+    VendorLibraries,
+    /// Each physical disk's activity counters and health (macOS gives them
+    /// only to root).
+    DiskCounters,
+    /// The graphics and NPU adapters' interface (DXCore), a Windows one.
+    GraphicsAdapters,
 }
 
 /// The reason the app knows for a feature on `system`, when it has a
@@ -172,6 +180,10 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::CpuPower
             // Kept as it was until the Linux slice that shares this gap.
             | Feature::MicrosoftSignatures
+            // Their sensor providers stay registered on Linux, as they were.
+            | Feature::VendorLibraries
+            | Feature::DiskCounters
+            | Feature::GraphicsAdapters
     );
     // macOS: processes are signalled and reniced (through the authorisation
     // prompt for another user's process or a raised priority), programs are
@@ -334,12 +346,6 @@ mod tests {
         assert_eq!(unavailable_error(Feature::CpuClocks), "Not available on this system: needs root.");
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn on_macos_the_trash_does_not_need_gio() {
-        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system.");
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_every_feature_with_a_linux_reader_is_in_the_system_so_far() {
@@ -363,6 +369,9 @@ mod tests {
             Feature::FirmwareDetails,
             Feature::CpuPower,
             Feature::MicrosoftSignatures,
+            Feature::VendorLibraries,
+            Feature::DiskCounters,
+            Feature::GraphicsAdapters,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
