@@ -116,9 +116,15 @@ pub struct Cells {
 /// The cells of `row`, owned by `owner` and shown as `application`.
 pub fn cells(row: &Row, owner: &Owner, application: &str) -> Cells {
     let pid = format!("PID {}", row.pid);
+    let detail = match (owner.exe.is_empty(), row.pid == inventory::UNKNOWN_PID) {
+        (true, true) => String::new(),
+        (false, true) => owner.exe.clone(),
+        (true, false) => pid,
+        (false, false) => format!("{} \u{b7} {pid}", owner.exe),
+    };
     Cells {
         application: application.to_string(),
-        detail: if owner.exe.is_empty() { pid } else { format!("{} \u{b7} {pid}", owner.exe) },
+        detail,
         protocol: inventory::protocol_text(row),
         state: inventory::state_text(row),
         local: inventory::endpoint_text(&row.local),
@@ -524,5 +530,13 @@ mod tests {
         assert_eq!((c.protocol, c.state, c.remote.as_str()), ("UDP4", "Datagram", "\u{2014}"));
         assert_eq!((c.application.as_str(), c.detail.as_str()), (UNKNOWN, "PID 4242"));
         assert_eq!(c.exposure, "All interfaces");
+    }
+
+    #[test]
+    fn a_row_whose_owner_the_system_does_not_tell_shows_unknown_and_no_pid() {
+        let row = Row { proto: Proto::Tcp, local: "10.0.0.2:22".parse().unwrap(), remote: None, state: Some(TcpState::Listening), pid: inventory::UNKNOWN_PID };
+        let own = owner(row.pid, &HashMap::new());
+        let c = cells(&row, &own, &own.name);
+        assert_eq!((c.application.as_str(), c.detail.as_str(), own.user.as_str()), (UNKNOWN, "", UNKNOWN));
     }
 }

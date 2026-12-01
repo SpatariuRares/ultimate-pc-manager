@@ -1,29 +1,58 @@
 //! macOS: the system counters. Each reader adds its `CounterSet`s in
-//! [`Counters::read`], from its own submodule:
+//! [`Counters::read`]:
+//! - kernel time per processor and in total, from the Mach host processor
+//!   information (see `mac_cpu`);
 //! - disks (`disk`): the I/O Kit block-storage statistics.
 
+use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
+use crate::sensors::proc_stat::Stat;
 
 mod disk;
 
 /// The system counters query: the previous tallies, to say what happened since.
 pub struct Counters {
+    previous: Option<Stat>,
     disks: disk::Previous,
 }
 
 impl Counters {
     pub fn open() -> Self {
-        Counters { disks: None }
+        Counters { previous: None, disks: None }
     }
 
     pub fn availability(&self) -> Result<(), String> {
-        Ok(())
+        match crate::mac_cpu::read_ticks() {
+            Some(_) => Ok(()),
+            None => Err(unavailable_error(Feature::HardwareSensors)),
+        }
     }
 
-    /// What the counters count now.
+    /// What the counters count now; `None` when the kernel's tallies cannot be read.
     pub fn read(&mut self) -> Option<Vec<CounterSet>> {
-        let mut sets = Vec::new();
+        let now = crate::mac_cpu::read_ticks()?;
+        let before = self.previous.replace(now.clone());
+        let mut sets = vec![crate::mac_cpu::kernel_counter(before.as_ref(), &now)];
         sets.extend(disk::read(&mut self.disks));
         Some(sets)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_mac_counts_kernel_time_per_processor_from_the_second_read() {
+        let mut c = Counters::open();
+        assert_eq!(c.availability(), Ok(()));
+        let first = c.read().expect("the tallies");
+        assert!(first[0].instances.is_empty(), "a rate needs a span");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let second = c.read().expect("the tallies");
+        let n = std::thread::available_parallelism().map_or(0, |n| n.get());
+        assert_eq!(second[0].key, crate::perfdata::counter::KERNEL);
+        assert!(second[0].instance("_Total").is_some(), "{:?}", second[0]);
+        assert!(second[0].instances.len() <= n + 1);
     }
 }

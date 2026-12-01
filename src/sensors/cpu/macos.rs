@@ -1,28 +1,67 @@
-//! macOS: the processor counters are not read yet.
+//! macOS: the processor's utilisation from the Mach host processor
+//! information (see `mac_cpu`). Its clocks need root (`powermetrics`), so the
+//! sample has none and the pages hide them (`Feature::CpuClocks`).
 
 use crate::availability::{unavailable_error, Feature};
-use crate::sensors::cpu::CpuSample;
+use crate::sensors::cpu::{CoreSample, CpuSample};
 use crate::sensors::model::CounterSet;
+use crate::sensors::proc_stat::Stat;
 
-/// The processor query: none, not available yet.
-pub struct Counters;
+/// The processor query: the previous tallies, to say what happened since.
+pub struct Counters {
+    previous: Option<Stat>,
+}
 
 impl Counters {
     pub fn open() -> Self {
-        Counters
+        Counters { previous: None }
     }
 
     pub fn availability(&self) -> Result<(), String> {
-        Err(unavailable_error(Feature::HardwareSensors))
+        match crate::mac_cpu::read_ticks() {
+            Some(_) => Ok(()),
+            None => Err(unavailable_error(Feature::HardwareSensors)),
+        }
     }
 
-    /// A sample with the processor's name and no figures.
+    /// What the processor does now: utilisation since the last sample (none
+    /// on the first), in total and per logical processor.
     pub fn sample(&mut self, name: &str, _machine_mhz: u32, _counted: &mut Vec<CounterSet>) -> CpuSample {
-        CpuSample { name: name.to_string(), ..Default::default() }
+        let mut s = CpuSample { name: name.to_string(), ..Default::default() };
+        let Some(now) = crate::mac_cpu::read_ticks() else { return s };
+        let before = self.previous.replace(now.clone());
+        s.utilization_percent = before.as_ref().and_then(|b| now.total.since(&b.total)).map(|u| u.busy);
+        s.cores = now
+            .cores
+            .iter()
+            .map(|(n, times)| {
+                let was = before.as_ref().and_then(|b| b.cores.iter().find(|c| c.0 == *n)).map(|c| &c.1);
+                CoreSample { utilization_percent: was.and_then(|w| times.since(w)).map(|u| u.busy), ..Default::default() }
+            })
+            .collect();
+        s
     }
 }
 
-/// The processor's marketing name: not available yet.
+/// The processor's marketing name, from `sysctl`.
 pub fn cpu_name() -> String {
-    String::new()
+    crate::mac_cpu::cpu_name()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_mac_sample_has_every_processor_and_no_clock() {
+        let mut c = Counters::open();
+        let first = c.sample("CPU", 0, &mut Vec::new());
+        assert_eq!(first.utilization_percent, None, "a rate needs a span");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let s = c.sample("CPU", 0, &mut Vec::new());
+        let n = std::thread::available_parallelism().map_or(0, |n| n.get());
+        assert_eq!(s.cores.len(), n);
+        assert!(s.cores.iter().all(|c| c.current_mhz.is_none() && c.max_mhz.is_none()));
+        assert_eq!(s.base_mhz, None);
+    }
 }
