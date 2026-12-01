@@ -84,6 +84,7 @@ impl ServiceSource for Runit {
                     source: SOURCE.into(),
                     scope: "System".into(),
                     actions: None,
+                    read_only: "",
                 }
             })
             .collect())

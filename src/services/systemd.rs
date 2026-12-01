@@ -274,6 +274,7 @@ fn build_rows(scope: Scope, units: Vec<Unit>, files: Vec<UnitFile>, pids: &HashM
             source: SOURCE.into(),
             scope: scope.label().into(),
             actions: None,
+            read_only: "",
         });
     }
     // Installed but never loaded (templates are patterns, not services).

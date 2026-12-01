@@ -51,6 +51,7 @@ impl ServiceSource for OpenRc {
                 source: SOURCE.into(),
                 scope: "System".into(),
                 actions: None,
+                read_only: "",
             })
             .collect())
     }

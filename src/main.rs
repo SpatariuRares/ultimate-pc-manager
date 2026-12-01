@@ -21,6 +21,9 @@ mod linux_mounts;
 mod mac_disks;
 #[cfg(target_os = "macos")]
 mod mac_iokit;
+// Property lists: the launchd job files (read on macOS, tested everywhere).
+#[cfg(any(target_os = "macos", test))]
+mod plist;
 mod user_sessions;
 mod availability;
 mod core_page;

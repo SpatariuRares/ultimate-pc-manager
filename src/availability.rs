@@ -134,11 +134,13 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
-    // System Settings.
+    // System Settings; the services are launchd's jobs.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
         Feature::ProgramLaunch | Feature::Elevation | Feature::Notifications | Feature::MoveToTrash | Feature::PowerOptionsPanel
+            | Feature::ServiceListing
+            | Feature::ServiceControl
     );
 }
 
@@ -227,7 +229,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
-        let here = [Feature::ProgramLaunch, Feature::Elevation, Feature::Notifications, Feature::MoveToTrash, Feature::PowerOptionsPanel];
+        let here = [Feature::ProgramLaunch, Feature::Elevation, Feature::Notifications, Feature::MoveToTrash, Feature::PowerOptionsPanel, Feature::ServiceListing, Feature::ServiceControl];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
