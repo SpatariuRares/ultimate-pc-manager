@@ -18,7 +18,11 @@ use crate::widgets::{fmt_bytes, push};
 pub const THIS_MACHINE: &str = "This machine";
 
 /// What Record does, under the band (PRD story 4).
-pub const EXPLANATION: &str = "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines Windows reports.";
+pub const EXPLANATION: &str = if cfg!(target_os = "macos") {
+    "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines macOS reports."
+} else {
+    "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines Windows reports."
+};
 
 /// The band's hardware line.
 pub fn hardware_line(performance: usize, efficiency: usize, gpu_engines: usize) -> String {
@@ -258,10 +262,18 @@ pub fn media_sub(video: &[String]) -> String {
 }
 
 /// The Neural Engine panel's note with an NPU.
-pub const NPU_NOTE: &str = "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported.";
+pub const NPU_NOTE: &str = if cfg!(target_os = "macos") {
+    "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported."
+} else {
+    "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported."
+};
 
 /// The Neural Engine panel's note without one (the approved prototype's text).
-pub const NO_NPU_NOTE: &str = "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.";
+pub const NO_NPU_NOTE: &str = if cfg!(target_os = "macos") {
+    "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%."
+} else {
+    "No NPU adapter reported by DXCore: the panel stays empty, not at 0%."
+};
 
 /// The Neural Engine panel's value without an NPU (the prototype's text).
 pub const UNAVAILABLE: &str = "Unavailable";
@@ -906,7 +918,10 @@ mod tests {
         let neural = view(&panels, Slot::NeuralEngine);
         assert_eq!(neural.sub, "No NPU in this PC");
         assert_eq!(neural.value, "Unavailable");
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(neural.note, "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.");
+        #[cfg(target_os = "macos")]
+        assert_eq!(neural.note, "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.");
         assert!(neural.series.is_empty() && neural.cells.is_empty(), "empty, not at 0%");
     }
 

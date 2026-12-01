@@ -433,16 +433,21 @@ impl AppsPage {
                         self.export_apps_csv(&list);
                         ui.close();
                     }
-                    if ui.add(egui::Button::new("Open Windows Settings \u{203a} Installed apps").min_size(vec2(0.0, 30.0))).clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab("ms-settings:appsfeatures"));
-                        ui.close();
+                    if let Some((label, url)) = settings_link_on(crate::system::System::current()) {
+                        if ui.add(egui::Button::new(label).min_size(vec2(0.0, 30.0))).clicked() {
+                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                            ui.close();
+                        }
                     }
                 });
             });
         });
         ui.add_space(8.0);
 
-        self.apps_band(ui, &list, checked, &checked_at, busy.as_deref(), waiting, message.as_ref(), t, idle);
+        // The updates come from winget: without it there is nothing to check.
+        if is_available(Feature::Winget) {
+            self.apps_band(ui, &list, checked, &checked_at, busy.as_deref(), waiting, message.as_ref(), t, idle);
+        }
         if !output.is_empty() {
             egui::CollapsingHeader::new(RichText::new("Output of the last winget run").color(th.label)).id_salt("apps-output").show(ui, |ui| {
                 egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
@@ -453,7 +458,7 @@ impl AppsPage {
         ui.add_space(12.0);
 
         // ------------------------------------------------ group row
-        let n_store = list.iter().filter(|a| a.source == Source::Msix).count();
+        let n_store = list.iter().filter(|a| a.source.is_store()).count();
         ui.horizontal(|ui| {
             let mut list_groups = Vec::new();
             if checked {
@@ -488,7 +493,7 @@ impl AppsPage {
             .filter(|a| match group {
                 ListGroup::Updates => a.has_update(),
                 ListGroup::All => true,
-                ListGroup::Store => a.source == Source::Msix,
+                ListGroup::Store => a.source.is_store(),
             })
             .filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q) || a.publisher.to_lowercase().contains(&q))
             .collect();
@@ -1228,9 +1233,34 @@ fn single_uninstall_note(a: &App) -> &'static str {
     }
 }
 
+/// The system's own list of installed apps, under More actions: its label
+/// and link; none on macOS, where the Finder's Applications folder is it.
+fn settings_link_on(system: crate::system::System) -> Option<(&'static str, &'static str)> {
+    match system {
+        crate::system::System::MacOs => None,
+        _ => Some(("Open Windows Settings \u{203a} Installed apps", "ms-settings:appsfeatures")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_windows_settings_link_is_not_offered_on_a_mac() {
+        use crate::system::System;
+        assert_eq!(settings_link_on(System::MacOs), None);
+        assert_eq!(settings_link_on(System::Windows), Some(("Open Windows Settings \u{203a} Installed apps", "ms-settings:appsfeatures")));
+    }
+
+    #[test]
+    fn the_store_group_holds_microsoft_store_and_mac_app_store_apps() {
+        let store: Vec<apps::Source> = [apps::Source::Registry, apps::Source::Msi, apps::Source::Msix, apps::Source::Bundle, apps::Source::AppStore, apps::Source::Cask]
+            .into_iter()
+            .filter(|s| s.is_store())
+            .collect();
+        assert_eq!(store, [apps::Source::Msix, apps::Source::AppStore]);
+    }
 
     #[test]
     fn a_store_app_is_not_said_to_run_its_own_uninstaller() {

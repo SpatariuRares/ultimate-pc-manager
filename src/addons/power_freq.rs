@@ -1255,7 +1255,10 @@ impl PowerFreq {
                     });
                 }
             });
-            neutral_note(ui, panel::ECOQOS_NOTE);
+            // Efficiency mode is a Windows facility: no pointer to it elsewhere.
+            if is_available(Feature::ProcessEfficiency) {
+                neutral_note(ui, panel::ECOQOS_NOTE);
+            }
         });
     }
 }
@@ -2367,7 +2370,7 @@ mod tests {
         shown(&mut p);
         let frame = ctx.leases().ask(crate::addons::leases::Surface::Page("power-freq")).latest().unwrap();
         let action = p.copy_reading(&frame);
-        let want = format!("Core Average (Test CPU › Clocks): 5.17 GHz, Min 5.17 GHz, Avg 5.17 GHz, Max 5.17 GHz, {}, read from Windows counters", p.stats.since_text());
+        let want = format!("Core Average (Test CPU › Clocks): 5.17 GHz, Min 5.17 GHz, Avg 5.17 GHz, Max 5.17 GHz, {}, read from {}", p.stats.since_text(), crate::sensors::cpu::SOURCE);
         assert!(
             matches!(&action, Some(crate::platform::Action::Copy(t)) if *t == want),
             "got {:?}",

@@ -847,7 +847,9 @@ impl<'a> Frame<'a> {
                     st.fact_row("Frequency governor:", if c.plan.is_empty() { dash.to_string() } else { c.plan.clone() });
                     st.fact_row("Power preference:", if c.overlay.is_empty() { dash.to_string() } else { c.overlay.clone() });
                 }
-                st.row("Handles:", pf.handles.to_string());
+                if is_available(Feature::ProcessHandleCounts) {
+                    st.row("Handles:", pf.handles.to_string());
+                }
                 pressure_row(&mut st, pf.cpu_pressure);
             }
             PerfItem::Memory => {
@@ -1423,6 +1425,15 @@ mod tests {
         }
         assert!(top.iter().any(|(k, v)| k == "Type" && v == "LPDDR5"), "the type the profile names stays: {top:?}");
         assert!(!top.iter().any(|(_, v)| v == "\u{2014}"), "no dash: {top:?}");
+    }
+
+    #[test]
+    fn without_handle_counts_the_cpu_panel_has_no_handles_row() {
+        let (_, table) = apple_m4_stats();
+        assert!(table.iter().any(|(k, _)| k == "Handles:"), "kept where the system counts handles: {table:?}");
+        let _hidden = crate::availability::unavailable_in_test(&[Feature::ProcessHandleCounts]);
+        let (_, table) = apple_m4_stats();
+        assert!(!table.iter().any(|(k, _)| k == "Handles:"), "{table:?}");
     }
 
     #[test]

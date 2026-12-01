@@ -270,8 +270,13 @@ impl Addon for Drivers {
     fn name(&self) -> &'static str {
         NAME
     }
+    /// A Mac has no driver updates to offer: its line names what it lists.
     fn description(&self) -> &'static str {
-        "Installed drivers, their versions and available updates."
+        if cfg!(target_os = "macos") {
+            "Devices, kernel and system extensions, their versions and signatures."
+        } else {
+            "Installed drivers, their versions and available updates."
+        }
     }
     /// The internet and Windows Update for the search; administrator
     /// rights only to install, scan and unload.
@@ -619,6 +624,7 @@ mod settings_tests {
         for windows in ["PowerShell", "pnputil", "UAC", "Windows"] {
             assert!(!note.contains(windows), "no {windows:?} on a Mac: {note}");
         }
+        assert_eq!(Drivers::default().description(), "Devices, kernel and system extensions, their versions and signatures.", "no updates on a Mac");
     }
 
     #[test]

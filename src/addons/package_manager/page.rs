@@ -233,7 +233,7 @@ impl PackageManager {
                 }
                 self.draw_toolbar(ui, st);
             } else {
-                note_text(ui, Tone::Neutral, "Search, bundles and the installed list appear when winget is ready.");
+                note_text(ui, Tone::Neutral, &waiting_note(super::primary_source().name()));
             }
             ui.add_space(2.0);
         });
@@ -752,9 +752,22 @@ pub(super) fn list_bar(ui: &mut Ui, pal: &Theme, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// Under the band until the source is ready: what appears then, and when.
+fn waiting_note(source: &str) -> String {
+    format!("Search, bundles and the installed list appear when {source} is ready.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_waiting_note_names_the_source_of_the_system() {
+        use super::super::catalog::sources_on;
+        use crate::system::System;
+        assert_eq!(waiting_note(sources_on(System::Windows)[0].name()), "Search, bundles and the installed list appear when winget is ready.");
+        assert_eq!(waiting_note(sources_on(System::MacOs)[0].name()), "Search, bundles and the installed list appear when Homebrew is ready.");
+    }
 
     #[test]
     fn a_status_reads_as_its_word_and_its_reason() {

@@ -2671,4 +2671,39 @@ mod tests {
         app.pull_samples();
         assert_eq!(points(&app), running + 1, "Refresh still adds a point");
     }
+
+    /// The features macOS lacks, unavailable as on a Mac (the tests make
+    /// every feature available whatever the system).
+    #[cfg(target_os = "macos")]
+    fn as_on_macos() -> impl Drop {
+        let lacking: Vec<_> = crate::availability::Feature::ALL.iter().copied().filter(|f| !crate::availability::system_has(*f)).collect();
+        crate::availability::unavailable_in_test(&lacking)
+    }
+
+    /// Words that name a Windows facility: none may show on a Mac.
+    #[cfg(target_os = "macos")]
+    const WINDOWS_ONLY: &[&str] = &["Windows", "winget", "Microsoft", "DXCore", "Service Control Manager", "PowerShell", "UAC", "Efficiency mode", "Handles:"];
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_no_page_or_addon_shows_a_windows_only_control() {
+        let _mac = as_on_macos();
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        // The Package Manager's tests run on winget whatever the system (see
+        // `catalog::home_system`); its Homebrew wording is pinned by its own tests.
+        let test_source = crate::addons::package_manager::catalog::SOURCES[0].name();
+        let mut found = Vec::new();
+        for id in app.addons.ids() {
+            app.page = Page::of(id);
+            for word in page_texts(&mut app) {
+                if id == "package-manager" && word.contains(test_source) {
+                    continue;
+                }
+                if let Some(w) = WINDOWS_ONLY.iter().find(|w| word.contains(**w)) {
+                    found.push(format!("{id}: {w:?} in {word:?}"));
+                }
+            }
+        }
+        assert!(found.is_empty(), "Windows-only words on a Mac:\n{}", found.join("\n"));
+    }
 }

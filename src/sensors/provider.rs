@@ -83,14 +83,17 @@ pub fn standard() -> Vec<(ProviderGroup, Factory)> {
     fn of(group: ProviderGroup, factory: Factory) -> (ProviderGroup, Factory) {
         (group, factory)
     }
-    // Each provider with whether this system has it.
+    // Each provider with whether this system has it. On macOS the energy
+    // meter and the disks' own counters need root, and DXCore is a Windows
+    // interface: they are left out there too.
     let vendor = !cfg!(target_os = "macos");
+    let not_mac = !cfg!(target_os = "macos");
     let all = vec![
         (true, of(Counters, Arc::new(|| Box::new(super::cpu::CpuCounters::new())))),
-        (true, of(Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new())))),
+        (not_mac, of(Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new())))),
         (vendor, of(Hardware, Arc::new(|| Box::new(super::ryzen::RyzenMaster::new())))),
         (true, of(Hardware, Arc::new(|| Box::new(super::power_plan::PowerPlan::new())))),
-        (true, of(Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new())))),
+        (not_mac, of(Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new())))),
         (true, of(Counters, Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new())))),
         (true, of(Counters, Arc::new(|| Box::new(super::system_counters::SystemCounters::new())))),
         (true, of(Counters, Arc::new(|| Box::new(super::machine::MachineFacts::new())))),
@@ -100,7 +103,7 @@ pub fn standard() -> Vec<(ProviderGroup, Factory)> {
         (vendor, of(Hardware, Arc::new(|| Box::new(super::nvml::Nvml::new())))),
         (vendor, of(Hardware, Arc::new(|| Box::new(super::adlx::provider())))),
         (vendor, of(Hardware, Arc::new(|| Box::new(super::igcl::provider())))),
-        (true, of(Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new())))),
+        (not_mac, of(Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new())))),
         (true, of(Hardware, Arc::new(|| Box::new(super::board::FirmwareTables::new())))),
         (vendor, of(Hardware, Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new())))),
         // A new provider: one line here (its module under `sensors/`), in
@@ -120,5 +123,17 @@ mod tests {
             assert!(!names.contains(&vendor), "{vendor} is hidden on a Mac: {names:?}");
         }
         assert!(names.contains(&"macOS power sources") && names.contains(&"macOS power settings (pmset)"), "{names:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_providers_without_data_there_are_not_registered() {
+        use crate::sensors::{cpu, disk, dxcore, energy};
+        let names: Vec<&str> = super::standard().iter().map(|(_, factory)| factory().name()).collect();
+        for gone in [energy::SOURCE, disk::SOURCE, dxcore::SOURCE] {
+            assert!(!names.contains(&gone), "{gone} is hidden on a Mac: {names:?}");
+        }
+        assert!(names.contains(&"macOS counters") && !names.iter().any(|n| n.contains("Windows")), "{names:?}");
+        assert_eq!(cpu::SOURCE, "macOS counters");
     }
 }

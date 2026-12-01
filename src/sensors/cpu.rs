@@ -10,8 +10,9 @@ use std::time::Instant;
 use super::model::{CounterSet, Device, Group, Reading, Unit};
 use super::provider::Provider;
 
-/// The provider's name in "Sources on this PC" / "Read from".
-pub const SOURCE: &str = "Windows counters";
+/// The provider's name in "Sources on this PC" / "Read from": on macOS
+/// the counters come from the Mach host statistics, not from Windows.
+pub const SOURCE: &str = if cfg!(target_os = "macos") { "macOS counters" } else { "Windows counters" };
 /// The metric of "Core Average": the package's effective clock.
 pub const CORE_AVERAGE: &str = "cpu.package.frequency.average_effective_hz";
 /// The metric of the base (nominal) clock, CPU › General.
@@ -19,9 +20,9 @@ pub const BASE_HZ: &str = "cpu.package.frequency.base_hz";
 /// The CPU package temperature (a vendor SDK fills it; none does yet).
 pub const PACKAGE_TEMPERATURE: &str = "cpu.package.temperature_c";
 /// The source of the Limits rows in "Sources on this PC" / "Read from".
-pub const LIMITS_SOURCE: &str = "CPU limits (Windows counters)";
+pub const LIMITS_SOURCE: &str = if cfg!(target_os = "macos") { "CPU limits (macOS counters)" } else { "CPU limits (Windows counters)" };
 /// The source of the Idle states rows in "Sources on this PC" / "Read from".
-pub const IDLE_SOURCE: &str = "Idle states (Windows counters)";
+pub const IDLE_SOURCE: &str = if cfg!(target_os = "macos") { "Idle states (macOS counters)" } else { "Idle states (Windows counters)" };
 /// The package's worst `% Performance Limit` (the lowest of every core).
 pub const PERFORMANCE_LIMIT: &str = "cpu.limits.performance_pct";
 /// Every core's limit reasons, decoded into words.

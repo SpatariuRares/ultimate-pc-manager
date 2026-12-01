@@ -129,7 +129,9 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
         .filter(|_| s.perf.cpu_power_w.is_some())
         .map(|d| d.line2.clone())
         .or_else(|| read(crate::sensors::energy::PACKAGE));
-    tiles.push(Tile { kind: TileKind::CpuPower, label: "CPU Power".into(), value: power, lines: vec!["CPU package".into()] });
+    if crate::availability::is_available(crate::availability::Feature::CpuPower) {
+        tiles.push(Tile { kind: TileKind::CpuPower, label: "CPU Power".into(), value: power, lines: vec!["CPU package".into()] });
+    }
     tiles
 }
 
@@ -247,6 +249,14 @@ mod tests {
         for disk in view.tiles.iter().filter(|t| matches!(t.kind, TileKind::Disk(_))) {
             assert!(!disk.lines.iter().any(|l| l.contains("S.M.A.R.T.")), "no sensor: no health text: {:?}", disk.lines);
         }
+    }
+
+    #[test]
+    fn without_a_cpu_power_reading_on_the_system_there_is_no_cpu_power_tile() {
+        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuPower]);
+        let view = view_of(sample(None), None);
+        assert!(!view.tiles.iter().any(|t| t.kind == TileKind::CpuPower), "hidden, not a gap");
+        assert!(view.tiles.iter().any(|t| t.kind == TileKind::Gpus), "the others stay");
     }
 
     fn disk_tile(view: &SummaryView, n: u32) -> &Tile {
