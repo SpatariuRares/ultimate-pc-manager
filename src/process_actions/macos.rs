@@ -117,7 +117,8 @@ pub fn toggle_uac_virtualization(_: u32) -> Result<(), String> {
 
 /// End a process: politely (SIGTERM) or forced (SIGKILL); with `tree`, the
 /// processes it started go first, the deepest ones before their parents.
-/// Every process is tried; the first failure is the answer.
+/// Every process is tried; the first failure is the answer. A tree asks
+/// for administrator permission at most once.
 pub fn end_process(pid: u32, force: bool, tree: bool) -> Result<(), String> {
     on_system(|h| end(h, pid, force, tree))
 }
@@ -245,16 +246,41 @@ fn descendants(h: &Host, pid: u32) -> Vec<u32> {
     found
 }
 
+/// Ends `pid`, and with `tree` its descendants first. A tree asks for
+/// permission at most once: when another user's process is in it, the whole
+/// tree is ended through one administrator prompt; otherwise each process is
+/// signalled directly and those the system refuses share one prompt. A
+/// dismissed prompt ends nothing more.
 fn end(h: &Host, pid: u32, force: bool, tree: bool) -> Result<(), String> {
     let sig = if force { libc::SIGKILL } else { libc::SIGTERM };
-    let mut targets = if tree { descendants(h, pid) } else { Vec::new() };
+    if !tree {
+        return signal(h, pid, sig);
+    }
+    let mut targets = descendants(h, pid);
     targets.push(pid);
+    let kill_all = |pids: &[u32]| {
+        let mut args = vec![format!("-{}", signal_name(sig))];
+        args.extend(pids.iter().map(u32::to_string));
+        elevated(h, "kill", &args.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    if targets.iter().any(|&t| is_foreign(h, t)) {
+        return kill_all(&targets);
+    }
     let mut first = Ok(());
+    let mut refused_pids = Vec::new();
     for target in targets {
-        let result = signal(h, target, sig);
-        if first.is_ok() {
-            first = result;
+        match h.kernel.signal(target, sig) {
+            Ok(()) => {}
+            Err(e) if refused(e) => refused_pids.push(target),
+            Err(e) => {
+                if first.is_ok() {
+                    first = Err(direct_error(e));
+                }
+            }
         }
+    }
+    if !refused_pids.is_empty() {
+        kill_all(&refused_pids)?;
     }
     first
 }
@@ -304,7 +330,8 @@ mod tests {
 
     /// A made-up system: the app is user 501. Process 100 (nice 0) started
     /// 101, which started 102; 300 is the app's at nice 10; 200 belongs to
-    /// root. Every direct call is recorded and answered with `refuse` when
+    /// root. 400 is the app's and started 401 and 402, which are root's.
+    /// Every direct call is recorded and answered with `refuse` when
     /// set.
     struct FakeKernel {
         calls: RefCell<Vec<String>>,
@@ -321,8 +348,8 @@ mod tests {
         }
         fn owner(&self, pid: u32) -> Option<u32> {
             match pid {
-                100..=102 | 300 => Some(501),
-                200 => Some(0),
+                100..=102 | 300 | 400 => Some(501),
+                200 | 401 | 402 => Some(0),
                 _ => None,
             }
         }
@@ -334,7 +361,7 @@ mod tests {
             }
         }
         fn parents(&self) -> Vec<(u32, u32)> {
-            vec![(1, 0), (100, 1), (101, 100), (102, 101), (200, 1), (300, 1)]
+            vec![(1, 0), (100, 1), (101, 100), (102, 101), (200, 1), (300, 1), (400, 1), (401, 400), (402, 400)]
         }
         fn signal(&self, pid: u32, sig: i32) -> Result<(), i32> {
             self.calls.borrow_mut().push(format!("signal {sig} {pid}"));
@@ -443,6 +470,32 @@ mod tests {
         k.refuse = Some(libc::ESRCH);
         assert_eq!(end(&Host { kernel: &k, runner: &*r }, 100, false, true), Err("The process has already ended.".to_string()));
         assert_eq!(calls(&k).len(), 3);
+    }
+
+    #[test]
+    fn a_tree_with_another_users_processes_is_ended_through_one_prompt() {
+        let (k, r) = (fake(), runner(granted()));
+        assert_eq!(end(&Host { kernel: &k, runner: &*r }, 400, false, true), Ok(()));
+        assert_eq!(elevated(&r), ["'kill' '-TERM' '402' '401' '400'"]);
+        assert!(calls(&k).is_empty(), "the whole tree goes through the one prompt");
+    }
+
+    #[test]
+    fn a_cancelled_prompt_for_a_tree_ends_nothing_and_asks_once() {
+        let k = fake();
+        let r = runner(Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
+        assert_eq!(end(&Host { kernel: &k, runner: &*r }, 400, true, true), Err(PERMISSION_DISMISSED.to_string()));
+        assert_eq!(r.launches().len(), 1);
+        assert!(calls(&k).is_empty());
+    }
+
+    #[test]
+    fn the_processes_of_a_tree_the_system_refuses_share_one_prompt() {
+        let (mut k, r) = (fake(), runner(granted()));
+        k.refuse = Some(libc::EPERM);
+        assert_eq!(end(&Host { kernel: &k, runner: &*r }, 100, false, true), Ok(()));
+        assert_eq!(calls(&k), ["signal 15 102", "signal 15 101", "signal 15 100"]);
+        assert_eq!(elevated(&r), ["'kill' '-TERM' '102' '101' '100'"]);
     }
 
     #[test]
