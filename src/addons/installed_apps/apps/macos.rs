@@ -207,7 +207,8 @@ fn casks(caskroom: &std::path::Path) -> Result<Vec<Cask>, String> {
         let mut versions: Vec<String> = std::fs::read_dir(&dir)
             .map(|v| v.flatten().map(|v| v.file_name().to_string_lossy().into_owned()).filter(|v| !v.starts_with('.')).collect())
             .unwrap_or_default();
-        versions.sort();
+        // By number, so 4.10.0 is newer than 4.9.0.
+        versions.sort_by(|a, b| crate::addons::installed_apps::page::compare_versions(a, b));
         let version = versions.pop().unwrap_or_default();
         let receipt = std::fs::read_to_string(dir.join(".metadata/INSTALL_RECEIPT.json")).unwrap_or_default();
         out.push(Cask { folder: dir.join(&version).display().to_string(), token, version, apps: receipt_apps(&receipt) });
@@ -287,6 +288,17 @@ mod tests {
         assert!(blender.location.ends_with("full/Applications/Blender.app"), "{}", blender.location);
         let plugin = apps.iter().find(|a| a.name == "quicklook-json").unwrap();
         assert!(plugin.location.ends_with("full/opt/homebrew/Caskroom/quicklook-json/0.9"), "{}", plugin.location);
+    }
+
+    #[test]
+    fn the_installed_version_of_a_cask_is_its_highest_by_number() {
+        let room = std::env::temp_dir().join(format!("upcm-cask-versions-{}", std::process::id()));
+        for v in ["4.9.0", "4.10.0", "4.2.1"] {
+            std::fs::create_dir_all(room.join("blender").join(v)).unwrap();
+        }
+        let casks = casks(&room).unwrap();
+        let _ = std::fs::remove_dir_all(&room);
+        assert_eq!(casks.iter().map(|c| c.version.as_str()).collect::<Vec<_>>(), ["4.10.0"]);
     }
 
     #[test]
