@@ -822,7 +822,11 @@ impl<'a> Frame<'a> {
                 st.top("Threads", pf.threads.to_string());
                 st.top("Up time", fmt_uptime(s.uptime));
                 let yes_no = |b: bool| if b { "Yes" } else { "No" };
-                st.fact_row("Fast Startup:", c.fast_startup.map(yes_no).unwrap_or(dash));
+                // Without the firmware details (a Mac) their rows are left out, not dashed.
+                let firmware = crate::availability::is_available(Feature::FirmwareDetails);
+                if firmware {
+                    st.fact_row("Fast Startup:", c.fast_startup.map(yes_no).unwrap_or(dash));
+                }
                 if clocks {
                     st.fact_row("Base speed:", if c.base_mhz > 0 { format!("{:.2} GHz", c.base_mhz as f32 / 1000.0) } else { dash.into() });
                 }
@@ -854,10 +858,15 @@ impl<'a> Frame<'a> {
                 st.top("Cached", fmt_size(pf.cached));
                 st.top("Swap used", fmt_size(s.swap_used));
                 st.top("Swap available", fmt_size(s.swap_total.saturating_sub(s.swap_used)));
-                st.fact_top("Speed", m.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_else(|| dash.into()));
-                st.fact_top("Slots used", if m.slots > 0 { format!("{} of {}", m.used_slots, m.slots) } else { dash.into() });
-                st.fact_top("Form factor", m.form.unwrap_or(dash));
-                st.fact_top("Type", m.kind.unwrap_or(dash));
+                if crate::availability::is_available(Feature::FirmwareDetails) {
+                    st.fact_top("Speed", m.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_else(|| dash.into()));
+                    st.fact_top("Slots used", if m.slots > 0 { format!("{} of {}", m.used_slots, m.slots) } else { dash.into() });
+                    st.fact_top("Form factor", m.form.unwrap_or(dash));
+                    st.fact_top("Type", m.kind.unwrap_or(dash));
+                } else if let Some(kind) = m.kind {
+                    // A Mac's hardware profile names the memory type only.
+                    st.fact_top("Type", kind);
+                }
                 st.top("Compressed", fmt_size(s.compressed));
                 st.top("Page ins", pf.page_ins.to_string());
                 st.top("Hard faults", format!("{:.0} pages/s", pf.hard_faults));
@@ -1384,6 +1393,36 @@ mod tests {
         app.machine_info = Some(crate::perfdata::StaticInfo { cpu, ..Default::default() });
         let stats = app.stats(PerfItem::Cpu);
         (stats.top, stats.table)
+    }
+
+    /// The Memory panel's figures of a Mac with LPDDR5 memory whose
+    /// modules say nothing else.
+    fn mac_memory_top() -> Vec<(String, String)> {
+        let mut app = TaskApp::headless(crate::settings::Settings::default(), Snapshot { seq: 1, ..Default::default() });
+        let mem = crate::perfdata::MemInfo { kind: Some("LPDDR5"), ..Default::default() };
+        app.machine_info = Some(crate::perfdata::StaticInfo { mem, ..Default::default() });
+        app.stats(PerfItem::Memory).top
+    }
+
+    #[test]
+    fn without_the_firmware_details_the_rows_they_fill_are_left_out_not_dashed() {
+        let _hidden = crate::availability::unavailable_in_test(&[Feature::FirmwareDetails]);
+        let (_, table) = apple_m4_stats();
+        assert!(!table.iter().any(|(k, _)| k == "Fast Startup:"), "{table:?}");
+        let top = mac_memory_top();
+        for gone in ["Speed", "Slots used", "Form factor"] {
+            assert!(!top.iter().any(|(k, _)| k == gone), "{gone} is left out: {top:?}");
+        }
+        assert!(top.iter().any(|(k, v)| k == "Type" && v == "LPDDR5"), "the type the profile names stays: {top:?}");
+        assert!(!top.iter().any(|(_, v)| v == "\u{2014}"), "no dash: {top:?}");
+    }
+
+    #[test]
+    fn with_the_firmware_details_an_unknown_one_is_still_a_dash() {
+        let (_, table) = apple_m4_stats();
+        assert!(table.iter().any(|(k, v)| k == "Fast Startup:" && v == "\u{2014}"), "{table:?}");
+        let top = mac_memory_top();
+        assert!(top.iter().any(|(k, v)| k == "Slots used" && v == "\u{2014}"), "{top:?}");
     }
 
     #[test]
