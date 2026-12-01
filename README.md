@@ -39,6 +39,23 @@ macOS". The decision is recorded in [ADR 0001](docs/adr/0001-three-supported-sys
 Some pages do not have native data on Linux and macOS yet; the app lists only
 what works on the system it runs on.
 
+On macOS every page and add-on has native data, with these limits:
+
+- **Not shown:** figures that need root or private interfaces (per-core
+  clocks, CPU and GPU power, SMC temperatures and fans, per-process GPU use,
+  real-time file activity), and Windows facilities with no Mac counterpart
+  (efficiency mode, affinity, wait chains, dump files, UAC virtualisation,
+  handle counts, commit charge, the driver store, minifilters and driver
+  updates, the hardware makers' libraries and DXCore).
+- **Permissions:** window titles need **Screen Recording** and Login Items
+  need **Automation** (System Events). Without them the pages show what they
+  can and say which permission unlocks the rest.
+- **Administrator:** actions on other users' processes, Mac-wide launchd jobs
+  and apps that are not yours ask through the macOS administrator prompt.
+- **Optional tools:** Homebrew for the Package Manager and for casks on the
+  Installed Apps page.
+- Intel Macs get only what the shared code gives for free.
+
 ## Requirements
 
 - **Stable Rust**, installed with [rustup](https://rustup.rs). Tested with
