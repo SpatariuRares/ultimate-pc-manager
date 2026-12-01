@@ -197,10 +197,12 @@ impl SummaryView {
         // Rounded to the 10 MHz the pages show, so that the card and the
         // band print the same digits. The machine's base clock is read only
         // when there is a performance level to apply it to.
+        let clocks = crate::availability::is_available(crate::availability::Feature::CpuClocks);
         let speed_mhz = (!waiting && s.perf.answered(counter::PERF))
             .then(|| cpu_speed_mhz(base_mhz(s), Some(s.perf.cpu_perf_pct as f64)))
             .flatten()
-            .map(|mhz| (mhz / 10.0).round() as u64 * 10);
+            .map(|mhz| (mhz / 10.0).round() as u64 * 10)
+            .filter(|_| clocks);
         let memory = pct(s.mem_used, s.mem_total);
         let providers = ProviderState::of(s);
         let [headline, ..] = status_parts(built.paused, providers, s.procs.len(), &local_ip(), s.seq);
@@ -217,8 +219,9 @@ impl SummaryView {
             cpu: Card {
                 metric: Metric::Cpu,
                 value: live(format!("{:.0}%", s.cpu_total)),
-                // The CPU speed, the same figure as in the band.
-                sub: speed_mhz.map(|mhz| fmt_ghz(mhz as f32)),
+                // The CPU speed, the same figure as in the band; without
+                // the clocks, nothing in place of a dash.
+                sub: if clocks { speed_mhz.map(|mhz| fmt_ghz(mhz as f32)) } else { Some(String::new()) },
                 history: ctx.histories.cpu.iter().copied().collect(),
                 max: 100.0,
             },
@@ -233,7 +236,7 @@ impl SummaryView {
             network: network_card(ctx, waiting),
             per_core: s.cpu_per_core.clone(),
             cpu_kernel: kernel_history(ctx.histories.perf),
-            cpu_footer: cpu_footer(s.cpu_per_core.len(), speed_mhz),
+            cpu_footer: cpu_footer(s.cpu_per_core.len(), speed_mhz, clocks),
             memory_footer: memory_footer(s),
             band: Band {
                 headline,
@@ -268,9 +271,13 @@ fn kernel_history(ph: &PerfHistory) -> Vec<f32> {
 }
 
 /// The CPU card's footer: the logical processor count and the shared CPU
-/// speed, a gap for either figure that is missing.
-fn cpu_footer(processors: usize, speed_mhz: Option<u64>) -> String {
+/// speed, a gap for either figure that is missing. Without the processor's
+/// clocks the speed is left out.
+fn cpu_footer(processors: usize, speed_mhz: Option<u64>, clocks: bool) -> String {
     let count = if processors > 0 { processors.to_string() } else { GAP.to_string() };
+    if !clocks {
+        return format!("{count} logical processors");
+    }
     let speed = speed_mhz.map_or_else(|| GAP.to_string(), |mhz| fmt_ghz(mhz as f32));
     format!("{count} logical processors \u{b7} Speed {speed}")
 }
@@ -593,6 +600,14 @@ pub(crate) mod tests {
     fn without_a_speed_the_cpu_footer_shows_a_gap() {
         let view = view_of(sample(), 0);
         assert_eq!(view.cpu_footer, "2 logical processors \u{b7} Speed \u{2014}");
+    }
+
+    #[test]
+    fn without_the_processor_clocks_the_card_and_footer_leave_the_speed_out() {
+        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuClocks]);
+        let view = view_of(sample(), 3_400);
+        assert_eq!(view.cpu_footer, "2 logical processors");
+        assert_eq!(view.cpu.sub_text(), "", "no dash where the speed would be");
     }
 
     /// `sample()` with 39 GB available, 12 GB cached and 2 GB of page file used.
