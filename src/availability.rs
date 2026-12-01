@@ -52,6 +52,10 @@ features! {
     ProcessControl,
     /// Efficiency mode: lowering a process's priority and power use.
     ProcessEfficiency,
+    /// Choosing the processors a process may run on.
+    ProcessAffinity,
+    /// Tracing the files a process reads and writes.
+    ProcessFileActivity,
     /// Analysing the wait chain of a process's threads.
     ProcessWaitChain,
     /// Turning file and registry virtualisation of a process on or off.
@@ -128,13 +132,15 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::MachineInformation
             | Feature::ProcessGpuUsage
             | Feature::MoveToTrash
+            | Feature::ProcessAffinity
+            | Feature::ProcessFileActivity
     );
-    // No current feature has a macOS implementation yet.
+    // macOS: the architecture is read from the program's Mach-O header and the
+    // open files and sockets from libproc's file descriptors. Affinity, file
+    // activity, efficiency mode, UAC virtualisation, wait chains, dumps, the
+    // graphics usage of each process and handle counts are Windows facilities.
     #[cfg(target_os = "macos")]
-    return {
-        let _ = feature;
-        false
-    };
+    return matches!(feature, Feature::ProcessArchitecture | Feature::OpenHandles);
 }
 
 /// Is the feature available on this system.
@@ -221,9 +227,10 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn no_current_feature_is_in_the_system_on_macos() {
+    fn on_macos_every_feature_with_a_macos_reader_is_in_the_system_so_far() {
+        let here = [Feature::ProcessArchitecture, Feature::OpenHandles];
         for &feature in Feature::ALL {
-            assert!(!system_has(feature), "{feature:?}");
+            assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
     }
 
@@ -243,6 +250,8 @@ mod tests {
             Feature::MachineInformation,
             Feature::ProcessGpuUsage,
             Feature::MoveToTrash,
+            Feature::ProcessAffinity,
+            Feature::ProcessFileActivity,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
