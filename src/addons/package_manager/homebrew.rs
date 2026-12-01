@@ -32,7 +32,6 @@ const NOTHING_FOUND: &str = "No formulae or casks found";
 
 impl Homebrew {
     /// Homebrew found where it installs itself (else in the `PATH`).
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub const fn located() -> Homebrew {
         Homebrew { program: None }
     }
@@ -339,6 +338,23 @@ mod tests {
         assert_eq!(BREW.classify(0), ExitClass::Installed);
         assert_eq!(BREW.classify(1), ExitClass::Failed);
         assert_eq!(BREW.describe(1), "exit code 1");
+    }
+
+    /// On this Mac, read-only: Homebrew is ready with a version and lists
+    /// what it installed, or says it is missing. Nothing is installed.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn real_mac_homebrew_is_ready_and_lists_its_packages_or_is_missing() {
+        let ctx = AddonContext::system();
+        let brew = Homebrew::located();
+        match brew.availability(&ctx, &never()).unwrap() {
+            Readiness::HomebrewReady(v) => {
+                assert!(!v.is_empty());
+                let (packages, _) = brew.list_packages(&ctx, true, &never()).unwrap().expect("brew info --installed runs");
+                assert!(packages.iter().all(|p| p.catalog == FORMULA || p.catalog == CASK));
+            }
+            other => assert_eq!(other, Readiness::HomebrewMissing),
+        }
     }
 
     /// The arguments of every brew run, in order.

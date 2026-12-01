@@ -13,7 +13,9 @@ use std::sync::atomic::AtomicBool;
 use crate::platform::winget::{parse_local_id, parse_search_table, parse_source_list, parse_winget_table, SearchRow, ELLIPSIS, NO_PACKAGE_FOUND};
 use crate::platform::{AddonContext, Ran};
 
+use super::homebrew::Homebrew;
 use super::installed::Package;
+use crate::system::System;
 use super::readiness::{self, Readiness};
 
 /// A package a search found.
@@ -164,8 +166,32 @@ pub trait PackageSource: Send + Sync {
     fn uninstall(&self, ctx: &AddonContext, target: &Target, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran;
 }
 
-/// The registry of catalog sources.
-pub static SOURCES: &[&dyn PackageSource] = &[&Winget];
+/// The registry of catalog sources: winget on Windows (and Linux, where
+/// its check says it is missing), Homebrew on macOS.
+pub static SOURCES: &[&dyn PackageSource] = sources_on(home_system());
+
+/// Homebrew, found where it installs itself.
+const HOMEBREW: Homebrew = Homebrew::located();
+
+/// The sources registered on `system`.
+pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource] {
+    match system {
+        System::MacOs => &[&HOMEBREW],
+        System::Windows | System::Linux => &[&Winget],
+    }
+}
+
+/// The system whose sources and wording the add-on uses: the running one.
+/// In the app's own tests it is Windows on every system, as the page tests
+/// give winget's answers through the recording runner; each system's
+/// choice is tested through [`sources_on`].
+pub const fn home_system() -> System {
+    if cfg!(test) {
+        System::Windows
+    } else {
+        System::current()
+    }
+}
 
 /// The source serving `catalog`, if one is registered.
 pub fn source_of(catalog: &str) -> Option<&'static dyn PackageSource> {

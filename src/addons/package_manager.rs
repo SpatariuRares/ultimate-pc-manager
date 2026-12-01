@@ -70,6 +70,26 @@ pub const ID: &str = "package-manager";
 pub const NEEDS: &str = "Installing needs the internet and winget (App Installer). Some installers ask for administrator \
 rights through their own UAC prompt; this app does not start as administrator.";
 
+/// The note under its requirements on macOS.
+pub const NEEDS_HOMEBREW: &str = "Searching and installing needs the internet and Homebrew (brew.sh). Homebrew runs \
+with your own rights; an app's installer may ask for your password itself.";
+
+/// What it is for, in the words of `system`'s package source.
+pub fn description_on(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "Install, update and remove Homebrew formulae and casks.",
+        _ => "Install, update and remove programs from the winget catalogs.",
+    }
+}
+
+/// What it needs on `system`: the tools of that system's package source.
+pub fn requirements_on(system: crate::system::System) -> Requirements {
+    match system {
+        crate::system::System::MacOs => Requirements { admin: false, network: true, programs: &["Homebrew"], note: Some(NEEDS_HOMEBREW), ..Requirements::default() },
+        _ => Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() },
+    }
+}
+
 /// The status bar's link, from the start of the app, to a run that was
 /// interrupted; it opens the page, which offers to continue it.
 pub const INTERRUPTED_NOTICE: &str = "Package Manager: the last run was interrupted";
@@ -1059,10 +1079,10 @@ impl Addon for PackageManager {
         "Package Manager"
     }
     fn description(&self) -> &'static str {
-        "Install, update and remove programs from the winget catalogs."
+        description_on(catalog::home_system())
     }
     fn requirements(&self) -> Requirements {
-        Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() }
+        requirements_on(catalog::home_system())
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Low", network: "While checking, searching or installing", disk: "While installing", when: "Only while its page is open or a job runs" }
