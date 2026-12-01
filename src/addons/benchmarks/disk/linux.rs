@@ -39,6 +39,12 @@ pub fn direct_io(o: &mut std::fs::OpenOptions) {
     o.custom_flags(libc::O_DIRECT);
 }
 
+/// Nothing more to do on the open test file: [`direct_io`] already
+/// bypasses the cache.
+pub fn bypass_cache(_file: &std::fs::File) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// The filesystem does not allow direct I/O: opening with `O_DIRECT` fails
 /// with EINVAL (tmpfs, some network or FUSE filesystems) or EOPNOTSUPP/ENOTSUP
 /// (the same number on Linux; both named for the filesystems that say so).

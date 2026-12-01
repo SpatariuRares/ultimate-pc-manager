@@ -1,5 +1,5 @@
 //! The disk test: writes a test file in the chosen folder with write-through,
-//! then reads it back without Windows' cache, so both speeds are the
+//! then reads it back without the system's cache, so both speeds are the
 //! drive's. The file is deleted whatever happens: when the test completes,
 //! is cancelled (also by turning the add-on off) or fails.
 
@@ -117,12 +117,19 @@ impl Drop for TestFile {
     }
 }
 
-/// Opens the file for write-through, unbuffered I/O.
+/// Opens the file for write-through, unbuffered I/O (the cache is turned
+/// off when opening, or on the open file where the system does it so).
 fn create(path: &Path) -> std::io::Result<File> {
     let mut o = std::fs::OpenOptions::new();
     o.read(true).write(true).create(true).truncate(true);
     system::direct_io(&mut o);
-    o.open(path)
+    let file = o.open(path)?;
+    if let Err(e) = system::bypass_cache(&file) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(file)
 }
 
 /// The message of a failed open: the direct I/O refusal when the filesystem
