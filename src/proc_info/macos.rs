@@ -14,6 +14,10 @@
 use super::Counts;
 use std::collections::HashMap;
 
+/// The Apps, the windows of a process and Bring to front.
+pub mod app_windows;
+pub use app_windows::{bring_to_front, windows, windows_of};
+
 /// The command line and the environment in a `KERN_PROCARGS2` buffer:
 /// `argc`, the executable's path padded with NULs, the `argc` arguments,
 /// then the environment's `NAME=VALUE` strings up to an empty one (the
@@ -387,10 +391,6 @@ pub fn priority_class(pid: u32) -> Option<&'static str> {
     pid_info::<libc::proc_bsdinfo>(pid, libc::PROC_PIDTBSDINFO).map(|b| class_of_nice(b.pbi_nice))
 }
 
-/// Not available yet.
-pub fn windows() -> super::Windows {
-    Default::default()
-}
 
 /// The working folder of the process, from its vnode path info.
 pub fn working_folder(pid: u32) -> Option<String> {
@@ -400,10 +400,6 @@ pub fn working_folder(pid: u32) -> Option<String> {
     Some(c_string(bytes)).filter(|p| !p.is_empty())
 }
 
-/// Not available yet.
-pub fn bring_to_front(_pid: u32) -> bool {
-    false
-}
 
 /// The raw `KERN_PROCARGS2` buffer of the process; `Err` with why when refused.
 fn procargs(pid: u32) -> Result<Vec<u8>, super::Missing> {
