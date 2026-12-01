@@ -2533,6 +2533,28 @@ pub(crate) mod tests {
         }
     }
 
+    /// On a Mac: a regular application and a process with an on-screen
+    /// window are Apps; a daemon without either is a Background process.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_apps_and_background_groups_follow_the_running_applications_and_windows() {
+        use crate::proc_info::{classify_mac_windows, WindowEntry};
+        let mut procs = vec![
+            ProcRow { exe: "/Applications/Safari.app/Contents/MacOS/Safari".into(), ..proc(501, "Safari", "spata", 1.0, 300_000_000) },
+            proc(612, "Python", "spata", 0.5, 40_000_000),
+            proc(90, "mds_stores", "root", 0.2, 80_000_000),
+        ];
+        let windows = classify_mac_windows(&[501].into(), &[WindowEntry { pid: 612, layer: 0, title: None }, WindowEntry { pid: 90, layer: 25, title: None }]);
+        for row in &mut procs {
+            row.app = windows.apps.contains(&row.pid);
+        }
+        let snapshot = crate::sampler::Snapshot { procs, mem_total: 16_000_000_000, ..Default::default() };
+        let mut app = Shown::headless(crate::settings::Settings::default(), snapshot);
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let texts = crate::test_ui::texts(&crate::test_ui::run(&ctx, (1800.0, 900.0), vec![], |ui| app.page_processes(ui, &mut Vec::new())));
+        assert!(texts.iter().any(|t| t == "Apps (2)") && texts.iter().any(|t| t == "Background processes (1)"), "{texts:?}");
+    }
+
     #[test]
     fn analyze_wait_chain_analyses_the_right_clicked_process_with_one_or_several_rows() {
         let app = Shown::headless(crate::settings::Settings::default(), tree_sample());

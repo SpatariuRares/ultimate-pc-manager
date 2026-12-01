@@ -2,12 +2,14 @@
 //! description, and Start, Stop and Restart.
 //!
 //! The module holds the shared row types; the `windows`, `linux` and `macos`
-//! submodules read and control the services (Linux and macOS report that
-//! they are not available yet).
+//! submodules read and control the services (Linux and macOS through their
+//! service managers, see [`sources`]).
 
-// The service managers a Linux system can run (tested on every system).
-#[cfg(any(target_os = "linux", test))]
+// The service managers a Linux or macOS system can run (tested on every system).
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) mod sources;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod launchd;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod systemd;
 #[cfg(any(target_os = "linux", test))]
@@ -34,14 +36,14 @@ use linux as system;
 pub use crate::system_lists::ServiceRow;
 
 pub use system::{control_service, running_services, service_description};
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub use system::list_services;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use system::list_services_noticed;
 
 /// The services, with a notice for each source that could not be read (only
 /// the system's service managers have several sources).
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub fn list_services_noticed() -> Result<(Vec<ServiceRow>, Vec<String>), String> {
     list_services().map(|rows| (rows, Vec::new()))
 }

@@ -286,6 +286,7 @@ fn counters_into(perf: &mut PerfLive, frame: Option<&crate::sensors::Frame>) {
     perf.cpu_pressure = pressure("cpu");
     perf.memory_pressure = pressure("memory");
     perf.io_pressure = pressure("io");
+    perf.memory_pressure_level = pressure("memory_level").and_then(|v| crate::perfdata::PressureLevel::of_counted(v as f64));
 }
 
 fn performance_level(perf: &mut PerfLive, counted: &CounterSet) {
@@ -368,6 +369,8 @@ fn performance_info(perf: &mut PerfLive, counted: &CounterSet) {
     let named = |name: &str| counted.instance(name).map_or(0.0, |i| i.value.max(0.0));
     (perf.threads, perf.handles) = (named("threads") as u32, named("handles") as u32);
     (perf.commit, perf.commit_limit, perf.cached) = (named("commit") as u64, named("commit_limit") as u64, named("cached") as u64);
+    let measured = |name: &str| counted.instance(name).map(|i| i.value.max(0.0) as u64);
+    (perf.available, perf.wired) = (measured("available"), measured("wired"));
 }
 
 /// The GPU adapters and each process's share. No GPU counters (no driver) is
@@ -515,7 +518,8 @@ fn system_fill() -> Fill {
 /// The memory figures that need the counters and the system's own reading
 /// together: the compressed memory is the compression process's working set
 /// when the counter did not give it, and the page file in use is its
-/// percentage of the total when the system reported none.
+/// percentage of the total when the system reported none. The available
+/// memory the counters measured (macOS) replaces the system's reading.
 fn memory_from_counters(snap: &mut Snapshot) {
     snap.compressed = match snap.perf.compressed {
         0 => snap
@@ -526,6 +530,9 @@ fn memory_from_counters(snap: &mut Snapshot) {
             .unwrap_or(0),
         c => c,
     };
+    if let Some(available) = snap.perf.available {
+        snap.mem_avail = available;
+    }
     if snap.swap_used == 0 && snap.perf.pagefile_pct > 0.0 {
         snap.swap_used = (snap.swap_total as f64 * snap.perf.pagefile_pct as f64 / 100.0) as u64;
     }

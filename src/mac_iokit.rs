@@ -162,7 +162,7 @@ fn drain(iterator: IoObject) -> Vec<Entry> {
 }
 
 /// A Core Foundation value as a [`Value`]; `cf` is borrowed.
-unsafe fn convert(cf: CfRef) -> Value {
+pub(crate) unsafe fn convert(cf: CfRef) -> Value {
     let kind = unsafe { CFGetTypeID(cf) };
     if kind == unsafe { CFDictionaryGetTypeID() } {
         let count = unsafe { CFDictionaryGetCount(cf) }.max(0) as usize;

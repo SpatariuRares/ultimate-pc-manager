@@ -38,6 +38,9 @@ pub struct ServiceRow {
     /// row's manager can do to it; `None` where the system offers every one
     /// (Windows).
     pub actions: Option<&'static [&'static str]>,
+    /// Why the row offers no action although its manager has some (a job
+    /// macOS protects); empty otherwise.
+    pub read_only: &'static str,
 }
 
 impl ServiceRow {

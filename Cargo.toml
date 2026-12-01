@@ -71,10 +71,10 @@ wgpu = { version = "27", default-features = false, features = ["std", "parking_l
 # C library bindings: local time and the system readers built on it.
 libc = "0.2"
 winit = "0.30"
-# Open, save and folder panels (AppKit), already in the lock file through winit.
+# Open, save and folder panels and the running applications (AppKit), already in the lock file through winit.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSWindow", "NSWorkspace"] }
 # GPU benchmark: wgpu on Metal.
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
 
