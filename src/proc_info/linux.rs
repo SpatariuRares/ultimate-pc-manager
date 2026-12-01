@@ -889,3 +889,16 @@ mod tests {
         assert!(!rows[0].priority.is_empty());
     }
 }
+
+/// Said when Bring to front finds no window to bring up or Windows refuses.
+pub const FRONT_FAILED: &str = "Windows could not bring this process's window to the front.";
+
+/// The windows of one process: this system does not list them.
+pub fn windows_of_process(_pid: u32) -> Option<super::ProcessWindows> {
+    None
+}
+
+/// The name a process is listed under: its short name as it is.
+pub fn process_name(short: &str, _exe: &str) -> String {
+    short.to_string()
+}
