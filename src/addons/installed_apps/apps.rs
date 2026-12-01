@@ -254,7 +254,13 @@ pub struct Hub {
     measure_folder: Arc<MeasureFolder>,
     /// Reads the uninstall registry views (a fake list in tests).
     list_registry: Arc<ListRegistry>,
+    /// Names the signer of a macOS app's bundle (the code signature's
+    /// publisher; a fake in tests).
+    signer_of: Arc<SignerOf>,
 }
+
+/// The publisher a bundle's code signature names, if it is signed.
+type SignerOf = dyn Fn(&str) -> Option<String> + Send + Sync;
 
 /// The apps the uninstall registry views list.
 type ListRegistry = dyn Fn() -> Vec<App> + Send + Sync;
@@ -275,6 +281,7 @@ impl Hub {
             series,
             measure_folder: Arc::new(folder_size),
             list_registry: Arc::new(system::list_registry),
+            signer_of: Arc::new(|path| crate::signature::verify(path).map(|s| s.signer)),
         }
     }
 
@@ -282,6 +289,12 @@ impl Hub {
     #[cfg(test)]
     pub fn with_measure(self, measure: impl Fn(&std::path::Path, &[String]) -> u64 + Send + Sync + 'static) -> Self {
         Hub { measure_folder: Arc::new(measure), ..self }
+    }
+
+    /// The hub with bundles signed as `signer` says (a test's fake).
+    #[cfg(test)]
+    pub fn with_signer(self, signer: impl Fn(&str) -> Option<String> + Send + Sync + 'static) -> Self {
+        Hub { signer_of: Arc::new(signer), ..self }
     }
 
     /// The hub with the registry read as `list` (a test's fake apps).
@@ -416,10 +429,10 @@ impl Hub {
             if self.pass.load(Ordering::Relaxed) != generation {
                 return;
             }
-            let Some(signer) = crate::signature::verify(&location) else { continue };
+            let Some(signer) = (self.signer_of)(&location) else { continue };
             let Some(mut st) = self.live() else { return };
             if let Some(a) = st.apps.iter_mut().find(|a| a.key == key) {
-                a.publisher = signer.signer;
+                a.publisher = signer;
             }
         }
     }

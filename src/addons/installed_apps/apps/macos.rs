@@ -366,13 +366,8 @@ mod tests {
         assert!(!apps.is_empty());
     }
 
-    /// The signer is checked after the list is shown (a check reads the
-    /// executable), on a real system app, read-only.
-    #[test]
-    fn real_mac_a_listed_bundle_gets_its_signer_after_the_list() {
-        let (ctx, _) = AddonContext::recording();
-        let calculator = "/System/Applications/Calculator.app";
-        let hub = Hub::new(ctx).with_registry(move || vec![App { key: format!("bundle:{calculator}"), name: "Calculator".into(), location: calculator.into(), source: Source::Bundle, ..Default::default() }]);
+    /// The publisher of the hub's only app, once it has one (or after 10 s).
+    fn signed_publisher(hub: &Hub) -> String {
         hub.refresh();
         for _ in 0..1000 {
             if hub.lock().apps.first().is_some_and(|a| !a.publisher.is_empty()) {
@@ -380,7 +375,33 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert_eq!(hub.lock().apps[0].publisher, "Apple");
+        let publisher = hub.lock().apps[0].publisher.clone();
+        publisher
+    }
+
+    fn calculator() -> App {
+        let path = "/System/Applications/Calculator.app";
+        App { key: format!("bundle:{path}"), name: "Calculator".into(), location: path.into(), source: Source::Bundle, ..Default::default() }
+    }
+
+    /// The signer is checked after the list is shown (a check reads the
+    /// executable).
+    #[test]
+    fn a_listed_bundle_gets_its_signer_after_the_list() {
+        let (ctx, _) = AddonContext::recording();
+        let hub = Hub::new(ctx).with_registry(|| vec![calculator()]).with_measure(|_, _| 0).with_signer(|path| (path == "/System/Applications/Calculator.app").then(|| "Apple".to_string()));
+        assert_eq!(signed_publisher(&hub), "Apple");
+    }
+
+    /// The real check, on a system app, read-only. Ignored: it loads the
+    /// Security framework, which skews the process-wide CPU times other
+    /// tests measure.
+    #[test]
+    #[ignore]
+    fn real_mac_a_listed_bundle_gets_its_signer_after_the_list() {
+        let (ctx, _) = AddonContext::recording();
+        let hub = Hub::new(ctx).with_registry(|| vec![calculator()]);
+        assert_eq!(signed_publisher(&hub), "Apple");
     }
 
     #[test]
