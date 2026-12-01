@@ -18,7 +18,6 @@ use crate::widgets::{
 use super::batch::{self, Status};
 use super::bundle::BundleView;
 use super::installed::Listing;
-use super::readiness::Readiness;
 use super::{busy_line, catalogs_text, search_text, Batch, Catalogs, Check, Column, Command, Install, PackageManager, Search, State, AGREEMENTS_NOTE};
 
 /// The list the page shows under the search.
@@ -216,7 +215,7 @@ impl PackageManager {
     /// the install queue held by another add-on, then (once winget is
     /// ready) the search, the scopes, the list and the side panel.
     pub(super) fn draw_page(&mut self, ui: &mut Ui, st: &State) {
-        let ready = self.context.is_some() && matches!(st.check, Check::Known(Readiness::Ready(_)));
+        let ready = self.context.is_some() && matches!(&st.check, Check::Known(r) if r.is_ready());
         let job = job(st, &self.view);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
@@ -293,7 +292,7 @@ impl PackageManager {
     fn readiness_band(&mut self, ui: &mut Ui, pal: &Theme, st: &State, asked: &mut Vec<Command>) {
         match &st.check {
             Check::NotChecked | Check::Checking => {
-                busy_headline(ui, pal, "Checking winget\u{2026}");
+                busy_headline(ui, pal, &format!("Checking {}\u{2026}", super::primary_source().name()));
                 band_line(ui, pal.soft, "The check runs when this page opens, never when the app starts.");
             }
             Check::Repairing => {
@@ -301,7 +300,7 @@ impl PackageManager {
                 band_line(ui, pal.soft, "Runs Add-AppxPackage for your account through PowerShell. This takes a few seconds.");
             }
             Check::Known(r) => {
-                let ready = matches!(r, Readiness::Ready(_));
+                let ready = r.is_ready();
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     dot(ui, if ready { pal.green } else { pal.amber }, 10.0);
