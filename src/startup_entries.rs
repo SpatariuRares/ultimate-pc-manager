@@ -3,7 +3,7 @@
 //!
 //! The module holds the shared entry type; the `windows`, `linux` and
 //! `macos` submodules read and change them. Where several sources of
-//! entries coexist (Linux, and macOS's launchd job folders), each is
+//! entries coexist (Linux, and macOS's Login Items and launchd job folders), each is
 //! a [`StartupSource`] and the lists are shown together, every entry marked
 //! with its source.
 
@@ -25,6 +25,9 @@ use linux as system;
 // The launchd jobs (macOS; tested on every system).
 #[cfg(any(target_os = "macos", test))]
 mod launch_jobs;
+// The Login Items (macOS; tested on every system).
+#[cfg(any(target_os = "macos", test))]
+mod login_items;
 mod sources;
 #[cfg_attr(windows, allow(unused_imports))]
 pub use sources::{list_all, set_enabled_in, StartupSource};
