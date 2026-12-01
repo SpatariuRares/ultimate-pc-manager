@@ -226,11 +226,12 @@ mod tests {
         let has = |t: &str| drawn.texts.iter().any(|s| s == t);
         for t in [
             "macOS Tahoe", "26.6.1 (25G76)", "Darwin 25.6.0", "studio.local", "1:01:01:01", "MacBook Air (Mac16,12)", "Apple M4", "16 GB",
-            "LPDDR5", "APPLE SSD AP0512Z \u{b7} NVMe \u{b7} 465.9 GB", "Security",
+            "LPDDR5", "APPLE SSD AP0512Z \u{b7} NVMe \u{b7} 465.9 GB",
         ] {
             assert!(has(t), "{t}: {:?}", drawn.texts);
         }
-        // The Security card is the last one, below the fold of the test frame.
+        // The Security card is the last one; how far the test frame draws depends on
+        // the system's fonts, so the card is checked in the sections, not on screen.
         let fields = mac_page().extra.unwrap();
         let security = system_sections(&fields).into_iter().find(|c| c.title == "Security").expect("a Security card");
         assert_eq!(security.fields, [("System Integrity Protection", "Enabled".to_string()), ("Gatekeeper", "Enabled".to_string())]);
