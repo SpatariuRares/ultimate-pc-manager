@@ -312,15 +312,13 @@ mod tests {
         let drivers = view.rows.iter().find(|r| r.id == "drivers").unwrap();
         assert_eq!(drivers.switch, Switch::Off);
         assert_eq!(drivers.tier, "Free");
-        // The macOS tools on a Mac (#159).
-        #[cfg(target_os = "macos")]
-        assert_eq!(drivers.needs, ["Internet", "system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"]);
-        #[cfg(not(target_os = "macos"))]
-        assert_eq!(drivers.needs, ["Admin", "Internet", "PowerShell", "pnputil", "sc"]);
+        // The tools of the system it runs on (#159; each system's are
+        // pinned by the Drivers tests).
+        assert!(drivers.needs.ends_with(crate::addons::drivers::requirements_on(crate::system::System::current()).programs), "{:?}", drivers.needs);
         let recorder = view.rows.iter().find(|r| r.id == "flight-recorder").unwrap();
         assert_eq!(recorder.switch, Switch::On);
         assert!(recorder.needs.is_empty());
-        assert_eq!(drivers.description, if cfg!(target_os = "macos") { "Devices, kernel and system extensions, their versions and signatures." } else { "Installed drivers, their versions and available updates." });
+        assert_eq!(drivers.description, crate::addons::drivers::description_on(crate::system::System::current()));
     }
 
     #[test]
@@ -332,11 +330,9 @@ mod tests {
         assert_eq!(selected, ["drivers"]);
         let d = view.detail.unwrap();
         assert_eq!((d.id, d.name, d.tier, d.switch), ("drivers", "Drivers", "Free", Switch::Off));
-        assert_eq!(d.description, if cfg!(target_os = "macos") { "Devices, kernel and system extensions, their versions and signatures." } else { "Installed drivers, their versions and available updates." });
-        #[cfg(not(target_os = "macos"))]
-        assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs PowerShell", "Runs pnputil", "Runs sc"]);
-        #[cfg(target_os = "macos")]
-        assert_eq!(d.requirements[0], "Uses the internet", "no administrator rights on a Mac");
+        assert_eq!(d.description, crate::addons::drivers::description_on(crate::system::System::current()));
+        let shown: Vec<String> = crate::addons::drivers::requirements_on(crate::system::System::current()).programs.iter().map(|p| format!("Runs {p}")).collect();
+        assert!(d.requirements.ends_with(&shown), "{:?}", d.requirements);
         assert_eq!(
             d.consumption,
             [("CPU", "Medium"), ("Network", "On update checks"), ("Disk", "On install"), ("When", "On open and on your actions")]
