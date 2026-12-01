@@ -1,5 +1,5 @@
 //! The service managers a system can run side by side (Linux: systemd, OpenRC and
-//! runit), each as one [`ServiceSource`].
+//! runit; macOS: launchd), each as one [`ServiceSource`].
 //!
 //! Several sources coexist at runtime, so a trait is the right shape here:
 //! each source lists its own services, marks every row with itself and the
@@ -108,9 +108,10 @@ pub fn list_all(sources: &[Box<dyn ServiceSource>], runner: &dyn ProcessRunner) 
         match source.list(runner) {
             Ok(list) => {
                 present += 1;
-                // Each row says which actions its source can do to it.
+                // Each row says which actions its source can do to it (a row
+                // that already names its own keeps them).
                 rows.extend(list.into_iter().map(|row| {
-                    let actions = source.actions(&row.scope);
+                    let actions = row.actions.unwrap_or_else(|| source.actions(&row.scope));
                     ServiceRow { actions: Some(actions), ..row }
                 }));
             }
@@ -242,6 +243,29 @@ mod tests {
         let sources = boxed(vec![Fixed("a", Ok(vec![row("x", "a")]))]);
         let rows = list_all(&sources, &RecordingRunner::default()).unwrap().0;
         assert!(ALL_ACTIONS.iter().all(|a| !rows[0].can(a)), "{rows:?}");
+    }
+
+    struct AllActions(Vec<ServiceRow>);
+
+    impl ServiceSource for AllActions {
+        fn name(&self) -> &'static str {
+            "all"
+        }
+        fn list(&self, _: &dyn ProcessRunner) -> Result<Vec<ServiceRow>, SourceError> {
+            Ok(self.0.clone())
+        }
+        fn actions(&self, _: &str) -> &'static [&'static str] {
+            ALL_ACTIONS
+        }
+    }
+
+    #[test]
+    fn a_row_that_names_its_own_actions_keeps_them_and_the_others_get_the_sources() {
+        let fixed = ServiceRow { actions: Some(&["enable"]), ..row("off", "all") };
+        let sources: Vec<Box<dyn ServiceSource>> = vec![Box::new(AllActions(vec![fixed, row("on", "all")]))];
+        let rows = list_all(&sources, &RecordingRunner::default()).unwrap().0;
+        assert_eq!(rows[0].actions, Some(&["enable"][..]));
+        assert_eq!(rows[1].actions, Some(ALL_ACTIONS));
     }
 
     #[test]
