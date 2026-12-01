@@ -127,8 +127,11 @@ pub fn trashable(path: &Path, protected: &[PathBuf]) -> bool {
 /// The program and arguments that move `path` to the trash. `gio trash`
 /// follows the FreeDesktop trash rules (the trash of the item's own drive,
 /// with the information needed to restore it), which a copy of them here
-/// would only get partly right.
+/// would only get partly right. On macOS the Finder does it.
 pub fn trash_command(path: &Path) -> (&'static str, Vec<String>) {
+    #[cfg(target_os = "macos")]
+    return macos::trash_command(path);
+    #[cfg(not(target_os = "macos"))]
     ("gio", vec!["trash".into(), "--".into(), path.display().to_string()])
 }
 
@@ -285,7 +288,10 @@ mod tests {
         assert!(!TRASH_CANCELLED.contains("gio"));
         let missing = trash_result(path, Ran::NotStarted("no such file".into()), &[]).unwrap_err();
         assert!(missing.ends_with(&unavailable_error(Feature::MoveToTrash)), "{missing}");
+        #[cfg(not(target_os = "macos"))]
         assert!(missing.contains("gio"), "{missing}");
+        #[cfg(target_os = "macos")]
+        assert!(!missing.contains("gio"), "the Finder moves to the Trash on macOS: {missing}");
     }
 
     #[test]
@@ -295,12 +301,14 @@ mod tests {
         assert_eq!(outcome(Verb::MoveToTrash, Some(p), gone), Outcome::Say(MOVED));
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_trash_command_keeps_a_dashed_name_as_a_name() {
         let (program, args) = trash_command(Path::new("/home/a/-rf"));
         assert_eq!((program, args), ("gio", vec!["trash".to_string(), "--".into(), "/home/a/-rf".into()]));
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_trash_runs_gio_and_says_how_it_went() {
         use crate::platform::{Launch, When};
@@ -319,5 +327,36 @@ mod tests {
         let (ctx, _) = AddonContext::recording();
         let missing = move_to_trash(&ctx, path).unwrap_err();
         assert!(missing.contains("gio") && !missing.contains("cancel"), "the tool could not be started: {missing}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_finder_deletes_the_item_named_as_one_argument() {
+        let (program, args) = trash_command(Path::new("/Users/a/-rf \"x\".txt"));
+        assert_eq!(program, "osascript");
+        assert_eq!(
+            args,
+            ["-e", "on run argv", "-e", "tell application \"Finder\" to delete (POSIX file (item 1 of argv))", "-e", "end run", "/Users/a/-rf \"x\".txt"],
+            "the path is never spliced into the script"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_trash_runs_the_finder_and_says_how_it_went() {
+        use crate::platform::{Launch, When};
+        let path = Path::new("/Users/a/movie.mkv");
+        let run = |code: i32, text: &str| {
+            let (ctx, runner) = AddonContext::recording();
+            runner.prepare(When::Nth(0), code, text);
+            let result = move_to_trash(&ctx, path);
+            (result, runner.launches())
+        };
+        let (done, launches) = run(0, "");
+        assert_eq!(done, Ok("Moved to the trash: /Users/a/movie.mkv. Rescan to update the sizes.".to_string()));
+        assert!(matches!(&launches[..], [Launch::Run { program, args, .. }] if program == "osascript" && args.last().map(String::as_str) == Some("/Users/a/movie.mkv")), "{launches:?}");
+        let denied = "execution error: Not authorized to send Apple events to Finder. (-1743)";
+        let (failed, _) = run(1, denied);
+        assert_eq!(failed, Err(format!("Couldn't move the item to the trash. {denied}")));
     }
 }
