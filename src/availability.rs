@@ -94,6 +94,8 @@ features! {
     /// The processor's clocks (speed, base clock), performance limits and
     /// idle states.
     CpuClocks,
+    /// The memory commit charge and its limit (macOS has none).
+    CommitCharge,
 }
 
 /// The reason the app knows for a feature, when it has a specific one.
@@ -141,6 +143,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::CpuClocks
             | Feature::ProcessAffinity
             | Feature::ProcessFileActivity
+            | Feature::CommitCharge
     );
     // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
@@ -150,7 +153,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // read from the program's Mach-O header and the open files and sockets
     // from libproc's file descriptors. Affinity, file activity, efficiency
     // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
-    // process and handle counts are Windows facilities.
+    // process and handle counts are Windows facilities. There is no commit
+    // charge.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -291,6 +295,7 @@ mod tests {
             Feature::CpuClocks,
             Feature::ProcessAffinity,
             Feature::ProcessFileActivity,
+            Feature::CommitCharge,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");

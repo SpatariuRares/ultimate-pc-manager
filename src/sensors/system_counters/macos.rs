@@ -2,7 +2,12 @@
 //! [`Counters::read`]:
 //! - kernel time per processor and in total, from the Mach host processor
 //!   information (see `mac_cpu`);
+//! - memory ([`memory`]): the Mach VM statistics, the swap and the pressure level;
 //! - disks (`disk`): the I/O Kit block-storage statistics.
+
+pub(crate) mod memory;
+
+use std::time::Instant;
 
 use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
@@ -13,14 +18,16 @@ mod disk;
 /// The system counters query: the previous tallies, to say what happened since.
 pub struct Counters {
     previous: Option<Stat>,
+    memory: memory::Reader,
     disks: disk::Previous,
 }
 
 impl Counters {
     pub fn open() -> Self {
-        Counters { previous: None, disks: None }
+        Counters { previous: None, memory: memory::Reader::default(), disks: None }
     }
 
+    /// The Mach host processor tallies and VM statistics every Mac has.
     pub fn availability(&self) -> Result<(), String> {
         match crate::mac_cpu::read_ticks() {
             Some(_) => Ok(()),
@@ -33,6 +40,7 @@ impl Counters {
         let now = crate::mac_cpu::read_ticks()?;
         let before = self.previous.replace(now.clone());
         let mut sets = vec![crate::mac_cpu::kernel_counter(before.as_ref(), &now)];
+        sets.extend(self.memory.read(Instant::now()));
         sets.extend(disk::read(&mut self.disks));
         Some(sets)
     }
