@@ -54,6 +54,10 @@ features! {
     ProcessControl,
     /// Efficiency mode: lowering a process's priority and power use.
     ProcessEfficiency,
+    /// Choosing the processors a process may run on.
+    ProcessAffinity,
+    /// Tracing the files a process reads and writes.
+    ProcessFileActivity,
     /// Analysing the wait chain of a process's threads.
     ProcessWaitChain,
     /// Turning file and registry virtualisation of a process on or off.
@@ -89,6 +93,11 @@ features! {
     /// Moving a file or folder to the desktop's trash (the `gio` tool on
     /// Linux, the Finder on macOS).
     MoveToTrash,
+    /// The processor's clocks (speed, base clock), performance limits and
+    /// idle states.
+    CpuClocks,
+    /// The memory commit charge and its limit (macOS has none).
+    CommitCharge,
 }
 
 /// The reason the app knows for a feature, when it has a specific one.
@@ -99,6 +108,7 @@ fn reason(feature: Feature) -> Option<&'static str> {
         Feature::PowerOptionsPanel => Some("a Windows panel"),
         // The Finder moves items to the Trash on macOS: no gio there.
         Feature::MoveToTrash if !cfg!(target_os = "macos") => Some("needs gio"),
+        Feature::CpuClocks => Some("needs root"),
         _ => None,
     }
 }
@@ -134,12 +144,22 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::MachineInformation
             | Feature::ProcessGpuUsage
             | Feature::MoveToTrash
+            | Feature::CpuClocks
+            | Feature::ProcessAffinity
+            | Feature::ProcessFileActivity
+            | Feature::CommitCharge
     );
     // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
-    // System Settings. Packages come from Homebrew (the Package Manager says
-    // when it is not installed).
+    // System Settings. The processor's facts come from sysctl; its clocks
+    // need root (`powermetrics`), so they stay hidden. The architecture is
+    // read from the program's Mach-O header and the open files and sockets
+    // from libproc's file descriptors. Affinity, file activity, efficiency
+    // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
+    // process and handle counts are Windows facilities. There is no commit
+    // charge. Packages come from Homebrew (the Package Manager says when
+    // it is not installed).
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -148,6 +168,9 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::Notifications
             | Feature::MoveToTrash
             | Feature::PowerOptionsPanel
+            | Feature::MachineInformation
+            | Feature::ProcessArchitecture
+            | Feature::OpenHandles
             | Feature::Homebrew
     );
 }
@@ -243,11 +266,15 @@ mod tests {
             Feature::Notifications,
             Feature::MoveToTrash,
             Feature::PowerOptionsPanel,
+            Feature::MachineInformation,
+            Feature::ProcessArchitecture,
+            Feature::OpenHandles,
             Feature::Homebrew,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
+        assert_eq!(unavailable_error(Feature::CpuClocks), "Not available on this system: needs root.");
     }
 
     #[cfg(target_os = "macos")]
@@ -272,6 +299,10 @@ mod tests {
             Feature::MachineInformation,
             Feature::ProcessGpuUsage,
             Feature::MoveToTrash,
+            Feature::CpuClocks,
+            Feature::ProcessAffinity,
+            Feature::ProcessFileActivity,
+            Feature::CommitCharge,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
