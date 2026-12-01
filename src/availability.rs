@@ -98,6 +98,9 @@ features! {
     CpuClocks,
     /// The memory commit charge and its limit (macOS has none).
     CommitCharge,
+    /// The details the firmware tables and boot settings give: the memory
+    /// modules' speed, slots and form factor, and Fast Startup.
+    FirmwareDetails,
 }
 
 /// The reason the app knows for a feature, when it has a specific one.
@@ -148,6 +151,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ProcessAffinity
             | Feature::ProcessFileActivity
             | Feature::CommitCharge
+            | Feature::FirmwareDetails
     );
     // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
@@ -161,7 +165,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
     // process and handle counts are Windows facilities. There is no commit
     // charge. The services are launchd's jobs. Packages come from Homebrew
-    // (the Package Manager says when it is not installed).
+    // (the Package Manager says when it is not installed). A Mac has no
+    // SMBIOS memory details and no Fast Startup.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -313,6 +318,7 @@ mod tests {
             Feature::ProcessAffinity,
             Feature::ProcessFileActivity,
             Feature::CommitCharge,
+            Feature::FirmwareDetails,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
