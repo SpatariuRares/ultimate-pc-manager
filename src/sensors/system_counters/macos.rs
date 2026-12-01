@@ -1,5 +1,7 @@
 //! macOS: the system counters are not read yet.
 
+mod memory;
+
 use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
 
