@@ -37,6 +37,15 @@ pub enum Source {
     Registry,
     Msi,
     Msix,
+    /// macOS: an app bundle in an application folder.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Bundle,
+    /// macOS: a bundle with a Mac App Store receipt.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    AppStore,
+    /// macOS: a Homebrew cask (its token in [`App::package`]).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Cask,
 }
 
 impl Source {
@@ -45,6 +54,9 @@ impl Source {
             Source::Registry => "Registry",
             Source::Msi => "MSI",
             Source::Msix => "MSIX",
+            Source::Bundle => "App bundle",
+            Source::AppStore => "Mac App Store",
+            Source::Cask => "Homebrew cask",
         }
     }
 }
@@ -128,11 +140,16 @@ impl App {
     /// What removes it, as Copy details and the CSV show it: a Store app's
     /// package, else the uninstall command it registered.
     pub fn uninstall_text(&self) -> &str {
-        if self.source == Source::Msix {
-            &self.package
-        } else {
-            &self.uninstall
+        match self.source {
+            Source::Msix | Source::Cask => &self.package,
+            Source::Bundle | Source::AppStore => &self.location,
+            Source::Registry | Source::Msi => &self.uninstall,
         }
+    }
+
+    /// A macOS app: a bundle, a Mac App Store app or a Homebrew cask.
+    pub fn is_mac_app(&self) -> bool {
+        matches!(self.source, Source::Bundle | Source::AppStore | Source::Cask)
     }
 
     pub fn has_update(&self) -> bool {
@@ -144,7 +161,7 @@ impl App {
         if self.no_remove {
             return Some(format!("Windows marks {} as an application that cannot be uninstalled.", self.name));
         }
-        if self.source != Source::Msix && self.uninstall.trim().is_empty() && self.msi_code.is_empty() {
+        if matches!(self.source, Source::Registry | Source::Msi) && self.uninstall.trim().is_empty() && self.msi_code.is_empty() {
             return Some(not_registered(&self.name));
         }
         None
@@ -152,10 +169,12 @@ impl App {
 
     /// The app as an item of the install queue: (catalog, id).
     pub fn queue_item(&self) -> (String, String) {
-        if self.source == Source::Msix {
-            ("msix".into(), self.package.clone())
-        } else {
-            ("registry".into(), self.key.clone())
+        match self.source {
+            Source::Msix => ("msix".into(), self.package.clone()),
+            // The Package Manager's catalog of casks: the same id there.
+            Source::Cask => ("cask".into(), self.package.clone()),
+            Source::Bundle | Source::AppStore => ("bundle".into(), self.location.clone()),
+            Source::Registry | Source::Msi => ("registry".into(), self.key.clone()),
         }
     }
 
@@ -169,7 +188,7 @@ impl App {
     }
 
     pub fn can_modify(&self) -> bool {
-        self.source != Source::Msix && !self.no_modify && (!self.modify.trim().is_empty() || !self.msi_code.is_empty())
+        matches!(self.source, Source::Registry | Source::Msi) && !self.no_modify && (!self.modify.trim().is_empty() || !self.msi_code.is_empty())
     }
 
     pub fn can_repair(&self) -> bool {
@@ -178,6 +197,10 @@ impl App {
 
     /// The folder its files live in, when it is specific to this app.
     pub fn folder(&self) -> Option<String> {
+        // A macOS app is its bundle (or its cask's folder).
+        if self.is_mac_app() {
+            return (!self.location.is_empty() && std::path::Path::new(&self.location).is_dir()).then(|| self.location.clone());
+        }
         let loc = clean_path(&self.location);
         if specific_folder(&loc) {
             return Some(loc);
@@ -325,6 +348,7 @@ impl Hub {
         apps.extend(msix);
         sort_apps(&mut apps);
         apply_usage(&mut apps, &system::user_assist(), &links);
+        system::last_opened(&self.ctx, &mut apps);
         self.publish(&mut apps, true);
     }
 
@@ -377,8 +401,27 @@ impl Hub {
         sort_apps(&mut apps);
         let usage = system::user_assist();
         apply_usage(&mut apps, &usage, &links);
+        system::last_opened(&self.ctx, &mut apps);
         self.publish(&mut apps, true);
+        self.sign(generation);
         self.measure(generation);
+    }
+
+    /// Gives each macOS app the publisher its code signature names, one at
+    /// a time once the list is shown (a check reads the app's executable).
+    /// Windows reads the publisher with the list.
+    fn sign(&self, generation: u64) {
+        let todo: Vec<(String, String)> = self.lock().apps.iter().filter(|a| a.is_mac_app() && a.publisher.is_empty() && a.location.ends_with(".app")).map(|a| (a.key.clone(), a.location.clone())).collect();
+        for (key, location) in todo {
+            if self.pass.load(Ordering::Relaxed) != generation {
+                return;
+            }
+            let Some(signer) = crate::signature::verify(&location) else { continue };
+            let Some(mut st) = self.live() else { return };
+            if let Some(a) = st.apps.iter_mut().find(|a| a.key == key) {
+                a.publisher = signer.signer;
+            }
+        }
     }
 
     /// Puts a fresh list in the state, keeping what is known about each app.
@@ -392,10 +435,15 @@ impl Hub {
             }
         }
         let Some(mut st) = self.live() else { return };
-        let old: HashMap<String, Option<i64>> = st.apps.iter().map(|a| (a.key.clone(), a.last_used)).collect();
+        let old: HashMap<String, (Option<i64>, &str)> = st.apps.iter().map(|a| (a.key.clone(), (a.last_used, a.publisher.as_str()))).collect();
         for a in apps.iter_mut() {
+            let Some((last_used, publisher)) = old.get(&a.key) else { continue };
             if a.last_used.is_none() {
-                a.last_used = old.get(&a.key).copied().flatten();
+                a.last_used = *last_used;
+            }
+            // A macOS app's signer was checked after an earlier list.
+            if a.publisher.is_empty() && a.is_mac_app() {
+                a.publisher = publisher.to_string();
             }
         }
         if let Some(rows) = &st.winget {
@@ -635,7 +683,44 @@ fn uninstall_one(hub: &Hub, a: &App) -> Result<(), String> {
     if let Some(why) = a.uninstall_blocker() {
         return Err(why);
     }
-    hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting)
+    match a.source {
+        Source::Bundle | Source::AppStore => trash_bundle(hub, a),
+        Source::Cask => uninstall_cask(hub, a),
+        Source::Registry | Source::Msi | Source::Msix => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
+    }
+}
+
+/// Moves a macOS bundle to the Trash (the Finder asks for an
+/// administrator's password when the bundle is not the user's), then checks
+/// that it is gone.
+fn trash_bundle(hub: &Hub, a: &App) -> Result<(), String> {
+    let path = std::path::Path::new(&a.location);
+    crate::addons::disk_space::actions::move_to_trash(&hub.ctx, path)?;
+    if path.exists() {
+        return Err(format!("{} is still in {}.", a.name, a.location));
+    }
+    Ok(())
+}
+
+/// Uninstalls a Homebrew cask with Homebrew (`brew uninstall --cask`).
+fn uninstall_cask(hub: &Hub, a: &App) -> Result<(), String> {
+    use crate::addons::package_manager::catalog::{PackageSource, Pin, Target as Package};
+    use crate::addons::package_manager::homebrew::{Homebrew, CASK};
+    let log = crate::addons::package_manager::readiness::temp_output();
+    let pin = Pin::default();
+    let target = Package { catalog: CASK, id: &a.package, log: &log, accept_agreements: false, pin: &pin };
+    let mut said = Vec::new();
+    let ran = Homebrew::located().uninstall(&hub.ctx, &target, &std::sync::atomic::AtomicBool::new(false), &mut |l| said.push(l.to_string()));
+    let _ = std::fs::remove_file(&log);
+    match ran {
+        crate::platform::Ran::Exited(0) => Ok(()),
+        crate::platform::Ran::Exited(code) => {
+            let why = said.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
+            Err(format!("Homebrew could not uninstall {} (exit code {code}). {why}", a.name).trim_end().to_string())
+        }
+        crate::platform::Ran::NotStarted(_) => Err(format!("{} could not be uninstalled: Homebrew did not start.", a.name)),
+        crate::platform::Ran::Stopped => Err(format!("Stopped uninstalling {}.", a.name)),
+    }
 }
 
 fn sort_apps(apps: &mut [App]) {
@@ -1090,7 +1175,8 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
     #[test]
     fn uninstalling_launches_only_through_the_context() {
         let (ctx, runner) = AddonContext::recording();
-        let hub = Hub::new(ctx);
+        // No app is re-read from the system afterwards (the bundles of a Mac would ask Spotlight).
+        let hub = Hub::new(ctx).with_registry(Vec::new);
         hub.lock().apps = vec![
             App { key: "MSIX\\Pkg_1.0_x64__abc".into(), name: "Store app".into(), source: Source::Msix, package: "Pkg_1.0_x64__abc".into(), ..Default::default() },
             App { key: "HKCU\\NotReallyInstalled".into(), name: "Tool".into(), uninstall: "uninst.exe /S".into(), ..Default::default() },

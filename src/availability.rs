@@ -161,7 +161,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
     // process and handle counts are Windows facilities. There is no commit
     // charge. The services are launchd's jobs. Packages come from Homebrew
-    // (the Package Manager says when it is not installed).
+    // (the Package Manager says when it is not installed). The installed
+    // programs are the application folders' bundles and Homebrew's casks.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -178,6 +179,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ServiceListing
             | Feature::ServiceControl
             | Feature::Homebrew
+            | Feature::UninstallRegistry
     );
 }
 
@@ -280,6 +282,7 @@ mod tests {
             Feature::ServiceListing,
             Feature::ServiceControl,
             Feature::Homebrew,
+            Feature::UninstallRegistry,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");

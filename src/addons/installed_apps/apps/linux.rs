@@ -10,3 +10,4 @@ pub fn list_msix_and_links(_: &AddonContext) -> (Vec<App>, Vec<Link>) {
 pub fn user_assist() -> Vec<Opened> {
     Vec::new()
 }
+pub fn last_opened(_: &AddonContext, _: &mut [App]) {}

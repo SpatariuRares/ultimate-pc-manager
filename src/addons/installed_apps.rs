@@ -23,6 +23,30 @@ use page::AppsPage;
 pub const NEEDS: &str = "Updates need the internet and winget (App Installer); the Store apps are read with PowerShell. \
 Administrator rights are asked through UAC only when an installer or uninstaller needs them: do not start this app as administrator.";
 
+/// The note under its requirements on macOS.
+pub const NEEDS_MAC: &str = "The apps are read from /Applications and ~/Applications, the casks from Homebrew's Caskroom, and when each \
+was last opened from Spotlight. Uninstalling moves an app to the Trash through the Finder, which asks for your password when the app \
+is not yours; a cask is uninstalled with Homebrew.";
+
+/// What the add-on does, in the words of `system`.
+pub fn description_on(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "Installed apps, Mac App Store apps and Homebrew casks, and their uninstall.",
+        _ => "Installed programs, their updates and uninstall, via winget.",
+    }
+}
+
+/// The programs and rights the add-on needs on `system`: winget and
+/// PowerShell on Windows (the internet for the updates, administrator
+/// rights only when a setup asks); on macOS, Homebrew for the casks,
+/// Spotlight for the last use and the Finder for the Trash.
+pub fn requirements_on(system: crate::system::System) -> Requirements {
+    match system {
+        crate::system::System::MacOs => Requirements { admin: false, network: false, programs: &["Homebrew (for casks)", "Spotlight (mdls)", "Finder"], note: Some(NEEDS_MAC), ..Requirements::default() },
+        _ => Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() },
+    }
+}
+
 /// The add-on: its page while it is on, and while it waits to turn off.
 #[derive(Default)]
 pub struct InstalledApps {
@@ -109,12 +133,11 @@ impl Addon for InstalledApps {
         NAME
     }
     fn description(&self) -> &'static str {
-        "Installed programs, their updates and uninstall, via winget."
+        description_on(crate::addons::package_manager::catalog::home_system())
     }
-    /// The internet and winget for the updates, PowerShell for the Store
-    /// apps; administrator rights only when a setup asks for them.
+    /// See [`requirements_on`]: the running system's (Windows in the app's tests).
     fn requirements(&self) -> Requirements {
-        Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() }
+        requirements_on(crate::addons::package_manager::catalog::home_system())
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Medium", network: "On checks and updates", disk: "On install and uninstall", when: "On open and on your actions" }
@@ -318,6 +341,23 @@ mod tests {
         for words in ["winget", "Store apps", "UAC", "not start this app as administrator"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
+    }
+
+    #[test]
+    fn on_macos_its_requirements_name_homebrew_and_spotlight_not_winget_or_powershell() {
+        use crate::system::System;
+        let r = requirements_on(System::MacOs);
+        assert_eq!(r.programs, ["Homebrew (for casks)", "Spotlight (mdls)", "Finder"]);
+        assert!(!r.admin && !r.network, "no internet; the Finder asks for a password itself");
+        let note = r.note.expect("a note under the requirements");
+        for words in ["/Applications", "Homebrew", "Spotlight", "Trash"] {
+            assert!(note.contains(words), "the note says {words:?}: {note}");
+        }
+        for windows_only in ["winget", "PowerShell", "UAC", "App Installer", "Store apps"] {
+            assert!(!note.contains(windows_only), "{windows_only:?} in {note}");
+        }
+        assert!(!description_on(System::MacOs).contains("winget"));
+        assert_eq!(requirements_on(System::Windows).programs, ["winget (App Installer)", "PowerShell"]);
     }
 
     #[test]

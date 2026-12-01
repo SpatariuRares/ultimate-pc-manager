@@ -187,3 +187,6 @@ pub fn user_assist() -> Vec<Opened> {
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
+
+/// The last use comes from UserAssist ([`user_assist`]): nothing more to add.
+pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
