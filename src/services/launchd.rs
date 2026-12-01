@@ -429,6 +429,7 @@ mod tests {
     fn no_launchctl_is_absent_and_a_failing_one_says_why() {
         let runner = Arc::new(RecordingRunner::default());
         assert_eq!(launchd(&runner).list(runner.as_ref()).err(), Some(SourceError::Absent));
+        let runner = Arc::new(RecordingRunner::default());
         runner.prepare(When::Nth(0), 5, "\nBad request.\nmore");
         assert_eq!(launchd(&runner).list(runner.as_ref()).err(), Some(SourceError::Failed("Bad request.".into())));
     }
@@ -520,7 +521,11 @@ mod tests {
     fn what_launchctl_says_is_the_error() {
         let (said, _) = controlled("User", "com.me.sync", "start", |r| r.prepare(When::Nth(0), 113, "Could not find service \"com.me.sync\" in domain for user gui: 501\n"));
         assert_eq!(said, Err("Could not find service \"com.me.sync\" in domain for user gui: 501".to_string()));
-        let (silent, _) = controlled("System", "com.example.helper", "start", |r| r.elevate_as(System::MacOs, Spawned::Exited { code: 3, stderr: String::new() }));
+        let (elevated, _) = controlled("System", "com.example.helper", "stop", |r| {
+            r.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: Could not kill service: 3: No such process (3)\n".into() })
+        });
+        assert_eq!(elevated, Err("Could not kill service: 3: No such process".to_string()), "osascript's message of the command");
+        let (silent, _) = controlled("User", "com.me.sync", "start", |r| r.prepare(When::Nth(0), 3, ""));
         assert_eq!(silent, Err("launchctl failed (exit code 3).".to_string()));
     }
 
