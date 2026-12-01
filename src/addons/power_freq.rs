@@ -1823,21 +1823,20 @@ mod tests {
 
     #[test]
     fn settings_add_ons_tells_what_it_needs_before_it_is_turned_on() {
+        use crate::system::System;
+        let mac = requirements_on(System::MacOs);
+        assert_eq!((mac.admin, mac.network, mac.programs, mac.note), (false, false, &["pmset"][..], Some(MAC_ROOT_NOTE)), "no administrator, no internet, no vendor libraries on a Mac");
+        for system in [System::Windows, System::Linux] {
+            let r = requirements_on(system);
+            assert_eq!((r.admin, r.network, r.programs, r.note), (true, false, &[VENDOR_LIBRARIES][..], None), "administrator for some sensors, no internet, the vendors' DLLs");
+        }
+        assert_eq!(VENDOR_LIBRARIES, "the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed");
+        // Settings › Add-ons shows the running system's, before it is turned on.
         let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "power-freq": { "enabled": false } }));
         let d = crate::addons::overview::Overview::of(&host, Some("power-freq")).detail.unwrap();
-        if cfg!(target_os = "macos") {
-            assert_eq!(d.requirements, ["Runs pmset"], "no administrator, no internet, no vendor libraries on a Mac");
-            assert_eq!(d.note, Some(MAC_ROOT_NOTE));
-        } else {
-            assert_eq!(
-                d.requirements,
-                [
-                    "Asks for administrator rights for some actions",
-                    "Runs the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"
-                ],
-                "administrator for some sensors, no internet, the vendors' DLLs"
-            );
-        }
+        let here = requirements_on(System::current());
+        assert_eq!(d.note, here.note);
+        assert!(d.requirements.ends_with(&here.programs.iter().map(|p| format!("Runs {p}")).collect::<Vec<_>>()), "{:?}", d.requirements);
     }
 
     #[test]
