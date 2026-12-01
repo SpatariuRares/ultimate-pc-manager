@@ -23,6 +23,15 @@ use crate::widgets::parts::{self, BandArea, Mark, StatusBand};
 use crate::widgets::{confirm_window, long_date, parse_date, separator, short_time, split_version, tick, ConfirmWindow};
 use crate::page_perf::{display, fit};
 
+/// The Windows tools are here (PowerShell, pnputil, sc, Windows Update,
+/// Device Manager): off Windows the page offers none of their actions.
+fn windows_tools() -> bool {
+    crate::availability::is_available(crate::availability::Feature::PowerShell)
+}
+
+/// The tab of the drivers that come with the system.
+const BUILTIN_TAB: &str = if cfg!(target_os = "macos") { "Built into the Mac" } else { "Windows built-in" };
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
@@ -52,6 +61,19 @@ pub struct DeviceConfirm {
     /// off until `understood` is ticked.
     pub warning: Option<String>,
     pub understood: bool,
+}
+
+impl Scope {
+    /// The tab is shown on this system: the driver store and the
+    /// minifilters are Windows facilities.
+    pub fn shown(self) -> bool {
+        use crate::availability::{is_available, Feature};
+        match self {
+            Scope::Store => is_available(Feature::DriverStore),
+            Scope::Filters => is_available(Feature::FilterDrivers),
+            _ => true,
+        }
+    }
 }
 
 impl DeviceConfirm {
@@ -327,6 +349,8 @@ fn filter_note(read: Option<&FilterRead>, shown: usize, searching: bool) -> Opti
 
 /// What the side panel says while nothing is selected.
 const DEVICE_EMPTY: &str = "Select a driver to see its details and what Windows Update offers for it.";
+/// The same, where there is no Windows Update.
+const DEVICE_EMPTY_OFF_WINDOWS: &str = "Select a device to see its details.";
 const KERNEL_EMPTY: &str = "Select a kernel module to see where it lives, how much memory it holds and whether it can be unloaded.";
 
 fn empty_panel(ui: &mut Ui, text: &str) {
@@ -703,7 +727,7 @@ impl DriversPage {
         if !self.drv_ui.started {
             self.drv_ui.started = true;
             self.drv.refresh();
-            if self.check_on_open {
+            if self.check_on_open && windows_tools() {
                 self.drv.check_updates_on_open();
             }
         }
@@ -788,6 +812,10 @@ impl DriversPage {
         drop(st);
         let admin = self.context.is_admin();
         let idle = self.job_free();
+        let windows = windows_tools();
+        if !self.drv_ui.scope.shown() {
+            self.drv_ui.scope = Scope::Hardware;
+        }
         let view = self.derived(&devices, &kernel, &updates, &signatures);
 
         // ------------------------------------------------ actions (the app's header has the title and Refresh)
@@ -798,13 +826,13 @@ impl DriversPage {
                 parts::chevron_down(ui.painter(), c);
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(260.0);
-                    if parts::admin_button(ui, "Install from an INF file\u{2026}", false, idle).clicked() {
+                    if windows && parts::admin_button(ui, "Install from an INF file\u{2026}", false, idle).clicked() {
                         if let Some(p) = self.context.pick_open_file(&[drivers::INF_FILE, crate::platform::ANY_FILE], None) {
                             self.drv_ui.confirm_job = Some(drivers::Redo::Inf(p));
                         }
                         ui.close();
                     }
-                    if parts::admin_button(ui, "Scan for hardware changes", false, idle).clicked() {
+                    if windows && parts::admin_button(ui, "Scan for hardware changes", false, idle).clicked() {
                         self.drv.scan();
                         ui.close();
                     }
@@ -814,14 +842,16 @@ impl DriversPage {
                     }
                 });
                 ui.add_space(8.0);
-                if parts::admin_button(ui, BACKUP_ALL_LABEL, false, idle).clicked() {
+                if windows && parts::admin_button(ui, BACKUP_ALL_LABEL, false, idle).clicked() {
                     self.drv_ui.confirm_backup = Some(BackupAsk { names: None, folder: self.drv_ui.backup_folder.clone() });
                 }
             });
         });
         ui.add_space(8.0);
 
-        self.drivers_band(ui, &devices, updates.as_deref(), busy.as_deref(), message.as_ref(), refused, reboot, &checked_at, idle, view.problem_count);
+        if windows {
+            self.drivers_band(ui, &devices, updates.as_deref(), busy.as_deref(), message.as_ref(), refused, reboot, &checked_at, idle, view.problem_count);
+        }
         if !output.is_empty() {
             egui::CollapsingHeader::new(RichText::new("Output of the last tool").color(th.label)).id_salt("drv-output").show(ui, |ui| {
                 ui.label(RichText::new(&output).monospace().size(11.0));
@@ -833,7 +863,7 @@ impl DriversPage {
 
         // ------------------------------------------------ scope row
         ui.horizontal(|ui| {
-            let mut scopes = vec![(Scope::Hardware, "Hardware drivers", view.hardware_count), (Scope::Builtin, "Windows built-in", view.builtin_count)];
+            let mut scopes = vec![(Scope::Hardware, "Hardware drivers", view.hardware_count), (Scope::Builtin, BUILTIN_TAB, view.builtin_count)];
             // The scope shows only while there is a problem to list (or it is the chosen one).
             if view.problem_count > 0 || self.drv_ui.scope == Scope::Problems {
                 scopes.push((Scope::Problems, "Problems", view.problem_count));
@@ -843,6 +873,7 @@ impl DriversPage {
                 (Scope::Store, "Driver store", store.len()),
                 (Scope::Filters, "Filter drivers", filter_read.as_deref().map_or(0, filters_count)),
             ]);
+            scopes.retain(|(scope, _, _)| scope.shown());
             if let Some(scope) = parts::ScopeGroup::new(self.drv_ui.scope, &scopes).alert(Scope::Problems).show(ui).clicked {
                 self.drv_ui.scope = scope;
             }
@@ -932,6 +963,7 @@ impl DriversPage {
     fn security_strip(&mut self, ui: &mut Ui, reading: Option<&drivers::SecurityReading>) {
         let th = theme::of_ui(ui);
         let view = drivers::security_view(reading);
+        let words = drivers::security_words(crate::system::System::current());
         let mut open = false;
         crate::widgets::strip(ui, |ui| {
             ui.label(RichText::new("Security").size(12.0).strong().color(th.soft));
@@ -953,20 +985,21 @@ impl DriversPage {
             if !view.note.is_empty() {
                 ui.label(RichText::new(&view.note).size(12.0).color(th.label));
             }
-            if ui.link(RichText::new("Open Windows Security").size(12.0)).clicked() {
+            if ui.link(RichText::new(words.link_text).size(12.0)).clicked() {
                 open = true;
             }
-            ui.label(RichText::new(drivers::SECURITY_READ_ONLY).size(12.0).color(th.faint));
+            ui.label(RichText::new(words.read_only).size(12.0).color(th.faint));
         });
         if open {
-            self.open_windows_security();
+            self.open_security_settings();
         }
     }
 
-    /// Opens Windows Security's core isolation page, where Memory integrity
-    /// is changed; a failure is told in the status bar.
-    pub fn open_windows_security(&mut self) {
-        if let Err(e) = self.context.open(drivers::CORE_ISOLATION_LINK) {
+    /// Opens where the band's settings are changed (Windows Security's core
+    /// isolation page, or Privacy & Security in System Settings); a failure
+    /// is told in the status bar.
+    pub fn open_security_settings(&mut self) {
+        if let Err(e) = self.context.open(drivers::security_words(crate::system::System::current()).link) {
             self.say(e);
         }
     }
@@ -1145,7 +1178,9 @@ impl DriversPage {
 
         // Header
         let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
-        for (i, h) in ["Driver", "Maker", "Version", "Date", "Windows Update"].iter().enumerate() {
+        let windows = windows_tools();
+        let last = if windows { "Windows Update" } else { "Class" };
+        for (i, h) in ["Driver", "Maker", "Version", "Date", last].iter().enumerate() {
             ui.painter().text(Pos2::new(hr.left() + xs[i], hr.center().y), Align2::LEFT_CENTER, *h, text(12.0), th.label);
         }
         ui.painter().rect_filled(Rect::from_min_size(Pos2::new(hr.left(), hr.bottom() - 1.0), vec2(w, 1.0)), CornerRadius::ZERO, th.line);
@@ -1221,6 +1256,7 @@ impl DriversPage {
                 };
                 cell(3, &date, date_col);
                 match (updates, upd) {
+                    _ if !windows => cell(4, &d.class, th.soft),
                     (None, _) => {}
                     (Some(_), Some(u)) if u.worth_installing() => cell(4, &format!("New: {}", u.version), th.amber),
                     (Some(_), _) => cell(4, "Up to date", th.green),
@@ -1239,7 +1275,7 @@ impl DriversPage {
                 let name = d.name.clone();
                 let offered = [drivers::DeviceAction::Rollback, drivers::DeviceAction::toggle_for(d), drivers::DeviceAction::Restart];
                 resp.context_menu(|ui| {
-                    if ui.button("Open the driver's folder").clicked() {
+                    if windows && ui.button("Open the driver's folder").clicked() {
                         actions.push(Action::OpenLocation(inf.clone()));
                         ui.close();
                     }
@@ -1250,6 +1286,9 @@ impl DriversPage {
                     if ui.button("Search online").clicked() {
                         actions.push(Action::SearchOnline(format!("{name} driver")));
                         ui.close();
+                    }
+                    if !windows {
+                        return;
                     }
                     ui.separator();
                     ui.label(RichText::new("Device").size(11.5).color(th.faint));
@@ -1272,9 +1311,10 @@ impl DriversPage {
 
     #[allow(clippy::too_many_arguments)]
     fn device_side(&mut self, ui: &mut Ui, actions: &mut Vec<Action>, devices: &[DeviceDriver], updates: Option<&[DriverUpdate]>, signatures: &SignatureBook, idle: bool) {
+        let windows = windows_tools();
         let chosen = self.drv_ui.selected_device.clone().and_then(|id| devices.iter().find(|d| d.instance_id == id));
         if chosen.is_none() {
-            empty_panel(ui, DEVICE_EMPTY);
+            empty_panel(ui, if windows { DEVICE_EMPTY } else { DEVICE_EMPTY_OFF_WINDOWS });
             return;
         }
         parts::SidePanel::new("drv-side").show(ui, chosen, |ui, d| {
@@ -1314,6 +1354,7 @@ impl DriversPage {
             separator(ui);
             ui.add_space(8.0);
             match (updates, upd) {
+                _ if !windows => {}
                 (None, _) => {
                     ui.label(RichText::new("Not compared with Windows Update yet.").color(th.label));
                 }
@@ -1346,7 +1387,9 @@ impl DriversPage {
                     });
                 }
             }
-            if let Some((maker, url)) = maker_downloads(d) {
+            if !windows {
+                // Off Windows a device has no driver to update or act on.
+            } else if let Some((maker, url)) = maker_downloads(d) {
                 ui.add_space(4.0);
                 ui.label(RichText::new(format!("Graphics drivers usually reach {maker}'s site before Windows Update.")).size(12.0).color(th.label));
                 if ui.link(format!("Open {maker} driver downloads")).clicked() {
@@ -1359,27 +1402,29 @@ impl DriversPage {
                     actions.push(Action::SearchOnline(format!("{} {} driver", d.provider, d.name)));
                 }
             }
-            ui.add_space(8.0);
-            separator(ui);
-            ui.add_space(8.0);
-            ui.label(RichText::new("Device").strong().color(th.soft));
-            ui.add_space(4.0);
-            ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-                for action in [drivers::DeviceAction::Rollback, drivers::DeviceAction::toggle_for(d), drivers::DeviceAction::Restart] {
-                    if parts::admin_button(ui, action.label(), false, idle).clicked() {
-                        self.drv_ui.confirm_device = Some(DeviceConfirm::new(action, d));
+            if windows {
+                ui.add_space(8.0);
+                separator(ui);
+                ui.add_space(8.0);
+                ui.label(RichText::new("Device").strong().color(th.soft));
+                ui.add_space(4.0);
+                ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
+                    for action in [drivers::DeviceAction::Rollback, drivers::DeviceAction::toggle_for(d), drivers::DeviceAction::Restart] {
+                        if parts::admin_button(ui, action.label(), false, idle).clicked() {
+                            self.drv_ui.confirm_device = Some(DeviceConfirm::new(action, d));
+                        }
                     }
+                });
+                if let Some(kind) = drivers::protected_kind(&d.class) {
+                    ui.label(RichText::new(format!("This is a {kind}: disabling, restarting or rolling it back asks for a stronger confirmation.")).size(11.5).color(th.amber));
                 }
-            });
-            if let Some(kind) = drivers::protected_kind(&d.class) {
-                ui.label(RichText::new(format!("This is a {kind}: disabling, restarting or rolling it back asks for a stronger confirmation.")).size(11.5).color(th.amber));
             }
             ui.add_space(10.0);
             ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-                if parts::outline_button(ui, "Open the driver's folder", true).clicked() {
+                if windows && parts::outline_button(ui, "Open the driver's folder", true).clicked() {
                     actions.push(Action::OpenLocation(d.inf_path()));
                 }
-                if parts::outline_button(ui, "Open in Device Manager", true).clicked() {
+                if windows && parts::outline_button(ui, "Open in Device Manager", true).clicked() {
                     self.open_device_manager();
                 }
                 if parts::outline_button(ui, "Copy details", true).clicked() {
@@ -1423,6 +1468,7 @@ impl DriversPage {
     #[allow(clippy::too_many_arguments)]
     fn kernel_list(&mut self, ui: &mut Ui, actions: &mut Vec<Action>, view: &Derived, admin: bool, listing: bool, error: Option<&str>) {
         let th = theme::of_ui(ui);
+        let windows = windows_tools();
         let kernel = &view.kernel;
         // Reading, failed or nothing reported: no figures to give.
         if let Some(note) = list_note(listing, error, kernel.len(), kernel.len(), false) {
@@ -1495,13 +1541,13 @@ impl DriversPage {
                     clicked = Some(d.service.clone());
                 }
                 let (path, service, details) = (d.path.clone(), d.service.clone(), kernel_details(d, admin, signature));
-                let unloadable = d.unload_note(admin).0;
+                let unloadable = windows && d.unload_note(admin).0;
                 resp.context_menu(|ui| {
                     if ui.button("Open file location").clicked() {
                         actions.push(reveal(&path, |p| p.exists()));
                         ui.close();
                     }
-                    if ui.button("Open Device Manager").clicked() {
+                    if windows && ui.button("Open Device Manager").clicked() {
                         open_manager = true;
                         ui.close();
                     }
@@ -1595,9 +1641,10 @@ impl DriversPage {
         }
         let (virustotal, mut hash) = (self.virustotal, None);
         let path = chosen.map(|d| d.path.clone());
+        let windows = windows_tools();
         parts::SidePanel::new("drv-side").show(ui, chosen, |ui, d| {
             let th = theme::of_ui(ui);
-            let (offered, _) = d.unload_note(admin);
+            let offered = windows && d.unload_note(admin).0;
             let signature = signatures.of(&d.path);
             ui.label(RichText::new(&d.display).font(display(15.0)).color(th.text));
             ui.add_space(6.0);
@@ -1615,7 +1662,7 @@ impl DriversPage {
                 if parts::outline_button(ui, "Open file location", true).clicked() {
                     actions.push(reveal(&d.path, |p| p.exists()));
                 }
-                if parts::outline_button(ui, "Open in Device Manager", true).clicked() {
+                if windows && parts::outline_button(ui, "Open in Device Manager", true).clicked() {
                     self.open_device_manager();
                 }
                 if parts::outline_button(ui, "Copy service name", true).clicked() {
@@ -2337,8 +2384,11 @@ fn kernel_detail_rows(d: &KernelDriver, admin: bool, signature: Option<&Signatur
     rows.extend([
         ("Kernel memory", d.image_size.map(fmt_size).unwrap_or_else(dash)),
         ("Location", d.path.clone()),
-        ("Unload", d.unload_note(admin).1.into()),
     ]);
+    // Unloading is a Windows tool (sc): off Windows the row is left out.
+    if windows_tools() {
+        rows.push(("Unload", d.unload_note(admin).1.into()));
+    }
     rows
 }
 
@@ -3382,6 +3432,54 @@ use super::tests::{gpu, page_and_runner, page_with};
         page.drv_ui.scope = Scope::Kernel;
         let kernel = screen.settle(&mut page);
         assert!(shown(&kernel, kernel_text) && !shown(&kernel, drivers));
+    }
+
+    /// Off Windows (no PowerShell, macOS #159): nothing on the page offers
+    /// Windows Update, Device Manager, INF folders or a Windows tool.
+    fn without_windows_tools() -> impl Drop {
+        crate::availability::unavailable_in_test(&[crate::availability::Feature::PowerShell])
+    }
+
+    fn windows_only(text: &str) -> bool {
+        ["Windows Update", "Device Manager", "driver's folder", "INF", "hardware changes", "Back up", "Unload", "Disable device", "Restart device", "Roll back driver"]
+            .iter()
+            .any(|w| text.contains(w))
+    }
+
+    #[test]
+    fn without_windows_tools_the_device_list_menu_and_panel_offer_no_windows_action() {
+        let _off = without_windows_tools();
+        let (mut page, mut screen) = (page_with(vec![device("Magic Keyboard", "USB")], vec![]), Screen::new());
+        page.drv_ui.selected_device = Some(r"ROOT\Magic Keyboard\0000".into());
+        let shown = device_menu(&mut screen, &mut page, "Magic Keyboard");
+        assert!(drawn(&shown, "Copy details") && drawn(&shown, "Class"), "{shown:?}");
+        let windows: Vec<&String> = shown.iter().map(|(_, t)| t).filter(|t| windows_only(t)).collect();
+        assert!(windows.is_empty(), "{windows:?}");
+    }
+
+    #[test]
+    fn without_windows_tools_the_kernel_menu_has_no_device_manager_nor_unload() {
+        let _off = without_windows_tools();
+        let (mut page, mut screen) = (page_with(vec![], vec![module("/Library/Extensions/Acme.kext")]), Screen::new());
+        page.drv_ui.selected_kernel = Some("acme".into());
+        let (_, items) = opened_menu(&mut screen, &mut page);
+        let labels: Vec<&str> = items.iter().map(|(_, t)| t.as_str()).collect();
+        assert_eq!(labels, ["Open file location", "Copy details", "Advanced", "Copy service name", "Copy SHA-256"]);
+        let all = screen.settle(&mut page);
+        let windows: Vec<&String> = all.iter().map(|(_, t)| t).filter(|t| windows_only(t)).collect();
+        assert!(windows.is_empty(), "the side panel too: {windows:?}");
+    }
+
+    #[test]
+    fn without_the_driver_store_and_minifilters_their_tabs_are_hidden_and_a_saved_one_falls_back() {
+        use crate::availability::{unavailable_in_test, Feature};
+        let _off = unavailable_in_test(&[Feature::DriverStore, Feature::FilterDrivers]);
+        let (mut page, mut screen) = (page_with(vec![device("Magic Keyboard", "USB")], vec![]), Screen::new());
+        page.drv_ui.scope = Scope::Store;
+        let shown = screen.settle(&mut page);
+        assert!(page.drv_ui.scope == Scope::Hardware, "a saved hidden tab opens the first one");
+        assert!(!shown.iter().any(|(_, t)| t.starts_with("Driver store") || t.starts_with("Filter drivers")), "{shown:?}");
+        assert!(shown.iter().any(|(_, t)| t.starts_with("Kernel modules")));
     }
 }
 

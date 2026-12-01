@@ -80,8 +80,13 @@ features! {
     PowerOptionsPanel,
     /// The counters and drivers the sensor providers read.
     HardwareSensors,
-    /// The device setup API the driver listing is read from.
+    /// The device setup API the driver listing is read from (on macOS the
+    /// hardware profile and the extension tools).
     DeviceSetupApi,
+    /// The driver store: the driver packages Windows keeps.
+    DriverStore,
+    /// The loaded file-system minifilters (Filter Manager).
+    FilterDrivers,
     /// The registry of installed programs, and their uninstallers.
     UninstallRegistry,
     /// The handles open files and resources are listed from.
@@ -170,6 +175,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // LaunchAgents and LaunchDaemons that run at load or are kept alive.
     // Packages come from Homebrew (the Package Manager says when it is not
     // installed). A Mac has no SMBIOS memory details and no Fast Startup.
+    // The Drivers add-on lists the devices, kernel and system extensions; it
+    // has no driver store nor minifilters.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -188,6 +195,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ServiceControl
             | Feature::StartupEntries
             | Feature::Homebrew
+            | Feature::DeviceSetupApi
     );
 }
 
@@ -292,10 +300,12 @@ mod tests {
             Feature::ServiceControl,
             Feature::StartupEntries,
             Feature::Homebrew,
+            Feature::DeviceSetupApi,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
+        assert!(!system_has(Feature::DriverStore) && !system_has(Feature::FilterDrivers), "Windows facilities");
         assert_eq!(unavailable_error(Feature::CpuClocks), "Not available on this system: needs root.");
     }
 

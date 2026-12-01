@@ -312,6 +312,10 @@ mod tests {
         let drivers = view.rows.iter().find(|r| r.id == "drivers").unwrap();
         assert_eq!(drivers.switch, Switch::Off);
         assert_eq!(drivers.tier, "Free");
+        // The macOS tools on a Mac (#159).
+        #[cfg(target_os = "macos")]
+        assert_eq!(drivers.needs, ["Internet", "system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"]);
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(drivers.needs, ["Admin", "Internet", "PowerShell", "pnputil", "sc"]);
         let recorder = view.rows.iter().find(|r| r.id == "flight-recorder").unwrap();
         assert_eq!(recorder.switch, Switch::On);
@@ -329,7 +333,10 @@ mod tests {
         let d = view.detail.unwrap();
         assert_eq!((d.id, d.name, d.tier, d.switch), ("drivers", "Drivers", "Free", Switch::Off));
         assert_eq!(d.description, "Installed drivers, their versions and available updates.");
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs PowerShell", "Runs pnputil", "Runs sc"]);
+        #[cfg(target_os = "macos")]
+        assert_eq!(d.requirements[0], "Uses the internet", "no administrator rights on a Mac");
         assert_eq!(
             d.consumption,
             [("CPU", "Medium"), ("Network", "On update checks"), ("Disk", "On install"), ("When", "On open and on your actions")]

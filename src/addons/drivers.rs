@@ -48,6 +48,13 @@ const ID: &str = "drivers";
 const NAME: &str = "Drivers";
 
 /// The note under its requirements in Settings › Add-ons.
+#[cfg(target_os = "macos")]
+pub const NEEDS: &str = "Reading the devices (the hardware profile), the loaded kernel extensions, the system extensions, \
+their signatures and the security settings (SIP and Gatekeeper) needs normal rights only; nothing is changed. \
+\nThe internet is used only by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256.";
+
+/// The note under its requirements in Settings › Add-ons.
+#[cfg(not(target_os = "macos"))]
 pub const NEEDS: &str = "Searching for driver updates needs the internet and the Windows Update service. \
 Administrator rights are asked through UAC only to install, scan for hardware changes, unload drivers, \
 remove driver packages, back up drivers, disable, enable, restart or roll back a device, and create a restore point \
@@ -269,6 +276,9 @@ impl Addon for Drivers {
     /// The internet and Windows Update for the search; administrator
     /// rights only to install, scan and unload.
     fn requirements(&self) -> Requirements {
+        #[cfg(target_os = "macos")]
+        return Requirements { admin: false, network: true, programs: &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"], note: Some(NEEDS), ..Requirements::default() };
+        #[cfg(not(target_os = "macos"))]
         Requirements { admin: true, network: true, programs: &["PowerShell", "pnputil", "sc"], note: Some(NEEDS), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
@@ -303,7 +313,8 @@ impl Addon for Drivers {
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_number, setting_switch};
         group_heading(ui, "Updates");
-        let mut changed = setting_switch(ui, "Check Windows Update when the page opens", None, &mut self.prefs.check_on_open);
+        let mut changed = crate::availability::is_available(crate::availability::Feature::PowerShell)
+            && setting_switch(ui, "Check Windows Update when the page opens", None, &mut self.prefs.check_on_open);
         changed |= setting_number(ui, "Suggest checking the maker's site for drivers older than", None, &mut self.prefs.maker_years, 1..=20, "years");
         if let (true, Some(page)) = (changed, &mut self.page) {
             self.prefs.apply_options_to(page);
@@ -595,6 +606,34 @@ mod settings_tests {
         runner.launches().iter().filter(|l| matches!(l, Launch::PowerShell { script, .. } if script == engine::SEARCH_SCRIPT)).count()
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_a_mac_its_requirements_name_the_macos_tools_and_no_windows_one() {
+        let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "drivers": { "enabled": false } }));
+        let d = crate::addons::overview::Overview::of(&host, Some("drivers")).detail.unwrap();
+        assert_eq!(d.requirements, ["Uses the internet", "Runs system_profiler", "Runs kmutil", "Runs systemextensionsctl", "Runs csrutil", "Runs spctl"]);
+        let note = d.note.expect("a note under the requirements");
+        for words in ["normal rights only", "kernel extensions", "system extensions", "SIP", "Gatekeeper", "VirusTotal"] {
+            assert!(note.contains(words), "the note says {words:?}: {note}");
+        }
+        for windows in ["PowerShell", "pnputil", "UAC", "Windows"] {
+            assert!(!note.contains(windows), "no {windows:?} on a Mac: {note}");
+        }
+    }
+
+    #[test]
+    fn without_windows_tools_opening_the_page_never_searches_windows_update() {
+        let _off = crate::availability::unavailable_in_test(&[crate::availability::Feature::PowerShell]);
+        let (ctx, runner) = AddonContext::recording();
+        let mut addon = Drivers::default();
+        addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
+        addon.start(&ctx);
+        addon.page().unwrap().opened();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(searches(&runner), 0);
+    }
+
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn its_requirements_name_windows_update_powershell_pnputil_sc_and_admin_only_through_uac() {
         let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "drivers": { "enabled": false } }));
@@ -610,6 +649,7 @@ mod settings_tests {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_requirements_list_the_new_needs_administrator_for_changes_and_the_network_for_virustotal() {
         let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "drivers": { "enabled": false } }));
@@ -1244,6 +1284,18 @@ mod reader_tests {
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true } })).0
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_a_mac_the_security_strip_shows_sip_and_gatekeeper() {
+        use engine::Reading::Value;
+        let mut host = secure_host(Value(1), Value(0));
+        until("the strip is read", || shown(&mut host).contains("Gatekeeper is off"));
+        let page = shown(&mut host);
+        assert!(page.contains("System Integrity Protection:") && page.contains("Gatekeeper:") && page.contains("Open Privacy & Security"), "{page}");
+        assert!(!page.contains("Windows Security") && !page.contains("Memory integrity"), "{page}");
+    }
+
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_security_strip_shows_each_state_with_its_own_text() {
         use engine::Reading::{Failed, NotSet, Value};
@@ -1326,15 +1378,17 @@ mod reader_tests {
     fn a_reader_without_a_security_read_shows_it_as_unreadable() {
         let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
         let mut host = on(&reader);
-        until("the strip is shown", || shown(&mut host).contains("Windows did not let us read these settings"));
+        let unreadable = engine::security_words(crate::system::System::current()).both_unreadable;
+        until("the strip is shown", || shown(&mut host).contains(unreadable));
     }
 
     #[test]
-    fn open_windows_security_opens_core_isolation_and_nothing_else() {
+    fn the_security_link_opens_the_settings_page_of_this_system_and_nothing_else() {
         let (ctx, runner) = AddonContext::recording();
         let mut addon = Drivers::with_no_drivers();
         addon.start(&ctx);
-        addon.page().unwrap().open_windows_security();
-        assert_eq!(runner.launches(), vec![crate::platform::Launch::Open("windowsdefender://coreisolation".into())]);
+        addon.page().unwrap().open_security_settings();
+        let link = if cfg!(target_os = "macos") { "x-apple.systempreferences:com.apple.preference.security" } else { "windowsdefender://coreisolation" };
+        assert_eq!(runner.launches(), vec![crate::platform::Launch::Open(link.into())]);
     }
 }
