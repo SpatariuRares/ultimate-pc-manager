@@ -47,13 +47,15 @@ impl CorePage for SystemInfoPage {
             ("Processor", cpu_brand()),
             ("Cores", sysinfo::System::physical_core_count().map(|c| c.to_string()).unwrap_or_default()),
             ("Logical processors", s.cpu_per_core.len().to_string()),
-            ("Speed", format!("{:.2} GHz", s.cpu_freq_mhz as f64 / 1000.0)),
+            ("Speed", speed(s.cpu_freq_mhz)),
             ("Installed memory", fmt_bytes(s.mem_total)),
             ("Page file", fmt_bytes(s.swap_total)),
             ("Drives", s.disks.len().to_string()),
             ("Network adapters", s.net.len().to_string()),
             ("Up time", fmt_uptime(s.uptime)),
         ];
+        // A speed the system does not give is left out, not shown as zero.
+        let base = base.into_iter().filter(|(k, v)| *k != "Speed" || !v.is_empty()).collect();
         let fields = merge_fields(base, self.extra.clone().unwrap_or_else(crate::system_info::fields));
         let computer = fields.iter().find(|(k, _)| *k == "Computer name").map(|(_, v)| v.clone()).unwrap_or(computer);
         let os = fields.iter().find(|(k, _)| *k == "Operating system").map(|(_, v)| v.clone()).unwrap_or(os);
@@ -71,6 +73,15 @@ impl CorePage for SystemInfoPage {
     }
 }
 
+/// The processor's clock as System Info shows it; empty when the system
+/// does not give it (no clocks, or a speed of 0).
+fn speed(mhz: u64) -> String {
+    if mhz == 0 || !crate::availability::is_available(crate::availability::Feature::CpuClocks) {
+        return String::new();
+    }
+    format!("{:.2} GHz", mhz as f64 / 1000.0)
+}
+
 /// A System Info card: its group, its title and its fields.
 pub(crate) struct Section<'a> {
     pub group: &'a str,
@@ -82,10 +93,11 @@ pub(crate) struct Section<'a> {
 const SECTIONS: &[(&str, &str, &[&str])] = &[
     ("Software", "Operating System", &["Computer name", "Operating system", "Version", "Kernel", "Session", "Desktop", "Up time"]),
     ("Hardware", "Processor", &["Processor", "Architecture", "Cores", "Logical processors", "Speed"]),
-    ("Hardware", "Board", &["Vendor", "Board", "BIOS"]),
-    ("Hardware", "Memory", &["Installed memory", "Page file"]),
-    ("Hardware", "Storage", &["Drives"]),
+    ("Hardware", "Board", &["Vendor", "Model", "Board", "BIOS"]),
+    ("Hardware", "Memory", &["Installed memory", "Memory type", "Page file"]),
+    ("Hardware", "Storage", &["Drives", "Disks"]),
     ("Network", "Network", &["Network adapters"]),
+    ("Security", "Security", &["System Integrity Protection", "Gatekeeper"]),
 ];
 
 /// The page's fields in their cards; a card with no field is left out.
@@ -121,9 +133,15 @@ mod tests {
         }
     }
 
+    /// The page with the snapshot's fields only: no facts of the machine
+    /// the tests run on.
+    fn snapshot_page() -> SystemInfoPage {
+        SystemInfoPage { extra: Some(Vec::new()) }
+    }
+
     #[test]
     fn it_draws_the_machine_facts_of_a_snapshot_without_the_app() {
-        let drawn = draw(&mut SystemInfoPage::default(), &Settings::default(), &snapshot());
+        let drawn = draw(&mut snapshot_page(), &Settings::default(), &snapshot());
         let has = |t: &str| drawn.texts.iter().any(|s| s == t);
         for card in ["Operating System", "Processor", "Memory", "Storage", "Network"] {
             assert!(has(card), "card {card}: {:?}", drawn.texts);
@@ -140,13 +158,13 @@ mod tests {
         let mut paused = Settings::default();
         paused.speed = crate::settings::SPEEDS.len() - 1;
         assert_eq!(paused.interval_ms(), 0, "the last speed pauses");
-        let drawn = draw(&mut SystemInfoPage::default(), &paused, &snapshot());
+        let drawn = draw(&mut snapshot_page(), &paused, &snapshot());
         assert!(drawn.texts.iter().any(|t| t == "Updates paused"), "{:?}", drawn.texts);
     }
 
     #[test]
     fn it_asks_nothing_of_the_app() {
-        assert!(draw(&mut SystemInfoPage::default(), &Settings::default(), &snapshot()).actions.is_empty());
+        assert!(draw(&mut snapshot_page(), &Settings::default(), &snapshot()).actions.is_empty());
     }
 
     #[test]
@@ -208,10 +226,14 @@ mod tests {
         let has = |t: &str| drawn.texts.iter().any(|s| s == t);
         for t in [
             "macOS Tahoe", "26.6.1 (25G76)", "Darwin 25.6.0", "studio.local", "1:01:01:01", "MacBook Air (Mac16,12)", "Apple M4", "16 GB",
-            "LPDDR5", "APPLE SSD AP0512Z \u{b7} NVMe \u{b7} 465.9 GB", "Security", "System Integrity Protection", "Gatekeeper", "Enabled",
+            "LPDDR5", "APPLE SSD AP0512Z \u{b7} NVMe \u{b7} 465.9 GB", "Security",
         ] {
             assert!(has(t), "{t}: {:?}", drawn.texts);
         }
+        // The Security card is the last one, below the fold of the test frame.
+        let fields = mac_page().extra.unwrap();
+        let security = system_sections(&fields).into_iter().find(|c| c.title == "Security").expect("a Security card");
+        assert_eq!(security.fields, [("System Integrity Protection", "Enabled".to_string()), ("Gatekeeper", "Enabled".to_string())]);
         for t in ["Vendor", "BIOS", "Session", "Desktop", "\u{2014}"] {
             assert!(!has(t), "{t} must not be drawn: {:?}", drawn.texts);
         }
@@ -224,6 +246,14 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn without_the_processor_clocks_the_speed_is_left_out() {
+        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuClocks]);
+        let drawn = draw(&mut snapshot_page(), &Settings::default(), &snapshot());
+        assert!(!drawn.texts.iter().any(|s| s == "Speed" || s == "3.60 GHz"), "{:?}", drawn.texts);
+        assert!(drawn.texts.iter().any(|s| s == "Cores"), "the rest stays: {:?}", drawn.texts);
+    }
+
     #[test]
     fn extra_facts_replace_the_field_of_their_name_and_add_the_others() {
         let merged = merge_fields(vec![("Kernel", "old".into()), ("Cores", "4".into())], vec![("Kernel", "new".into()), ("Board", "b".into())]);
