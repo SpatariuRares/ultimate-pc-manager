@@ -16,6 +16,8 @@
 //! state of a page is exercised on every system. What the running system
 //! really has is [`system_has`], tested on its own.
 
+use crate::system::System;
+
 /// Declares [`Feature`] together with [`Feature::ALL`], so the list of every
 /// feature cannot fall out of step with the enum.
 macro_rules! features {
@@ -114,14 +116,18 @@ features! {
     FirmwareDetails,
 }
 
-/// The reason the app knows for a feature, when it has a specific one.
-fn reason(feature: Feature) -> Option<&'static str> {
+/// The reason the app knows for a feature on `system`, when it has a
+/// specific one.
+fn reason(system: System, feature: Feature) -> Option<&'static str> {
     match feature {
         Feature::Winget => Some("needs winget"),
         Feature::Homebrew => Some("needs Homebrew"),
         Feature::PowerOptionsPanel => Some("a Windows panel"),
         // The Finder moves items to the Trash on macOS: no gio there.
-        Feature::MoveToTrash if !cfg!(target_os = "macos") => Some("needs gio"),
+        Feature::MoveToTrash => match system {
+            System::MacOs => None,
+            System::Windows | System::Linux => Some("needs gio"),
+        },
         Feature::CpuClocks => Some("needs root"),
         _ => None,
     }
@@ -224,7 +230,12 @@ pub fn is_available(feature: Feature) -> bool {
 /// knows for it. The one wording of "not available on this system"; the text
 /// a stub off Windows returns, whatever the system the code runs on.
 pub fn unavailable_error(feature: Feature) -> String {
-    match reason(feature) {
+    unavailable_error_on(System::current(), feature)
+}
+
+/// [`unavailable_error`] as `system` words it.
+pub fn unavailable_error_on(system: System, feature: Feature) -> String {
+    match reason(system, feature) {
         Some(reason) => format!("Not available on this system: {reason}."),
         None => "Not available on this system.".to_string(),
     }
@@ -373,8 +384,9 @@ mod tests {
         assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.");
         assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system: a Windows panel.");
         assert_eq!(unavailable_error(Feature::HardwareSensors), "Not available on this system.");
-        #[cfg(not(target_os = "macos"))]
-        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::Linux, Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::Windows, Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::MacOs, Feature::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
     }
 
     #[test]
