@@ -273,8 +273,8 @@ fn tls(error: &rustls::Error) -> Failure {
 }
 
 /// The real service: HTTPS to speed.cloudflare.com, through the proxy of
-/// the proxy of the `HTTPS_PROXY`-style variables (Linux: with `no_proxy`) or
-/// else the Windows system proxy.
+/// the `HTTPS_PROXY`-style variables (Linux: with `no_proxy`) or else the
+/// system proxy (Windows Internet settings, macOS Network settings).
 pub struct Cloudflare {
     agent: ureq::Agent,
 }

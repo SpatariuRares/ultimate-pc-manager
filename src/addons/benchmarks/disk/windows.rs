@@ -21,6 +21,12 @@ pub fn direct_io(o: &mut std::fs::OpenOptions) {
     o.custom_flags(FILE_FLAG_WRITE_THROUGH | FILE_FLAG_NO_BUFFERING);
 }
 
+/// Nothing more to do on the open test file: [`direct_io`] already
+/// bypasses the cache.
+pub fn bypass_cache(_file: &std::fs::File) -> std::io::Result<()> {
+    Ok(())
+}
+
 pub const NO_DEFAULT_FOLDER: &str = "Windows could not locate the temporary folder.";
 
 /// The temp folder, which exists.
