@@ -29,6 +29,12 @@
 //!   exactly the words typed. The shell runs the command in the background
 //!   (`... &`), so a program that does not exist is never reported here: the
 //!   launch only fails when the authorisation is refused.
+//! * macOS, waiting for the command ([`run_and_wait`]): the same fixed
+//!   script and quoting, but the command is neither backgrounded nor
+//!   redirected, so its exit code and error output come back. Actions that
+//!   must know whether the command worked use this one.
+//! * macOS, restarting the app ([`restart`]): the same fixed script, the
+//!   app's own path and arguments quoted the same way, run in the background.
 //!
 //! The pure parts here take the system and the environment as values and
 //! the launch as a closure, so the tests cover every system on any host.
@@ -146,15 +152,23 @@ pub fn elevated_argv(system: System, cmdline: &str, env: &dyn Fn(&str) -> Option
             argv.extend(words);
             Ok(argv)
         }
-        System::MacOs => {
-            let command = format!("{} >/dev/null 2>&1 &", words.iter().map(|w| shell_quote(w)).collect::<Vec<_>>().join(" "));
-            Ok(["osascript", "-e", "on run argv", "-e", "do shell script (item 1 of argv) with administrator privileges", "-e", "end run"]
-                .iter()
-                .map(|s| s.to_string())
-                .chain([command])
-                .collect())
-        }
+        System::MacOs => Ok(macos_prompt(format!("{} >/dev/null 2>&1 &", quoted(&words)))),
     }
+}
+
+/// The words, each single-quoted for a POSIX shell, joined by spaces.
+fn quoted<S: AsRef<str>>(words: &[S]) -> String {
+    words.iter().map(|w| shell_quote(w.as_ref())).collect::<Vec<_>>().join(" ")
+}
+
+/// `osascript` with the fixed script that runs its one argument, the shell
+/// `command`, through the administrator authorisation prompt.
+fn macos_prompt(command: String) -> Vec<String> {
+    ["osascript", "-e", "on run argv", "-e", "do shell script (item 1 of argv) with administrator privileges", "-e", "end run"]
+        .iter()
+        .map(|s| s.to_string())
+        .chain([command])
+        .collect()
 }
 
 /// The text to say for how the launcher ended (`Ok` when the program
@@ -186,6 +200,74 @@ pub fn interpret(system: System, spawned: Spawned) -> Result<(), String> {
 pub fn run(system: System, cmdline: &str, env: &dyn Fn(&str) -> Option<String>, launch: &dyn Fn(&[String]) -> Spawned) -> Result<(), String> {
     let argv = elevated_argv(system, cmdline.trim(), env)?;
     interpret(system, launch(&argv))
+}
+
+/// How a command run elevated in the foreground ended, once the permission
+/// was granted: its own exit code and error output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElevatedExit {
+    pub code: i32,
+    pub stderr: String,
+}
+
+/// Runs `program` with `args` (each passed as one word, never split again)
+/// with administrator rights on `system` and waits for it to end: the
+/// foreground counterpart of [`run`], for actions that must know whether the
+/// command worked (`kill`, `renice`, `launchctl`). `launch` runs the
+/// launcher's argv and waits for it. `Err` says that permission was not
+/// granted or could not be asked for; a command that ran is `Ok` with its
+/// exit code, whatever it is.
+///
+/// macOS only: the authorisation prompt through `osascript`, the command
+/// neither backgrounded nor redirected. When the command fails, `do shell
+/// script` raises its error output as the message and its exit code as the
+/// error number (`... execution error: <stderr> (<code>)`), which is read
+/// back here; `-128` is a dismissed prompt and other negative numbers are
+/// authorisation errors.
+pub fn run_and_wait(system: System, program: &str, args: &[&str], launch: &dyn Fn(&[String]) -> Spawned) -> Result<ElevatedExit, String> {
+    if system != System::MacOs {
+        return Err("Waiting for a command run as administrator is not available on this system.".into());
+    }
+    if program.is_empty() {
+        return Err("Type the name of a program, folder or document.".into());
+    }
+    let words: Vec<&str> = std::iter::once(program).chain(args.iter().copied()).collect();
+    if words.iter().any(|w| w.contains('\0')) {
+        return Err("A program name or argument can't contain a NUL character.".into());
+    }
+    match launch(&macos_prompt(quoted(&words))) {
+        Spawned::Exited { code: 0, .. } => Ok(ElevatedExit { code: 0, stderr: String::new() }),
+        Spawned::Exited { code, stderr } => match script_error(&stderr) {
+            Some((n, message)) if n > 0 => Ok(ElevatedExit { code: n, stderr: message }),
+            _ => interpret(System::MacOs, Spawned::Exited { code, stderr }).map(|()| ElevatedExit { code, stderr: String::new() }),
+        },
+        other => interpret(System::MacOs, other).map(|()| ElevatedExit { code: 0, stderr: String::new() }),
+    }
+}
+
+/// The error number and message of an `osascript` "execution error"
+/// (`0:62: execution error: <message> (<number>)`); `do shell script` writes
+/// the command's line ends as carriage returns, which become new lines.
+fn script_error(stderr: &str) -> Option<(i32, String)> {
+    let body = stderr.trim_end().strip_suffix(')')?;
+    let open = body.rfind('(')?;
+    let number = body[open + 1..].parse().ok()?;
+    let message = body[..open].trim_end();
+    let message = message.split_once("execution error: ").map_or(message, |(_, m)| m);
+    Some((number, message.replace("\r\n", "\n").replace('\r', "\n")))
+}
+
+/// Starts the app at `exe` again with `args` through the macOS administrator
+/// authorisation prompt, without waiting for it (`launch` returns once the
+/// permission is answered). A dismissed prompt is
+/// [`crate::platform::ELEVATION_CANCELLED`], as on Windows.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+pub fn restart(exe: &str, args: &[&str], launch: &dyn Fn(&[String]) -> Spawned) -> Result<(), String> {
+    let words: Vec<&str> = std::iter::once(exe).chain(args.iter().copied()).collect();
+    match launch(&macos_prompt(format!("{} >/dev/null 2>&1 &", quoted(&words)))) {
+        Spawned::Exited { code, stderr } if code != 0 && script_error(&stderr).is_some_and(|(n, _)| n == -128) => Err(crate::platform::ELEVATION_CANCELLED.into()),
+        other => interpret(System::MacOs, other),
+    }
 }
 
 /// The real launch: runs `argv` and waits for it to end.

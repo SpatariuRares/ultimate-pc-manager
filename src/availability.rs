@@ -84,7 +84,8 @@ features! {
     ProcessRegistryKeys,
     /// The machine's fixed facts: processor, memory, disks, graphics.
     MachineInformation,
-    /// Moving a file or folder to the desktop's trash (the `gio` tool).
+    /// Moving a file or folder to the desktop's trash (the `gio` tool on
+    /// Linux, the Finder on macOS).
     MoveToTrash,
 }
 
@@ -93,7 +94,8 @@ fn reason(feature: Feature) -> Option<&'static str> {
     match feature {
         Feature::Winget => Some("needs winget"),
         Feature::PowerOptionsPanel => Some("a Windows panel"),
-        Feature::MoveToTrash => Some("needs gio"),
+        // The Finder moves items to the Trash on macOS: no gio there.
+        Feature::MoveToTrash if !cfg!(target_os = "macos") => Some("needs gio"),
         _ => None,
     }
 }
@@ -129,12 +131,15 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ProcessGpuUsage
             | Feature::MoveToTrash
     );
-    // No current feature has a macOS implementation yet.
+    // macOS: programs are started directly, the app restarts as administrator
+    // through the authorisation prompt, notifications go to Notification
+    // Center, the trash is the Finder's, and the power settings open in
+    // System Settings.
     #[cfg(target_os = "macos")]
-    return {
-        let _ = feature;
-        false
-    };
+    return matches!(
+        feature,
+        Feature::ProgramLaunch | Feature::Elevation | Feature::Notifications | Feature::MoveToTrash | Feature::PowerOptionsPanel
+    );
 }
 
 /// Is the feature available on this system.
@@ -221,10 +226,17 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn no_current_feature_is_in_the_system_on_macos() {
+    fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
+        let here = [Feature::ProgramLaunch, Feature::Elevation, Feature::Notifications, Feature::MoveToTrash, Feature::PowerOptionsPanel];
         for &feature in Feature::ALL {
-            assert!(!system_has(feature), "{feature:?}");
+            assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_trash_does_not_need_gio() {
+        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system.");
     }
 
     #[cfg(target_os = "linux")]
@@ -264,6 +276,7 @@ mod tests {
         assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.");
         assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system: a Windows panel.");
         assert_eq!(unavailable_error(Feature::HardwareSensors), "Not available on this system.");
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system: needs gio.");
     }
 

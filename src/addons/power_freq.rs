@@ -1218,7 +1218,7 @@ impl PowerFreq {
                 if self.pins_offered() && frame.reading(&id).is_some() && ui.link(RichText::new(self.pin_label(&id)).size(12.5)).clicked() {
                     self.toggle_pin(&id);
                 }
-                if is_available(Feature::PowerOptionsPanel) && ui.link(RichText::new("Open Windows power options").size(12.5)).clicked() {
+                if is_available(Feature::PowerOptionsPanel) && ui.link(RichText::new(power_options_label(crate::system::System::current())).size(12.5)).clicked() {
                     page.actions.push(Action::OpenPowerOptions);
                 }
             });
@@ -1245,6 +1245,14 @@ impl PowerFreq {
             });
             neutral_note(ui, panel::ECOQOS_NOTE);
         });
+    }
+}
+
+/// The words of the link that opens the system's power settings.
+fn power_options_label(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::Windows => "Open Windows power options",
+        _ => "Open power settings",
     }
 }
 
@@ -1722,13 +1730,21 @@ mod tests {
     #[test]
     fn an_unavailable_feature_is_hidden_while_the_power_and_freq_page_stays() {
         use crate::availability::unavailable_in_test;
-        let offers = |words: &[String]| (words.iter().any(|w| w.contains("Restart as administrator")), words.iter().any(|w| w == "Open Windows power options"));
+        let link = power_options_label(crate::system::System::current());
+        let offers = |words: &[String]| (words.iter().any(|w| w.contains("Restart as administrator")), words.iter().any(|w| w == link));
         let on_this_system = side_and_band_words();
         assert_eq!(offers(&on_this_system), (is_available(Feature::Elevation), is_available(Feature::PowerOptionsPanel)), "{on_this_system:?}");
         let _unavailable = unavailable_in_test(&[Feature::Elevation, Feature::PowerOptionsPanel]);
         let words = side_and_band_words();
         assert_eq!(offers(&words), (false, false), "{words:?}");
         assert!(words.iter().any(|w| w == "Sources on this PC"), "the page stays: {words:?}");
+    }
+
+    #[test]
+    fn the_power_settings_link_is_named_in_the_words_of_each_system() {
+        use crate::system::System;
+        assert_eq!(power_options_label(System::Windows), "Open Windows power options", "Windows is as it was");
+        assert_eq!(power_options_label(System::MacOs), "Open power settings");
     }
 
     #[test]
