@@ -1,4 +1,7 @@
-//! Whether winget can be used on this PC, and how to repair it when not.
+//! Whether the package source can be used on this PC (winget on Windows,
+//! Homebrew on macOS), and how to repair it when not.
+//!
+//! winget:
 //! The check asks `winget --version`; when winget cannot even be started,
 //! it asks PowerShell whether App Installer (the package that brings
 //! winget) is there for this user, to tell "not registered" from "missing".
@@ -31,7 +34,10 @@ pub const FIND_APP_INSTALLER: &str = "(Get-AppxPackage -Name Microsoft.DesktopAp
 /// user (no administrator rights needed).
 pub const REGISTER_APP_INSTALLER: &str = "Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe";
 
-/// Whether winget is ready.
+/// Where to get Homebrew when it is missing.
+pub const GET_HOMEBREW: &str = "https://brew.sh";
+
+/// Whether the package source is ready.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Readiness {
     /// Neither winget nor App Installer is on this PC.
@@ -42,6 +48,10 @@ pub enum Readiness {
     TooOld(String),
     /// winget works; its version.
     Ready(String),
+    /// Homebrew does not start on this Mac.
+    HomebrewMissing,
+    /// Homebrew works; its version.
+    HomebrewReady(String),
 }
 
 /// What repairs a readiness that is not [`Readiness::Ready`].
@@ -54,6 +64,11 @@ pub enum Repair {
 }
 
 impl Readiness {
+    /// The source works: the page can search, list and install.
+    pub fn is_ready(&self) -> bool {
+        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_))
+    }
+
     /// The headline the page shows.
     pub fn headline(&self) -> String {
         match self {
@@ -61,6 +76,8 @@ impl Readiness {
             Readiness::NotRegistered => "winget is not registered".into(),
             Readiness::TooOld(v) => format!("winget {v} is too old"),
             Readiness::Ready(v) => format!("winget {v} is ready"),
+            Readiness::HomebrewMissing => crate::availability::unavailable_error(crate::availability::Feature::Homebrew),
+            Readiness::HomebrewReady(v) => format!("Homebrew {v} is ready"),
         }
     }
 
@@ -76,6 +93,10 @@ impl Readiness {
                 .into(),
             Readiness::TooOld(_) => format!("Package Manager needs winget {min} or later. Update App Installer from the Microsoft Store, then check again."),
             Readiness::Ready(_) => "You can search and install programs from the winget catalogs.".into(),
+            Readiness::HomebrewMissing => "Package Manager installs, updates and removes programs with Homebrew. Install Homebrew \
+                from its website, then check again."
+                .into(),
+            Readiness::HomebrewReady(_) => "You can search and install Homebrew formulae and casks.".into(),
         }
     }
 
@@ -85,7 +106,8 @@ impl Readiness {
             Readiness::Missing => Some((Repair::Open(GET_WINGET), "Get App Installer")),
             Readiness::NotRegistered => Some((Repair::Register, "Register App Installer")),
             Readiness::TooOld(_) => Some((Repair::Open(STORE_PAGE), "Update in the Microsoft Store")),
-            Readiness::Ready(_) => None,
+            Readiness::HomebrewMissing => Some((Repair::Open(GET_HOMEBREW), "Get Homebrew")),
+            Readiness::Ready(_) | Readiness::HomebrewReady(_) => None,
         }
     }
 }
