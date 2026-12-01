@@ -1,15 +1,17 @@
-//! macOS: the machine's fixed facts are not read yet; every read gives none.
+//! macOS: the machine's fixed facts. The processor's are read (from
+//! `sysctl`); the memory modules and disks are not read yet.
 
 use crate::perfdata::{DiskInfo, StaticInfo};
 
-/// Everything this PC's fixed facts say: blank, not available yet.
+/// Everything this Mac's fixed facts say.
 pub fn static_info() -> StaticInfo {
-    StaticInfo::default()
+    StaticInfo { cpu: crate::cpu_topology::cpu_facts(), ..StaticInfo::default() }
 }
 
-/// The processor's rated clock in MHz: 0, not available yet.
+/// The processor's rated clock in MHz: 0 when the system does not give it
+/// (Apple Silicon).
 pub fn base_mhz() -> u32 {
-    0
+    crate::cpu_topology::cpu_facts().base_mhz
 }
 
 /// The physical disks: none, not available yet.
