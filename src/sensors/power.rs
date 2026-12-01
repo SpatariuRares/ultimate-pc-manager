@@ -9,7 +9,11 @@ use super::model::{Device, DeviceKind, Group, Reading, Unit};
 use super::provider::Provider;
 
 /// The provider's name in "Sources on this PC" / "Read from".
+#[cfg(not(target_os = "macos"))]
 pub const SOURCE: &str = "Windows power status";
+/// The provider's name in "Sources on this PC" / "Read from".
+#[cfg(target_os = "macos")]
+pub const SOURCE: &str = "macOS power sources";
 /// Shown under ACPI Thermal Zones when the counter has no instance.
 pub const NO_ZONES: &str = "firmware publishes no ACPI thermal zones";
 /// The battery device's only row on a desktop.

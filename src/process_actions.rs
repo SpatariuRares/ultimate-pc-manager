@@ -4,7 +4,7 @@
 //!
 //! The module holds the shared texts and types and the rules that do not
 //! depend on the system; the `windows`, `linux` and `macos` submodules do
-//! the calls (Linux and macOS report that the action is not available yet).
+//! the calls (Linux and macOS report the Windows-only actions as not available).
 
 #[cfg(windows)]
 mod windows;

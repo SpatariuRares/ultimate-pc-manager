@@ -7,19 +7,26 @@ fn file_manager_launch(path: &str) -> Vec<String> {
     vec!["open".to_string(), "-R".to_string(), path.to_string()]
 }
 
+/// The outermost app bundle holding `path` when there is one (the app the
+/// user knows, not a folder inside it), otherwise `path` itself.
+fn bundle_or_self(path: &str) -> &str {
+    path.find(".app/").map_or(path, |end| &path[..end + ".app".len()])
+}
+
 /// The launch that starts `cmdline` through the shell.
 fn shell_launch(cmdline: &str) -> Vec<String> {
     vec!["sh".to_string(), "-c".to_string(), cmdline.to_string()]
 }
 
-/// Shows `path` selected in the Finder.
+/// Open file location: shows the program at `path`, or the app bundle
+/// holding it, selected in the Finder.
 pub fn show_file_location(path: &str) -> Result<(), String> {
-    super::spawn(&file_manager_launch(path))
+    super::spawn(&file_manager_launch(bundle_or_self(path)))
 }
 
-/// Shows `path` selected in the Finder.
+/// Shows the item at `path` itself selected in the Finder, even inside a bundle.
 pub fn reveal_in_explorer(path: &std::path::Path) -> Result<(), String> {
-    super::open_file_location(&path.display().to_string())
+    super::spawn(&file_manager_launch(&path.display().to_string()))
 }
 
 /// The System Settings pane of the power settings, by its settings URL:
@@ -81,6 +88,31 @@ mod tests {
         assert_eq!(file_manager_launch("/Users/a/b.txt"), ["open", "-R", "/Users/a/b.txt"]);
     }
 
+    #[test]
+    fn open_file_location_reveals_the_program_itself_in_finder() {
+        let (result, launches) = crate::run_open::recorded::launches(|| show_file_location("/usr/local/bin/tool"));
+        assert_eq!(result, Ok(()));
+        assert_eq!(launches, [["open", "-R", "/usr/local/bin/tool"]]);
+    }
+
+    #[test]
+    fn open_file_location_reveals_the_app_bundle_holding_the_executable() {
+        let (_, launches) = crate::run_open::recorded::launches(|| show_file_location("/Applications/Safari.app/Contents/MacOS/Safari"));
+        assert_eq!(launches, [["open", "-R", "/Applications/Safari.app"]]);
+        assert_eq!(
+            bundle_or_self("/Applications/Google Chrome.app/Contents/Frameworks/G.framework/Helpers/Helper.app/Contents/MacOS/Helper"),
+            "/Applications/Google Chrome.app",
+            "a helper app inside an app reveals the app the user knows"
+        );
+        assert_eq!(bundle_or_self("/Users/me/Library/LaunchAgents/x.app.plist"), "/Users/me/Library/LaunchAgents/x.app.plist", "only a folder named .app is a bundle");
+    }
+
+    #[test]
+    fn revealing_an_item_inside_a_bundle_shows_the_item_not_the_bundle() {
+        let path = std::path::Path::new("/Applications/Big.app/Contents/Resources/huge.bin");
+        let (_, launches) = crate::run_open::recorded::launches(|| reveal_in_explorer(path));
+        assert_eq!(launches, [["open", "-R", "/Applications/Big.app/Contents/Resources/huge.bin"]]);
+    }
     #[test]
     fn the_power_settings_are_the_battery_pane_on_a_mac_with_a_battery_and_energy_otherwise() {
         assert_eq!(power_settings_url(true), "x-apple.systempreferences:com.apple.Battery-Settings.extension");

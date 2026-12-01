@@ -248,7 +248,7 @@ pub fn run_and_wait(system: System, program: &str, args: &[&str], launch: &dyn F
 /// The error number and message of an `osascript` "execution error"
 /// (`0:62: execution error: <message> (<number>)`); `do shell script` writes
 /// the command's line ends as carriage returns, which become new lines.
-fn script_error(stderr: &str) -> Option<(i32, String)> {
+pub(crate) fn script_error(stderr: &str) -> Option<(i32, String)> {
     let body = stderr.trim_end().strip_suffix(')')?;
     let open = body.rfind('(')?;
     let number = body[open + 1..].parse().ok()?;
