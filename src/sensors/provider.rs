@@ -75,31 +75,50 @@ pub trait Provider {
 pub type Factory = Arc<dyn Fn() -> Box<dyn Provider> + Send + Sync>;
 
 /// The providers of the real app, in the order their sources are listed,
-/// each with the group that wakes it (see [`ProviderGroup`]).
+/// each with the group that wakes it (see [`ProviderGroup`]). The hardware
+/// makers' libraries (AMD, NVIDIA, Intel) do not exist on macOS: their
+/// providers are left out there, so their sections are hidden.
 pub fn standard() -> Vec<(ProviderGroup, Factory)> {
     use ProviderGroup::{Counters, Hardware};
     fn of(group: ProviderGroup, factory: Factory) -> (ProviderGroup, Factory) {
         (group, factory)
     }
-    vec![
-        of(Counters, Arc::new(|| Box::new(super::cpu::CpuCounters::new()))),
-        of(Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::ryzen::RyzenMaster::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::power_plan::PowerPlan::new()))),
-        of(Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new()))),
-        of(Counters, Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new()))),
-        of(Counters, Arc::new(|| Box::new(super::system_counters::SystemCounters::new()))),
-        of(Counters, Arc::new(|| Box::new(super::machine::MachineFacts::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::power::PowerStatusProvider::new()))),
+    // Each provider with whether this system has it.
+    let vendor = !cfg!(target_os = "macos");
+    let all = vec![
+        (true, of(Counters, Arc::new(|| Box::new(super::cpu::CpuCounters::new())))),
+        (true, of(Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new())))),
+        (vendor, of(Hardware, Arc::new(|| Box::new(super::ryzen::RyzenMaster::new())))),
+        (true, of(Hardware, Arc::new(|| Box::new(super::power_plan::PowerPlan::new())))),
+        (true, of(Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new())))),
+        (true, of(Counters, Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new())))),
+        (true, of(Counters, Arc::new(|| Box::new(super::system_counters::SystemCounters::new())))),
+        (true, of(Counters, Arc::new(|| Box::new(super::machine::MachineFacts::new())))),
+        (true, of(Hardware, Arc::new(|| Box::new(super::power::PowerStatusProvider::new())))),
         // Vendor GPU providers before DXCore: their values and reasons win
         // over DXCore's grey rows for the same card.
-        of(Hardware, Arc::new(|| Box::new(super::nvml::Nvml::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::adlx::provider()))),
-        of(Hardware, Arc::new(|| Box::new(super::igcl::provider()))),
-        of(Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::board::FirmwareTables::new()))),
-        of(Hardware, Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new()))),
+        (vendor, of(Hardware, Arc::new(|| Box::new(super::nvml::Nvml::new())))),
+        (vendor, of(Hardware, Arc::new(|| Box::new(super::adlx::provider())))),
+        (vendor, of(Hardware, Arc::new(|| Box::new(super::igcl::provider())))),
+        (true, of(Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new())))),
+        (true, of(Hardware, Arc::new(|| Box::new(super::board::FirmwareTables::new())))),
+        (vendor, of(Hardware, Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new())))),
         // A new provider: one line here (its module under `sensors/`), in
         // the group that should wake it.
-    ]
+    ];
+    all.into_iter().filter_map(|(here, p)| here.then_some(p)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_hardware_makers_libraries_are_not_registered() {
+        use crate::sensors::{adlx, igcl, intel_dtt, nvml, ryzen};
+        let names: Vec<&str> = super::standard().iter().map(|(_, factory)| factory().name()).collect();
+        for vendor in [ryzen::SOURCE, nvml::SOURCE, adlx::SOURCE, igcl::SOURCE, intel_dtt::SOURCE] {
+            assert!(!names.contains(&vendor), "{vendor} is hidden on a Mac: {names:?}");
+        }
+        assert!(names.contains(&"macOS power sources") && names.contains(&"macOS power settings (pmset)"), "{names:?}");
+    }
 }

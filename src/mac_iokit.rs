@@ -147,6 +147,52 @@ pub fn services(class: &str) -> Vec<Entry> {
     drain(iterator)
 }
 
+/// The power sources I/O Kit lists (`IOPSCopyPowerSourcesInfo`): the
+/// type of the one providing power now ("AC Power", "Battery Power",
+/// "UPS Power") and each source's description (keys of `IOPSKeys.h`). A
+/// Mac without battery or UPS lists no source.
+pub fn power_sources() -> (Option<String>, Vec<Dict>) {
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOPSCopyPowerSourcesInfo() -> CfRef;
+        fn IOPSCopyPowerSourcesList(blob: CfRef) -> CfRef;
+        fn IOPSGetPowerSourceDescription(blob: CfRef, source: CfRef) -> CfRef;
+        fn IOPSGetProvidingPowerSourceType(blob: CfRef) -> CfRef;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFArrayGetCount(array: CfRef) -> CfIndex;
+        fn CFArrayGetValueAtIndex(array: CfRef, index: CfIndex) -> CfRef;
+    }
+    // SAFETY: the info and the list follow the Create rule and are released
+    // once; the providing type and each description follow the Get rule
+    // (borrowed, converted before the info is released); nulls are skipped.
+    unsafe {
+        let info = IOPSCopyPowerSourcesInfo();
+        if info.is_null() {
+            return (None, Vec::new());
+        }
+        let providing = IOPSGetProvidingPowerSourceType(info);
+        let providing = match (!providing.is_null()).then(|| convert(providing)) {
+            Some(Value::Text(t)) => Some(t),
+            _ => None,
+        };
+        let mut sources = Vec::new();
+        let list = IOPSCopyPowerSourcesList(info);
+        if !list.is_null() {
+            for i in 0..CFArrayGetCount(list) {
+                let description = IOPSGetPowerSourceDescription(info, CFArrayGetValueAtIndex(list, i));
+                if let Some(Value::Dict(d)) = (!description.is_null()).then(|| convert(description)) {
+                    sources.push(d);
+                }
+            }
+            CFRelease(list);
+        }
+        CFRelease(info);
+        (providing, sources)
+    }
+}
+
 /// The entries of `iterator`, which is released.
 fn drain(iterator: IoObject) -> Vec<Entry> {
     let mut entries = Vec::new();
