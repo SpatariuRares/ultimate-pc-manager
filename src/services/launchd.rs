@@ -196,17 +196,23 @@ impl ServiceSource for Launchd {
         SOURCE
     }
 
+    /// The jobs of the domains that could be read (see [`Self::list_scoped`]).
     fn list(&self, runner: &dyn ProcessRunner) -> Result<Vec<ServiceRow>, SourceError> {
+        self.list_scoped(runner).map(|(rows, _)| rows)
+    }
+
+    fn list_scoped(&self, runner: &dyn ProcessRunner) -> Result<(Vec<ServiceRow>, Vec<(&'static str, String)>), SourceError> {
         let mut rows = self.domain_rows(runner, Domain::System)?;
+        let mut failed = Vec::new();
         // Without a GUI session (a remote login) the user's domain is not
         // there: the system's jobs are listed all the same. Any other
-        // failure is said.
+        // failure is said, and the system's jobs are still listed.
         match self.domain_rows(runner, Domain::User) {
             Ok(user) => rows.extend(user),
             Err(SourceError::Absent) => {}
-            Err(failed) => return Err(failed),
+            Err(SourceError::Failed(why)) => failed.push((Domain::User.label(), why)),
         }
-        Ok(rows)
+        Ok((rows, failed))
     }
 
     fn control(&self, _host: &ControlHost, scope: &str, name: &str, action: &str) -> Result<(), String> {
@@ -461,7 +467,10 @@ mod tests {
         let runner = Arc::new(RecordingRunner::default());
         runner.prepare(When::Nth(0), 0, SYSTEM);
         runner.prepare(When::Nth(1), 5, "Operation not permitted\n");
-        assert_eq!(launchd(&runner).list(runner.as_ref()).err(), Some(SourceError::Failed("Operation not permitted".into())));
+        let sources: Vec<Box<dyn ServiceSource>> = vec![Box::new(launchd(&runner))];
+        let (rows, notices) = crate::services::sources::list_all(&sources, runner.as_ref()).expect("the system's jobs are still listed");
+        assert!(!rows.is_empty() && rows.iter().all(|r| r.scope == "System"), "{rows:?}");
+        assert_eq!(notices, ["launchd (User): Operation not permitted"], "the user domain's failure is told, not dropped");
     }
 
     #[test]
