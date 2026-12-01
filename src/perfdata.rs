@@ -247,6 +247,10 @@ impl PerfLive {
 pub struct CpuInfo {
     pub sockets: u32,
     pub cores: u32,
+    /// The physical performance and efficiency cores of a hybrid processor
+    /// (both 0 when it is not hybrid or the system does not say).
+    pub performance_cores: u32,
+    pub efficiency_cores: u32,
     pub l1: u64,
     pub l2: u64,
     pub l3: u64,

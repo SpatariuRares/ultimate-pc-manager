@@ -87,6 +87,9 @@ features! {
     /// Moving a file or folder to the desktop's trash (the `gio` tool on
     /// Linux, the Finder on macOS).
     MoveToTrash,
+    /// The processor's clocks (speed, base clock), performance limits and
+    /// idle states.
+    CpuClocks,
 }
 
 /// The reason the app knows for a feature, when it has a specific one.
@@ -96,6 +99,7 @@ fn reason(feature: Feature) -> Option<&'static str> {
         Feature::PowerOptionsPanel => Some("a Windows panel"),
         // The Finder moves items to the Trash on macOS: no gio there.
         Feature::MoveToTrash if !cfg!(target_os = "macos") => Some("needs gio"),
+        Feature::CpuClocks => Some("needs root"),
         _ => None,
     }
 }
@@ -130,15 +134,17 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::MachineInformation
             | Feature::ProcessGpuUsage
             | Feature::MoveToTrash
+            | Feature::CpuClocks
     );
     // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
-    // System Settings.
+    // System Settings. The processor's facts come from sysctl; its clocks
+    // need root (`powermetrics`), so they stay hidden.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
-        Feature::ProgramLaunch | Feature::Elevation | Feature::Notifications | Feature::MoveToTrash | Feature::PowerOptionsPanel
+        Feature::ProgramLaunch | Feature::Elevation | Feature::Notifications | Feature::MoveToTrash | Feature::PowerOptionsPanel | Feature::MachineInformation
     );
 }
 
@@ -227,10 +233,11 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
-        let here = [Feature::ProgramLaunch, Feature::Elevation, Feature::Notifications, Feature::MoveToTrash, Feature::PowerOptionsPanel];
+        let here = [Feature::ProgramLaunch, Feature::Elevation, Feature::Notifications, Feature::MoveToTrash, Feature::PowerOptionsPanel, Feature::MachineInformation];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
+        assert_eq!(unavailable_error(Feature::CpuClocks), "Not available on this system: needs root.");
     }
 
     #[cfg(target_os = "macos")]
@@ -255,6 +262,7 @@ mod tests {
             Feature::MachineInformation,
             Feature::ProcessGpuUsage,
             Feature::MoveToTrash,
+            Feature::CpuClocks,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
