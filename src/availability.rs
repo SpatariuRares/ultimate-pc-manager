@@ -154,7 +154,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // from libproc's file descriptors. Affinity, file activity, efficiency
     // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
     // process and handle counts are Windows facilities. There is no commit
-    // charge.
+    // charge. The services are launchd's jobs.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -166,6 +166,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::MachineInformation
             | Feature::ProcessArchitecture
             | Feature::OpenHandles
+            | Feature::ServiceListing
+            | Feature::ServiceControl
     );
 }
 
@@ -263,6 +265,8 @@ mod tests {
             Feature::MachineInformation,
             Feature::ProcessArchitecture,
             Feature::OpenHandles,
+            Feature::ServiceListing,
+            Feature::ServiceControl,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
