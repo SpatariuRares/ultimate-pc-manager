@@ -1,7 +1,8 @@
 //! macOS: programs are started and followed directly, the app restarts as
-//! administrator through the authorisation prompt, and the local time offset
-//! and the administrator check come from the C library. PowerShell, winget
-//! and the dialogs are stand-ins until this system has its own.
+//! administrator through the authorisation prompt, the open, save and folder
+//! panels are AppKit's, and the local time offset and the administrator
+//! check come from the C library. PowerShell and winget are stand-ins until
+//! this system has its own.
 
 use super::*;
 use crate::availability::{unavailable_error, Feature};
@@ -90,17 +91,128 @@ pub fn restart_elevated(args: &[&str]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("Could not find this app's program file: {e}"))?;
     crate::action_elevation::restart(&exe.to_string_lossy(), args, &crate::action_elevation::spawn_and_wait)
 }
-/// No file dialog: always cancelled.
-pub fn file_dialog(_: bool, _: &str, _: &str, _: &str, _: &str) -> Option<String> {
-    None
+/// The extensions a Win32 filter ("CSV (*.csv)\0*.csv\0\0") lets the panel
+/// pick, in order; None when it allows any file (`*` or `*.*`, or no filter).
+fn allowed_extensions(filter: &str) -> Option<Vec<String>> {
+    let mut extensions = Vec::new();
+    // Name, patterns, name, patterns...: the patterns are every second part.
+    for patterns in filter.split('\0').skip(1).step_by(2) {
+        for pattern in patterns.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+            match pattern.strip_prefix("*.") {
+                Some(ext) if ext != "*" && !ext.is_empty() => extensions.push(ext.to_string()),
+                _ => return None,
+            }
+        }
+    }
+    (!extensions.is_empty()).then_some(extensions)
 }
-/// No folder dialog: always cancelled.
-pub fn folder_dialog(_: &str, _: &str) -> Option<String> {
-    None
+
+/// The folder a save panel opens in and the name it suggests, from a
+/// suggested name or a whole path.
+fn save_start(default_path: &str) -> (Option<String>, String) {
+    let path = std::path::Path::new(default_path);
+    match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) if !folder.as_os_str().is_empty() => (Some(folder.display().to_string()), name.to_string_lossy().into_owned()),
+        _ => (None, default_path.to_string()),
+    }
 }
-/// No open dialog: it cannot be shown.
-pub fn open_dialog(_: &str, _: &str, _: &str) -> Result<Option<String>, ()> {
-    Err(())
+
+/// `path` with `.ext` added when its name has no extension (`*` or empty:
+/// nothing to add).
+fn with_extension(path: String, ext: &str) -> String {
+    if ext.is_empty() || ext == "*" || std::path::Path::new(&path).extension().is_some() {
+        return path;
+    }
+    format!("{path}.{ext}")
+}
+
+/// The path of a file URL.
+fn url_path(url: &objc2_foundation::NSURL) -> Option<String> {
+    url.path().map(|p| p.to_string())
+}
+
+/// A file URL for the folder `path`.
+fn folder_url(path: &str) -> objc2::rc::Retained<objc2_foundation::NSURL> {
+    objc2_foundation::NSURL::fileURLWithPath_isDirectory(&objc2_foundation::NSString::from_str(path), true)
+}
+
+/// Limits the panel to `filter`'s extensions (any file when it allows any).
+#[allow(deprecated)] // allowedContentTypes needs UniformTypeIdentifiers, not in the lock file.
+fn allow_types(panel: &objc2_app_kit::NSSavePanel, filter: &str) {
+    if let Some(extensions) = allowed_extensions(filter) {
+        let names: Vec<_> = extensions.iter().map(|e| objc2_foundation::NSString::from_str(e)).collect();
+        panel.setAllowedFileTypes(Some(&objc2_foundation::NSArray::from_retained_slice(&names)));
+    }
+}
+
+/// The native save panel (`save`) or open panel, on the UI thread: the
+/// chosen path, or None when cancelled (or off the UI thread). `extension`
+/// is added to a saved name typed without one; `default_name` may be a
+/// whole path, whose folder the save panel opens in; the open panel opens
+/// in `folder` when given.
+pub fn file_dialog(save: bool, filter: &str, extension: &str, default_name: &str, folder: &str) -> Option<String> {
+    let mtm = objc2::MainThreadMarker::new()?;
+    if save {
+        let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
+        allow_types(&panel, filter);
+        panel.setCanCreateDirectories(true);
+        let (start, name) = save_start(default_name);
+        if let Some(start) = start {
+            panel.setDirectoryURL(Some(&folder_url(&start)));
+        }
+        panel.setNameFieldStringValue(&objc2_foundation::NSString::from_str(&name));
+        if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+            return None;
+        }
+        panel.URL().and_then(|u| url_path(&u)).map(|p| with_extension(p, extension))
+    } else {
+        open_panel(mtm, "", "", filter, folder, false)
+    }
+}
+
+/// The native open panel titled `title`, its button saying `prompt` (the
+/// system's word when empty), listing `filter`'s files (or, with `folders`,
+/// folders only) and opened in `folder` when given.
+fn open_panel(mtm: objc2::MainThreadMarker, title: &str, prompt: &str, filter: &str, folder: &str, folders: bool) -> Option<String> {
+    let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
+    if !prompt.is_empty() {
+        panel.setPrompt(Some(&objc2_foundation::NSString::from_str(prompt)));
+    }
+    panel.setAllowsMultipleSelection(false);
+    panel.setCanChooseFiles(!folders);
+    panel.setCanChooseDirectories(folders);
+    if folders {
+        panel.setCanCreateDirectories(true);
+    } else {
+        allow_types(&panel, filter);
+    }
+    if !title.is_empty() {
+        let title = objc2_foundation::NSString::from_str(title);
+        panel.setTitle(Some(&title));
+        panel.setMessage(Some(&title));
+    }
+    if !folder.is_empty() {
+        panel.setDirectoryURL(Some(&folder_url(folder)));
+    }
+    if panel.runModal() != objc2_app_kit::NSModalResponseOK {
+        return None;
+    }
+    panel.URLs().firstObject().and_then(|u| url_path(&u))
+}
+
+/// The native folder panel, its message `title` and its button `ok`: the
+/// chosen folder, or None when cancelled (or off the UI thread).
+pub fn folder_dialog(title: &str, ok: &str) -> Option<String> {
+    let mtm = objc2::MainThreadMarker::new()?;
+    open_panel(mtm, title, ok, "", "", true)
+}
+
+/// The native open panel titled `title`, listing `filter`'s files, opened
+/// in `initial_dir` when given: Ok(None) when cancelled, Err off the UI
+/// thread (it cannot be shown there).
+pub fn open_dialog(title: &str, filter: &str, initial_dir: &str) -> Result<Option<String>, ()> {
+    let mtm = objc2::MainThreadMarker::new().ok_or(())?;
+    Ok(open_panel(mtm, title, "", filter, initial_dir, false))
 }
 
 /// The local time's offset from UTC in seconds, from the C library's
@@ -190,5 +302,44 @@ mod tests {
         let id = std::process::Command::new("id").arg("-u").output().unwrap();
         let root = String::from_utf8_lossy(&id.stdout).trim() == "0";
         assert_eq!(is_admin(), root);
+    }
+
+    #[test]
+    fn a_win32_filter_lists_the_extensions_the_panel_allows() {
+        assert_eq!(allowed_extensions("CSV (*.csv)\0*.csv\0\0"), Some(vec!["csv".to_string()]));
+        assert_eq!(allowed_extensions("Bundle (*.upmbundle)\0*.upmbundle\0JSON (*.json)\0*.json\0\0"), Some(vec!["upmbundle".to_string(), "json".to_string()]));
+        assert_eq!(allowed_extensions("Logs\0*.log;*.txt\0\0"), Some(vec!["log".to_string(), "txt".to_string()]));
+    }
+
+    #[test]
+    fn any_file_or_no_filter_allows_every_file() {
+        assert_eq!(allowed_extensions("INF (*.inf)\0*.inf\0All files (*.*)\0*.*\0\0"), None);
+        assert_eq!(allowed_extensions("All files (*.*)\0*\0\0"), None);
+        assert_eq!(allowed_extensions(""), None);
+    }
+
+    #[test]
+    fn a_suggested_full_path_opens_its_folder_with_its_name() {
+        assert_eq!(save_start("/Users/a/Documents/trace.upmtrace"), (Some("/Users/a/Documents".to_string()), "trace.upmtrace".to_string()));
+        assert_eq!(save_start("drivers.csv"), (None, "drivers.csv".to_string()));
+        assert_eq!(save_start(""), (None, String::new()));
+    }
+
+    #[test]
+    fn a_name_typed_without_an_extension_gets_the_default_one() {
+        assert_eq!(with_extension("/Users/a/report".into(), "csv"), "/Users/a/report.csv");
+        assert_eq!(with_extension("/Users/a/report.csv".into(), "csv"), "/Users/a/report.csv");
+        assert_eq!(with_extension("/Users/a/report.txt".into(), "csv"), "/Users/a/report.txt", "a name with its own extension keeps it");
+        assert_eq!(with_extension("/Users/a.b/report".into(), "csv"), "/Users/a.b/report.csv", "a dot in a folder is no extension");
+        assert_eq!(with_extension("/Users/a/report".into(), ""), "/Users/a/report");
+        assert_eq!(with_extension("/Users/a/report".into(), "*"), "/Users/a/report");
+    }
+
+    #[test]
+    fn off_the_ui_thread_no_panel_opens() {
+        let answers = std::thread::spawn(|| (file_dialog(true, "CSV (*.csv)\0*.csv\0\0", "csv", "a.csv", ""), folder_dialog("Choose", "Choose"), open_dialog("Open", "", "")))
+            .join()
+            .unwrap();
+        assert_eq!(answers, (None, None, Err(())), "AppKit panels live on the main thread only");
     }
 }
