@@ -166,9 +166,10 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // display name. Affinity, file activity, efficiency
     // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
     // process and handle counts are Windows facilities. There is no commit
-    // charge. The services are launchd's jobs. Packages come from Homebrew
-    // (the Package Manager says when it is not installed). A Mac has no
-    // SMBIOS memory details and no Fast Startup.
+    // charge. The services are launchd's jobs; the startup entries are the
+    // LaunchAgents and LaunchDaemons that run at load or are kept alive.
+    // Packages come from Homebrew (the Package Manager says when it is not
+    // installed). A Mac has no SMBIOS memory details and no Fast Startup.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -185,6 +186,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::FileVersionInfo
             | Feature::ServiceListing
             | Feature::ServiceControl
+            | Feature::StartupEntries
             | Feature::Homebrew
     );
 }
@@ -288,6 +290,7 @@ mod tests {
             Feature::FileVersionInfo,
             Feature::ServiceListing,
             Feature::ServiceControl,
+            Feature::StartupEntries,
             Feature::Homebrew,
         ];
         for &feature in Feature::ALL {

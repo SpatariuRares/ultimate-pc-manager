@@ -11,7 +11,7 @@ use super::StartupEntry;
 const GONE: &str = "That startup app is no longer in the list";
 
 /// One way the system starts programs.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub trait StartupSource {
     /// Names this source in [`StartupEntry::source`].
     fn id(&self) -> &'static str;
@@ -23,7 +23,7 @@ pub trait StartupSource {
 
 /// The entries of every source, in the sources' order, and the sources that
 /// could not be read with why (they contribute nothing).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub fn list_all(sources: &[Box<dyn StartupSource>]) -> (Vec<StartupEntry>, Vec<(&'static str, String)>) {
     let mut entries = Vec::new();
     let mut failures = Vec::new();
@@ -42,7 +42,7 @@ pub fn list_all(sources: &[Box<dyn StartupSource>]) -> (Vec<StartupEntry>, Vec<(
 }
 
 /// Gives the change to the source that read `entry`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(windows, allow(dead_code))]
 pub fn set_enabled_in(sources: &[Box<dyn StartupSource>], entry: &StartupEntry, enable: bool) -> Result<(), String> {
     match sources.iter().find(|s| s.id() == entry.source) {
         Some(source) => source.set_enabled(entry, enable),
