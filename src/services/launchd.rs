@@ -261,7 +261,7 @@ fn describe(job: &Value) -> String {
 }
 
 /// The first line with something on it, trimmed.
-fn first_line(text: &str) -> Option<String> {
+pub(crate) fn first_line(text: &str) -> Option<String> {
     text.lines().map(str::trim).find(|l| !l.is_empty()).map(|l| l.chars().take(200).collect())
 }
 
@@ -278,6 +278,12 @@ struct Job {
 struct Printed {
     jobs: Vec<Job>,
     overrides: HashMap<String, bool>,
+}
+
+/// The persistent overrides (label, disabled) of `launchctl print <domain>`
+/// or `launchctl print-disabled <domain>`.
+pub(crate) fn overrides(text: &str) -> HashMap<String, bool> {
+    parse_print(text).overrides
 }
 
 /// The `services` and `disabled services` blocks of the domain (one tab in).
