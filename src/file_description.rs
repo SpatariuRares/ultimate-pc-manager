@@ -1,7 +1,7 @@
 //! The description a program file carries (the name its publisher gives it).
 //!
-//! The `windows`, `linux` and `macos` submodules read it (Linux and macOS
-//! have no version resource: no description).
+//! The `windows`, `linux` and `macos` submodules read it (Linux has no
+//! version resource: no description; macOS names the program's bundle).
 
 #[cfg(windows)]
 mod windows;

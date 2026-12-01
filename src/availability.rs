@@ -148,7 +148,9 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // System Settings. The processor's facts come from sysctl; its clocks
     // need root (`powermetrics`), so they stay hidden. The architecture is
     // read from the program's Mach-O header and the open files and sockets
-    // from libproc's file descriptors. Affinity, file activity, efficiency
+    // from libproc's file descriptors. The publisher comes from the Security
+    // framework's static-code check and the description from the bundle's
+    // display name. Affinity, file activity, efficiency
     // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
     // process and handle counts are Windows facilities.
     #[cfg(target_os = "macos")]
@@ -162,6 +164,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::MachineInformation
             | Feature::ProcessArchitecture
             | Feature::OpenHandles
+            | Feature::FileSignatures
+            | Feature::FileVersionInfo
     );
 }
 
@@ -259,6 +263,8 @@ mod tests {
             Feature::MachineInformation,
             Feature::ProcessArchitecture,
             Feature::OpenHandles,
+            Feature::FileSignatures,
+            Feature::FileVersionInfo,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");

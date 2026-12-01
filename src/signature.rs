@@ -105,8 +105,16 @@ pub const NOT_VERIFIED: &str = "Not verified";
 pub const NOT_VERIFIED: &str = "Not from a package";
 
 /// The verified signature of the file at `path`, if any: on Windows its own
-/// (embedded) signature, else a catalog's; the other systems have none yet.
+/// (embedded) signature, else a catalog's; on Linux the owning package; on
+/// macOS the publisher of the Security framework's static-code check.
 pub use imp::verify;
+
+/// macOS: the full static-code check of a program file or bundle, cached
+/// per path for the whole app; the Publisher column, Drivers and Installed
+/// Apps all read it.
+#[cfg(target_os = "macos")]
+#[allow(unused_imports)] // Drivers and Installed Apps read it next
+pub use imp::{code_signature, CodeSignature};
 
 #[cfg(windows)]
 mod windows;
