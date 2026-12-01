@@ -153,7 +153,9 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::CommitCharge
             | Feature::FirmwareDetails
     );
-    // macOS: programs are started directly, the app restarts as administrator
+    // macOS: processes are signalled and reniced (through the authorisation
+    // prompt for another user's process or a raised priority), programs are
+    // started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
     // System Settings. The processor's facts come from sysctl; its clocks
@@ -170,7 +172,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
-        Feature::ProgramLaunch
+        Feature::ProcessControl
+            | Feature::ProgramLaunch
             | Feature::Elevation
             | Feature::Notifications
             | Feature::MoveToTrash
@@ -272,6 +275,7 @@ mod tests {
     #[test]
     fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
         let here = [
+            Feature::ProcessControl,
             Feature::ProgramLaunch,
             Feature::Elevation,
             Feature::Notifications,
