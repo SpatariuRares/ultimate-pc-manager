@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use egui::{vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
 
 use crate::app::{PerfItem, TaskApp};
-use crate::availability::{unavailable_text, Feature};
+use crate::availability::{is_available, unavailable_text, Feature};
 use crate::core_page::{CorePage, PageCtx, PerfHistory};
 use crate::platform::Action;
 use crate::settings::Settings;
@@ -837,7 +837,9 @@ impl<'a> Frame<'a> {
                 let m = &info.mem;
                 st.top("In use", fmt_size(s.mem_used));
                 st.top("Available", fmt_size(s.mem_avail));
-                st.top("Committed", fmt_size(pf.commit));
+                if is_available(Feature::CommitCharge) {
+                    st.top("Committed", fmt_size(pf.commit));
+                }
                 st.top("Cached", fmt_size(pf.cached));
                 st.top("Swap used", fmt_size(s.swap_used));
                 st.top("Swap available", fmt_size(s.swap_total.saturating_sub(s.swap_used)));

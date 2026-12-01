@@ -87,6 +87,8 @@ features! {
     /// Moving a file or folder to the desktop's trash (the `gio` tool on
     /// Linux, the Finder on macOS).
     MoveToTrash,
+    /// The memory commit charge and its limit (macOS has none).
+    CommitCharge,
 }
 
 /// The reason the app knows for a feature, when it has a specific one.
@@ -130,11 +132,12 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::MachineInformation
             | Feature::ProcessGpuUsage
             | Feature::MoveToTrash
+            | Feature::CommitCharge
     );
     // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
-    // System Settings.
+    // System Settings. There is no commit charge.
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -255,6 +258,7 @@ mod tests {
             Feature::MachineInformation,
             Feature::ProcessGpuUsage,
             Feature::MoveToTrash,
+            Feature::CommitCharge,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
