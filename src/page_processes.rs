@@ -15,7 +15,9 @@ use crate::addons::{AddonHost, Core, ProcessColumn};
 use crate::app::{Action, ProcCol};
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
 use crate::page_perf::fmt_bytes_rate;
-use crate::process_menu::{end_entries, menu_entries, menu_label, process_links, process_menu, read_menu_state, MenuEntry, MenuState, END_ITEMS, PROCESS_MENU, RESOURCE_VALUES};
+use crate::process_menu::{menu_label, process_menu, read_menu_state, MenuState};
+#[cfg(test)]
+use crate::process_menu::{end_entries, menu_entries, process_links, MenuEntry, END_ITEMS, PROCESS_MENU, RESOURCE_VALUES};
 use crate::process_view::{self, figure_of, percent, Chevron, FileTexts, Figures, Follow, Line, Pick, ProcessLine, Selection, Totals, ViewOptions, ViewState};
 use crate::sampler::ProcRow;
 use crate::settings::{Settings, SPEEDS};

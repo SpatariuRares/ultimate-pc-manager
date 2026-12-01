@@ -207,8 +207,9 @@ pub struct TaskApp {
     pub pages: crate::core_page::CorePages,
     /// Long histories for the Performance page graphs, by series name.
     pub ph: crate::core_page::PerfHistory,
-    /// The machine's fixed facts (base clock, disk models, GPUs) when set (tests);
+    /// The machine's fixed facts (base clock, disk models, GPUs) a test set;
     /// otherwise the machine's are read (see [`TaskApp::machine`]).
+    #[cfg(test)]
     pub machine_info: Option<crate::perfdata::StaticInfo>,
     pub page: Page,
     /// The Processes table's layout as last saved (see
@@ -305,6 +306,7 @@ impl TaskApp {
             mem_hist: VecDeque::new(),
             pages: Default::default(),
             ph: BTreeMap::new(),
+            #[cfg(test)]
             machine_info: None,
             page,
             process_table_saved: Default::default(),

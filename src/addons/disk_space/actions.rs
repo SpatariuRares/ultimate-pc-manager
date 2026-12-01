@@ -124,7 +124,9 @@ pub fn trashable(path: &Path, protected: &[PathBuf]) -> bool {
     path.parent().is_some() && !protected.iter().any(|p| p == path)
 }
 
-/// The program and arguments that move `path` to the trash on this system.
+/// The program and arguments that move `path` to the trash on this system
+/// (the tests compare the launched command with it).
+#[cfg(test)]
 pub fn trash_command(path: &Path) -> (&'static str, Vec<String>) {
     trash_command_on(System::current(), path)
 }
