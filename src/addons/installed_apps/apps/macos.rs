@@ -374,6 +374,29 @@ mod tests {
         assert_eq!(message, Some(("Blender was uninstalled.".into(), false)));
     }
 
+    #[test]
+    fn a_running_cask_uninstall_offers_stop_and_stopping_ends_homebrew() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.hold();
+        let hub = Hub::new(ctx).with_registry(Vec::new);
+        let app = App { key: "cask:blender".into(), name: "Blender".into(), source: Source::Cask, package: "blender".into(), ..Default::default() };
+        hub.lock().apps = vec![app];
+        hub.uninstall(vec!["cask:blender".into()]);
+        runner.wait_for(1);
+        assert!(hub.lock().waiting, "the page offers Stop while Homebrew runs");
+        hub.stop_waiting();
+        for _ in 0..1000 {
+            if hub.lock().busy.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        runner.release();
+        assert_eq!(runner.stopped(), 1, "Homebrew was ended");
+        let message = hub.lock().message.clone();
+        assert_eq!(message, Some(("Stopped uninstalling Blender.".into(), true)));
+    }
+
     /// Reads this Mac's application folders (read-only) and asks Spotlight.
     #[test]
     #[ignore]

@@ -51,6 +51,12 @@ impl Uninstaller {
         self.stop.store(true, Ordering::Relaxed);
     }
 
+    /// The "Stop waiting" signal, for a program run with a stop flag of its
+    /// own (a Homebrew cask uninstall), which it ends.
+    pub fn stop_signal(&self) -> &AtomicBool {
+        &self.stop
+    }
+
     /// Waits again for the programs started from now on (clears "Stop waiting").
     pub fn wait_again(&self) {
         self.stop.store(false, Ordering::Relaxed);
