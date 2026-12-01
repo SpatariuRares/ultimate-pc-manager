@@ -2,10 +2,9 @@
 //! Settings, each built as a launch (program and arguments) that
 //! [`super::spawn`] starts.
 
-/// The launch that shows the folder holding `path`.
+/// The launch that shows `path` selected in a Finder window of its folder.
 fn file_manager_launch(path: &str) -> Vec<String> {
-    let dir = std::path::Path::new(path).parent().map(|p| p.display().to_string()).unwrap_or_default();
-    vec!["open".to_string(), dir]
+    vec!["open".to_string(), "-R".to_string(), path.to_string()]
 }
 
 /// The launch that starts `cmdline` through the shell.
@@ -13,12 +12,12 @@ fn shell_launch(cmdline: &str) -> Vec<String> {
     vec!["sh".to_string(), "-c".to_string(), cmdline.to_string()]
 }
 
-/// Opens the folder holding `path`.
+/// Shows `path` selected in the Finder.
 pub fn show_file_location(path: &str) -> Result<(), String> {
     super::spawn(&file_manager_launch(path))
 }
 
-/// Opens the folder holding `path`.
+/// Shows `path` selected in the Finder.
 pub fn reveal_in_explorer(path: &std::path::Path) -> Result<(), String> {
     super::open_file_location(&path.display().to_string())
 }
@@ -78,8 +77,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_file_manager_is_asked_for_the_folder_of_the_file() {
-        assert_eq!(file_manager_launch("/home/a/b.txt"), ["open", "/home/a"]);
+    fn the_finder_reveals_the_item_itself() {
+        assert_eq!(file_manager_launch("/Users/a/b.txt"), ["open", "-R", "/Users/a/b.txt"]);
     }
 
     #[test]
