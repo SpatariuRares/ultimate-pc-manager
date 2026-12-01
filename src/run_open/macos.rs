@@ -2,10 +2,12 @@
 //! Settings, each built as a launch (program and arguments) that
 //! [`super::spawn`] starts.
 
-/// The launch that shows the folder holding `path`.
+/// The launch that reveals `path` in Finder: the outermost app bundle
+/// holding it when there is one (the app the user knows, not a folder
+/// inside it), otherwise the file itself.
 fn file_manager_launch(path: &str) -> Vec<String> {
-    let dir = std::path::Path::new(path).parent().map(|p| p.display().to_string()).unwrap_or_default();
-    vec!["open".to_string(), dir]
+    let target = path.find(".app/").map_or(path, |end| &path[..end + ".app".len()]);
+    vec!["open".to_string(), "-R".to_string(), target.to_string()]
 }
 
 /// The launch that starts `cmdline` through the shell.
@@ -13,7 +15,7 @@ fn shell_launch(cmdline: &str) -> Vec<String> {
     vec!["sh".to_string(), "-c".to_string(), cmdline.to_string()]
 }
 
-/// Opens the folder holding `path`.
+/// Reveals `path`, or the app bundle holding it, in Finder.
 pub fn show_file_location(path: &str) -> Result<(), String> {
     super::spawn(&file_manager_launch(path))
 }
@@ -78,8 +80,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_file_manager_is_asked_for_the_folder_of_the_file() {
-        assert_eq!(file_manager_launch("/home/a/b.txt"), ["open", "/home/a"]);
+    fn open_file_location_reveals_the_file_itself_in_finder() {
+        let (result, launches) = crate::run_open::recorded::launches(|| show_file_location("/usr/local/bin/tool"));
+        assert_eq!(result, Ok(()));
+        assert_eq!(launches, [["open", "-R", "/usr/local/bin/tool"]]);
+    }
+
+    #[test]
+    fn open_file_location_reveals_the_app_bundle_holding_the_executable() {
+        assert_eq!(file_manager_launch("/Applications/Safari.app/Contents/MacOS/Safari"), ["open", "-R", "/Applications/Safari.app"]);
+        assert_eq!(
+            file_manager_launch("/Applications/Google Chrome.app/Contents/Frameworks/G.framework/Helpers/Helper.app/Contents/MacOS/Helper"),
+            ["open", "-R", "/Applications/Google Chrome.app"],
+            "a helper app inside an app reveals the app the user knows"
+        );
+        assert_eq!(file_manager_launch("/Users/me/Library/LaunchAgents/x.app.plist"), ["open", "-R", "/Users/me/Library/LaunchAgents/x.app.plist"], "only a folder named .app is a bundle");
     }
 
     #[test]
