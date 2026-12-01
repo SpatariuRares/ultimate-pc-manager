@@ -45,5 +45,6 @@ jobs:
             libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev \
             libfontconfig1-dev libssl-dev libudev-dev libdbus-1-dev procps
       - uses: Swatinem/rust-cache@v2
-      # Tests that read the real PC are #[ignore] and are skipped.
+      # Tests that read the real PC are #[ignore] and are skipped, except the
+      # real-Mac smoke tests (src/platform.rs, `real_mac`), which run on macOS.
       - run: cargo test --release --locked

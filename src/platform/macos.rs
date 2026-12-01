@@ -1,5 +1,6 @@
-//! macOS: stand-ins until this system has its own implementation: every
-//! launch fails, no dialog.
+//! macOS: the local time offset comes from the C library; the rest are
+//! stand-ins until this system has its own implementation: every launch
+//! fails, no dialog.
 
 use super::*;
 use crate::availability::{unavailable_error, Feature};
@@ -40,9 +41,19 @@ pub fn open_dialog(_: &str, _: &str, _: &str) -> Result<Option<String>, ()> {
     Err(())
 }
 
-/// The local time's offset from UTC in seconds: UTC until this system reads its zone.
+/// The local time's offset from UTC in seconds, from the C library's
+/// local-time conversion of now (daylight saving included); UTC if it fails.
 pub fn local_offset_secs() -> i64 {
-    0
+    // SAFETY: time accepts a null pointer; localtime_r only fills the
+    // plain-data struct it is given.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff as i64
+    }
 }
 
 /// Whether this process runs with administrator rights: not known on this system yet.
