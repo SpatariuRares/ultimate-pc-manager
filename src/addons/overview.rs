@@ -320,7 +320,7 @@ mod tests {
         let recorder = view.rows.iter().find(|r| r.id == "flight-recorder").unwrap();
         assert_eq!(recorder.switch, Switch::On);
         assert!(recorder.needs.is_empty());
-        assert_eq!(drivers.description, "Installed drivers, their versions and available updates.");
+        assert_eq!(drivers.description, if cfg!(target_os = "macos") { "Devices, kernel and system extensions, their versions and signatures." } else { "Installed drivers, their versions and available updates." });
     }
 
     #[test]
@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(selected, ["drivers"]);
         let d = view.detail.unwrap();
         assert_eq!((d.id, d.name, d.tier, d.switch), ("drivers", "Drivers", "Free", Switch::Off));
-        assert_eq!(d.description, "Installed drivers, their versions and available updates.");
+        assert_eq!(d.description, if cfg!(target_os = "macos") { "Devices, kernel and system extensions, their versions and signatures." } else { "Installed drivers, their versions and available updates." });
         #[cfg(not(target_os = "macos"))]
         assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs PowerShell", "Runs pnputil", "Runs sc"]);
         #[cfg(target_os = "macos")]

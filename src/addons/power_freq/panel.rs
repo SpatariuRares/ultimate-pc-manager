@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn cpu_limits_are_listed_after_the_windows_counters_with_their_own_state() {
         use crate::sensors::cpu::{CoreSample, CpuSample, PERFORMANCE_LIMIT};
-        let cpu_sources = || vec![SourceStatus { name: "Windows counters", problem: None }, SourceStatus { name: "NVML", problem: Some("no NVIDIA GPU".into()) }];
+        let cpu_sources = || vec![SourceStatus { name: crate::sensors::cpu::SOURCE, problem: None }, SourceStatus { name: "NVML", problem: Some("no NVIDIA GPU".into()) }];
         let cpu = |limit: Option<f64>, flags: Option<u32>| {
             let core = CoreSample { performance_limit_percent: limit, limit_flags: flags, ..Default::default() };
             CpuSample { name: "Test CPU".into(), cores: vec![core.clone(), core], ..Default::default() }.readings(Instant::now())
@@ -241,32 +241,32 @@ mod tests {
         assert_eq!(
             sources(&read),
             vec![
-                ("Windows counters", "Working".to_string()),
-                ("CPU limits (Windows counters)", "Working".to_string()),
-                ("Idle states (Windows counters)", "no counter on this PC".to_string()),
+                (crate::sensors::cpu::SOURCE, "Working".to_string()),
+                (crate::sensors::cpu::LIMITS_SOURCE, "Working".to_string()),
+                (crate::sensors::cpu::IDLE_SOURCE, "no counter on this PC".to_string()),
                 ("NVML", "no NVIDIA GPU".to_string())
             ]
         );
         let missing = Frame::build(1, &[cpu(None, None)], cpu_sources());
-        assert_eq!(sources(&missing)[1], ("CPU limits (Windows counters)", "no counter on this PC".to_string()));
+        assert_eq!(sources(&missing)[1], (crate::sensors::cpu::LIMITS_SOURCE, "no counter on this PC".to_string()));
         let detail = Detail::of(&read, &Stats::default(), false, PERFORMANCE_LIMIT).unwrap();
-        assert_eq!((detail.group, detail.source), ("Limits", "CPU limits (Windows counters)"), "Read from names the source");
+        assert_eq!((detail.group, detail.source), ("Limits", crate::sensors::cpu::LIMITS_SOURCE), "Read from names the source");
     }
 
     #[test]
     fn idle_states_are_listed_after_the_cpu_limits_with_their_own_state() {
         use crate::sensors::cpu::{CoreSample, CpuSample, IDLE_C1};
-        let cpu_sources = || vec![SourceStatus { name: "Windows counters", problem: None }];
+        let cpu_sources = || vec![SourceStatus { name: crate::sensors::cpu::SOURCE, problem: None }];
         let cpu = |c1: Option<f64>| {
             let core = CoreSample { c1_percent: c1, ..Default::default() };
             CpuSample { name: "Test CPU".into(), cores: vec![core.clone(), core], ..Default::default() }.readings(Instant::now())
         };
         let read = Frame::build(1, &[cpu(Some(40.0))], cpu_sources());
         let listed = sources(&read);
-        assert_eq!(listed.last(), Some(&("Idle states (Windows counters)", "Working".to_string())), "{listed:?}");
+        assert_eq!(listed.last(), Some(&(crate::sensors::cpu::IDLE_SOURCE, "Working".to_string())), "{listed:?}");
         let missing = Frame::build(1, &[cpu(None)], cpu_sources());
-        assert_eq!(sources(&missing).last(), Some(&("Idle states (Windows counters)", "no counter on this PC".to_string())));
+        assert_eq!(sources(&missing).last(), Some(&(crate::sensors::cpu::IDLE_SOURCE, "no counter on this PC".to_string())));
         let detail = Detail::of(&read, &Stats::default(), false, IDLE_C1).unwrap();
-        assert_eq!((detail.group, detail.source), ("Idle states", "Idle states (Windows counters)"), "Read from names the source");
+        assert_eq!((detail.group, detail.source), ("Idle states", crate::sensors::cpu::IDLE_SOURCE), "Read from names the source");
     }
 }

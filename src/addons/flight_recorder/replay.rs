@@ -220,7 +220,7 @@ mod tests {
     fn good() -> Trace {
         let mut trace = Trace::new(Header::new("DESK-01", 1_794_776_670, 500, 1000, 2));
         for (t_ms, load) in [(0, 10.0), (500, 50.0), (1000, 90.0)] {
-            trace.samples.push(Sample { t_ms, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![load, load / 2.0]] }], memory_used_bytes: 400, hottest_c: None });
+            trace.samples.push(Sample { t_ms, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![load, load / 2.0]] }], memory_used_bytes: 400, hottest_c: None, figures: Default::default() });
         }
         trace
     }
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn the_cells_come_from_the_traces_header_not_this_pc() {
         let mut t = Trace::new(Header::new("BIG-RIG", 0, 1000, 1000, 3));
-        t.samples.push(Sample { t_ms: 0, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![1.0, 2.0, 3.0]] }], memory_used_bytes: 1, hottest_c: None });
+        t.samples.push(Sample { t_ms: 0, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![1.0, 2.0, 3.0]] }], memory_used_bytes: 1, hottest_c: None, figures: Default::default() });
         let r = Replay::new(t);
         let panels = r.cells_at(0);
         assert_eq!(panels.len(), 1);

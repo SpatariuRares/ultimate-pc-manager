@@ -165,6 +165,19 @@ fn engines_now(s: &Snapshot) -> Option<layout::Engines> {
     layout::engines_of(&s.perf.gpus, s.machine.as_deref().map_or(&[], |m| &m.gpus[..]))
 }
 
+/// What a sample keeps beside its panels: the disks' throughput of `s`,
+/// its memory pressure level and the thermal state `frame` reads (each
+/// absent where it was not read).
+fn figures_of(s: &Snapshot, frame: Option<&crate::sensors::Frame>) -> trace::Figures {
+    let thermal_state = frame.and_then(|f| f.reading("system.thermal_state")).filter(|r| r.value.is_some()).map(|r| r.text());
+    trace::Figures {
+        disk_read_bps: Some(s.disk_read_bps),
+        disk_write_bps: Some(s.disk_write_bps),
+        memory_pressure: s.perf.memory_pressure_level.map(|l| l.label().to_owned()),
+        thermal_state,
+    }
+}
+
 impl FlightRecorder {
     /// Whether a recording (and its thread) is running.
     pub fn is_recording(&self) -> bool {
@@ -616,7 +629,8 @@ impl Addon for FlightRecorder {
             let mut extras = self.history.extras();
             // The hottest of every sensor, those read at Record included.
             extras.hottest_c = extras.hottest_c.into_iter().chain(thermals.iter().copied()).reduce(f32::max);
-            rec.feed(Reading { at: Instant::now(), cores, efficiency_cores, memory_used_bytes: s.mem_used, npus, thermals, gpu_engines, core_clocks_ghz, efficiency_clocks_ghz, extras });
+            let figures = figures_of(s, frame.as_deref());
+            rec.feed(Reading { at: Instant::now(), cores, efficiency_cores, memory_used_bytes: s.mem_used, npus, thermals, gpu_engines, core_clocks_ghz, efficiency_clocks_ghz, extras, figures });
         }
         if engines.is_some() {
             self.history.push_engines(engines);
@@ -801,6 +815,58 @@ mod tests {
         let mut s = sample(10.0);
         s.perf.gpus = vec![gpu];
         s
+    }
+
+    #[test]
+    fn a_mac_recording_holds_its_disk_gpu_memory_pressure_and_thermal_state() {
+        use crate::sensors::model::{Device, Group, Reading, Unit};
+        // A Mac's sample: the GPU's engines as the I/O Kit statistics give
+        // them, the disks' throughput, and macOS's memory pressure level.
+        let mac = |overall: f32| {
+            let mut s = sample(10.0);
+            let gpu = crate::perfdata::GpuLive { luid: 0, cells: vec![("Overall".into(), overall), ("3D".into(), overall / 2.0), ("Tiler".into(), 3.0)], ..Default::default() };
+            s.perf.gpus = vec![gpu];
+            s.disk_read_bps = 1_500_000.0;
+            s.disk_write_bps = 250_000.0;
+            s.perf.memory_pressure_level = Some(crate::perfdata::PressureLevel::Warning);
+            s
+        };
+        let state = Reading::measure("system.thermal_state", Device::this_pc(), Group::General, "Thermal State", Unit::State(&["nominal", "fair", "serious", "critical"]), "test", std::time::Instant::now())
+            .with(Some(2.0), "");
+        let mut fr = started();
+        fr.page_shown(&mac(40.0));
+        fr.page_frame = Some(Arc::new(crate::sensors::Frame::build(1, &[vec![state]], Vec::new())));
+        fr.record(NORMAL, &mac(40.0)).unwrap();
+        fr.on_sample(&mac(60.0));
+        let trace = Trace::from_json(&fr.finish().expect("a trace").to_json()).expect("saved and read back");
+        let gpu = trace.header.panels.iter().find(|p| p.panel == trace::Panel::GpuCores).expect("a GPU cores panel");
+        assert_eq!(gpu.cells, ["Overall", "3D", "Tiler"]);
+        let s = &trace.samples[0];
+        assert_eq!(s.panels.iter().find(|p| p.panel == trace::Panel::GpuCores).map(|p| p.series[0].clone()), Some(vec![60.0, 30.0, 3.0]));
+        assert_eq!((s.figures.disk_read_bps, s.figures.disk_write_bps), (Some(1_500_000.0), Some(250_000.0)));
+        assert_eq!(s.figures.memory_pressure.as_deref(), Some("Warning"));
+        assert_eq!(s.figures.thermal_state.as_deref(), Some("serious"));
+        assert_eq!(replay::check(&trace), Ok(()));
+    }
+
+    #[test]
+    fn a_trace_without_the_new_figures_still_reads_and_records_none_of_them() {
+        let mut fr = started();
+        fr.record(NORMAL, &sample(1.0)).unwrap();
+        fr.on_sample(&sample(5.0));
+        let trace = fr.finish().unwrap();
+        let s = &trace.samples[0];
+        assert_eq!((s.figures.memory_pressure.as_deref(), s.figures.thermal_state.as_deref()), (None, None), "none read: none recorded");
+        let json = trace.to_json();
+        assert!(!json.contains("memoryPressure") && !json.contains("thermalState"), "absent, not null");
+        let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
+        for sample in old["samples"].as_array_mut().unwrap() {
+            let fields = sample.as_object_mut().unwrap();
+            fields.remove("diskReadBps");
+            fields.remove("diskWriteBps");
+        }
+        let read = Trace::from_json(&old.to_string()).expect("a trace written before the new figures");
+        assert_eq!((read.samples[0].figures.disk_read_bps, read.samples[0].figures.disk_write_bps), (None, None));
     }
 
     #[test]

@@ -82,8 +82,8 @@ mod tests {
     /// A two-core machine, two samples half a second apart.
     fn small_trace() -> Trace {
         let mut trace = Trace::new(Header::new("DESK-01", 0, 500, 16_000_000_000, 2));
-        trace.samples.push(Sample { t_ms: 0, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![12.5, 3.25]] }], memory_used_bytes: 8_000_000_000, hottest_c: None });
-        trace.samples.push(Sample { t_ms: 500, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![99.0, 0.1]] }], memory_used_bytes: 8_100_000_000, hottest_c: None });
+        trace.samples.push(Sample { t_ms: 0, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![12.5, 3.25]] }], memory_used_bytes: 8_000_000_000, hottest_c: None, figures: Default::default() });
+        trace.samples.push(Sample { t_ms: 500, panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![99.0, 0.1]] }], memory_used_bytes: 8_100_000_000, hottest_c: None, figures: Default::default() });
         trace
     }
 

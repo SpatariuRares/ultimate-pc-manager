@@ -72,6 +72,9 @@ features! {
     ProcessArchitecture,
     /// The verified signer of a program file.
     FileSignatures,
+    /// The Microsoft Windows signature that marks the system's own programs
+    /// (what "Hide Microsoft Services and Processes" hides).
+    MicrosoftSignatures,
     /// The description in a program file's version details.
     FileVersionInfo,
     /// The entries that start with the system.
@@ -103,6 +106,9 @@ features! {
     CpuClocks,
     /// The memory commit charge and its limit (macOS has none).
     CommitCharge,
+    /// The processor package's power draw (macOS gives it only to root,
+    /// through `powermetrics`).
+    CpuPower,
     /// The details the firmware tables and boot settings give: the memory
     /// modules' speed, slots and form factor, and Fast Startup.
     FirmwareDetails,
@@ -157,6 +163,9 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ProcessFileActivity
             | Feature::CommitCharge
             | Feature::FirmwareDetails
+            | Feature::CpuPower
+            // Kept as it was until the Linux slice that shares this gap.
+            | Feature::MicrosoftSignatures
     );
     // macOS: processes are signalled and reniced (through the authorisation
     // prompt for another user's process or a raised priority), programs are
@@ -178,7 +187,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // The installed programs are the application folders' bundles and
     // Homebrew's casks.
     // The Drivers add-on lists the devices, kernel and system extensions; it
-    // has no driver store nor minifilters.
+    // has no driver store nor minifilters. No program carries the Microsoft
+    // Windows signature. The CPU's power needs root (`powermetrics`).
     #[cfg(target_os = "macos")]
     return matches!(
         feature,
@@ -340,6 +350,8 @@ mod tests {
             Feature::ProcessFileActivity,
             Feature::CommitCharge,
             Feature::FirmwareDetails,
+            Feature::CpuPower,
+            Feature::MicrosoftSignatures,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");

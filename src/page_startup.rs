@@ -64,9 +64,8 @@ impl CorePage for StartupPage {
                     self.reload(ctx.system);
                 }
                 if let Some(i) = self.selected.filter(|i| *i < list.len()) {
-                    let en = list[i].enabled;
-                    if parts::header_button(ui, if en { "Disable" } else { "Enable" }, true).clicked() {
-                        actions.push(Action::Startup(list[i].id.clone(), !en));
+                    if parts::header_button(ui, toggle_word(&list[i]), true).clicked() {
+                        actions.push(Action::Startup(list[i].id.clone(), !list[i].enabled));
                     }
                 }
             });
@@ -114,8 +113,8 @@ impl CorePage for StartupPage {
                                     cell_text(ui, &r.name, CellInk::Main, on);
                                 });
                                 row.col(|ui| {
-                                    let (words, ink) = if r.enabled { ("Enabled", CellInk::Main) } else { ("Disabled", CellInk::Faint) };
-                                    cell_text(ui, words, ink, on);
+                                    let ink = if r.enabled { CellInk::Main } else { CellInk::Faint };
+                                    cell_text(ui, status_word(r), ink, on);
                                 });
                                 row.col(|ui| {
                                     cell_text(ui, &r.location, CellInk::Soft, on);
@@ -128,7 +127,7 @@ impl CorePage for StartupPage {
                                     new_sel = Some(i);
                                 }
                                 resp.context_menu(|ui| {
-                                    if ui.button(if r.enabled { "Disable" } else { "Enable" }).clicked() {
+                                    if ui.button(toggle_word(r)).clicked() {
                                         actions.push(Action::Startup(r.id.clone(), !r.enabled));
                                         ui.close();
                                     }
@@ -162,14 +161,37 @@ impl CorePage for StartupPage {
     }
 }
 
+/// The location of a macOS Login Item (see `startup_entries::login_items`).
+const LOGIN_ITEM: &str = "Login Item";
+
+/// The action that turns `r` on or off: a Login Item has no off switch, it
+/// is removed and added back; any other entry is disabled and enabled.
+fn toggle_word(r: &StartupRow) -> &'static str {
+    match (r.location == LOGIN_ITEM, r.enabled) {
+        (true, true) => "Remove",
+        (true, false) => "Add back",
+        (false, true) => "Disable",
+        (false, false) => "Enable",
+    }
+}
+
+/// The status of `r`: a Login Item turned off is removed, not disabled.
+fn status_word(r: &StartupRow) -> &'static str {
+    match (r.location == LOGIN_ITEM, r.enabled) {
+        (_, true) => "Enabled",
+        (true, false) => "Removed",
+        (false, false) => "Disabled",
+    }
+}
+
 /// Startup apps' side panel: the chosen app's fields (as the list shows
-/// them) and Enable / Disable. True when that was clicked.
+/// them) and its toggle ([`toggle_word`]). True when that was clicked.
 fn startup_detail(ui: &mut Ui, r: &StartupRow) -> bool {
     panel_title(ui, &r.name);
-    let values = [if r.enabled { "Enabled" } else { "Disabled" }, r.location.as_str(), r.command.as_str()];
+    let values = [status_word(r), r.location.as_str(), r.command.as_str()];
     facts(ui, &["Status", "Location", "Command"], |ui, i| fact_values(ui, &values, i));
     ui.add_space(8.0);
-    parts::outline_button(ui, if r.enabled { "Disable" } else { "Enable" }, true).clicked()
+    parts::outline_button(ui, toggle_word(r), true).clicked()
 }
 
 /// What "Open file location" shows for a row: the file the entry lives in
@@ -237,6 +259,26 @@ mod tests {
         assert!(!has(&chosen, EMPTY_DETAIL));
         assert_eq!(chosen.iter().filter(|w| *w == "HKCU Run").count(), 2, "the location in the list and in the panel");
         assert_eq!(chosen.iter().filter(|w| *w == "Disable").count(), 2, "Disable in the header and in the panel");
+    }
+
+    #[test]
+    fn a_login_item_is_removed_and_added_back_not_disabled() {
+        let env = Env::new();
+        let notes = StartupRow { id: "login-items/Notes".into(), name: "Notes".into(), command: "/Applications/Notes.app".into(), location: "Login Item".into(), enabled: true, ..Default::default() };
+        let gone = StartupRow { id: "login-items/Spotify".into(), name: "Spotify".into(), command: "/Applications/Spotify.app".into(), location: "Login Item".into(), enabled: false, ..Default::default() };
+        env.system.script_startup(vec![notes, gone]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Notes");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert_eq!(shown.iter().filter(|w| *w == "Remove").count(), 2, "Remove in the header and in the panel: {shown:?}");
+        assert!(!has(&shown, "Disable") && !has(&shown, "Disabled"), "{shown:?}");
+        assert!(has(&shown, "Removed"), "the removed one's status: {shown:?}");
+        let actions = click(&ui, &mut page, &env.ctx(), "Remove");
+        assert!(actions.iter().any(|a| matches!(a, Action::Startup(id, false) if id == "login-items/Notes")), "{actions:?}");
+        click(&ui, &mut page, &env.ctx(), "Spotify");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert_eq!(shown.iter().filter(|w| *w == "Add back").count(), 2, "{shown:?}");
     }
 
     #[test]

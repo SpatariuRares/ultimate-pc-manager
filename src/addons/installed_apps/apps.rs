@@ -49,6 +49,12 @@ pub enum Source {
 }
 
 impl Source {
+    /// An app from a store (the Microsoft Store, the Mac App Store): what
+    /// the "Store apps" group lists.
+    pub fn is_store(self) -> bool {
+        matches!(self, Source::Msix | Source::AppStore)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Source::Registry => "Registry",

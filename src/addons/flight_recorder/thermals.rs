@@ -302,6 +302,7 @@ mod tests {
                 panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![1.0]] }, PanelSample { panel: Panel::Thermals, series: vec![vec![cpu, gpu]] }],
                 memory_used_bytes: 1,
                 hottest_c: None,
+                figures: Default::default(),
             });
         }
         t

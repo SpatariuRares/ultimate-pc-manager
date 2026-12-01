@@ -132,15 +132,8 @@ impl CorePage for ServicesPage {
             }
             None => Vec::new(),
         };
-        // Rows that carry a scope come from the system's service managers
-        // (not the Service Control Manager).
         let scoped = list.iter().any(|s| !s.scope.is_empty());
-        let source_note = if scoped {
-            "From the service managers of this system, read when the page opens and on Refresh."
-        } else {
-            "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart."
-        };
-        summary_band(ui, Mark::None, &services_headline(&list), source_note);
+        summary_band(ui, Mark::None, &services_headline(&list), source_note(crate::system::System::current(), scoped));
         for notice in &self.notices {
             let t = theme::of_ui(ui);
             ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).size(12.5));
@@ -315,11 +308,32 @@ fn services_headline(rows: &[ServiceRow]) -> String {
     format!("{} {noun} ({running} running, {stopped} stopped)", rows.len())
 }
 
+/// Where the list comes from, under the band: launchd on macOS; elsewhere
+/// the service managers when the rows carry a scope, else the Service
+/// Control Manager.
+fn source_note(system: crate::system::System, scoped: bool) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "From launchd, read when the page opens, on Refresh and after each start, stop or restart.",
+        _ if scoped => "From the service managers of this system, read when the page opens and on Refresh.",
+        _ => "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::list_pages::testing::{click, has, texts, Env};
     use crate::widgets::parts::EMPTY_DETAIL;
+
+    #[test]
+    fn the_source_note_names_launchd_on_a_mac_and_stays_as_it_was_elsewhere() {
+        use crate::system::System;
+        for scoped in [false, true] {
+            assert_eq!(source_note(System::MacOs, scoped), "From launchd, read when the page opens, on Refresh and after each start, stop or restart.");
+        }
+        assert_eq!(source_note(System::Windows, false), "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.");
+        assert_eq!(source_note(System::Linux, true), "From the service managers of this system, read when the page opens and on Refresh.");
+    }
 
     fn service(status: &str) -> ServiceRow {
         ServiceRow { name: "Svc".into(), display: String::new(), pid: 0, status: status.into(), start_type: "Manual".into(), ..Default::default() }
