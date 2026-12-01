@@ -646,3 +646,26 @@ fn without_a_commit_charge_the_memory_panel_shows_no_committed_figure() {
     assert!(tops.iter().all(|(k, _)| k != "Committed"), "{tops:?}");
     assert_eq!(top(&hand, PerfItem::Memory, "Cached"), "3.7 GB", "the other figures stay");
 }
+
+/// On a Mac, with the real memory, CPU, disk and GPU providers reporting
+/// available, the Summary band no longer says "Native providers unavailable"
+/// and the GPU panel has the Apple GPU.
+#[cfg(target_os = "macos")]
+#[test]
+fn real_mac_the_band_is_healthy_and_the_gpu_is_shown_over_the_native_providers() {
+    use crate::sensors::provider::Provider;
+    use crate::sensors::{gpu_counters::GpuCounters, system_counters::SystemCounters};
+    assert_eq!(SystemCounters::new().availability(), Ok(()));
+    assert_eq!(GpuCounters::new().availability(), Ok(()));
+    let service = SensorService::grouped(vec![
+        (ProviderGroup::Counters, Arc::new(|| Box::new(GpuCounters::new()) as Box<dyn Provider>)),
+        (ProviderGroup::Counters, Arc::new(|| Box::new(SystemCounters::new()) as Box<dyn Provider>)),
+    ]);
+    let mut app = TaskApp::headless_over(settings(FAST), service.clone(), sysinfo_part);
+    pull_until(&mut app, "a sample with rates", |a| a.snap.seq >= 2 && !a.snap.perf.gpus.is_empty());
+    let unanswered = app.snap.perf.unanswered.clone();
+    let headline = app.summary_view().band.headline.clone();
+    assert_ne!(headline, "Native providers unavailable");
+    assert_eq!(headline, "Native providers healthy", "every required counter answered: {unanswered:?}");
+    assert!(app.snap.perf.gpus[0].shared > 0, "the memory the GPU uses");
+}
