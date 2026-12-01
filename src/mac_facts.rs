@@ -171,7 +171,7 @@ pub fn parse_gatekeeper(text: &str) -> Option<bool> {
 }
 
 /// The output of `program args` run through `runner`; none when it could not run.
-fn run_text(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Option<String> {
+pub(crate) fn run_text(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Option<String> {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);

@@ -1,32 +1,508 @@
-//! The macOS reader: not available yet, so every list says so.
+//! The macOS reader: what extends the system.
+//!
+//! - Devices: the hardware profile (`system_profiler -json`) of the USB,
+//!   Thunderbolt and PCI buses. The Mac's own buses and controllers are
+//!   built in; a device from another maker is a third-party one.
+//! - Kernel: the loaded kernel extensions (`kmutil showloaded`) and the
+//!   installed system extensions (`systemextensionsctl list`), with their
+//!   bundle id, version and state. Each one's bundle is looked up in the
+//!   extension folders, so its signer can be checked.
+//! - Security: System Integrity Protection and Gatekeeper, from their
+//!   status tools (the System Info facts' reader).
+//! - Signatures: the Security framework's static-code check of the bundle.
+//!
+//! The driver store and the file-system minifilters are Windows facilities:
+//! they are hidden through availability, and asked anyway they say so.
+//!
+//! Every tool runs through the process runner, read-only and with normal
+//! rights, so the conversions are tested on captured output.
 
-use super::engine::{DeviceDriver, KernelDriver, SecurityReading};
+use std::path::{Path, PathBuf};
+
+use super::engine::{DeviceDriver, KernelDriver, KernelKind, Reading, SecurityReading};
 use super::filters::FilterRead;
+use super::signature::Signature;
 use super::store::StorePackage;
 use super::ListingReader;
 use crate::availability::{unavailable_error, Feature};
+use crate::mac_facts::run_text;
+use crate::platform::ProcessRunner;
 
-/// The Drivers add-on's reader on a real PC.
+/// The Drivers add-on's reader on a real Mac.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemListing;
 
 impl ListingReader for SystemListing {
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-        Err(unavailable_error(Feature::DeviceSetupApi))
+        read_devices(&crate::platform::SystemRunner)
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-        Err(unavailable_error(Feature::DeviceSetupApi))
+        read_kernel(&crate::platform::SystemRunner, &Folders::system())
     }
     fn security(&self) -> SecurityReading {
-        SecurityReading::unreadable(&unavailable_error(Feature::DeviceSetupApi))
+        read_security(&crate::platform::SystemRunner)
     }
     fn store(&self) -> Result<Vec<StorePackage>, String> {
-        Err(unavailable_error(Feature::DeviceSetupApi))
+        Err(unavailable_error(Feature::DriverStore))
     }
     fn filters(&self) -> FilterRead {
-        FilterRead::Failed(unavailable_error(Feature::DeviceSetupApi))
+        FilterRead::Failed(unavailable_error(Feature::FilterDrivers))
     }
-    fn signature(&self, path: &str) -> super::signature::Signature {
+    fn signature(&self, path: &str) -> Signature {
         super::signature::check(path)
+    }
+}
+
+/// The hardware profile's data types the device list is read from.
+const PROFILE_TYPES: [&str; 3] = ["SPUSBHostDataType", "SPThunderboltDataType", "SPPCIDataType"];
+
+/// The connected devices, read through `runner`.
+pub fn read_devices(runner: &dyn ProcessRunner) -> Result<Vec<DeviceDriver>, String> {
+    let mut args = vec!["-json"];
+    args.extend(PROFILE_TYPES);
+    let text = run_text(runner, "system_profiler", &args).ok_or("The hardware profile (system_profiler) could not be run.")?;
+    parse_devices(&text)
+}
+
+/// The kernel extensions then the system extensions, read through
+/// `runner`; the bundles are looked up in `folders`. One list that cannot
+/// be read does not hide the other; both failing is an error.
+pub fn read_kernel(runner: &dyn ProcessRunner, folders: &Folders) -> Result<Vec<KernelDriver>, String> {
+    let kexts = run_text(runner, "kmutil", &["showloaded", "--list-only", "--no-kernel-components"]).map(|t| parse_kexts(&t));
+    let sysexts = run_text(runner, "systemextensionsctl", &["list"]).map(|t| parse_system_extensions(&t));
+    if kexts.is_none() && sysexts.is_none() {
+        return Err("The extension tools (kmutil, systemextensionsctl) could not be run.".into());
+    }
+    let mut rows: Vec<KernelDriver> = kexts.into_iter().chain(sysexts).flatten().collect();
+    let bundles = folders.bundles();
+    for row in &mut rows {
+        if let Some(b) = bundles.iter().find(|b| b.id == row.service && (b.version.is_empty() || row.version.is_empty() || b.version == row.version)) {
+            row.path = b.path.to_string_lossy().into_owned();
+        }
+    }
+    Ok(rows)
+}
+
+/// System Integrity Protection (in the first setting's place) and
+/// Gatekeeper (in the second's), read through `runner`.
+pub fn read_security(runner: &dyn ProcessRunner) -> SecurityReading {
+    let status = crate::mac_facts::read_security(runner);
+    let reading = |on: Option<bool>, tool: &str| match on {
+        Some(true) => Reading::Value(1),
+        Some(false) => Reading::Value(0),
+        None => Reading::Failed(format!("{tool} did not say whether it is on")),
+    };
+    SecurityReading { memory_integrity: reading(status.sip, "csrutil"), blocklist: reading(status.gatekeeper, "spctl") }
+}
+
+/// The hardware profile's devices: every entry under the USB, Thunderbolt
+/// and PCI data types, nested ones included (a hub's devices).
+pub fn parse_devices(json: &str) -> Result<Vec<DeviceDriver>, String> {
+    let root: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("The hardware profile could not be read: {e}"))?;
+    let mut out = Vec::new();
+    for (kind, class) in [("SPUSBHostDataType", "USB"), ("SPThunderboltDataType", "Thunderbolt"), ("SPPCIDataType", "PCI")] {
+        for item in root.get(kind).and_then(|v| v.as_array()).into_iter().flatten() {
+            collect_device(item, class, &mut out);
+        }
+    }
+    Ok(out)
+}
+
+/// The maker named for the Mac's own buses and controllers.
+const APPLE: &str = "Apple";
+
+/// The provider of a device or extension: empty for Apple's own, which is
+/// built in, so it never counts as third-party (as Microsoft's on Windows).
+fn provider(maker: &str) -> String {
+    if maker.trim().to_lowercase().starts_with("apple") {
+        String::new()
+    } else {
+        maker.to_string()
+    }
+}
+
+fn collect_device(item: &serde_json::Value, class: &str, out: &mut Vec<DeviceDriver>) {
+    let text = |key: &str| item.get(key).and_then(|v| v.as_str()).map(str::trim).unwrap_or_default().to_string();
+    let first = |keys: &[&str]| keys.iter().map(|k| text(k)).find(|v| !v.is_empty()).unwrap_or_default();
+    let name = first(&["_name", "device_name_key", "sppci_name"]);
+    let built_in = text("USBKeyHardwareType").eq_ignore_ascii_case("Built-in") || text("_name").starts_with("thunderbolt");
+    let maker = first(&["USBDeviceKeyVendorName", "vendor_name_key", "sppci_vendor-name"]);
+    let maker = if built_in && maker.is_empty() { APPLE.to_string() } else { maker };
+    let vendor_id = first(&["USBDeviceKeyVendorID", "vendor_id_key", "sppci_vendor-id"]);
+    let product_id = first(&["USBDeviceKeyProductID", "device_id_key", "sppci_device-id"]);
+    let location = first(&["USBKeyLocationID", "switch_uid_key", "route_string_key", "sppci_slot_name"]);
+    let driver = text("Driver");
+    let hardware_id = match (vendor_id.is_empty(), product_id.is_empty()) {
+        (false, false) => Some(format!("{class}\\VID_{vendor_id}&PID_{product_id}")),
+        _ => None,
+    };
+    let pci_driver = text("sppci_driver_installed");
+    out.push(DeviceDriver {
+        instance_id: format!("{class}\\{}", if location.is_empty() { &name } else { &location }),
+        name,
+        class: class.into(),
+        provider: provider(&maker),
+        manufacturer: maker,
+        version: first(&["USBDeviceKeyProductVersion", "device_revision_key", "sppci_revision-id"]),
+        service: driver,
+        hardware_ids: hardware_id.into_iter().collect(),
+        present: true,
+        started: !pci_driver.eq_ignore_ascii_case("no"),
+        ..Default::default()
+    });
+    for child in item.get("_items").and_then(|v| v.as_array()).into_iter().flatten() {
+        collect_device(child, class, out);
+    }
+}
+
+/// The loaded kernel extensions from `kmutil showloaded --list-only`: one
+/// line each, `index refs address size wired bundle-id (version) uuid
+/// <linked>`. Other lines (a note on the kernel variant) are skipped.
+pub fn parse_kexts(text: &str) -> Vec<KernelDriver> {
+    text.lines()
+        .filter_map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let index: u32 = words.first()?.parse().ok()?;
+            let size = u64::from_str_radix(words.get(3)?.trim_start_matches("0x"), 16).ok();
+            let id = words.get(5)?.to_string();
+            let version = words.get(6).and_then(|v| v.strip_prefix('(')?.strip_suffix(')')).unwrap_or_default().to_string();
+            Some(KernelDriver {
+                display: id.clone(),
+                running: true,
+                start_type: "Loaded",
+                kind: if id.contains(".filesystems.") { KernelKind::FileSystem } else { KernelKind::Kernel },
+                version,
+                // Apple's are built in; another maker is named by its signer.
+                vendor: String::new(),
+                group: "Kernel extension".into(),
+                image_size: size.filter(|s| *s > 0),
+                load_index: Some(index),
+                service: id,
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// The installed system extensions from `systemextensionsctl list`: a
+/// `---` line names the category, then one tab-separated row each,
+/// `enabled active team bundle-id (version) name [state]`.
+pub fn parse_system_extensions(text: &str) -> Vec<KernelDriver> {
+    let mut category = String::new();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("---") {
+            let id = rest.split_whitespace().next().unwrap_or_default();
+            category = category_name(id.rsplit('.').next().unwrap_or_default());
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').map(str::trim).collect();
+        if cols.len() < 6 || cols[2] == "teamID" {
+            continue;
+        }
+        let Some((id, version)) = cols[3].split_once(" (") else { continue };
+        let state = cols[5].trim_start_matches('[').trim_end_matches(']').to_string();
+        out.push(KernelDriver {
+            service: id.trim().to_string(),
+            display: cols[4].to_string(),
+            running: cols[0] == "*" && cols[1] == "*",
+            start_type: "System extension",
+            kind: KernelKind::Kernel,
+            version: version.trim_end_matches(')').to_string(),
+            vendor: provider(if cols[2] == "-" { "" } else { cols[2] }),
+            group: if category.is_empty() { state } else { format!("{category} · {state}") },
+            ..Default::default()
+        });
+    }
+    out
+}
+
+/// The shown name of a system extension category (the last word of
+/// `com.apple.system_extension.<kind>`).
+fn category_name(kind: &str) -> String {
+    match kind {
+        "endpoint_security" => "Endpoint Security".into(),
+        "network_extension" => "Network".into(),
+        "driver_extension" => "Driver".into(),
+        "cmio" => "Camera".into(),
+        other => other.replace('_', " "),
+    }
+}
+
+/// One extension bundle found on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bundle {
+    pub id: String,
+    /// "4.22.1", or "10.16.0/384" for a system extension (as its tool says it).
+    pub version: String,
+    pub path: PathBuf,
+}
+
+/// Where the extension bundles are: kernel extensions directly in each
+/// `kexts` folder, system extensions one folder down in `system`.
+pub struct Folders {
+    pub kexts: Vec<PathBuf>,
+    pub system: Option<PathBuf>,
+}
+
+impl Folders {
+    /// The Mac's own folders.
+    pub fn system() -> Self {
+        Folders { kexts: vec!["/Library/Extensions".into(), "/System/Library/Extensions".into()], system: Some("/Library/SystemExtensions".into()) }
+    }
+
+    /// Every bundle found, with its id and version from its Info.plist.
+    pub fn bundles(&self) -> Vec<Bundle> {
+        let mut out = Vec::new();
+        for folder in &self.kexts {
+            for path in children(folder).filter(|p| p.extension().is_some_and(|e| e == "kext")) {
+                out.extend(bundle(&path, false));
+            }
+        }
+        for sub in self.system.iter().flat_map(|f| children(f)) {
+            for path in children(&sub).filter(|p| p.extension().is_some_and(|e| e == "systemextension")) {
+                out.extend(bundle(&path, true));
+            }
+        }
+        out
+    }
+}
+
+fn children(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path())
+}
+
+/// The bundle at `path`; a system extension's version also carries its
+/// build. A bundle without its executable is left out: Apple's own kernel
+/// extensions keep their code in the signed kernel collection, and their
+/// stub bundle would read as unsigned.
+fn bundle(path: &Path, with_build: bool) -> Option<Bundle> {
+    let info = crate::plist::parse(&std::fs::read(path.join("Contents/Info.plist")).ok()?)?;
+    let text = |key: &str| info.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let executable = text("CFBundleExecutable");
+    if executable.is_empty() || !path.join("Contents/MacOS").join(&executable).is_file() {
+        return None;
+    }
+    let id = text("CFBundleIdentifier");
+    let short = text("CFBundleShortVersionString");
+    let version = if with_build { format!("{short}/{}", text("CFBundleVersion")) } else { short };
+    (!id.is_empty()).then(|| Bundle { id, version, path: path.to_path_buf() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::{Launch, RecordingRunner, When};
+
+    /// `kmutil showloaded --list-only --no-kernel-components` on a MacBook
+    /// Air M4 (macOS 26), a few of its lines, plus one third-party kext.
+    const KMUTIL: &str = "No variant specified, falling back to release
+   10   22 0xfffffe0007ccb560 0x1e9b0    0x1e9b0    com.apple.kec.corecrypto (26.0) 6F8A08D8-BAF9-3914-A73B-C93A72D692DB <9 8 7 6 5 3>
+  207    3 0xfffffe0007c67010 0x56841    0x56841    com.apple.filesystems.apfs (2811.160.7) 3DF839AD-4FB4-3196-A7C0-A9BC8B3FC1E5 <47 22 19 18 10 9 8 7 6 5 4 3>
+  216    0 0xfffffe0007436880 0x895      0x895      com.apple.driver.AppleFileSystemDriver (3.0.1) 8F56FD3D-EFBF-38C5-A726-548585EC8D04 <22 6 5>
+  270    0 0xfffffe0007d30000 0x2a000    0x2a000    com.highpoint-tech.kext.HighPointRR (4.22.1) 0B1C2D3E-0000-1111-2222-333344445555 <9 8 7 6 5 3>
+";
+
+    /// `systemextensionsctl list` on the same Mac.
+    const SYSEXT: &str = "4 extension(s)
+--- com.apple.system_extension.cmio (Go to 'System Settings > General > Login Items & Extensions > Camera Extensions' to modify these system extension(s))
+enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
+\t*\t2MMRE5MTB8\tcom.obsproject.obs-studio.mac-camera-extension (32.0.4/20197751539)\tOBS Virtual Camera\t[activated waiting for user]
+--- com.apple.system_extension.endpoint_security (Go to 'System Settings > General > Login Items & Extensions > Endpoint Security Extensions' to modify these system extension(s))
+enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
+\t\tW5W395V82Y\tcom.nordvpn.macos.Shield (10.15.1/383)\tNordVPN protection\t[terminated waiting to uninstall on reboot]
+*\t*\tW5W395V82Y\tcom.nordvpn.macos.Shield (10.16.0/384)\tNordVPN protection\t[activated enabled]
+";
+
+    /// `system_profiler -json SPUSBHostDataType SPThunderboltDataType
+    /// SPPCIDataType` on the same Mac (the two buses and the Thunderbolt
+    /// peer are captured; the keyboard under the first bus is added with
+    /// the reporter's own keys).
+    const PROFILE: &str = r#"{
+  "SPPCIDataType" : [ ],
+  "SPThunderboltDataType" : [
+    {
+      "_items" : [
+        {
+          "_name" : "Windows USB4(TM) Connection Manager",
+          "device_id_key" : "0x83F",
+          "device_name_key" : "Windows USB4(TM) Connection Manager",
+          "vendor_id_key" : "0x045E",
+          "vendor_name_key" : "Microsoft Corporation"
+        }
+      ],
+      "_name" : "thunderboltusb4_bus_1",
+      "device_name_key" : "MacBook Air",
+      "route_string_key" : "0",
+      "switch_uid_key" : "0x05ACFFDF7FE439D1",
+      "vendor_name_key" : "Apple Inc."
+    }
+  ],
+  "SPUSBHostDataType" : [
+    {
+      "_items" : [
+        {
+          "_name" : "Magic Keyboard",
+          "USBDeviceKeyProductID" : "0x029C",
+          "USBDeviceKeyProductVersion" : "2.07",
+          "USBDeviceKeyVendorID" : "0x05AC",
+          "USBDeviceKeyVendorName" : "Apple Inc.",
+          "USBKeyLocationID" : "0x00100000"
+        }
+      ],
+      "_name" : "USB 3.1 Bus",
+      "Driver" : "AppleT8132USBXHCI",
+      "USBKeyHardwareType" : "Built-in",
+      "USBKeyLocationID" : "0x00000000"
+    }
+  ]
+}"#;
+
+    #[test]
+    fn loaded_kernel_extensions_have_their_bundle_id_version_size_and_maker() {
+        let rows = parse_kexts(KMUTIL);
+        let ids: Vec<&str> = rows.iter().map(|r| r.service.as_str()).collect();
+        assert_eq!(ids, ["com.apple.kec.corecrypto", "com.apple.filesystems.apfs", "com.apple.driver.AppleFileSystemDriver", "com.highpoint-tech.kext.HighPointRR"]);
+        let apfs = &rows[1];
+        assert_eq!((apfs.version.as_str(), apfs.image_size, apfs.load_index), ("2811.160.7", Some(0x56841), Some(207)));
+        assert_eq!(apfs.kind, KernelKind::FileSystem, "a file system extension");
+        assert_eq!(rows[2].kind, KernelKind::Kernel, "a driver named after file systems is not one");
+        assert!(rows.iter().all(|r| r.is_loaded() && r.state_label() == "Running"));
+        assert!(!apfs.third_party(), "Apple's own");
+        assert!(rows[3].vendor.is_empty(), "a third-party maker is named by its signature, not guessed");
+    }
+
+    #[test]
+    fn system_extensions_have_their_team_version_category_and_state() {
+        let rows = parse_system_extensions(SYSEXT);
+        assert_eq!(rows.len(), 3);
+        let obs = &rows[0];
+        assert_eq!((obs.service.as_str(), obs.display.as_str()), ("com.obsproject.obs-studio.mac-camera-extension", "OBS Virtual Camera"));
+        assert_eq!((obs.version.as_str(), obs.vendor.as_str()), ("32.0.4/20197751539", "2MMRE5MTB8"));
+        assert_eq!(obs.group, "Camera · activated waiting for user");
+        assert!(!obs.is_loaded(), "active but not enabled");
+        assert!(obs.third_party());
+        let (old, new) = (&rows[1], &rows[2]);
+        assert_eq!(old.group, "Endpoint Security · terminated waiting to uninstall on reboot");
+        assert!(!old.is_loaded() && new.is_loaded());
+        assert_eq!(new.version, "10.16.0/384");
+    }
+
+    #[test]
+    fn devices_come_from_the_usb_thunderbolt_and_pci_buses_nested_ones_included() {
+        let rows = parse_devices(PROFILE).unwrap();
+        let names: Vec<(&str, &str)> = rows.iter().map(|d| (d.class.as_str(), d.name.as_str())).collect();
+        assert_eq!(names, [("USB", "USB 3.1 Bus"), ("USB", "Magic Keyboard"), ("Thunderbolt", "thunderboltusb4_bus_1"), ("Thunderbolt", "Windows USB4(TM) Connection Manager")]);
+        let bus = &rows[0];
+        assert_eq!((bus.manufacturer.as_str(), bus.service.as_str()), ("Apple", "AppleT8132USBXHCI"));
+        assert!(!bus.third_party(), "the Mac's own bus is built in");
+        let keyboard = &rows[1];
+        assert_eq!((keyboard.version.as_str(), keyboard.hardware_ids.as_slice()), ("2.07", &["USB\\VID_0x05AC&PID_0x029C".to_string()][..]));
+        assert_eq!(keyboard.instance_id, "USB\\0x00100000");
+        assert!(!keyboard.third_party(), "Apple's own keyboard");
+        assert!(!rows[2].third_party(), "the Mac's own Thunderbolt bus");
+        assert_eq!((rows[3].provider.as_str(), rows[3].version.as_str()), ("Microsoft Corporation", ""), "another maker's device keeps its maker");
+        assert!(rows.iter().all(|d| d.present && d.started && d.status() == "Working"));
+        assert!(parse_devices("not json").is_err(), "an unreadable profile is an error, not an empty list");
+    }
+
+    fn command_lines(runner: &RecordingRunner) -> Vec<String> {
+        runner
+            .launches()
+            .into_iter()
+            .map(|l| match l {
+                Launch::Run { program, args, .. } => format!("{program} {}", args.join(" ")),
+                other => panic!("only programs run: {other:?}"),
+            })
+            .collect()
+    }
+
+    fn no_folders() -> Folders {
+        Folders { kexts: Vec::new(), system: None }
+    }
+
+    #[test]
+    fn the_lists_are_read_through_the_process_runner_with_these_command_lines() {
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("SPUSBHostDataType".into()), 0, PROFILE);
+        runner.prepare(When::Arg("showloaded".into()), 0, KMUTIL);
+        runner.prepare(When::Arg("list".into()), 0, SYSEXT);
+        assert_eq!(read_devices(&runner).unwrap().len(), 4);
+        assert_eq!(read_kernel(&runner, &no_folders()).unwrap().len(), 7, "kernel then system extensions");
+        assert_eq!(
+            command_lines(&runner),
+            [
+                "system_profiler -json SPUSBHostDataType SPThunderboltDataType SPPCIDataType",
+                "kmutil showloaded --list-only --no-kernel-components",
+                "systemextensionsctl list"
+            ]
+        );
+    }
+
+    #[test]
+    fn one_extension_tool_failing_keeps_the_other_list_and_both_failing_is_an_error() {
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("list".into()), 0, SYSEXT);
+        assert_eq!(read_kernel(&runner, &no_folders()).unwrap().len(), 3);
+        let runner = RecordingRunner::default();
+        assert!(read_kernel(&runner, &no_folders()).unwrap_err().contains("kmutil"));
+        assert!(read_devices(&runner).unwrap_err().contains("system_profiler"));
+    }
+
+    #[test]
+    fn the_security_band_reads_sip_and_gatekeeper() {
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("status".into()), 0, "System Integrity Protection status: enabled.\n");
+        runner.prepare(When::Arg("--status".into()), 1, "assessments disabled\n");
+        let r = read_security(&runner);
+        assert_eq!((r.memory_integrity, r.blocklist), (Reading::Value(1), Reading::Value(0)));
+        assert_eq!(command_lines(&runner), ["csrutil status", "spctl --status"]);
+        let r = read_security(&RecordingRunner::default());
+        assert!(matches!(r.memory_integrity, Reading::Failed(_)) && matches!(r.blocklist, Reading::Failed(_)), "never guessed");
+    }
+
+    #[test]
+    fn each_extension_gets_the_path_of_its_bundle_for_the_signature_check() {
+        let root = std::env::temp_dir().join(format!("upcm-drivers-{}", std::process::id()));
+        let plist = |id: &str, short: &str, build: &str| {
+            format!(r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>bin</string><key>CFBundleIdentifier</key><string>{id}</string><key>CFBundleShortVersionString</key><string>{short}</string><key>CFBundleVersion</key><string>{build}</string></dict></plist>"#)
+        };
+        let write = |dir: PathBuf, text: String| {
+            std::fs::create_dir_all(dir.join("Contents/MacOS")).unwrap();
+            std::fs::write(dir.join("Contents/Info.plist"), text).unwrap();
+            std::fs::write(dir.join("Contents/MacOS/bin"), "").unwrap();
+        };
+        write(root.join("Extensions/HighPointRR.kext"), plist("com.highpoint-tech.kext.HighPointRR", "4.22.1", "1"));
+        write(root.join("SystemExtensions/AAAA/com.nordvpn.macos.Shield.systemextension"), plist("com.nordvpn.macos.Shield", "10.15.1", "383"));
+        write(root.join("SystemExtensions/BBBB/com.nordvpn.macos.Shield.systemextension"), plist("com.nordvpn.macos.Shield", "10.16.0", "384"));
+        // Apple's stub bundle: no executable, so no path (its code is in the kernel collection).
+        let stub = root.join("Extensions/apfs.kext/Contents");
+        std::fs::create_dir_all(&stub).unwrap();
+        std::fs::write(stub.join("Info.plist"), plist("com.apple.filesystems.apfs", "2811.160.7", "1")).unwrap();
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("showloaded".into()), 0, KMUTIL);
+        runner.prepare(When::Arg("list".into()), 0, SYSEXT);
+        let rows = read_kernel(&runner, &Folders { kexts: vec![root.join("Extensions")], system: Some(root.join("SystemExtensions")) }).unwrap();
+        let path = |id: &str, version: &str| rows.iter().find(|r| r.service == id && r.version == version).unwrap().path.clone();
+        assert_eq!(path("com.highpoint-tech.kext.HighPointRR", "4.22.1"), root.join("Extensions/HighPointRR.kext").to_string_lossy());
+        assert_eq!(path("com.nordvpn.macos.Shield", "10.16.0/384"), root.join("SystemExtensions/BBBB/com.nordvpn.macos.Shield.systemextension").to_string_lossy());
+        assert_eq!(path("com.nordvpn.macos.Shield", "10.15.1/383"), root.join("SystemExtensions/AAAA/com.nordvpn.macos.Shield.systemextension").to_string_lossy());
+        assert_eq!(path("com.apple.filesystems.apfs", "2811.160.7"), "", "a stub bundle without its code: no path");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_store_and_the_filters_are_unavailable_on_a_mac() {
+        assert!(SystemListing.store().is_err());
+        assert!(matches!(SystemListing.filters(), FilterRead::Failed(_)));
+    }
+
+    #[test]
+    fn real_mac_lists_loaded_apple_kernel_extensions_devices_and_security() {
+        let kernel = SystemListing.kernel().expect("the extension tools run with normal rights");
+        assert!(kernel.iter().any(|k| k.service.starts_with("com.apple.") && k.is_loaded()), "{kernel:?}");
+        SystemListing.devices().expect("the hardware profile is readable");
+        let s = SystemListing.security();
+        assert!(matches!(s.memory_integrity, Reading::Value(_)), "csrutil status is readable: {s:?}");
     }
 }

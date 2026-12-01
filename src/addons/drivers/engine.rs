@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::addons::plural;
 use crate::availability::{unavailable_text, Feature};
+use crate::system::System;
 use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::platform::{AddonContext, Generation};
@@ -1817,6 +1818,58 @@ pub const CORE_ISOLATION_LINK: &str = "windowsdefender://coreisolation";
 /// The band's reminder that the page never changes these settings.
 pub const SECURITY_READ_ONLY: &str = "Read-only: change them in Windows Security.";
 
+/// The words of the Security band on one system: the two settings it reads
+/// (Memory integrity and the blocklist on Windows; System Integrity
+/// Protection and Gatekeeper on macOS), what an off or unreadable one
+/// means, and where they are changed.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SecurityWords {
+    pub first: &'static str,
+    pub second: &'static str,
+    pub both_unreadable: &'static str,
+    pub first_unreadable: &'static str,
+    pub second_unreadable: &'static str,
+    pub first_off: &'static str,
+    pub second_off: &'static str,
+    pub link_text: &'static str,
+    pub link: &'static str,
+    pub read_only: &'static str,
+}
+
+const WINDOWS_SECURITY: SecurityWords = SecurityWords {
+    first: MEMORY_INTEGRITY,
+    second: BLOCKLIST,
+    both_unreadable: "Windows did not let us read these settings, so we do not guess.",
+    first_unreadable: "Windows did not let us read Memory integrity, so we do not guess.",
+    second_unreadable: "Windows did not let us read the vulnerable driver blocklist, so we do not guess.",
+    first_off: "Memory integrity is off: Windows does not isolate the kernel from unsafe code.",
+    second_off: "The blocklist is off: Windows does not block known vulnerable drivers.",
+    link_text: "Open Windows Security",
+    link: CORE_ISOLATION_LINK,
+    read_only: SECURITY_READ_ONLY,
+};
+
+const MAC_SECURITY: SecurityWords = SecurityWords {
+    first: "System Integrity Protection",
+    second: "Gatekeeper",
+    both_unreadable: "macOS did not tell us these settings, so we do not guess.",
+    first_unreadable: "macOS did not tell us whether System Integrity Protection is on, so we do not guess.",
+    second_unreadable: "macOS did not tell us whether Gatekeeper is on, so we do not guess.",
+    first_off: "System Integrity Protection is off: macOS does not protect its own files and kernel from changes.",
+    second_off: "Gatekeeper is off: apps from anywhere open without a check.",
+    link_text: "Open Privacy & Security",
+    link: "x-apple.systempreferences:com.apple.preference.security",
+    read_only: "Read-only: change them in System Settings (SIP only from macOS Recovery).",
+};
+
+/// The band's words on `system` (Linux has no band: its listing is unavailable).
+pub fn security_words(system: System) -> &'static SecurityWords {
+    match system {
+        System::MacOs => &MAC_SECURITY,
+        System::Windows | System::Linux => &WINDOWS_SECURITY,
+    }
+}
+
 /// What the Security band shows: both settings and one explaining line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SecurityView {
@@ -1826,28 +1879,35 @@ pub struct SecurityView {
     pub note: String,
 }
 
-/// The band for a reading (`None` while it has not been read yet).
+/// The band for a reading on the system the app runs on (`None` while it
+/// has not been read yet).
 pub fn security_view(reading: Option<&SecurityReading>) -> SecurityView {
+    security_view_on(System::current(), reading)
+}
+
+/// The band for a reading on `system`.
+pub fn security_view_on(system: System, reading: Option<&SecurityReading>) -> SecurityView {
+    let w = security_words(system);
     let Some(r) = reading else {
-        return SecurityView { items: [(MEMORY_INTEGRITY, None), (BLOCKLIST, None)], note: "Reading the security settings\u{2026}".into() };
+        return SecurityView { items: [(w.first, None), (w.second, None)], note: "Reading the security settings\u{2026}".into() };
     };
-    let (memory, blocklist) = (memory_integrity_of(&r.memory_integrity), setting_of(&r.blocklist));
-    let mut notes: Vec<String> = Vec::new();
-    match (memory, blocklist) {
-        (Setting::Unreadable, Setting::Unreadable) => notes.push("Windows did not let us read these settings, so we do not guess.".into()),
-        (Setting::Unreadable, _) => notes.push("Windows did not let us read Memory integrity, so we do not guess.".into()),
-        (_, Setting::Unreadable) => notes.push("Windows did not let us read the vulnerable driver blocklist, so we do not guess.".into()),
+    // A missing Memory integrity value is off (as Windows Security shows it);
+    // the macOS reader never leaves a value missing.
+    let (first, second) = (memory_integrity_of(&r.memory_integrity), setting_of(&r.blocklist));
+    let mut notes: Vec<&str> = Vec::new();
+    match (first, second) {
+        (Setting::Unreadable, Setting::Unreadable) => notes.push(w.both_unreadable),
+        (Setting::Unreadable, _) => notes.push(w.first_unreadable),
+        (_, Setting::Unreadable) => notes.push(w.second_unreadable),
         _ => {}
     }
-    match memory {
-        Setting::Off => notes.push("Memory integrity is off: Windows does not isolate the kernel from unsafe code.".into()),
-        _ => {}
+    if first == Setting::Off {
+        notes.push(w.first_off);
     }
-    match blocklist {
-        Setting::Off => notes.push("The blocklist is off: Windows does not block known vulnerable drivers.".into()),
-        _ => {}
+    if second == Setting::Off {
+        notes.push(w.second_off);
     }
-    SecurityView { items: [(MEMORY_INTEGRITY, Some(memory)), (BLOCKLIST, Some(blocklist))], note: notes.join(" ") }
+    SecurityView { items: [(w.first, Some(first)), (w.second, Some(second))], note: notes.join(" ") }
 }
 
 /// Puts the outcome of a read of devices and driver services into `st`: a
@@ -3484,30 +3544,30 @@ mod security_tests {
 
     #[test]
     fn both_on_has_nothing_to_explain() {
-        let v = security_view(Some(&reading(Reading::Value(1), Reading::Value(1))));
+        let v = security_view_on(System::Windows, Some(&reading(Reading::Value(1), Reading::Value(1))));
         assert_eq!(v.items, [(MEMORY_INTEGRITY, Some(Setting::On)), (BLOCKLIST, Some(Setting::On))]);
         assert_eq!(v.note, "");
     }
 
     #[test]
     fn an_off_setting_says_what_it_means() {
-        let v = security_view(Some(&reading(Reading::Value(1), Reading::Value(0))));
+        let v = security_view_on(System::Windows, Some(&reading(Reading::Value(1), Reading::Value(0))));
         assert_eq!(v.items[1], (BLOCKLIST, Some(Setting::Off)));
         assert_eq!(v.note, "The blocklist is off: Windows does not block known vulnerable drivers.");
-        let v = security_view(Some(&reading(Reading::Value(0), Reading::Value(1))));
+        let v = security_view_on(System::Windows, Some(&reading(Reading::Value(0), Reading::Value(1))));
         assert_eq!(v.note, "Memory integrity is off: Windows does not isolate the kernel from unsafe code.");
     }
 
     #[test]
     fn an_unreadable_value_says_so_and_is_not_called_off() {
         let denied = || Reading::Failed("access is denied".into());
-        let both = security_view(Some(&reading(denied(), denied())));
+        let both = security_view_on(System::Windows, Some(&reading(denied(), denied())));
         assert_eq!(both.items, [(MEMORY_INTEGRITY, Some(Setting::Unreadable)), (BLOCKLIST, Some(Setting::Unreadable))]);
         assert_eq!(both.note, "Windows did not let us read these settings, so we do not guess.");
-        let one = security_view(Some(&reading(Reading::Value(1), denied())));
+        let one = security_view_on(System::Windows, Some(&reading(Reading::Value(1), denied())));
         assert_eq!(one.items[0].1, Some(Setting::On), "the other value is still shown");
         assert_eq!(one.note, "Windows did not let us read the vulnerable driver blocklist, so we do not guess.");
-        let other = security_view(Some(&reading(denied(), Reading::Value(0))));
+        let other = security_view_on(System::Windows, Some(&reading(denied(), Reading::Value(0))));
         assert_eq!(
             other.note,
             "Windows did not let us read Memory integrity, so we do not guess. The blocklist is off: Windows does not block known vulnerable drivers."
@@ -3515,8 +3575,29 @@ mod security_tests {
     }
 
     #[test]
+    fn on_a_mac_the_band_names_sip_and_gatekeeper_and_says_what_off_means() {
+        use crate::system::System;
+        let v = security_view_on(System::MacOs, Some(&reading(Reading::Value(1), Reading::Value(1))));
+        assert_eq!(v.items, [("System Integrity Protection", Some(Setting::On)), ("Gatekeeper", Some(Setting::On))]);
+        assert_eq!(v.note, "");
+        let v = security_view_on(System::MacOs, Some(&reading(Reading::Value(0), Reading::Value(0))));
+        assert_eq!(
+            v.note,
+            "System Integrity Protection is off: macOS does not protect its own files and kernel from changes. \
+Gatekeeper is off: apps from anywhere open without a check."
+        );
+        let v = security_view_on(System::MacOs, Some(&reading(Reading::Failed("x".into()), Reading::Value(1))));
+        assert_eq!(v.items[0].1, Some(Setting::Unreadable), "an unreadable value is not guessed");
+        assert_eq!(v.note, "macOS did not tell us whether System Integrity Protection is on, so we do not guess.");
+        let words = security_words(System::MacOs);
+        assert_eq!((words.link_text, words.link), ("Open Privacy & Security", "x-apple.systempreferences:com.apple.preference.security"));
+        assert_eq!(words.read_only, "Read-only: change them in System Settings (SIP only from macOS Recovery).");
+        assert_eq!(security_view(None), security_view_on(System::current(), None), "the band of this system");
+    }
+
+    #[test]
     fn a_missing_memory_integrity_value_is_off_as_windows_security_shows_it() {
-        let v = security_view(Some(&reading(Reading::NotSet, Reading::Value(1))));
+        let v = security_view_on(System::Windows, Some(&reading(Reading::NotSet, Reading::Value(1))));
         assert_eq!(v.items, [(MEMORY_INTEGRITY, Some(Setting::Off)), (BLOCKLIST, Some(Setting::On))]);
         assert_eq!(v.note, "Memory integrity is off: Windows does not isolate the kernel from unsafe code.");
         assert_eq!(memory_integrity_of(&Reading::Value(1)), Setting::On);
@@ -3532,17 +3613,17 @@ mod security_tests {
         assert_eq!(setting_of(&missing(Ok(26100))), Setting::On);
         assert_eq!(setting_of(&missing(Ok(22000))), Setting::Off, "Windows 11 21H2");
         assert_eq!(setting_of(&missing(Ok(19045))), Setting::Off, "Windows 10");
-        let v = security_view(Some(&reading(Reading::Value(1), missing(Ok(19045)))));
+        let v = security_view_on(System::Windows, Some(&reading(Reading::Value(1), missing(Ok(19045)))));
         assert_eq!(v.items[1], (BLOCKLIST, Some(Setting::Off)));
         assert_eq!(v.note, "The blocklist is off: Windows does not block known vulnerable drivers.");
-        let v = security_view(Some(&reading(Reading::Value(1), missing(Ok(26100)))));
+        let v = security_view_on(System::Windows, Some(&reading(Reading::Value(1), missing(Ok(26100)))));
         assert_eq!((v.items[1], v.note.as_str()), ((BLOCKLIST, Some(Setting::On)), ""));
     }
 
     #[test]
     fn a_missing_blocklist_value_with_an_unreadable_build_is_not_guessed() {
         let raw = blocklist_reading(Reading::NotSet, || Err("access is denied".into()));
-        let v = security_view(Some(&reading(Reading::Value(1), raw)));
+        let v = security_view_on(System::Windows, Some(&reading(Reading::Value(1), raw)));
         assert_eq!(v.items[1], (BLOCKLIST, Some(Setting::Unreadable)));
         assert_eq!(v.note, "Windows did not let us read the vulnerable driver blocklist, so we do not guess.");
     }
@@ -3556,7 +3637,7 @@ mod security_tests {
 
     #[test]
     fn before_the_first_read_nothing_is_claimed() {
-        let v = security_view(None);
+        let v = security_view_on(System::Windows, None);
         assert_eq!(v.items, [(MEMORY_INTEGRITY, None), (BLOCKLIST, None)]);
         assert_eq!(v.note, "Reading the security settings\u{2026}");
     }
@@ -3725,7 +3806,7 @@ mod security_tests {
         let r = SystemListing.security();
         println!("memory integrity: {:?} -> {:?}", r.memory_integrity, setting_of(&r.memory_integrity));
         println!("blocklist: {:?} -> {:?}", r.blocklist, setting_of(&r.blocklist));
-        println!("{:?}", security_view(Some(&r)));
+        println!("{:?}", security_view_on(System::Windows, Some(&r)));
         assert!(!matches!(r.memory_integrity, Reading::Failed(_)), "read with normal rights: {:?}", r.memory_integrity);
         assert!(!matches!(r.blocklist, Reading::Failed(_)), "read with normal rights: {:?}", r.blocklist);
     }
