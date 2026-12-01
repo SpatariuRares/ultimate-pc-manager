@@ -1040,6 +1040,7 @@ mod tests {
             panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![40.0, 20.0]] }, PanelSample { panel: Panel::EfficiencyCores, series: vec![vec![90.0]] }],
             memory_used_bytes: GB,
             hottest_c: None,
+            figures: Default::default(),
         });
         let replay = Replay::new(trace);
         assert_eq!(header_counts(&replay.trace().header), (2, 1, 0));
@@ -1062,6 +1063,7 @@ mod tests {
                 panels: vec![PanelSample { panel: Panel::PerformanceCores, series: vec![vec![n, n / 2.0, 0.0]] }],
                 memory_used_bytes: (i as u64 + 1) * GB,
                 hottest_c: None,
+                figures: Default::default(),
             });
         }
         trace
