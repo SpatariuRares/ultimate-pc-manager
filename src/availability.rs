@@ -129,12 +129,14 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ProcessGpuUsage
             | Feature::MoveToTrash
     );
-    // No current feature has a macOS implementation yet.
+    // macOS: programs are started directly and the app restarts as
+    // administrator through the authorisation prompt.
     #[cfg(target_os = "macos")]
-    return {
-        let _ = feature;
-        false
-    };
+    return matches!(
+        feature,
+        Feature::ProgramLaunch
+            | Feature::Elevation
+    );
 }
 
 /// Is the feature available on this system.
@@ -221,9 +223,13 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn no_current_feature_is_in_the_system_on_macos() {
+    fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
+        let here = [
+            Feature::ProgramLaunch,
+            Feature::Elevation,
+        ];
         for &feature in Feature::ALL {
-            assert!(!system_has(feature), "{feature:?}");
+            assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
         }
     }
 

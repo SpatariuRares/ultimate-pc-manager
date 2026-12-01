@@ -226,45 +226,6 @@ pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &Atomic
     }
 }
 
-/// Reads the lines a running program adds to its output file.
-struct NewLines {
-    file: Option<std::fs::File>,
-    /// Bytes read so far.
-    read: u64,
-    /// The start of a line not finished yet.
-    pending: Vec<u8>,
-}
-
-impl NewLines {
-    fn new(path: &std::path::Path) -> Self {
-        NewLines { file: std::fs::File::open(path).ok(), read: 0, pending: Vec::new() }
-    }
-
-    /// Passes every line finished since the last call to `on_line`.
-    fn follow(&mut self, on_line: &mut dyn FnMut(&str)) {
-        use std::io::{Read, Seek, SeekFrom};
-        let Some(file) = self.file.as_mut() else { return };
-        let mut buf = Vec::new();
-        if file.seek(SeekFrom::Start(self.read)).is_err() || file.read_to_end(&mut buf).is_err() {
-            return;
-        }
-        self.read += buf.len() as u64;
-        self.pending.extend_from_slice(&buf);
-        while let Some(at) = self.pending.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=at).collect();
-            on_line(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']));
-        }
-    }
-
-    /// Passes the last line, when the output does not end with one.
-    fn finish(&mut self, on_line: &mut dyn FnMut(&str)) {
-        if !self.pending.is_empty() {
-            on_line(String::from_utf8_lossy(&self.pending).trim_end_matches('\r'));
-            self.pending.clear();
-        }
-    }
-}
-
 // ---------------------------------------------- start and wait
 
 /// Every running process id with its parent's.
