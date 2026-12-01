@@ -849,6 +849,12 @@ impl<'a> Frame<'a> {
                 st.top("Page ins", pf.page_ins.to_string());
                 st.top("Hard faults", format!("{:.0} pages/s", pf.hard_faults));
                 pressure_row(&mut st, pf.memory_pressure);
+                if let Some(level) = pf.memory_pressure_level {
+                    st.row("Pressure:", level.label());
+                }
+                if let Some(wired) = pf.wired {
+                    st.row("Wired:", fmt_size(wired));
+                }
             }
             PerfItem::Disk(n) => {
                 let live = pf.disks.iter().find(|d| d.number == n).cloned().unwrap_or_default();
