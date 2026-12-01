@@ -17,6 +17,10 @@ mod proc_fast;
 mod linux_disks;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux_mounts;
+#[cfg(target_os = "macos")]
+mod mac_disks;
+#[cfg(target_os = "macos")]
+mod mac_iokit;
 mod user_sessions;
 mod availability;
 mod core_page;

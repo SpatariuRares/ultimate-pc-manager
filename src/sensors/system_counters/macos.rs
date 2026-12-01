@@ -1,22 +1,29 @@
-//! macOS: the system counters are not read yet.
+//! macOS: the system counters. Each reader adds its `CounterSet`s in
+//! [`Counters::read`], from its own submodule:
+//! - disks (`disk`): the I/O Kit block-storage statistics.
 
-use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
 
-/// The system counters query: none, not available yet.
-pub struct Counters;
+mod disk;
+
+/// The system counters query: the previous tallies, to say what happened since.
+pub struct Counters {
+    disks: disk::Previous,
+}
 
 impl Counters {
     pub fn open() -> Self {
-        Counters
+        Counters { disks: None }
     }
 
     pub fn availability(&self) -> Result<(), String> {
-        Err(unavailable_error(Feature::HardwareSensors))
+        Ok(())
     }
 
-    /// Nothing is counted.
+    /// What the counters count now.
     pub fn read(&mut self) -> Option<Vec<CounterSet>> {
-        None
+        let mut sets = Vec::new();
+        sets.extend(disk::read(&mut self.disks));
+        Some(sets)
     }
 }
