@@ -331,6 +331,9 @@ fn kind_words(a: &App) -> &'static str {
         Source::Msix => "Microsoft Store app",
         Source::Msi => "Windows Installer (MSI)",
         Source::Registry => "Classic installer",
+        Source::Bundle => "App bundle",
+        Source::AppStore => "Mac App Store app",
+        Source::Cask => "Homebrew cask",
     }
 }
 
@@ -1214,12 +1217,14 @@ fn tick_box(p: &egui::Painter, r: Rect, on: bool, hovered: bool) {
 }
 
 /// What the confirmation says before one app is uninstalled: a Store app is
-/// removed by Windows for this account, any other runs its own uninstaller.
+/// removed by Windows for this account, a macOS bundle goes to the Trash, a
+/// cask through Homebrew, any other runs its own uninstaller.
 fn single_uninstall_note(a: &App) -> &'static str {
-    if a.source == apps::Source::Msix {
-        "Windows removes this Store app for your account. This can't be undone from here."
-    } else {
-        "The app's own uninstaller will start. It may ask questions of its own, and it decides what is removed. This can't be undone from here."
+    match a.source {
+        apps::Source::Msix => "Windows removes this Store app for your account. This can't be undone from here.",
+        apps::Source::Bundle | apps::Source::AppStore => "The app is moved to the Trash; the Finder asks for your password when the app is not yours. You can put it back from the Trash.",
+        apps::Source::Cask => "Homebrew uninstalls this cask and the app it installed. This can't be undone from here.",
+        apps::Source::Registry | apps::Source::Msi => "The app's own uninstaller will start. It may ask questions of its own, and it decides what is removed. This can't be undone from here.",
     }
 }
 
@@ -1233,6 +1238,14 @@ mod tests {
         let desktop = App { source: apps::Source::Registry, ..Default::default() };
         assert!(single_uninstall_note(&store).starts_with("Windows removes this Store app"));
         assert!(single_uninstall_note(&desktop).starts_with("The app's own uninstaller will start"));
+    }
+
+    #[test]
+    fn a_mac_bundle_goes_to_the_trash_and_a_cask_through_homebrew() {
+        for source in [apps::Source::Bundle, apps::Source::AppStore] {
+            assert!(single_uninstall_note(&App { source, ..Default::default() }).starts_with("The app is moved to the Trash"), "{source:?}");
+        }
+        assert!(single_uninstall_note(&App { source: apps::Source::Cask, ..Default::default() }).starts_with("Homebrew uninstalls this cask"));
     }
 
     /// Installed Apps must keep working with Drivers turned off.

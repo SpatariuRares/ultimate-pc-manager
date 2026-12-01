@@ -175,6 +175,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // LaunchAgents and LaunchDaemons that run at load or are kept alive.
     // Packages come from Homebrew (the Package Manager says when it is not
     // installed). A Mac has no SMBIOS memory details and no Fast Startup.
+    // The installed programs are the application folders' bundles and
+    // Homebrew's casks.
     // The Drivers add-on lists the devices, kernel and system extensions; it
     // has no driver store nor minifilters.
     #[cfg(target_os = "macos")]
@@ -195,6 +197,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::ServiceControl
             | Feature::StartupEntries
             | Feature::Homebrew
+            | Feature::UninstallRegistry
             | Feature::DeviceSetupApi
     );
 }
@@ -300,6 +303,7 @@ mod tests {
             Feature::ServiceControl,
             Feature::StartupEntries,
             Feature::Homebrew,
+            Feature::UninstallRegistry,
             Feature::DeviceSetupApi,
         ];
         for &feature in Feature::ALL {
