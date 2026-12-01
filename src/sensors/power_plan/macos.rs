@@ -150,6 +150,10 @@ mod tests {
 
     #[test]
     fn real_mac_reads_its_low_power_mode() {
-        assert!(read_with(&crate::platform::SystemRunner).is_some(), "pmset -g lists lowpowermode");
+        // What `pmset -g` itself lists: a Mac without the setting (a virtual machine) lists none.
+        let out = std::process::Command::new("pmset").arg("-g").output().expect("pmset is part of macOS");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let listed = text.lines().find_map(|l| l.trim().strip_prefix("lowpowermode ")).map(|v| v.trim() == "1");
+        assert_eq!(read_with(&crate::platform::SystemRunner), listed, "{text}");
     }
 }
