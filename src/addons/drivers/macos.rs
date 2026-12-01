@@ -76,7 +76,9 @@ pub fn read_kernel(runner: &dyn ProcessRunner, folders: &Folders) -> Result<Vec<
     let mut rows: Vec<KernelDriver> = kexts.into_iter().chain(sysexts).flatten().collect();
     let bundles = folders.bundles();
     for row in &mut rows {
-        if let Some(b) = bundles.iter().find(|b| b.id == row.service && (b.version.is_empty() || row.version.is_empty() || b.version == row.version)) {
+        // The same id and version: a bundle on disk may be another version
+        // than the loaded one, and its signature would not be the loaded code's.
+        if let Some(b) = bundles.iter().find(|b| b.id == row.service && !row.version.is_empty() && b.version == row.version) {
             row.path = b.path.to_string_lossy().into_owned();
         }
     }
@@ -489,6 +491,25 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         assert_eq!(path("com.nordvpn.macos.Shield", "10.15.1/383"), root.join("SystemExtensions/AAAA/com.nordvpn.macos.Shield.systemextension").to_string_lossy());
         assert_eq!(path("com.apple.filesystems.apfs", "2811.160.7"), "", "a stub bundle without its code: no path");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_bundle_without_a_version_is_not_taken_for_the_loaded_extension() {
+        let root = std::env::temp_dir().join(format!("upcm-drivers-noversion-{}", std::process::id()));
+        let dir = root.join("Extensions/HighPointRR.kext");
+        std::fs::create_dir_all(dir.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            dir.join("Contents/Info.plist"),
+            r#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>bin</string><key>CFBundleIdentifier</key><string>com.highpoint-tech.kext.HighPointRR</string></dict></plist>"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("Contents/MacOS/bin"), "").unwrap();
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("showloaded".into()), 0, KMUTIL);
+        let rows = read_kernel(&runner, &Folders { kexts: vec![root.join("Extensions")], system: None }).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let row = rows.iter().find(|r| r.service == "com.highpoint-tech.kext.HighPointRR").unwrap();
+        assert_eq!(row.path, "", "the bundle on disk may be another version than the loaded one");
     }
 
     #[test]
