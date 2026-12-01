@@ -1,31 +1,37 @@
 //! macOS notifications: shown in Notification Center by `osascript`'s
-//! `display notification` (an app without a bundle cannot post its own).
+//! `display notification` (an app without a bundle cannot post its own),
+//! run through the process runner.
 
-/// The program and arguments that show `title` and `body`: they are the
+use crate::platform::ProcessRunner;
+use crate::services::sources::{run_text, Output};
+
+/// The arguments of `osascript` that show `title` and `body`: they are the
 /// script's arguments, never part of its text.
-fn launch(title: &str, body: &str) -> Vec<String> {
+fn args(title: &str, body: &str) -> Vec<String> {
     let script = ["on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run"];
-    let mut argv = vec!["osascript".to_string()];
-    argv.extend(script.iter().flat_map(|line| ["-e".to_string(), line.to_string()]));
-    argv.extend([title.to_string(), body.to_string()]);
-    argv
+    let mut args: Vec<String> = script.iter().flat_map(|line| ["-e".to_string(), line.to_string()]).collect();
+    args.extend([title.to_string(), body.to_string()]);
+    args
 }
 
-/// Shows a notification without waiting for it (a thread reaps `osascript`
-/// once it ends).
+/// Posts the notification through `runner` and waits for `osascript`.
+fn post(runner: &dyn ProcessRunner, title: &str, body: &str) -> Result<(), String> {
+    let args = args(title, body);
+    match run_text(runner, "osascript", &args.iter().map(String::as_str).collect::<Vec<_>>()) {
+        Output::Exited(0, _) => Ok(()),
+        Output::Exited(code, said) => Err(format!("Could not show the notification (osascript exit code {code}). {}", said.trim()).trim_end().to_string()),
+        Output::NotStarted => Err("Could not show the notification: osascript did not start.".into()),
+    }
+}
+
+/// Shows a notification without waiting for it: a thread posts it through
+/// the system's process runner.
 pub fn show(title: &str, body: &str) -> Result<(), String> {
-    let argv = launch(title, body);
-    let mut child = std::process::Command::new(&argv[0])
-        .args(&argv[1..])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("Could not show the notification: {e}"))?;
+    let (title, body) = (title.to_string(), body.to_string());
     std::thread::Builder::new()
         .name("toast".into())
         .spawn(move || {
-            let _ = child.wait();
+            let _ = post(&crate::platform::SystemRunner, &title, &body);
         })
         .map(|_| ())
         .map_err(|e| format!("Could not start the notification thread: {e}"))
@@ -37,13 +43,19 @@ pub fn shutdown() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::{Launch, RecordingRunner, When};
 
     #[test]
-    fn the_title_and_the_text_are_the_scripts_arguments_never_its_text() {
+    fn a_notification_runs_osascript_through_the_runner_with_the_title_and_text_as_arguments() {
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("end run".into()), 0, "");
+        assert_eq!(post(&runner, "CPU \"Package\"", "above 90 °C; do shell script"), Ok(()));
+        let launches = runner.launches();
+        let [Launch::Run { program, args, .. }] = launches.as_slice() else { panic!("{launches:?}") };
+        assert_eq!(program, "osascript");
         assert_eq!(
-            launch("CPU \"Package\"", "above 90 °C; do shell script"),
-            [
-                "osascript",
+            args,
+            &[
                 "-e",
                 "on run argv",
                 "-e",
@@ -54,5 +66,13 @@ mod tests {
                 "above 90 °C; do shell script",
             ]
         );
+    }
+
+    #[test]
+    fn a_notification_osascript_refuses_says_why() {
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("end run".into()), 1, "execution error: Not authorised (-1743)\n");
+        assert_eq!(post(&runner, "t", "b"), Err("Could not show the notification (osascript exit code 1). execution error: Not authorised (-1743)".to_string()));
+        assert_eq!(post(&RecordingRunner::default(), "t", "b"), Err("Could not show the notification: osascript did not start.".to_string()));
     }
 }

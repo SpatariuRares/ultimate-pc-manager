@@ -55,6 +55,7 @@ impl Tile {
     }
 }
 
+#[cfg(test)]
 impl crate::app::TaskApp {
     /// The machine's fixed facts (disk models, GPUs): the ones set for a
     /// test, otherwise the machine's.

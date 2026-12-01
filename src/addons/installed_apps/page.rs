@@ -304,8 +304,21 @@ enum ListNote {
 const SCANNING: (&str, &str) = ("Scanning", "Reading the machine and current-user application inventory.");
 
 /// What the list says while `shown` apps are listed. `total` counts every
-/// app Windows reported, before the group and the search.
+/// app the system reported, before the group and the search.
 fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: ListGroup) -> Option<ListNote> {
+    list_note_on(crate::system::System::current(), listing, shown, total, search, group)
+}
+
+/// Why the system reported no app, in the words of `system`.
+const fn nothing_reported(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "No app bundle or Homebrew cask was found in the application folders.",
+        crate::system::System::Windows | crate::system::System::Linux => "Windows did not publish any visible uninstall entries.",
+    }
+}
+
+/// [`list_note`] on `system`.
+fn list_note_on(system: crate::system::System, listing: bool, shown: usize, total: usize, search: &str, group: ListGroup) -> Option<ListNote> {
     let note = if listing {
         if shown > 0 {
             ListNote::Above(SCANNING.0, SCANNING.1)
@@ -315,7 +328,7 @@ fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: Lis
     } else if shown > 0 {
         return None;
     } else if total == 0 {
-        ListNote::Instead("No installed applications were reported", Some("Windows did not publish any visible uninstall entries."))
+        ListNote::Instead("No installed applications were reported", Some(nothing_reported(system)))
     } else if !search.trim().is_empty() {
         ListNote::Instead("No app or publisher matches what you typed.", None)
     } else if group == ListGroup::Updates {
@@ -1405,7 +1418,7 @@ mod tests {
         let nothing = ListNote::Instead("No installed applications were reported", Some("Windows did not publish any visible uninstall entries."));
         let no_match = ListNote::Instead("No app or publisher matches what you typed.", None);
         let no_update = ListNote::Instead("No app has a newer version.", None);
-        let note = |listing, total, search, group| list_note(listing, 0, total, search, group);
+        let note = |listing, total, search, group| list_note_on(crate::system::System::Windows, listing, 0, total, search, group);
 
         // Reading wins over everything else, even with a search typed.
         assert_eq!(note(true, 0, "zip", ListGroup::Updates), Some(reading));
@@ -1418,6 +1431,14 @@ mod tests {
         assert_eq!(note(false, 12, "zip", ListGroup::All), Some(no_match));
         // Apps exist, no search, none has an update.
         assert_eq!(note(false, 12, "   ", ListGroup::Updates), Some(no_update));
+    }
+
+    #[test]
+    fn an_empty_list_on_a_mac_says_where_apps_were_looked_for_not_windows() {
+        let nothing = list_note_on(crate::system::System::MacOs, false, 0, 0, "", ListGroup::All);
+        assert_eq!(nothing, Some(ListNote::Instead("No installed applications were reported", Some("No app bundle or Homebrew cask was found in the application folders."))));
+        let linux = list_note_on(crate::system::System::Linux, false, 0, 0, "", ListGroup::All);
+        assert_eq!(linux, Some(ListNote::Instead("No installed applications were reported", Some("Windows did not publish any visible uninstall entries."))), "as it was");
     }
 
     #[test]

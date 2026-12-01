@@ -50,8 +50,10 @@ On macOS every page and add-on has native data, with these limits:
 - **Permissions:** window titles need **Screen Recording** and Login Items
   need **Automation** (System Events). Without them the pages show what they
   can and say which permission unlocks the rest.
-- **Administrator:** actions on other users' processes, Mac-wide launchd jobs
-  and apps that are not yours ask through the macOS administrator prompt.
+- **Administrator:** actions on other users' processes and Mac-wide launchd
+  jobs ask through the macOS administrator prompt. Uninstalling an app that
+  is not yours moves it to the Trash through the Finder, which asks for an
+  administrator's password itself, so the app can be put back.
 - **Optional tools:** Homebrew for the Package Manager and for casks on the
   Installed Apps page.
 - Intel Macs get only what the shared code gives for free.

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::nav::Key;
-use crate::availability::{is_available, unavailable_error, Feature};
+use crate::availability::{is_available, unavailable_error_on, Feature};
 use crate::platform::{AddonContext, Owner, Ran};
 use crate::system::System;
 
@@ -124,20 +124,30 @@ pub fn trashable(path: &Path, protected: &[PathBuf]) -> bool {
     path.parent().is_some() && !protected.iter().any(|p| p == path)
 }
 
-/// The program and arguments that move `path` to the trash. `gio trash`
-/// follows the FreeDesktop trash rules (the trash of the item's own drive,
-/// with the information needed to restore it), which a copy of them here
-/// would only get partly right. On macOS the Finder does it.
+/// The program and arguments that move `path` to the trash on this system
+/// (the tests compare the launched command with it).
+#[cfg(test)]
 pub fn trash_command(path: &Path) -> (&'static str, Vec<String>) {
-    #[cfg(target_os = "macos")]
-    return macos::trash_command(path);
-    #[cfg(not(target_os = "macos"))]
-    ("gio", vec!["trash".into(), "--".into(), path.display().to_string()])
+    trash_command_on(System::current(), path)
+}
+
+/// The program and arguments that move `path` to the trash on `system`:
+/// `gio trash` (Linux), the Finder (macOS).
+fn trash_command_on(system: System, path: &Path) -> (&'static str, Vec<String>) {
+    match system {
+        System::MacOs => macos::trash_command(path),
+        System::Windows | System::Linux => linux::trash_command(path),
+    }
 }
 
 /// Moves `path` to the trash; what to say afterwards, or why it failed.
 pub fn move_to_trash(context: &AddonContext, path: &Path) -> Result<String, String> {
-    let (program, args) = trash_command(path);
+    move_to_trash_on(context, System::current(), path)
+}
+
+/// [`move_to_trash`] with `system`'s trash command and wording.
+fn move_to_trash_on(context: &AddonContext, system: System, path: &Path) -> Result<String, String> {
+    let (program, args) = trash_command_on(system, path);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // The runner takes a file for the program's output (it has no capture without one); the lines it
     // gives `on_line` are all that is read, and the scratch file is removed once the program ended.
@@ -146,20 +156,20 @@ pub fn move_to_trash(context: &AddonContext, path: &Path) -> Result<String, Stri
     let mut said = Vec::new();
     let ran = context.run(program, &args, &output, &std::sync::atomic::AtomicBool::new(false), &mut |l| said.push(l.to_string()));
     let _ = std::fs::remove_file(&output);
-    trash_result(path, ran, &said)
+    trash_result(system, path, ran, &said)
 }
 
 /// What to say about how the trash command for `path` went (`said` is what
 /// it wrote). The scan tree cannot drop an item, so the sizes are not
 /// updated and the message says to rescan.
-fn trash_result(path: &Path, ran: Ran, said: &[String]) -> Result<String, String> {
+fn trash_result(system: System, path: &Path, ran: Ran, said: &[String]) -> Result<String, String> {
     match ran {
         Ran::Exited(0) => Ok(format!("Moved to the trash: {}. Rescan to update the sizes.", path.display())),
         Ran::Exited(_) => {
             let why = said.iter().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
             Err(format!("Couldn't move the item to the trash. {why}").trim_end().to_string())
         }
-        Ran::NotStarted(_) => Err(format!("Couldn't move the item to the trash. {}", unavailable_error(Feature::MoveToTrash))),
+        Ran::NotStarted(_) => Err(format!("Couldn't move the item to the trash. {}", unavailable_error_on(system, Feature::MoveToTrash))),
         Ran::Stopped => Err(TRASH_CANCELLED.to_string()),
     }
 }
@@ -284,14 +294,13 @@ mod tests {
     #[test]
     fn a_cancelled_trash_is_not_a_missing_tool_and_a_missing_tool_says_so_through_availability() {
         let path = Path::new("/home/a/movie.mkv");
-        assert_eq!(trash_result(path, Ran::Stopped, &[]), Err(TRASH_CANCELLED.to_string()));
+        for system in System::ALL {
+            assert_eq!(trash_result(system, path, Ran::Stopped, &[]), Err(TRASH_CANCELLED.to_string()));
+        }
         assert!(!TRASH_CANCELLED.contains("gio"));
-        let missing = trash_result(path, Ran::NotStarted("no such file".into()), &[]).unwrap_err();
-        assert!(missing.ends_with(&unavailable_error(Feature::MoveToTrash)), "{missing}");
-        #[cfg(not(target_os = "macos"))]
-        assert!(missing.contains("gio"), "{missing}");
-        #[cfg(target_os = "macos")]
-        assert!(!missing.contains("gio"), "the Finder moves to the Trash on macOS: {missing}");
+        let missing = |system| trash_result(system, path, Ran::NotStarted("no such file".into()), &[]).unwrap_err();
+        assert_eq!(missing(System::Linux), "Couldn't move the item to the trash. Not available on this system: needs gio.");
+        assert_eq!(missing(System::MacOs), "Couldn't move the item to the trash. Not available on this system.", "the Finder moves to the Trash on macOS");
     }
 
     #[test]
@@ -301,14 +310,12 @@ mod tests {
         assert_eq!(outcome(Verb::MoveToTrash, Some(p), gone), Outcome::Say(MOVED));
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_trash_command_keeps_a_dashed_name_as_a_name() {
-        let (program, args) = trash_command(Path::new("/home/a/-rf"));
+        let (program, args) = trash_command_on(System::Linux, Path::new("/home/a/-rf"));
         assert_eq!((program, args), ("gio", vec!["trash".to_string(), "--".into(), "/home/a/-rf".into()]));
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_trash_runs_gio_and_says_how_it_went() {
         use crate::platform::{Launch, When};
@@ -316,7 +323,7 @@ mod tests {
         let run = |code: i32, text: &str| {
             let (ctx, runner) = AddonContext::recording();
             runner.prepare(When::Nth(0), code, text);
-            let result = move_to_trash(&ctx, path);
+            let result = move_to_trash_on(&ctx, System::Linux, path);
             (result, runner.launches())
         };
         let (done, launches) = run(0, "");
@@ -325,14 +332,13 @@ mod tests {
         let (failed, _) = run(1, "gio: /home/a/movie.mkv: Unable to trash file: Permission denied");
         assert_eq!(failed, Err("Couldn't move the item to the trash. gio: /home/a/movie.mkv: Unable to trash file: Permission denied".to_string()));
         let (ctx, _) = AddonContext::recording();
-        let missing = move_to_trash(&ctx, path).unwrap_err();
+        let missing = move_to_trash_on(&ctx, System::Linux, path).unwrap_err();
         assert!(missing.contains("gio") && !missing.contains("cancel"), "the tool could not be started: {missing}");
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_finder_deletes_the_item_named_as_one_argument() {
-        let (program, args) = trash_command(Path::new("/Users/a/-rf \"x\".txt"));
+        let (program, args) = trash_command_on(System::MacOs, Path::new("/Users/a/-rf \"x\".txt"));
         assert_eq!(program, "osascript");
         assert_eq!(
             args,
@@ -341,7 +347,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_trash_runs_the_finder_and_says_how_it_went() {
         use crate::platform::{Launch, When};
@@ -349,7 +354,7 @@ mod tests {
         let run = |code: i32, text: &str| {
             let (ctx, runner) = AddonContext::recording();
             runner.prepare(When::Nth(0), code, text);
-            let result = move_to_trash(&ctx, path);
+            let result = move_to_trash_on(&ctx, System::MacOs, path);
             (result, runner.launches())
         };
         let (done, launches) = run(0, "");

@@ -5,7 +5,8 @@
 //!
 //! Control is `launchctl`: Start is `kickstart`, Stop is `kill SIGTERM`,
 //! Restart is `kickstart -k`, and Enable and Disable set launchd's persistent
-//! override. The system domain's jobs ask for administrator permission
+//! override. Stop is refused on a job launchd keeps alive (`KeepAlive`),
+//! since launchd would start it again at once. The system domain's jobs ask for administrator permission
 //! through [`ProcessRunner::run_elevated_and_wait`]; the user's do not. Jobs
 //! macOS protects with System Integrity Protection offer no action.
 
@@ -27,6 +28,9 @@ pub const PROTECTED: &str = "Protected by System Integrity Protection: macOS doe
 
 /// What a refused change of a protected job says.
 pub const SIP_REFUSED: &str = "macOS refused: this job is protected by System Integrity Protection.";
+
+/// Why Stop is refused on a job launchd keeps alive.
+pub const KEPT_ALIVE: &str = "launchd keeps this job alive and would start it again at once. Disable it so it no longer starts at boot or login.";
 
 /// A job that is not loaded can only be turned on or off.
 const UNLOADED_ACTIONS: &[&str] = &["enable", "disable"];
@@ -98,6 +102,11 @@ impl Launchd {
             label: job.get("Label")?.as_str()?.to_string(),
             description: describe(&job),
             disabled: job.get("Disabled").and_then(Value::as_bool).unwrap_or(false),
+            kept_alive: match job.get("KeepAlive") {
+                Some(Value::Bool(on)) => *on,
+                Some(Value::Dict(conditions)) => !conditions.is_empty(),
+                _ => false,
+            },
             protected: rel.starts_with("System/"),
         })
     }
@@ -121,6 +130,8 @@ impl Launchd {
         match run_text(runner, "launchctl", &["print", &self.target(domain)]) {
             Output::NotStarted => Err(SourceError::Absent),
             Output::Exited(0, text) => Ok(parse_print(&text)),
+            // The domain is not there (the user's, without a GUI session).
+            Output::Exited(_, text) if text.contains("Could not find domain") => Err(SourceError::Absent),
             Output::Exited(code, text) => Err(SourceError::Failed(first_line(&text).unwrap_or_else(|| format!("launchctl ended with code {code}")))),
         }
     }
@@ -188,9 +199,12 @@ impl ServiceSource for Launchd {
     fn list(&self, runner: &dyn ProcessRunner) -> Result<Vec<ServiceRow>, SourceError> {
         let mut rows = self.domain_rows(runner, Domain::System)?;
         // Without a GUI session (a remote login) the user's domain is not
-        // there: the system's jobs are listed all the same.
-        if let Ok(user) = self.domain_rows(runner, Domain::User) {
-            rows.extend(user);
+        // there: the system's jobs are listed all the same. Any other
+        // failure is said.
+        match self.domain_rows(runner, Domain::User) {
+            Ok(user) => rows.extend(user),
+            Err(SourceError::Absent) => {}
+            Err(failed) => return Err(failed),
         }
         Ok(rows)
     }
@@ -209,6 +223,10 @@ impl ServiceSource for Launchd {
             return Err(format!("\"{name}\" is not a service name."));
         }
         let domain = if scope == Domain::User.label() { Domain::User } else { Domain::System };
+        // Stopping a job launchd keeps alive would only restart it.
+        if action == "stop" && self.job_files(domain).get(name).is_some_and(|f| f.kept_alive) {
+            return Err(KEPT_ALIVE.into());
+        }
         let service = format!("{}/{name}", self.target(domain));
         let args: Vec<&str> = words.iter().copied().chain([service.as_str()]).collect();
         let (code, said) = match domain {
@@ -240,6 +258,9 @@ struct JobFile {
     label: String,
     description: String,
     disabled: bool,
+    /// launchd starts it again when it ends (`KeepAlive` is true or a
+    /// dictionary of conditions).
+    kept_alive: bool,
     /// It is in /System, which System Integrity Protection guards.
     protected: bool,
 }
@@ -432,6 +453,18 @@ mod tests {
     }
 
     #[test]
+    fn a_user_domain_that_fails_for_another_reason_says_why() {
+        let runner = Arc::new(RecordingRunner::default());
+        runner.prepare(When::Nth(0), 0, SYSTEM);
+        runner.prepare(When::Nth(1), 112, "Bad request.\nCould not find domain for user gui: 501\n");
+        assert!(launchd(&runner).list(runner.as_ref()).is_ok(), "no GUI session, as launchctl words it today");
+        let runner = Arc::new(RecordingRunner::default());
+        runner.prepare(When::Nth(0), 0, SYSTEM);
+        runner.prepare(When::Nth(1), 5, "Operation not permitted\n");
+        assert_eq!(launchd(&runner).list(runner.as_ref()).err(), Some(SourceError::Failed("Operation not permitted".into())));
+    }
+
+    #[test]
     fn no_launchctl_is_absent_and_a_failing_one_says_why() {
         let runner = Arc::new(RecordingRunner::default());
         assert_eq!(launchd(&runner).list(runner.as_ref()).err(), Some(SourceError::Absent));
@@ -503,6 +536,15 @@ mod tests {
             assert_eq!(result, Ok(()), "{action}");
             assert_eq!(asked, [line], "{action}");
         }
+    }
+
+    #[test]
+    fn stopping_a_job_launchd_keeps_alive_says_it_would_start_again_and_runs_nothing() {
+        let (result, asked) = controlled("System", "com.example.keeper", "stop", granted);
+        assert_eq!(result, Err(KEPT_ALIVE.to_string()));
+        assert!(asked.is_empty(), "{asked:?}");
+        let (restart, asked) = controlled("System", "com.example.keeper", "restart", granted);
+        assert_eq!((restart, asked.len()), (Ok(()), 1), "the other actions still run");
     }
 
     #[test]

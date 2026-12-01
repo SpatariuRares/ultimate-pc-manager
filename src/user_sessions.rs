@@ -11,6 +11,7 @@
 use crate::fs_root::FsRoot;
 
 /// Where the login manager keeps its session files, under the root.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const SESSIONS_DIR: &str = "run/systemd/sessions";
 
 /// One login session.
@@ -60,6 +61,7 @@ impl Session {
 /// The user sessions under `root`, by id; none when there is no login
 /// manager. Greeter and lock-screen sessions are not users, so only the
 /// `user` class is kept.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn read(root: &FsRoot) -> Vec<Session> {
     let Ok(dir) = std::fs::read_dir(root.path(SESSIONS_DIR)) else {
         return Vec::new();
@@ -80,10 +82,12 @@ pub fn read(root: &FsRoot) -> Vec<Session> {
 }
 
 /// Ids sort by number first (`2` before `10`), then by text.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn id_order(id: &str) -> (u64, String) {
     (id.parse().unwrap_or(u64::MAX), id.to_string())
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse(id: &str, text: &str) -> Option<Session> {
     let get = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).unwrap_or("").to_string();
     let class = get("CLASS");
@@ -104,6 +108,7 @@ fn parse(id: &str, text: &str) -> Option<Session> {
 }
 
 /// One login record of macOS's utmpx database, as `getutxent` gives it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UtmpxRecord {
     /// `ut_type`: [`USER_PROCESS`] for a logged-in user.
@@ -123,6 +128,7 @@ pub const USER_PROCESS: i16 = 7;
 /// The sessions of macOS's login records: the console login and the remote
 /// logins (a terminal window opened on the Mac is not a login). `offset` is
 /// the local time's offset from UTC in seconds.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn from_utmpx(records: &[UtmpxRecord], offset: i64) -> Vec<Session> {
     let mut all: Vec<Session> = records
         .iter()
@@ -145,48 +151,25 @@ pub fn from_utmpx(records: &[UtmpxRecord], offset: i64) -> Vec<Session> {
     all
 }
 
-/// The login records of the running Mac.
-#[cfg(target_os = "macos")]
-fn utmpx_records() -> Vec<UtmpxRecord> {
-    let text = |chars: &[libc::c_char]| {
-        let bytes: Vec<u8> = chars.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
-        String::from_utf8_lossy(&bytes).into_owned()
-    };
-    let mut out = Vec::new();
-    // SAFETY: the utmpx database is walked from its start to its end on this
-    // thread; each record is copied out before the next call reuses it.
-    unsafe {
-        libc::setutxent();
-        loop {
-            let r = libc::getutxent();
-            if r.is_null() {
-                break;
-            }
-            let r = &*r;
-            out.push(UtmpxRecord { kind: r.ut_type, user: text(&r.ut_user), line: text(&r.ut_line), host: text(&r.ut_host), since: r.ut_tv.tv_sec });
-        }
-        libc::endutxent();
-    }
-    out
-}
-
 /// The running system's sessions: the login manager's on Linux, the
 /// login records' on macOS, none on Windows.
 pub fn current() -> Vec<Session> {
-    #[cfg(target_os = "linux")]
-    {
-        read(&FsRoot::system())
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let offset = crate::platform::local_secs() - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        from_utmpx(&utmpx_records(), offset)
-    }
-    #[cfg(windows)]
-    {
-        Vec::new()
-    }
+    imp::current()
 }
+
+#[cfg(windows)]
+mod windows;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
+#[cfg(windows)]
+use windows as imp;
+#[cfg(target_os = "linux")]
+use linux as imp;
+#[cfg(target_os = "macos")]
+use macos as imp;
 
 #[cfg(test)]
 mod tests {

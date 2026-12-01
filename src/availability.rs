@@ -16,6 +16,8 @@
 //! state of a page is exercised on every system. What the running system
 //! really has is [`system_has`], tested on its own.
 
+use crate::system::System;
+
 /// Declares [`Feature`] together with [`Feature::ALL`], so the list of every
 /// feature cannot fall out of step with the enum.
 macro_rules! features {
@@ -112,16 +114,28 @@ features! {
     /// The details the firmware tables and boot settings give: the memory
     /// modules' speed, slots and form factor, and Fast Startup.
     FirmwareDetails,
+    /// The hardware makers' monitoring libraries (AMD, NVIDIA, Intel), which
+    /// do not exist on macOS.
+    VendorLibraries,
+    /// Each physical disk's activity counters and health (macOS gives them
+    /// only to root).
+    DiskCounters,
+    /// The graphics and NPU adapters' interface (DXCore), a Windows one.
+    GraphicsAdapters,
 }
 
-/// The reason the app knows for a feature, when it has a specific one.
-fn reason(feature: Feature) -> Option<&'static str> {
+/// The reason the app knows for a feature on `system`, when it has a
+/// specific one.
+fn reason(system: System, feature: Feature) -> Option<&'static str> {
     match feature {
         Feature::Winget => Some("needs winget"),
         Feature::Homebrew => Some("needs Homebrew"),
         Feature::PowerOptionsPanel => Some("a Windows panel"),
         // The Finder moves items to the Trash on macOS: no gio there.
-        Feature::MoveToTrash if !cfg!(target_os = "macos") => Some("needs gio"),
+        Feature::MoveToTrash => match system {
+            System::MacOs => None,
+            System::Windows | System::Linux => Some("needs gio"),
+        },
         Feature::CpuClocks => Some("needs root"),
         _ => None,
     }
@@ -166,6 +180,10 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::CpuPower
             // Kept as it was until the Linux slice that shares this gap.
             | Feature::MicrosoftSignatures
+            // Their sensor providers stay registered on Linux, as they were.
+            | Feature::VendorLibraries
+            | Feature::DiskCounters
+            | Feature::GraphicsAdapters
     );
     // macOS: processes are signalled and reniced (through the authorisation
     // prompt for another user's process or a raised priority), programs are
@@ -224,7 +242,12 @@ pub fn is_available(feature: Feature) -> bool {
 /// knows for it. The one wording of "not available on this system"; the text
 /// a stub off Windows returns, whatever the system the code runs on.
 pub fn unavailable_error(feature: Feature) -> String {
-    match reason(feature) {
+    unavailable_error_on(System::current(), feature)
+}
+
+/// [`unavailable_error`] as `system` words it.
+pub fn unavailable_error_on(system: System, feature: Feature) -> String {
+    match reason(system, feature) {
         Some(reason) => format!("Not available on this system: {reason}."),
         None => "Not available on this system.".to_string(),
     }
@@ -323,12 +346,6 @@ mod tests {
         assert_eq!(unavailable_error(Feature::CpuClocks), "Not available on this system: needs root.");
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn on_macos_the_trash_does_not_need_gio() {
-        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system.");
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_every_feature_with_a_linux_reader_is_in_the_system_so_far() {
@@ -352,6 +369,9 @@ mod tests {
             Feature::FirmwareDetails,
             Feature::CpuPower,
             Feature::MicrosoftSignatures,
+            Feature::VendorLibraries,
+            Feature::DiskCounters,
+            Feature::GraphicsAdapters,
         ];
         for &feature in Feature::ALL {
             assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
@@ -373,8 +393,9 @@ mod tests {
         assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.");
         assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system: a Windows panel.");
         assert_eq!(unavailable_error(Feature::HardwareSensors), "Not available on this system.");
-        #[cfg(not(target_os = "macos"))]
-        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::Linux, Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::Windows, Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error_on(System::MacOs, Feature::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
     }
 
     #[test]

@@ -33,11 +33,7 @@ const TIMER_REPAINT: std::time::Duration = std::time::Duration::from_millis(50);
 pub const RECORDINGS: &str = "Recordings";
 
 /// Under "Saving" while no trace waits (the approved prototype's text).
-pub const SAVE_HINT: &str = if cfg!(target_os = "macos") {
-    "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved."
-} else {
-    "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved."
-};
+pub const SAVE_HINT: &str = layout::system_words(crate::system::System::current()).save_hint;
 
 /// Under the panel grid: what the three lines mean (the prototype's text).
 pub const LEGEND: &str = "Solid line: load %. Dashed: effective clock (cores) or GPU clock. Dotted red: temperature, where the sensor exists. Efficiency cores appears as a seventh panel only on hybrid processors.";

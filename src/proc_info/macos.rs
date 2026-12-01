@@ -708,3 +708,16 @@ mod tests {
         assert_eq!(cmd, Err(super::super::Missing::Exited));
     }
 }
+
+/// Said when Bring to front finds no application to activate or macOS refuses.
+pub const FRONT_FAILED: &str = "macOS could not bring this process's application to the front.";
+
+/// The windows of one process, as the Inspector lists them.
+pub fn windows_of_process(pid: u32) -> Option<super::ProcessWindows> {
+    Some(windows_of(pid))
+}
+
+/// The name a process is listed under: see [`display_name`].
+pub fn process_name(short: &str, exe: &str) -> String {
+    display_name(short, exe)
+}

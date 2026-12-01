@@ -124,28 +124,32 @@ mod xml {
                 "data" => self.body(&tag).map(|_| Value::Data)?,
                 "array" => {
                     let mut items = Vec::new();
-                    while !tag.empty {
-                        let next = self.tag()?;
-                        if next.closing {
-                            break;
+                    if !tag.empty {
+                        loop {
+                            let next = self.tag()?;
+                            if next.closing {
+                                break;
+                            }
+                            items.push(self.value(next)?);
                         }
-                        items.push(self.value(next)?);
                     }
                     Value::Array(items)
                 }
                 "dict" => {
                     let mut entries = Vec::new();
-                    while !tag.empty {
-                        let next = self.tag()?;
-                        if next.closing {
-                            break;
+                    if !tag.empty {
+                        loop {
+                            let next = self.tag()?;
+                            if next.closing {
+                                break;
+                            }
+                            if next.name != "key" {
+                                return None;
+                            }
+                            let key = self.body(&next)?;
+                            let value = self.tag()?;
+                            entries.push((key, self.value(value)?));
                         }
-                        if next.name != "key" {
-                            return None;
-                        }
-                        let key = self.body(&next)?;
-                        let value = self.tag()?;
-                        entries.push((key, self.value(value)?));
                     }
                     Value::Dict(entries)
                 }
@@ -199,11 +203,19 @@ mod xml {
 /// the 32-byte trailer describes.
 mod binary {
     use super::Value;
+    use std::cell::Cell;
+
+    /// How many objects one file may expand into. Shared references make a
+    /// tree that grows exponentially with the file; a launchd job has a few
+    /// dozen objects.
+    const OBJECT_BUDGET: usize = 100_000;
 
     struct Doc<'a> {
         bytes: &'a [u8],
         offsets: Vec<usize>,
         ref_size: usize,
+        /// Objects still allowed to be read.
+        budget: Cell<usize>,
     }
 
     /// A big-endian unsigned number of `size` bytes (at most 8) at `at`.
@@ -236,6 +248,7 @@ mod binary {
             if depth > 64 {
                 return None;
             }
+            self.budget.set(self.budget.get().checked_sub(1)?);
             let at = *self.offsets.get(index)?;
             let marker = *self.bytes.get(at)?;
             let (kind, low) = (marker >> 4, usize::from(marker & 0x0f));
@@ -278,19 +291,25 @@ mod binary {
                 }
                 0xa => {
                     let (len, from) = self.count(at, low)?;
-                    Value::Array((0..len).map(|i| self.reference(from + i * self.ref_size, depth)).collect::<Option<Vec<_>>>()?)
+                    Value::Array((0..len).map(|i| self.reference(self.slot(from, i)?, depth)).collect::<Option<Vec<_>>>()?)
                 }
                 0xd => {
                     let (len, from) = self.count(at, low)?;
                     let mut entries = Vec::with_capacity(len.min(4096));
                     for i in 0..len {
-                        let Value::String(key) = self.reference(from + i * self.ref_size, depth)? else { return None };
-                        entries.push((key, self.reference(from + (len + i) * self.ref_size, depth)?));
+                        let Value::String(key) = self.reference(self.slot(from, i)?, depth)? else { return None };
+                        entries.push((key, self.reference(self.slot(from, len.checked_add(i)?)?, depth)?));
                     }
                     Value::Dict(entries)
                 }
                 _ => return None,
             })
+        }
+
+        /// Where the `i`-th reference after `from` sits, or `None` past the
+        /// addressable range.
+        fn slot(&self, from: usize, i: usize) -> Option<usize> {
+            from.checked_add(i.checked_mul(self.ref_size)?)
         }
 
         /// The object the reference at `at` points to.
@@ -317,7 +336,7 @@ mod binary {
         if offsets.iter().any(|&o| o >= table) {
             return None;
         }
-        Doc { bytes, offsets, ref_size }.object(top, 0)
+        Doc { bytes, offsets, ref_size, budget: Cell::new(OBJECT_BUDGET) }.object(top, 0)
     }
 }
 
@@ -363,6 +382,47 @@ mod tests {
         assert_eq!(v.get("a"), Some(&Value::Array(Vec::new())));
         assert_eq!(v.get("d"), Some(&Value::Dict(Vec::new())));
         assert_eq!(v.get("t"), Some(&Value::Date));
+    }
+
+    /// A binary property list of `objects` (each already encoded), with
+    /// one-byte offsets and references, whose top object is the first.
+    fn bplist(objects: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = b"bplist00".to_vec();
+        let mut offsets = Vec::new();
+        for o in objects {
+            offsets.push(out.len());
+            out.extend_from_slice(o);
+        }
+        let table = out.len();
+        out.extend(offsets.iter().map(|&o| u8::try_from(o).unwrap()));
+        out.extend_from_slice(&[0, 0, 0, 0, 0, 0, 1, 1]);
+        out.extend_from_slice(&(objects.len() as u64).to_be_bytes());
+        out.extend_from_slice(&0u64.to_be_bytes());
+        out.extend_from_slice(&(table as u64).to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn a_binary_list_whose_shared_references_expand_past_the_budget_is_none() {
+        // Object i is an array holding object i + 1 twice, so the tree the
+        // last string expands into has 2^20 leaves from 22 objects.
+        let mut objects: Vec<Vec<u8>> = (0..21u8).map(|i| vec![0xa2, i + 1, i + 1]).collect();
+        objects.push(vec![0x51, b'x']);
+        assert!(parse(&bplist(&objects)).is_none());
+        // A small shared tree still reads.
+        let mut small: Vec<Vec<u8>> = (0..3u8).map(|i| vec![0xa2, i + 1, i + 1]).collect();
+        small.push(vec![0x51, b'x']);
+        assert!(parse(&bplist(&small)).is_some());
+    }
+
+    #[test]
+    fn a_binary_dictionary_whose_count_overflows_the_reference_offsets_is_none() {
+        // A dictionary claiming u64::MAX entries: its value references would
+        // sit past the end of memory.
+        let mut dict = vec![0xdf, 0x13];
+        dict.extend_from_slice(&u64::MAX.to_be_bytes());
+        dict.extend_from_slice(&[1, 1]);
+        assert_eq!(parse(&bplist(&[dict, vec![0x51, b'k']])), None);
     }
 
     #[test]

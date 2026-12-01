@@ -38,6 +38,7 @@ pub use system::SystemListing;
 use crate::addons::{checked_tile_lines, is_default, plural, read_settings, summary_tile, write_settings, Addon, Consumption, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
 
+use crate::system::System;
 use std::sync::Arc;
 
 use engine::{DeviceDriver, Hub, KernelDriver, KernelScope};
@@ -47,14 +48,12 @@ use page::{DriversPage, Scope, DEFAULT_OLD_YEARS};
 const ID: &str = "drivers";
 const NAME: &str = "Drivers";
 
-/// The note under its requirements in Settings › Add-ons.
-#[cfg(target_os = "macos")]
-pub const NEEDS: &str = "Reading the devices (the hardware profile), the loaded kernel extensions, the system extensions, \
+/// The note under its requirements in Settings › Add-ons on macOS.
+pub const NEEDS_MAC: &str = "Reading the devices (the hardware profile), the loaded kernel extensions, the system extensions, \
 their signatures and the security settings (SIP and Gatekeeper) needs normal rights only; nothing is changed. \
 \nThe internet is used only by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256.";
 
 /// The note under its requirements in Settings › Add-ons.
-#[cfg(not(target_os = "macos"))]
 pub const NEEDS: &str = "Searching for driver updates needs the internet and the Windows Update service. \
 Administrator rights are asked through UAC only to install, scan for hardware changes, unload drivers, \
 remove driver packages, back up drivers, disable, enable, restart or roll back a device, and create a restore point \
@@ -263,6 +262,26 @@ impl Drivers {
     }
 }
 
+/// What the add-on does on `system`: a Mac has no driver updates to
+/// offer, so its line names what it lists.
+pub fn description_on(system: System) -> &'static str {
+    match system {
+        System::MacOs => "Devices, kernel and system extensions, their versions and signatures.",
+        System::Windows | System::Linux => "Installed drivers, their versions and available updates.",
+    }
+}
+
+/// The programs and rights the add-on needs on `system`: the internet and
+/// Windows Update for the search, administrator rights only to install,
+/// scan and unload; on macOS the hardware profile and the extension and
+/// security tools, without administrator rights.
+pub fn requirements_on(system: System) -> Requirements {
+    match system {
+        System::MacOs => Requirements { admin: false, network: true, programs: &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"], note: Some(NEEDS_MAC), ..Requirements::default() },
+        System::Windows | System::Linux => Requirements { admin: true, network: true, programs: &["PowerShell", "pnputil", "sc"], note: Some(NEEDS), ..Requirements::default() },
+    }
+}
+
 impl Addon for Drivers {
     fn id(&self) -> &'static str {
         ID
@@ -270,21 +289,13 @@ impl Addon for Drivers {
     fn name(&self) -> &'static str {
         NAME
     }
-    /// A Mac has no driver updates to offer: its line names what it lists.
+    /// See [`description_on`].
     fn description(&self) -> &'static str {
-        if cfg!(target_os = "macos") {
-            "Devices, kernel and system extensions, their versions and signatures."
-        } else {
-            "Installed drivers, their versions and available updates."
-        }
+        description_on(System::current())
     }
-    /// The internet and Windows Update for the search; administrator
-    /// rights only to install, scan and unload.
+    /// See [`requirements_on`].
     fn requirements(&self) -> Requirements {
-        #[cfg(target_os = "macos")]
-        return Requirements { admin: false, network: true, programs: &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"], note: Some(NEEDS), ..Requirements::default() };
-        #[cfg(not(target_os = "macos"))]
-        Requirements { admin: true, network: true, programs: &["PowerShell", "pnputil", "sc"], note: Some(NEEDS), ..Requirements::default() }
+        requirements_on(System::current())
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Medium", network: "On update checks", disk: "On install", when: "On open and on your actions" }
@@ -611,20 +622,21 @@ mod settings_tests {
         runner.launches().iter().filter(|l| matches!(l, Launch::PowerShell { script, .. } if script == engine::SEARCH_SCRIPT)).count()
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn on_a_mac_its_requirements_name_the_macos_tools_and_no_windows_one() {
-        let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "drivers": { "enabled": false } }));
-        let d = crate::addons::overview::Overview::of(&host, Some("drivers")).detail.unwrap();
-        assert_eq!(d.requirements, ["Uses the internet", "Runs system_profiler", "Runs kmutil", "Runs systemextensionsctl", "Runs csrutil", "Runs spctl"]);
-        let note = d.note.expect("a note under the requirements");
+        let r = requirements_on(System::MacOs);
+        assert_eq!((r.admin, r.network, r.programs), (false, true, &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"][..]));
+        let note = r.note.expect("a note under the requirements");
         for words in ["normal rights only", "kernel extensions", "system extensions", "SIP", "Gatekeeper", "VirusTotal"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
         for windows in ["PowerShell", "pnputil", "UAC", "Windows"] {
             assert!(!note.contains(windows), "no {windows:?} on a Mac: {note}");
         }
-        assert_eq!(Drivers::default().description(), "Devices, kernel and system extensions, their versions and signatures.", "no updates on a Mac");
+        assert_eq!(description_on(System::MacOs), "Devices, kernel and system extensions, their versions and signatures.", "no updates on a Mac");
+        for system in [System::Windows, System::Linux] {
+            assert_eq!(description_on(system), "Installed drivers, their versions and available updates.", "as it was");
+        }
     }
 
     #[test]
@@ -639,27 +651,25 @@ mod settings_tests {
         assert_eq!(searches(&runner), 0);
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn its_requirements_name_windows_update_powershell_pnputil_sc_and_admin_only_through_uac() {
+        for system in [System::Windows, System::Linux] {
+            let r = requirements_on(system);
+            assert_eq!((r.admin, r.network, r.programs), (true, true, &["PowerShell", "pnputil", "sc"][..]), "{system:?}");
+        }
         let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "drivers": { "enabled": false } }));
         let d = crate::addons::overview::Overview::of(&host, Some("drivers")).detail.unwrap();
-        assert_eq!(
-            d.requirements,
-            ["Asks for administrator rights for some actions", "Uses the internet", "Runs PowerShell", "Runs pnputil", "Runs sc"],
-            "shown before turning it on"
-        );
-        let note = d.note.expect("a note under the requirements");
+        let shown: Vec<String> = requirements_on(System::current()).programs.iter().map(|p| format!("Runs {p}")).collect();
+        assert!(d.requirements.ends_with(&shown), "shown before turning it on: {:?}", d.requirements);
+        let note = requirements_on(System::Windows).note.expect("a note under the requirements");
         for words in ["Windows Update service", "UAC", "install", "scan", "unload", "not start this app as administrator"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn the_requirements_list_the_new_needs_administrator_for_changes_and_the_network_for_virustotal() {
-        let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "drivers": { "enabled": false } }));
-        let note = crate::addons::overview::Overview::of(&host, Some("drivers")).detail.unwrap().note.expect("a note");
+        let note = requirements_on(System::Windows).note.expect("a note");
         let (rights, internet) = note.split_once('\n').expect("the internet use of VirusTotal is on its own line");
         for words in ["remove driver packages", "back up drivers", "disable, enable, restart or roll back a device", "restore point"] {
             assert!(rights.contains(words), "administrator rights are asked to {words:?}: {rights}");
@@ -1394,7 +1404,7 @@ mod reader_tests {
         let mut addon = Drivers::with_no_drivers();
         addon.start(&ctx);
         addon.page().unwrap().open_security_settings();
-        let link = if cfg!(target_os = "macos") { "x-apple.systempreferences:com.apple.preference.security" } else { "windowsdefender://coreisolation" };
+        let link = engine::security_words(System::current()).link;
         assert_eq!(runner.launches(), vec![crate::platform::Launch::Open(link.into())]);
     }
 }

@@ -29,8 +29,16 @@ fn windows_tools() -> bool {
     crate::availability::is_available(crate::availability::Feature::PowerShell)
 }
 
+/// The tab of the drivers that come with `system`.
+const fn builtin_tab(system: crate::system::System) -> &'static str {
+    match system {
+        crate::system::System::MacOs => "Built into the Mac",
+        crate::system::System::Windows | crate::system::System::Linux => "Windows built-in",
+    }
+}
+
 /// The tab of the drivers that come with the system.
-const BUILTIN_TAB: &str = if cfg!(target_os = "macos") { "Built into the Mac" } else { "Windows built-in" };
+const BUILTIN_TAB: &str = builtin_tab(crate::system::System::current());
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]

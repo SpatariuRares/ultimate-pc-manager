@@ -364,6 +364,7 @@ pub(crate) fn devices(settings: &Settings, snap: &Snapshot, machine: &StaticInfo
     Frame { ph, settings, snap, machine, perf: PerfItem::Cpu }.devices()
 }
 
+#[cfg(test)]
 impl TaskApp {
     /// The figures under the graphs of `item`, from the latest sample.
     pub(crate) fn stats(&self, item: PerfItem) -> Stats {

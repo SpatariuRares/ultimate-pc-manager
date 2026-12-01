@@ -159,13 +159,7 @@ pub struct ProcessWindows {
 /// The windows of `pid`; None where the system does not list them (only
 /// macOS does so far).
 pub fn windows_of(pid: u32) -> Option<ProcessWindows> {
-    #[cfg(target_os = "macos")]
-    return Some(imp::windows_of(pid));
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = pid;
-        None
-    }
+    imp::windows_of_process(pid)
 }
 
 /// The Apps rule of macOS, for the page tests: see `app_windows::classify`.
@@ -392,12 +386,8 @@ pub fn dos_path(name: &str, drives: &[(String, String)]) -> String {
 #[allow(unused_imports)] // read by the Windows trace
 pub use imp::drive_devices;
 
-/// Said when Bring to front finds no window to bring up or Windows refuses.
-#[cfg(not(target_os = "macos"))]
-pub const FRONT_FAILED: &str = "Windows could not bring this process's window to the front.";
-/// Said when Bring to front finds no application to activate or macOS refuses.
-#[cfg(target_os = "macos")]
-pub const FRONT_FAILED: &str = "macOS could not bring this process's application to the front.";
+/// Said when Bring to front finds nothing to bring up or the system refuses.
+pub use imp::FRONT_FAILED;
 
 /// Bring to front: the process's first window of the kind that lists it
 /// under Apps (the walk of [`Windows`]), else its first visible top-level
@@ -416,13 +406,7 @@ pub fn bring_to_front(pid: u32) -> Result<(), String> {
 /// (the short name is cut at 16 characters, or stale); elsewhere the short
 /// name as it is.
 pub fn process_name(short: &str, exe: &str) -> String {
-    #[cfg(target_os = "macos")]
-    return imp::display_name(short, exe);
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = exe;
-        short.to_string()
-    }
+    imp::process_name(short, exe)
 }
 
 /// The service units that run (Linux: from the processes' cgroups), each

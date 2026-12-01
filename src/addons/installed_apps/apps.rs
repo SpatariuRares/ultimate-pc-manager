@@ -721,7 +721,8 @@ fn trash_bundle(hub: &Hub, a: &App) -> Result<(), String> {
     Ok(())
 }
 
-/// Uninstalls a Homebrew cask with Homebrew (`brew uninstall --cask`).
+/// Uninstalls a Homebrew cask with Homebrew (`brew uninstall --cask`);
+/// "Stop waiting" ends it.
 fn uninstall_cask(hub: &Hub, a: &App) -> Result<(), String> {
     use crate::addons::package_manager::catalog::{PackageSource, Pin, Target as Package};
     use crate::addons::package_manager::homebrew::{Homebrew, CASK};
@@ -729,7 +730,10 @@ fn uninstall_cask(hub: &Hub, a: &App) -> Result<(), String> {
     let pin = Pin::default();
     let target = Package { catalog: CASK, id: &a.package, log: &log, accept_agreements: false, pin: &pin };
     let mut said = Vec::new();
-    let ran = Homebrew::located().uninstall(&hub.ctx, &target, &std::sync::atomic::AtomicBool::new(false), &mut |l| said.push(l.to_string()));
+    // The page's "Stop waiting" ends Homebrew, like the other long actions.
+    hub.follow().waiting = true;
+    let ran = Homebrew::located().uninstall(&hub.ctx, &target, hub.uninstaller.stop_signal(), &mut |l| said.push(l.to_string()));
+    hub.follow().waiting = false;
     let _ = std::fs::remove_file(&log);
     match ran {
         crate::platform::Ran::Exited(0) => Ok(()),

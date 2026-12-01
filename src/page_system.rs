@@ -49,7 +49,7 @@ impl CorePage for SystemInfoPage {
             ("Logical processors", s.cpu_per_core.len().to_string()),
             ("Speed", speed(s.cpu_freq_mhz)),
             ("Installed memory", fmt_bytes(s.mem_total)),
-            ("Page file", fmt_bytes(s.swap_total)),
+            (crate::system_info::SWAP_LABEL, fmt_bytes(s.swap_total)),
             ("Drives", s.disks.len().to_string()),
             ("Network adapters", s.net.len().to_string()),
             ("Up time", fmt_uptime(s.uptime)),
@@ -94,7 +94,7 @@ const SECTIONS: &[(&str, &str, &[&str])] = &[
     ("Software", "Operating System", &["Computer name", "Operating system", "Version", "Kernel", "Session", "Desktop", "Up time"]),
     ("Hardware", "Processor", &["Processor", "Architecture", "Cores", "Logical processors", "Speed"]),
     ("Hardware", "Board", &["Vendor", "Model", "Board", "BIOS"]),
-    ("Hardware", "Memory", &["Installed memory", "Memory type", "Page file"]),
+    ("Hardware", "Memory", &["Installed memory", "Memory type", crate::system_info::SWAP_LABEL]),
     ("Hardware", "Storage", &["Drives", "Disks"]),
     ("Network", "Network", &["Network adapters"]),
     ("Security", "Security", &["System Integrity Protection", "Gatekeeper"]),
@@ -171,7 +171,7 @@ mod tests {
     fn system_info_keeps_every_field_in_one_card() {
         let keys = [
             "Computer name", "Operating system", "Version", "Kernel", "Architecture", "Processor", "Cores",
-            "Logical processors", "Speed", "Installed memory", "Page file", "Drives", "Network adapters", "Up time",
+            "Logical processors", "Speed", "Installed memory", crate::system_info::SWAP_LABEL, "Drives", "Network adapters", "Up time",
         ];
         let fields: Vec<(&str, String)> = keys.iter().map(|k| (*k, format!("value of {k}"))).collect();
         let sections = system_sections(&fields);
@@ -245,7 +245,6 @@ mod tests {
         assert!(!drawn.texts.iter().any(|s| s == "Speed" || s == "0.00 GHz"), "{:?}", drawn.texts);
     }
 
-    #[test]
     #[test]
     fn without_the_processor_clocks_the_speed_is_left_out() {
         let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuClocks]);
