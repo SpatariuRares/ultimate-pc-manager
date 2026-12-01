@@ -200,7 +200,7 @@ fn move_to_trash_asks_first_naming_the_item_and_its_size() {
 }
 
 #[test]
-fn a_confirmed_trash_runs_gio_on_the_item_and_says_the_result() {
+fn a_confirmed_trash_runs_the_trash_command_on_the_item_and_says_the_result() {
     use crate::platform::{Launch, When};
     let (t, mut d, runner, key) = trash_fixture("addon-trash-runs");
     let file = t.0.join("old").join("big.iso");
@@ -208,12 +208,14 @@ fn a_confirmed_trash_runs_gio_on_the_item_and_says_the_result() {
     said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &key, page));
     let said = said_by(&mut d, |d, page| d.answer_trash(true, page));
     let launches = runner.launches();
-    assert!(matches!(&launches[..], [Launch::Run { program, args, .. }] if program == "gio" && args[..2] == ["trash", "--"] && args[2] == file.display().to_string()), "{launches:?}");
+    let (trasher, trash_args) = actions::trash_command(&file);
+    assert!(matches!(&launches[..], [Launch::Run { program, args, .. }] if program == trasher && *args == trash_args), "{launches:?}");
     assert!(matches!(&said[..], [Action::Say(s)] if *s == format!("Moved to the trash: {}. Rescan to update the sizes.", file.display())), "{said:?}");
-    // The tool could not be started (the recording runner has no answer): the way to a missing gio.
+    // The tool could not be started (the recording runner has no answer): the way to a missing tool.
     said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &key, page));
     let said = said_by(&mut d, |d, page| d.answer_trash(true, page));
-    assert!(matches!(&said[..], [Action::Say(s)] if s.contains("gio") && !s.contains("cancel")), "{said:?}");
+    let missing = crate::availability::unavailable_error(crate::availability::Feature::MoveToTrash);
+    assert!(matches!(&said[..], [Action::Say(s)] if s.ends_with(&missing) && !s.contains("cancel")), "{said:?}");
     // A vanished item is not even asked about.
     let gone = nav::Key::File(t.0.join("gone.bin"));
     let said = said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &gone, page));
