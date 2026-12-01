@@ -68,6 +68,8 @@ libc = "0.2"
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# C library bindings: local time and the system readers built on it.
+libc = "0.2"
 winit = "0.30"
 # GPU benchmark: wgpu on Metal.
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }

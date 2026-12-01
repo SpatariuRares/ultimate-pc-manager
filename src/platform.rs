@@ -1296,3 +1296,39 @@ mod script_tests {
         assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
     }
 }
+
+/// Real-Mac smoke tests: they read the real system and run (not ignored) on
+/// `macos-latest` in CI. Each asserts only what holds on any Mac.
+#[cfg(all(test, target_os = "macos"))]
+mod real_mac {
+    fn utc_now() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+    }
+
+    /// The C library's offset of local time from UTC right now, in seconds.
+    fn c_library_offset() -> i64 {
+        let now = utc_now() as libc::time_t;
+        // SAFETY: localtime_r only fills the plain-data struct it is given.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        assert!(!unsafe { libc::localtime_r(&now, &mut tm) }.is_null());
+        tm.tm_gmtoff as i64
+    }
+
+    /// `date +%z` ("+0100", "-0530") in seconds: the Mac's clock as the shell shows it.
+    fn date_offset() -> i64 {
+        let out = std::process::Command::new("date").arg("+%z").output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let t = text.trim();
+        let sign = if t.starts_with('-') { -1 } else { 1 };
+        let (h, m): (i64, i64) = (t[1..3].parse().unwrap(), t[3..5].parse().unwrap());
+        sign * (h * 3600 + m * 60)
+    }
+
+    #[test]
+    fn the_local_offset_equals_what_the_c_library_reports() {
+        let offset = super::local_secs() - utc_now();
+        // A second may tick between the two reads.
+        assert!((offset - c_library_offset()).abs() <= 1, "offset {offset}, C library {}", c_library_offset());
+        assert!((offset - date_offset()).abs() <= 1, "offset {offset}, date {}", date_offset());
+    }
+}
