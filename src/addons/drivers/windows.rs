@@ -31,6 +31,48 @@ impl ListingReader for SystemListing {
     }
 }
 
+// What the add-on says on Windows.
+
+/// What the add-on does.
+pub const DESCRIPTION: &str = "Installed drivers, their versions and available updates.";
+
+/// The note under its requirements in Settings › Add-ons.
+pub const NEEDS: &str = "Searching for driver updates needs the internet and the Windows Update service. \
+Administrator rights are asked through UAC only to install, scan for hardware changes, unload drivers, \
+remove driver packages, back up drivers, disable, enable, restart or roll back a device, and create a restore point \
+(with PowerShell, pnputil and sc): do not start this app as administrator. \
+Reading the lists, problems, signatures, driver store, security settings and filter drivers needs normal rights only. \
+\nThe internet is also used by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256.";
+
+/// The internet and Windows Update for the search, administrator rights
+/// only to install, scan and unload.
+pub fn requirements() -> crate::addons::Requirements {
+    crate::addons::Requirements { admin: true, network: true, programs: &["PowerShell", "pnputil", "sc"], note: Some(NEEDS), ..crate::addons::Requirements::default() }
+}
+
+/// The tab of the drivers that come with the system.
+pub const BUILTIN_TAB: &str = "Windows built-in";
+
+/// The name of the first setting.
+pub const MEMORY_INTEGRITY: &str = "Memory integrity";
+/// The name of the second setting.
+pub const BLOCKLIST: &str = "Vulnerable driver blocklist";
+/// The link the band opens: Windows Security's core isolation page.
+pub const CORE_ISOLATION_LINK: &str = "windowsdefender://coreisolation";
+
+/// The Security band: Memory integrity and the vulnerable driver blocklist.
+pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
+    first: MEMORY_INTEGRITY,
+    second: BLOCKLIST,
+    both_unreadable: "Windows did not let us read these settings, so we do not guess.",
+    first_unreadable: "Windows did not let us read Memory integrity, so we do not guess.",
+    second_unreadable: "Windows did not let us read the vulnerable driver blocklist, so we do not guess.",
+    first_off: "Memory integrity is off: Windows does not isolate the kernel from unsafe code.",
+    second_off: "The blocklist is off: Windows does not block known vulnerable drivers.",
+    link: Some(("Open Windows Security", CORE_ISOLATION_LINK)),
+    read_only: "Read-only: change them in Windows Security.",
+};
+
 mod imp {
     use super::super::engine::*;
     use super::StorePackage;
@@ -535,5 +577,56 @@ mod pc_tests {
         let with_deps: Vec<_> = list.iter().filter(|d| !d.depends_on_text().is_empty()).collect();
         assert!(!with_deps.is_empty(), "some driver depends on a service or group");
         println!("{} drivers, {} with dependencies", list.len(), with_deps.len());
+    }
+}
+
+/// The Windows words, as they read on Windows.
+#[cfg(test)]
+mod words_tests {
+    use super::super::engine::{security_view, Reading, SecurityReading, Setting};
+    use super::*;
+
+    #[test]
+    fn its_requirements_name_windows_update_powershell_pnputil_sc_and_admin_only_through_uac() {
+        let r = requirements();
+        assert_eq!((r.admin, r.network, r.programs), (true, true, &["PowerShell", "pnputil", "sc"][..]));
+        let note = r.note.expect("a note under the requirements");
+        for words in ["Windows Update service", "UAC", "install", "scan", "unload", "not start this app as administrator"] {
+            assert!(note.contains(words), "the note says {words:?}: {note}");
+        }
+        assert_eq!(DESCRIPTION, "Installed drivers, their versions and available updates.", "as it was");
+        assert_eq!(BUILTIN_TAB, "Windows built-in");
+    }
+
+    #[test]
+    fn the_requirements_list_the_new_needs_administrator_for_changes_and_the_network_for_virustotal() {
+        let note = requirements().note.expect("a note");
+        let (rights, internet) = note.split_once('\n').expect("the internet use of VirusTotal is on its own line");
+        for words in ["remove driver packages", "back up drivers", "disable, enable, restart or roll back a device", "restore point"] {
+            assert!(rights.contains(words), "administrator rights are asked to {words:?}: {rights}");
+        }
+        for words in ["lists", "problems", "signatures", "driver store", "security settings", "filter drivers", "normal rights only"] {
+            assert!(rights.contains(words), "reads need normal rights, {words:?}: {rights}");
+        }
+        for words in ["VirusTotal", "off by default", "only a file's SHA-256"] {
+            assert!(internet.contains(words), "the network line says {words:?}: {internet}");
+        }
+    }
+
+    fn view(memory: Reading, blocklist: Reading) -> super::super::engine::SecurityView {
+        security_view(Some(&SecurityReading { memory_integrity: memory, blocklist }))
+    }
+
+    #[test]
+    fn the_band_names_memory_integrity_and_the_blocklist_and_says_what_off_and_unreadable_mean() {
+        let denied = || Reading::Failed("access is denied".into());
+        assert_eq!(view(Reading::Value(1), Reading::Value(1)).items, [(MEMORY_INTEGRITY, Some(Setting::On)), (BLOCKLIST, Some(Setting::On))]);
+        assert_eq!(view(Reading::Value(1), Reading::Value(0)).note, "The blocklist is off: Windows does not block known vulnerable drivers.");
+        assert_eq!(view(Reading::NotSet, Reading::Value(1)).note, "Memory integrity is off: Windows does not isolate the kernel from unsafe code.");
+        assert_eq!(view(denied(), denied()).note, "Windows did not let us read these settings, so we do not guess.");
+        assert_eq!(view(Reading::Value(1), denied()).note, "Windows did not let us read the vulnerable driver blocklist, so we do not guess.");
+        assert_eq!(view(denied(), Reading::Value(0)).note, "Windows did not let us read Memory integrity, so we do not guess. The blocklist is off: Windows does not block known vulnerable drivers.");
+        assert_eq!(SECURITY.link, Some(("Open Windows Security", "windowsdefender://coreisolation")));
+        assert_eq!(SECURITY.read_only, "Read-only: change them in Windows Security.");
     }
 }
