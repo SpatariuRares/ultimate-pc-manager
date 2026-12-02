@@ -42,7 +42,11 @@ mod windows {
         ("Sensor sources", SENSOR_SOURCES),
         ("Performance", PERFORMANCE),
         ("Microsoft signatures", MICROSOFT_SIGNATURES),
+        ("Connections", CONNECTIONS),
     ];
+
+    // Connections
+    const CONNECTIONS: &[Known] = &[];
 
     // Installed Apps
     const INSTALLED_APPS: &[Known] = &[];
@@ -91,7 +95,11 @@ mod linux {
         ("Sensor sources", SENSOR_SOURCES),
         ("Performance", PERFORMANCE),
         ("Microsoft signatures", MICROSOFT_SIGNATURES),
+        ("Connections", CONNECTIONS),
     ];
+
+    // Connections: Linux words its Local IPC note itself.
+    const CONNECTIONS: &[Known] = &[];
 
     // Installed Apps
     const INSTALLED_APPS: &[Known] = &[
@@ -165,7 +173,12 @@ mod macos {
         ("Sensor sources", SENSOR_SOURCES),
         ("Performance", PERFORMANCE),
         ("Microsoft signatures", MICROSOFT_SIGNATURES),
+        ("Connections", CONNECTIONS),
     ];
+
+    // Connections: the Local IPC note keeps its Windows words on macOS (spec
+    // #168 leaves macOS wording unchanged); no ticket owns it yet.
+    const CONNECTIONS: &[Known] = &[Known { page: "connections", word: "Windows", text: "Local IPCunavailable on Windows" }];
 
     // Installed Apps
     const INSTALLED_APPS: &[Known] = &[
