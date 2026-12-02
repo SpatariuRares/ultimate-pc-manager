@@ -102,8 +102,7 @@ mod tests {
         ]
     }
 
-    // Windows and macOS keep the Windows sentence (spec #168).
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     #[test]
     fn the_summary_counts_the_whole_inventory_in_scope_all() {
         assert_eq!(
@@ -113,9 +112,9 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     #[test]
-    fn on_linux_the_summary_says_local_ipc_is_not_available_on_this_system() {
+    fn the_summary_says_local_ipc_is_not_available_on_this_system() {
         assert_eq!(
             summary_text(Scope::All, &rows()),
             "Scope All. 5 connections, 3 listening, 2 public listeners, across 3 processes. \
@@ -123,18 +122,10 @@ mod tests {
         );
     }
 
-    #[cfg(not(target_os = "linux"))]
     #[test]
     fn the_summary_counts_only_the_rows_in_the_chosen_scope() {
-        assert_eq!(
-            summary_text(Scope::Udp, &rows()),
-            "Scope UDP. 1 connections, 0 listening, 0 public listeners, across 1 processes. \
-             Local IPC inventory is unavailable on Windows."
-        );
-        assert_eq!(
-            summary_text(Scope::Listening, &rows()),
-            "Scope Listening. 3 connections, 3 listening, 2 public listeners, across 2 processes. \
-             Local IPC inventory is unavailable on Windows."
-        );
+        let gap = crate::addons::connections::inventory::LOCAL_IPC_SUMMARY;
+        assert_eq!(summary_text(Scope::Udp, &rows()), format!("Scope UDP. 1 connections, 0 listening, 0 public listeners, across 1 processes. {gap}"));
+        assert_eq!(summary_text(Scope::Listening, &rows()), format!("Scope Listening. 3 connections, 3 listening, 2 public listeners, across 2 processes. {gap}"));
     }
 }

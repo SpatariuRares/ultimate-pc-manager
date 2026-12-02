@@ -16,8 +16,6 @@
 //! state of a page is exercised on every system. What the running system
 //! really has is [`system_has`], tested on its own.
 
-use crate::system::System;
-
 /// Declares [`Feature`] together with [`Feature::ALL`], so the list of every
 /// feature cannot fall out of step with the enum.
 macro_rules! features {
@@ -124,26 +122,64 @@ features! {
     GraphicsAdapters,
 }
 
-/// The reason the app knows for a feature on `system`, when it has a
-/// specific one.
-fn reason(system: System, feature: Feature) -> Option<&'static str> {
+/// The reason the app knows for a feature on this system, when it has a
+/// specific one: a package source's own, or one the system states.
+fn reason(feature: Feature) -> Option<&'static str> {
     match feature {
-        // No package source is implemented on Linux yet: its users read the
-        // plain wording, which names no other system's tool.
-        Feature::Winget => match system {
-            System::Windows => Some("needs winget"),
-            System::MacOs => Some("needs winget"),
-            System::Linux => None,
-        },
         Feature::Homebrew => Some("needs Homebrew"),
-        Feature::PowerOptionsPanel => Some("a Windows panel"),
-        // The Finder moves items to the Trash on macOS: no gio there.
-        Feature::MoveToTrash => match system {
-            System::MacOs => None,
-            System::Windows | System::Linux => Some("needs gio"),
-        },
         Feature::CpuClocks => Some("needs root"),
-        _ => None,
+        _ => system::reason(feature),
+    }
+}
+
+// Each system states the reasons that name its own facilities; a system
+// without them does not compile.
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(windows)]
+use windows as system;
+
+/// Windows: winget and its power options panel. It has no trash for Disk
+/// Space, and no other reason to name.
+#[cfg(windows)]
+mod windows {
+    use super::Feature;
+
+    pub fn reason(feature: Feature) -> Option<&'static str> {
+        match feature {
+            Feature::Winget => Some("needs winget"),
+            Feature::PowerOptionsPanel => Some("a Windows panel"),
+            _ => None,
+        }
+    }
+}
+
+/// Linux: no package source is implemented yet, so its users read the plain
+/// wording; the trash is moved to with `gio`.
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::Feature;
+
+    pub fn reason(feature: Feature) -> Option<&'static str> {
+        match feature {
+            Feature::MoveToTrash => Some("needs gio"),
+            _ => None,
+        }
+    }
+}
+
+/// macOS: the Finder moves items to the Trash, so that needs nothing named.
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::Feature;
+
+    pub fn reason(feature: Feature) -> Option<&'static str> {
+        match feature {
+            Feature::Winget => Some("needs winget"),
+            _ => None,
+        }
     }
 }
 
@@ -247,12 +283,7 @@ pub fn is_available(feature: Feature) -> bool {
 /// knows for it. The one wording of "not available on this system"; the text
 /// a stub off Windows returns, whatever the system the code runs on.
 pub fn unavailable_error(feature: Feature) -> String {
-    unavailable_error_on(System::current(), feature)
-}
-
-/// [`unavailable_error`] as `system` words it.
-pub fn unavailable_error_on(system: System, feature: Feature) -> String {
-    match reason(system, feature) {
+    match reason(feature) {
         Some(reason) => format!("Not available on this system: {reason}."),
         None => "Not available on this system.".to_string(),
     }
@@ -394,13 +425,31 @@ mod tests {
     #[test]
     fn the_wording_is_one_sentence_with_or_without_a_reason() {
         assert_eq!(unavailable_error(Feature::Notifications), "Not available on this system.");
-        assert_eq!(unavailable_error_on(System::Windows, Feature::Winget), "Not available on this system: needs winget.");
-        assert_eq!(unavailable_error_on(System::Linux, Feature::Winget), "Not available on this system.", "no package source on Linux yet");
-        assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system: a Windows panel.");
         assert_eq!(unavailable_error(Feature::HardwareSensors), "Not available on this system.");
-        assert_eq!(unavailable_error_on(System::Linux, Feature::MoveToTrash), "Not available on this system: needs gio.");
-        assert_eq!(unavailable_error_on(System::Windows, Feature::MoveToTrash), "Not available on this system: needs gio.");
-        assert_eq!(unavailable_error_on(System::MacOs, Feature::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
+        assert_eq!(unavailable_error(Feature::Homebrew), "Not available on this system: needs Homebrew.");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_reasons_name_only_windows_facilities() {
+        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.");
+        assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system: a Windows panel.");
+        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system.", "no gio on Windows");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_the_reasons_name_only_linux_facilities() {
+        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system.", "no package source on Linux yet");
+        assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system.");
+        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system: needs gio.");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_finder_moves_to_the_trash_without_gio() {
+        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.", "as it was");
+        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
     }
 
     #[test]

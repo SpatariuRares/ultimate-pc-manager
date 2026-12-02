@@ -9,11 +9,10 @@ use std::sync::atomic::AtomicBool;
 use super::{assemble, Inventory, Proto, Row, TableError, TcpState, UNKNOWN_PID};
 use crate::platform::{ProcessRunner, Ran};
 
-/// Why the Local IPC scope is disabled, shown beside it. Kept as it was
-/// (spec #168 leaves macOS wording unchanged); the wording check lists it.
-pub const LOCAL_IPC_NOTE: &str = "unavailable on Windows";
+/// Why the Local IPC scope is disabled, shown beside it.
+pub const LOCAL_IPC_NOTE: &str = "not available on this system";
 /// The last sentence of the screen-reader summary, on the same gap.
-pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is unavailable on Windows.";
+pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is not available on this system.";
 
 /// A reading of the four tables (TCP4, TCP6, UDP4, UDP6).
 pub type Tables = [Result<Vec<Row>, TableError>; 4];

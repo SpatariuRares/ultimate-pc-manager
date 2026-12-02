@@ -2,17 +2,11 @@
 //! facilities (ADR-0001, spec #168): the app is drawn on the system the test
 //! runs on, every core page and every add-on page is shown, and no text may
 //! contain a word of another supported system. Each CI runner proves its own
-//! system's wording.
-//!
-//! Text that is wrong today is named in [`known`], one list per concern and
-//! per system. The check fails when a violation is not on the list, and when a
-//! listed one no longer occurs, so the list can only shrink.
+//! system's wording, and any violation fails it.
 
 use super::tests::page_texts;
 use super::{Core, Page, Settings, Snapshot, TaskApp};
 use crate::sampler::{DiskRow, NetRow, ProcRow};
-
-mod known;
 
 /// Words that name a Windows facility.
 #[cfg_attr(windows, allow(dead_code))]
@@ -47,38 +41,6 @@ struct Violation {
     word: &'static str,
     /// The whole text drawn.
     text: String,
-}
-
-/// A violation known today, to be removed by its concern's ticket. It
-/// matches one exact text on one page, so it can hide nothing else.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Known {
-    pub page: &'static str,
-    pub word: &'static str,
-    pub text: &'static str,
-}
-
-impl Known {
-    fn matches(&self, v: &Violation) -> bool {
-        self.page == v.page && self.word == v.word && self.text == v.text
-    }
-}
-
-/// What is wrong with the violations `found` against the `known` list, one
-/// line each: an unlisted violation, or a listed one that no longer occurs.
-fn reconcile(found: &[Violation], known: &[(&str, &[Known])]) -> Vec<String> {
-    let mut problems = Vec::new();
-    for v in found {
-        if !known.iter().any(|(_, list)| list.iter().any(|k| k.matches(v))) {
-            problems.push(format!("new violation, fix the wording: {}: {:?} in {:?}", v.page, v.word, v.text));
-        }
-    }
-    for (concern, list) in known {
-        for k in list.iter().filter(|k| !found.iter().any(|v| k.matches(v))) {
-            problems.push(format!("{concern}: listed violation no longer occurs, remove it from the known list: {}: {:?} in {:?}", k.page, k.word, k.text));
-        }
-    }
-    problems
 }
 
 /// The features this system lacks, unavailable as for its users (the tests
@@ -306,40 +268,14 @@ fn violations_on_this_system() -> Vec<Violation> {
 
 /// The Package Manager's tests run on winget whatever the system (see
 /// `catalog::home_system`), so on a Mac its page shows winget where users
-/// see Homebrew, whose wording its own tests pin. On Linux the app uses
-/// winget too, so nothing is skipped there.
+/// see Homebrew, whose wording its own tests pin. On Linux the page shows
+/// only that it is not available, so nothing is skipped there.
 fn is_test_only_package_source(page: &str, text: &str) -> bool {
     cfg!(target_os = "macos") && page == "package-manager" && text.contains(crate::addons::package_manager::catalog::SOURCES[0].name())
 }
 
 #[test]
-fn no_page_or_addon_names_another_systems_facility_beyond_the_known_list() {
-    let problems = reconcile(&violations_on_this_system(), known::CONCERNS);
-    assert!(problems.is_empty(), "another system's words on this system:\n{}", problems.join("\n"));
-}
-
-#[test]
-fn a_violation_off_the_known_list_is_reported() {
-    let found = [Violation { page: "drivers".into(), word: "Windows", text: "Windows built-in".into() }];
-    let problems = reconcile(&found, &[("Drivers", &[])]);
-    assert_eq!(problems, ["new violation, fix the wording: drivers: \"Windows\" in \"Windows built-in\""]);
-}
-
-#[test]
-fn a_listed_violation_that_no_longer_occurs_is_reported_for_removal() {
-    let listed = [Known { page: "drivers", word: "Windows", text: "Windows built-in" }];
-    let problems = reconcile(&[], &[("Drivers", &listed)]);
-    assert_eq!(problems, ["Drivers: listed violation no longer occurs, remove it from the known list: drivers: \"Windows\" in \"Windows built-in\""]);
-}
-
-#[test]
-fn a_listed_violation_covers_only_its_exact_text_on_its_page() {
-    let listed = [Known { page: "drivers", word: "Windows", text: "Windows built-in" }];
-    let found = [
-        Violation { page: "drivers".into(), word: "Windows", text: "Windows built-in".into() },
-        Violation { page: "drivers".into(), word: "Windows", text: "Windows built-in drivers".into() },
-        Violation { page: "services".into(), word: "Windows", text: "Windows built-in".into() },
-    ];
-    let problems = reconcile(&found, &[("Drivers", &listed)]);
-    assert_eq!(problems.len(), 2, "{problems:?}");
+fn no_page_or_addon_names_another_systems_facility() {
+    let found: Vec<String> = violations_on_this_system().iter().map(|v| format!("{}: {:?} in {:?}", v.page, v.word, v.text)).collect();
+    assert!(found.is_empty(), "another system's words on this system:\n{}", found.join("\n"));
 }

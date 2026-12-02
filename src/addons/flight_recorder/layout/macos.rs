@@ -8,4 +8,5 @@ pub const WORDS: SystemWords = SystemWords {
     npu_note: "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
     no_npu_note: "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.",
     save_hint: "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved.",
+    gpu_engines_by: "macOS",
 };

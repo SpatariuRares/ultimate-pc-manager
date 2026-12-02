@@ -10,4 +10,5 @@ pub const WORDS: SystemWords = SystemWords {
     npu_note: "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
     no_npu_note: "No NPU reported by the system: the panel stays empty, not at 0%.",
     save_hint: "Stop keeps the trace here as unsaved: no Save dialog opens on this system yet.",
+    gpu_engines_by: "the system",
 };

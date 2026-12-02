@@ -27,6 +27,8 @@ pub struct SystemWords {
     pub no_npu_note: &'static str,
     /// Under "Saving" while no trace waits.
     pub save_hint: &'static str,
+    /// Who reports the GPU engines, in the GPU cores panel's note.
+    pub gpu_engines_by: &'static str,
 }
 
 // Each system states its own words; a system without them does not compile.
@@ -223,10 +225,12 @@ fn cores_sub(cores: usize) -> String {
 pub const NO_VALUE: &str = "\u{2013}";
 
 /// The GPU cores panel's note (the approved prototype's "All 14 engines
-/// Windows reports. Dashed: GPU clock. Dotted: GPU temperature."): the
-/// clock and temperature named only when drawn.
+/// Windows reports. Dashed: GPU clock. Dotted: GPU temperature.", naming
+/// the running system's reporter): the clock and temperature named only
+/// when drawn.
 pub fn gpu_note(engines: usize, clock: bool, temperature: bool) -> String {
-    let mut note = if engines == 1 { "The 1 engine Windows reports.".to_owned() } else { format!("All {engines} engines Windows reports.") };
+    let by = SYSTEM_WORDS.gpu_engines_by;
+    let mut note = if engines == 1 { format!("The 1 engine {by} reports.") } else { format!("All {engines} engines {by} reports.") };
     if clock {
         note.push_str(" Dashed: GPU clock.");
     }
@@ -670,6 +674,8 @@ mod tests {
             assert_eq!(NPU_NOTE, "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported.", "as it was");
             assert_eq!(NO_NPU_NOTE, "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.", "as it was");
             assert_eq!(SAVE_HINT, "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
+            assert_eq!(gpu_note(14, false, false), "All 14 engines Windows reports.", "as it was");
+            assert_eq!(gpu_note(1, false, false), "The 1 engine Windows reports.", "as it was");
         }
         #[cfg(target_os = "macos")]
         {
@@ -677,6 +683,7 @@ mod tests {
             assert_eq!(NPU_NOTE, "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.", "as it was");
             assert_eq!(NO_NPU_NOTE, "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.", "as it was");
             assert_eq!(SAVE_HINT, "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
+            assert_eq!(gpu_note(14, false, false), "All 14 engines macOS reports.");
         }
         #[cfg(target_os = "linux")]
         {
@@ -685,6 +692,7 @@ mod tests {
             assert_eq!(NPU_NOTE, "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.");
             assert_eq!(NO_NPU_NOTE, "No NPU reported by the system: the panel stays empty, not at 0%.");
             assert_eq!(SAVE_HINT, "Stop keeps the trace here as unsaved: no Save dialog opens on this system yet.");
+            assert_eq!(gpu_note(14, false, false), "All 14 engines the system reports.");
         }
     }
     use crate::cpu_topology::CoreTopology;
@@ -862,7 +870,7 @@ mod tests {
         assert_eq!(gpu.value, "45.0%", "the busiest engine, as Task Manager");
         assert_eq!(gpu.series, [Series { line: Line::Solid, values: vec![45.0], max: 100.0 }]);
         assert_eq!(gpu.sub, "NVIDIA GeForce RTX 4080");
-        assert_eq!(gpu.note, "All 14 engines Windows reports.", "no clock or temperature read: not named");
+        assert_eq!(gpu.note, format!("All 14 engines {} reports.", SYSTEM_WORDS.gpu_engines_by), "no clock or temperature read: not named");
         let media = view(&panels, Slot::MediaEngine);
         assert_eq!(media.names, ["Video decode", "Video encode 1", "Video encode 2"]);
         assert_eq!(media.cells, [12.0, 0.0, 0.0]);
@@ -897,7 +905,7 @@ mod tests {
         assert_eq!(gpu.series.iter().map(|s| s.line).collect::<Vec<_>>(), [Line::Solid, Line::Dashed, Line::Third]);
         assert_eq!(gpu.series[1].values, [2.5, 2.5], "the GPU clock, GHz");
         assert_eq!(gpu.series[2].values, [47.0, 47.0], "the GPU temperature");
-        assert_eq!(gpu.note, "All 14 engines Windows reports. Dashed: GPU clock. Dotted: GPU temperature.", "the prototype's note");
+        assert_eq!(gpu.note, format!("All 14 engines {} reports. Dashed: GPU clock. Dotted: GPU temperature.", SYSTEM_WORDS.gpu_engines_by), "the prototype's note");
         let cores = view(&panels, Slot::PerformanceCores);
         assert_eq!(cores.series[2], Series { line: Line::Third, values: vec![60.0, 60.0], max: 100.0 }, "the CPU temperature, dotted");
         assert_eq!(cores.note, "One cell per logical core, brighter = busier. Dashed: effective clock. Dotted: CPU temperature.");
@@ -1161,7 +1169,7 @@ mod tests {
         assert_eq!(gpu.cells, [60.0, 10.0]);
         assert_eq!(gpu.value, "60.0%", "the busiest engine");
         assert_eq!(gpu.series[0].values, [60.0, 60.0], "the busiest engine over time");
-        assert_eq!((gpu.sub.as_str(), gpu.note.as_str()), ("NVIDIA GeForce RTX 4080", "All 2 engines Windows reports."));
+        assert_eq!((gpu.sub.as_str(), gpu.note.as_str()), ("NVIDIA GeForce RTX 4080", format!("All 2 engines {} reports.", SYSTEM_WORDS.gpu_engines_by).as_str()));
         let media = view(&panels, Slot::MediaEngine);
         assert_eq!(media.names, ["Video decode"]);
         assert_eq!(media.value, "10.0%");
