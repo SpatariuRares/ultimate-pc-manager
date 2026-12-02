@@ -152,7 +152,8 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // systemd units; the service list and its control come from its sources (they
     // say when no service manager is there); the open-file count and the
     // architecture are read from /proc (the program's ELF header); the owning
-    // package (in place of a signer) comes from the package database and the
+    // package (in place of a signer) comes from the package database, so no program
+    // carries the Microsoft Windows signature (nothing for its switch to hide), and the
     // description from the program's desktop entry; the open files and sockets are
     // read from /proc/<pid>/fd (there are no registry keys); the machine's fixed
     // facts come from /proc, /sys and the firmware tables, the graphics usage
@@ -178,8 +179,6 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::CommitCharge
             | Feature::FirmwareDetails
             | Feature::CpuPower
-            // Kept as it was until the Linux slice that shares this gap.
-            | Feature::MicrosoftSignatures
             // Their sensor providers stay registered on Linux, as they were.
             | Feature::VendorLibraries
             | Feature::DiskCounters
@@ -368,7 +367,6 @@ mod tests {
             Feature::CommitCharge,
             Feature::FirmwareDetails,
             Feature::CpuPower,
-            Feature::MicrosoftSignatures,
             Feature::VendorLibraries,
             Feature::DiskCounters,
             Feature::GraphicsAdapters,

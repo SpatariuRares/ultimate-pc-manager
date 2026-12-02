@@ -8,6 +8,11 @@ use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex, PowerReadFriendlyName, SYSTEM_POWER_STATUS};
 
+/// The provider's name in "Sources on this PC" / "Read from".
+pub const SOURCE: &str = "Windows power plan";
+/// What decides the clocks.
+pub const FREQUENCY_DRIVER: &str = "Windows processor power management";
+
 const PROCESSOR: GUID = GUID::from_u128(0x54533251_82be_4824_96c1_47b60b740d00);
 const MIN_STATE: GUID = GUID::from_u128(0x893dee8e_2bef_41e0_89c6_b55d0929964c);
 const MAX_STATE: GUID = GUID::from_u128(0xbc5038f7_23e0_4960_96da_33abaf5935ec);

@@ -154,29 +154,14 @@ mod linux {
     // Disk Space (its trash label is already the system's own)
     const DISK_SPACE: &[Known] = &[];
 
-    // Sensor sources: the providers' names in Power & Freq's "Sources on
-    // this PC" (sensors::cpu, power_plan, power, npu, vendor_gpu). No ticket
-    // of spec #168 owns them yet.
-    const SENSOR_SOURCES: &[Known] = &[
-        Known { page: "power-freq", word: "Windows", text: "Windows counters" },
-        Known { page: "power-freq", word: "Windows", text: "CPU limits (Windows counters)" },
-        Known { page: "power-freq", word: "Windows", text: "Idle states (Windows counters)" },
-        Known { page: "power-freq", word: "Windows", text: "Windows power plan" },
-        Known { page: "power-freq", word: "Windows", text: "Windows power status" },
-        Known { page: "power-freq", word: "DXCore", text: "DXCore" },
-        Known { page: "power-freq", word: "Windows", text: "DXCore is a Windows interface" },
-    ];
+    // Sensor sources
+    const SENSOR_SOURCES: &[Known] = &[];
 
-    // Performance: the CPU panel's frequency driver and the process
-    // handle count (page_perf). No ticket of spec #168 owns them yet.
-    const PERFORMANCE: &[Known] = &[Known { page: "performance", word: "Windows", text: "Windows processor power management" }, Known { page: "performance", word: "Handles:", text: "Handles:" }];
+    // Performance
+    const PERFORMANCE: &[Known] = &[];
 
-    // Microsoft signatures: the Settings switch that hides Microsoft's
-    // services and processes. No ticket of spec #168 owns it yet.
-    const MICROSOFT_SIGNATURES: &[Known] = &[
-        Known { page: "settings", word: "Microsoft", text: "Hide Microsoft Services and Processes" },
-        Known { page: "settings", word: "Windows", text: "Hides services and processes whose program file carries a verified Microsoft Windows signature." },
-    ];
+    // Microsoft signatures
+    const MICROSOFT_SIGNATURES: &[Known] = &[];
 }
 
 /// Observed on macOS. Users never see these: in the app's tests the
