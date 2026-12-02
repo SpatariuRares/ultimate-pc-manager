@@ -1109,8 +1109,11 @@ impl Addon for PackageManager {
         let series = series.gated(self.job_gate.clone());
         self.series = Some(series);
         // Reading a small folder: no program runs, and a broken journal is
-        // passed over.
-        lock_state(&self.state).interrupted = journal::interrupted(&self.journals);
+        // passed over. Without the package source nothing could continue it,
+        // so it is not read.
+        if crate::availability::is_available(words::SOURCE) {
+            lock_state(&self.state).interrupted = journal::interrupted(&self.journals);
+        }
     }
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -1139,8 +1142,12 @@ impl Addon for PackageManager {
     }
     /// While a run that was interrupted waits for an answer: a link that
     /// opens the page with its offer to continue (also when the page was
-    /// never opened since the app started).
+    /// never opened since the app started). Nothing without the package
+    /// source, which the page would only say is not available.
     fn status_bar(&mut self, ui: &mut Ui, page: &mut PageContext) {
+        if !crate::availability::is_available(words::SOURCE) {
+            return;
+        }
         let Some(i) = self.state().interrupted else { return };
         let text = format!("{INTERRUPTED_NOTICE} ({} of {} done)", i.total - i.missing.len(), i.total);
         if ui.link(text).on_hover_text("Open Package Manager to continue or ignore it").clicked() {
@@ -1270,7 +1277,7 @@ mod tests {
     #[test]
     fn on_linux_its_requirements_name_no_program_while_no_source_is_implemented() {
         let d = listed_requirements();
-        assert_eq!(d.requirements, ["Uses the internet"]);
+        assert_eq!(d.requirements, ["Needs nothing extra"], "no source, so no program and no internet");
         assert_eq!(d.note, None);
     }
 
@@ -2300,6 +2307,15 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         assert!(lock_state(&view).interrupted.is_some());
         act(&mut host, &commands, Command::IgnoreInterrupted);
         assert!(!status_bar_text(&mut host).contains(INTERRUPTED_NOTICE), "gone once answered");
+    }
+
+    #[test]
+    fn without_its_source_an_interrupted_run_is_neither_read_nor_offered() {
+        let _lacking = crate::availability::unavailable_in_test(&[words::SOURCE]);
+        let (mut host, runner, view, _commands, _logs) = host_after_an_interrupted_run("nosource");
+        assert!(lock_state(&view).interrupted.is_none(), "the journal is not read");
+        assert!(!status_bar_text(&mut host).contains(INTERRUPTED_NOTICE));
+        assert!(runner.launches().is_empty());
     }
 
     #[test]

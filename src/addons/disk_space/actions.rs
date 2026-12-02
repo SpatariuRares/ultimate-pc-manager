@@ -127,16 +127,20 @@ pub fn trashable(path: &Path, protected: &[PathBuf]) -> bool {
 }
 
 /// The program and arguments that move `path` to the trash on this system
-/// (the tests compare the launched command with it).
+/// (the tests compare the launched command with it); None where the system
+/// has none (Windows).
 #[cfg(test)]
-pub fn trash_command(path: &Path) -> (&'static str, Vec<String>) {
+pub fn trash_command(path: &Path) -> Option<(&'static str, Vec<String>)> {
     system::trash_command(path)
 }
 
 /// Moves `path` to the trash with this system's own command; what to say
-/// afterwards, or why it failed.
+/// afterwards, or why it failed. Where the system has no trash command
+/// nothing is run and the reason is the [`Feature::MoveToTrash`] one.
 pub fn move_to_trash(context: &AddonContext, path: &Path) -> Result<String, String> {
-    let (program, args) = system::trash_command(path);
+    let Some((program, args)) = system::trash_command(path) else {
+        return Err(format!("Couldn't move the item to the trash. {}", unavailable_error(Feature::MoveToTrash)));
+    };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // The runner takes a file for the program's output (it has no capture without one); the lines it
     // gives `on_line` are all that is read, and the scratch file is removed once the program ended.
@@ -314,8 +318,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_the_trash_command_keeps_a_dashed_name_as_a_name() {
-        let (program, args) = trash_command(Path::new("/home/a/-rf"));
-        assert_eq!((program, args), ("gio", vec!["trash".to_string(), "--".into(), "/home/a/-rf".into()]));
+        let command = trash_command(Path::new("/home/a/-rf"));
+        assert_eq!(command, Some(("gio", vec!["trash".to_string(), "--".into(), "/home/a/-rf".into()])));
     }
 
     #[cfg(target_os = "linux")]
@@ -342,7 +346,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_finder_deletes_the_item_named_as_one_argument() {
-        let (program, args) = trash_command(Path::new("/Users/a/-rf \"x\".txt"));
+        let (program, args) = trash_command(Path::new("/Users/a/-rf \"x\".txt")).expect("the Finder's trash");
         assert_eq!(program, "osascript");
         assert_eq!(
             args,
@@ -372,15 +376,12 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn on_windows_the_recycle_bin_takes_the_item_named_by_its_characters_never_spliced() {
-        let path = r"C:\a\it's; rm.txt";
-        let (program, args) = trash_command(Path::new(path));
-        assert_eq!(program, "powershell.exe");
-        assert_eq!(args[..3], ["-NoProfile", "-NonInteractive", "-Command"]);
-        let script = &args[3];
-        assert!(script.contains("SendToRecycleBin"), "{script}");
-        assert!(!script.contains("it's"), "the path is never part of the script's text: {script}");
-        let codes: Vec<String> = path.encode_utf16().map(|c| c.to_string()).collect();
-        assert!(script.contains(&format!("[char[]]({})", codes.join(","))), "{script}");
+    fn on_windows_the_trash_has_no_command_and_runs_nothing() {
+        let path = Path::new(r"C:\a\movie.mkv");
+        assert_eq!(trash_command(path), None);
+        let (ctx, runner) = AddonContext::recording();
+        let refused = move_to_trash(&ctx, path);
+        assert_eq!(refused, Err(format!("Couldn't move the item to the trash. {}", unavailable_error(Feature::MoveToTrash))));
+        assert!(runner.launches().is_empty(), "nothing is launched");
     }
 }

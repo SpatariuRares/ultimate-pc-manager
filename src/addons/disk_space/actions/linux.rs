@@ -14,6 +14,6 @@ pub fn trash_label() -> &'static str {
 /// follows the FreeDesktop trash rules (the trash of the item's own drive,
 /// with the information needed to restore it), which a copy of them here
 /// would only get partly right.
-pub fn trash_command(path: &std::path::Path) -> (&'static str, Vec<String>) {
-    ("gio", vec!["trash".into(), "--".into(), path.display().to_string()])
+pub fn trash_command(path: &std::path::Path) -> Option<(&'static str, Vec<String>)> {
+    Some(("gio", vec!["trash".into(), "--".into(), path.display().to_string()]))
 }

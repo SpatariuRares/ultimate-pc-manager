@@ -170,16 +170,15 @@ mod linux {
     }
 }
 
-/// macOS: the Finder moves items to the Trash, so that needs nothing named.
+/// macOS: the Finder moves items to the Trash, so that needs nothing named;
+/// its package source is Homebrew (a shared reason), and winget is a Windows
+/// one, so nothing else is named either.
 #[cfg(target_os = "macos")]
 mod macos {
     use super::Feature;
 
-    pub fn reason(feature: Feature) -> Option<&'static str> {
-        match feature {
-            Feature::Winget => Some("needs winget"),
-            _ => None,
-        }
+    pub fn reason(_feature: Feature) -> Option<&'static str> {
+        None
     }
 }
 
@@ -448,7 +447,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_finder_moves_to_the_trash_without_gio() {
-        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.", "as it was");
+        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system.", "winget is a Windows facility");
         assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
     }
 

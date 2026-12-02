@@ -42,8 +42,9 @@ rights through their own UAC prompt; this app does not start as administrator.";
     }
 }
 
-/// No package source is implemented on Linux yet: the words name none, and
-/// the page shows the availability wording.
+/// No package source is implemented on Linux yet: the words name none (no
+/// program, and no internet, which only a source would use), and the page
+/// shows the availability wording.
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{Feature, Requirements};
@@ -55,7 +56,7 @@ mod linux {
     pub const SOURCE: Feature = Feature::Winget;
 
     pub fn requirements() -> Requirements {
-        Requirements { admin: false, network: true, programs: &[], note: None, ..Requirements::default() }
+        Requirements { admin: false, network: false, programs: &[], note: None, ..Requirements::default() }
     }
 }
 
