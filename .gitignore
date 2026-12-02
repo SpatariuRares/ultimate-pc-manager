@@ -9,3 +9,7 @@ Thumbs.db
 desktop.ini
 .DS_Store
 .atl/*
+# Agent resource booking (runtime state)
+/RISORSE.md
+/.claude/risorse.lock
+/.claude/risorse.check

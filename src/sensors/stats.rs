@@ -83,6 +83,7 @@ impl Stats {
         self.last_seq
     }
 
+    #[cfg(test)]
     /// When the epoch began (local seconds since 1970).
     pub fn since(&self) -> i64 {
         self.since

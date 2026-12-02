@@ -7,7 +7,9 @@
 
 use std::time::Instant;
 
-use super::model::{Device, Group, Reading, Unit};
+use super::model::Reading;
+#[cfg(any(windows, target_os = "linux", test))]
+use super::model::{Device, Group, Unit};
 use super::provider::Provider;
 
 /// The provider's name in "Sources on this PC" / "Read from".
@@ -18,12 +20,16 @@ pub const SOURCE: &str = "Windows power plan";
 pub const SOURCE: &str = "macOS power settings (pmset)";
 /// The metric of the active plan's name ("Governor").
 pub const GOVERNOR: &str = "cpu.power.governor";
+#[cfg(any(windows, target_os = "linux", test))]
 /// The metric of the Windows power mode ("Power Preference").
 pub const PREFERENCE: &str = "cpu.power.preference";
+#[cfg(any(windows, target_os = "linux", test))]
 /// What decides the clocks on Windows.
 pub const FREQUENCY_DRIVER: &str = "Windows processor power management";
+#[cfg(any(windows, target_os = "linux", test))]
 const NO_PLAN: &str = "no active power plan";
 
+#[cfg(any(windows, test))]
 /// The name of a Windows power mode (Settings › Power › Power mode) from
 /// its overlay scheme GUID, as one number.
 pub fn power_mode(overlay: u128) -> &'static str {
@@ -36,6 +42,7 @@ pub fn power_mode(overlay: u128) -> &'static str {
     }
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// One read of the plan's raw values (those of the current power source).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanSample {
@@ -53,6 +60,7 @@ pub struct PlanSample {
     pub epp: Option<u32>,
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 impl PlanSample {
     /// The readings of this sample: CPU › General and Levels (Energy Perf).
     pub fn readings(&self, at: Instant) -> Vec<Reading> {
@@ -97,12 +105,14 @@ impl Provider for PowerPlan {
     }
 }
 
+#[cfg(windows)]
 /// The active plan's name (`None` if Windows gives none). Core pages use it
 /// too (Performance › CPU).
 pub fn active_plan_name() -> Option<String> {
     imp::plan_name()
 }
 
+#[cfg(windows)]
 /// The current Windows power mode's name (`None` if unknown).
 pub fn current_power_mode() -> Option<String> {
     imp::overlay().map(|g| power_mode(g).to_string())

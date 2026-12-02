@@ -18,7 +18,12 @@ pub fn contains(scope: Scope, row: &Row) -> bool {
         Scope::All => true,
         Scope::Connected => {
             row.proto == Proto::Tcp
-                && !matches!(row.state, None | Some(TcpState::Listening | TcpState::Closed | TcpState::DeleteTcb))
+                && match row.state {
+                    None | Some(TcpState::Listening | TcpState::Closed) => false,
+                    #[cfg(any(windows, test))]
+                    Some(TcpState::DeleteTcb) => false,
+                    Some(_) => true,
+                }
         }
         Scope::Listening => row.is_tcp_listener(),
         Scope::Public => row.is_public_listener(),

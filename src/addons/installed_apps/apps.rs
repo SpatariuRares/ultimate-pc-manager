@@ -35,6 +35,7 @@ use crate::platform::{AddonContext, Generation, Waited};
 pub enum Source {
     #[default]
     Registry,
+    #[cfg(any(windows, test))]
     Msi,
     Msix,
     /// macOS: an app bundle in an application folder.
@@ -55,9 +56,20 @@ impl Source {
         matches!(self, Source::Msix | Source::AppStore)
     }
 
+    /// Registered in the uninstall list: a classic installer or an MSI.
+    fn is_registered(self) -> bool {
+        match self {
+            Source::Registry => true,
+            #[cfg(any(windows, test))]
+            Source::Msi => true,
+            _ => false,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Source::Registry => "Registry",
+            #[cfg(any(windows, test))]
             Source::Msi => "MSI",
             Source::Msix => "MSIX",
             Source::Bundle => "App bundle",
@@ -149,7 +161,9 @@ impl App {
         match self.source {
             Source::Msix | Source::Cask => &self.package,
             Source::Bundle | Source::AppStore => &self.location,
-            Source::Registry | Source::Msi => &self.uninstall,
+            Source::Registry => &self.uninstall,
+            #[cfg(any(windows, test))]
+            Source::Msi => &self.uninstall,
         }
     }
 
@@ -167,7 +181,7 @@ impl App {
         if self.no_remove {
             return Some(format!("Windows marks {} as an application that cannot be uninstalled.", self.name));
         }
-        if matches!(self.source, Source::Registry | Source::Msi) && self.uninstall.trim().is_empty() && self.msi_code.is_empty() {
+        if self.source.is_registered() && self.uninstall.trim().is_empty() && self.msi_code.is_empty() {
             return Some(not_registered(&self.name));
         }
         None
@@ -180,7 +194,9 @@ impl App {
             // The Package Manager's catalog of casks: the same id there.
             Source::Cask => ("cask".into(), self.package.clone()),
             Source::Bundle | Source::AppStore => ("bundle".into(), self.location.clone()),
-            Source::Registry | Source::Msi => ("registry".into(), self.key.clone()),
+            Source::Registry => ("registry".into(), self.key.clone()),
+            #[cfg(any(windows, test))]
+            Source::Msi => ("registry".into(), self.key.clone()),
         }
     }
 
@@ -194,7 +210,7 @@ impl App {
     }
 
     pub fn can_modify(&self) -> bool {
-        matches!(self.source, Source::Registry | Source::Msi) && !self.no_modify && (!self.modify.trim().is_empty() || !self.msi_code.is_empty())
+        self.source.is_registered() && !self.no_modify && (!self.modify.trim().is_empty() || !self.msi_code.is_empty())
     }
 
     pub fn can_repair(&self) -> bool {
@@ -705,7 +721,9 @@ fn uninstall_one(hub: &Hub, a: &App) -> Result<(), String> {
     match a.source {
         Source::Bundle | Source::AppStore => trash_bundle(hub, a),
         Source::Cask => uninstall_cask(hub, a),
-        Source::Registry | Source::Msi | Source::Msix => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
+        #[cfg(any(windows, test))]
+        Source::Msi => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
+        Source::Registry | Source::Msix => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
     }
 }
 
@@ -849,6 +867,7 @@ pub fn apply_usage(apps: &mut [App], usage: &[Opened], links: &[Link]) {
 }
 
 /// ROT13, the shell's way of hiding UserAssist names.
+#[cfg(any(windows, test))]
 pub fn rot13(s: &str) -> String {
     s.chars()
         .map(|c| match c {
@@ -860,6 +879,7 @@ pub fn rot13(s: &str) -> String {
 }
 
 /// Known-folder ids UserAssist puts in front of paths.
+#[cfg(windows)]
 fn known_folder(guid: &str) -> Option<String> {
     let env = |k: &str| std::env::var(k).ok();
     let windir = crate::app_folders::windows_dir().to_string_lossy().into_owned();
@@ -881,6 +901,7 @@ fn known_folder(guid: &str) -> Option<String> {
 }
 
 /// "{6D809377-…}\Git\git-bash.exe" → "C:\Program Files\Git\git-bash.exe".
+#[cfg(windows)]
 pub fn expand_known_folder(p: &str) -> String {
     if p.starts_with('{') {
         if let Some(end) = p.find('}') {
@@ -1017,6 +1038,7 @@ pub fn civil(z: i64) -> (i64, u32, u32) {
 
 /// Store apps (with their display names from the manifest) and the Start
 /// menu shortcuts (target and app id), in one PowerShell run.
+#[cfg(windows)]
 const INVENTORY_SCRIPT: &str = r#"param([string]$Out)
 $ErrorActionPreference = 'Continue'
 $res = [ordered]@{ ok = $false; error = ''; packages = @(); links = @() }

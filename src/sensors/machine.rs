@@ -10,7 +10,9 @@ use std::time::Instant;
 use super::model::Reading;
 use super::provider::Provider;
 use crate::availability::{is_available, Feature};
-use crate::perfdata::{CpuInfo, DiskInfo, GpuInfo, MemInfo, StaticInfo};
+use crate::perfdata::{DiskInfo, StaticInfo};
+#[cfg(windows)]
+use crate::perfdata::{CpuInfo, GpuInfo, MemInfo};
 
 /// Everything this PC's fixed facts say, read now.
 pub fn read() -> StaticInfo {

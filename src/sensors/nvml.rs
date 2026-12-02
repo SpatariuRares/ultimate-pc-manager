@@ -9,7 +9,9 @@
 use std::time::Instant;
 
 use super::gpu;
-use super::model::{Device, Group, Reading};
+use super::model::Reading;
+#[cfg(any(windows, target_os = "linux", test))]
+use super::model::{Device, Group};
 use super::provider::Provider;
 
 /// The provider's name in "Sources on this PC" / "Read from".
@@ -59,6 +61,7 @@ impl Provider for Nvml {
     }
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// The clock event reasons NVML reports, in its bit order (NVML API
 /// Reference, "ClocksEventReasons", R535+:
 /// <https://docs.nvidia.com/deploy/archive/R535/nvml-api/group__nvmlClocksEventReasons.html>;
@@ -77,6 +80,7 @@ const CLOCK_EVENT_REASONS: [(u64, &str); 9] = [
     (0x0000_0100, "Display clock setting"), // nvmlClocksEventReasonDisplayClockSetting
 ];
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// The clock event reasons bitmask in words ("Power cap, Thermal"); no bit
 /// set is "None" (clocks as high as possible), bits NVML may add later show
 /// as "Unknown (0x...)".
@@ -92,6 +96,7 @@ pub fn clock_event_reasons(mask: u64) -> String {
     words.join(", ")
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// The live PCIe link next to the maximum: `(generation, width)` pairs as
 /// nvmlDeviceGetCurrPcieLinkGeneration/Width and
 /// nvmlDeviceGetMaxPcieLinkGeneration/Width give them ("Gen 4 x16 of
@@ -104,6 +109,7 @@ pub fn pcie_link(current: (u32, u32), max: Option<(u32, u32)>) -> String {
     }
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// An `nvmlPstates_t` in words: NVML_PSTATE_0..NVML_PSTATE_15 are 0..15
 /// ("P0" = maximum performance); NVML_PSTATE_UNKNOWN (32) and anything else
 /// is no state.
@@ -111,14 +117,17 @@ pub fn performance_state(pstate: u32) -> Option<String> {
     (pstate <= 15).then(|| format!("P{pstate}"))
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// NVML_ERROR_NOT_SUPPORTED (nvmlReturn_t).
 const NOT_SUPPORTED: u32 = 3;
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// Why a reading is missing when this driver's `nvml.dll` lacks `function`.
 pub fn missing(function: &str) -> String {
     format!("this NVIDIA driver has no {function}")
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// Why a reading is missing when NVML answered the error `code`.
 pub fn failed(code: u32) -> String {
     match code {
@@ -127,6 +136,7 @@ pub fn failed(code: u32) -> String {
     }
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// One read of the NVIDIA-only states of a card; `Err` = why not.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Extras {
@@ -138,6 +148,7 @@ pub struct Extras {
     pub pcie: Result<((u32, u32), Option<(u32, u32)>), String>,
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 impl Extras {
     /// Clock Limit Reasons (Clocks), Performance State and PCIe Link
     /// (General): states in words, read from NVML, grey with the reason.

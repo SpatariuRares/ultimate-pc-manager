@@ -2738,7 +2738,7 @@ mod tests {
             mem_avail: 7 << 30,
             swap_total: 2 << 30,
             swap_used: 1 << 30,
-            net: vec![NetRow { name: "en0".into(), rx_bps: 2e5, tx_bps: 5e4, total_rx: 1 << 30, total_tx: 1 << 28 }],
+            net: vec![NetRow { rx_bps: 2e5, tx_bps: 5e4, total_rx: 1 << 30, total_tx: 1 << 28 }],
             disks: vec![DiskRow { name: "Macintosh HD".into(), mount: "/".into(), fs: "apfs".into(), kind: "SSD".into(), total: 500 << 30, free: 200 << 30, removable: false }],
             uptime: 90_061,
             seq: 3,

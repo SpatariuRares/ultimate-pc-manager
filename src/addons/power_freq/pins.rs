@@ -35,6 +35,7 @@ impl PowerFreq {
     }
 
     /// The pinned sensors (metric ids), in the order they were pinned.
+    #[cfg(test)]
     pub fn pinned(&self) -> &[String] {
         &self.pinned
     }
