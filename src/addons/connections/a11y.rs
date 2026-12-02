@@ -10,18 +10,19 @@ use super::Scope;
 
 /// What the summary announces for the rows of `rows` in `scope`:
 /// "Scope %1. %2 connections, %3 listening, %4 public listeners, across
-/// %5 processes. Local IPC inventory is unavailable on Windows."
+/// %5 processes. %6", %6 the running system's sentence on Local IPC
+/// ([`super::inventory::LOCAL_IPC_SUMMARY`]).
 pub fn summary_text(chosen: Scope, rows: &[Row]) -> String {
     let in_scope: Vec<Row> = rows.iter().filter(|r| scope::contains(chosen, r)).cloned().collect();
     let processes: HashSet<u32> = in_scope.iter().map(|r| r.pid).collect();
     format!(
-        "Scope {}. {} connections, {} listening, {} public listeners, across {} processes. \
-         Local IPC inventory is unavailable on Windows.",
+        "Scope {}. {} connections, {} listening, {} public listeners, across {} processes. {}",
         chosen.label(),
         in_scope.len(),
         scope::count(Scope::Listening, &in_scope),
         scope::count(Scope::Public, &in_scope),
-        processes.len()
+        processes.len(),
+        super::inventory::LOCAL_IPC_SUMMARY
     )
 }
 
@@ -101,6 +102,8 @@ mod tests {
         ]
     }
 
+    // Windows and macOS keep the Windows sentence (spec #168).
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn the_summary_counts_the_whole_inventory_in_scope_all() {
         assert_eq!(
@@ -110,6 +113,17 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_the_summary_says_local_ipc_is_not_available_on_this_system() {
+        assert_eq!(
+            summary_text(Scope::All, &rows()),
+            "Scope All. 5 connections, 3 listening, 2 public listeners, across 3 processes. \
+             Local IPC inventory is not available on this system."
+        );
+    }
+
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn the_summary_counts_only_the_rows_in_the_chosen_scope() {
         assert_eq!(

@@ -3,6 +3,11 @@
 use super::*;
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
 
+/// Why the Local IPC scope is disabled, shown beside it.
+pub const LOCAL_IPC_NOTE: &str = "unavailable on Windows";
+/// The last sentence of the screen-reader summary, on the same gap.
+pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is unavailable on Windows.";
+
 const AF_INET: u32 = 2;
 const AF_INET6: u32 = 23;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
