@@ -966,10 +966,7 @@ mod tests {
         let neural = view(&panels, Slot::NeuralEngine);
         assert_eq!(neural.sub, "No NPU in this PC");
         assert_eq!(neural.value, "Unavailable");
-        #[cfg(not(target_os = "macos"))]
-        assert_eq!(neural.note, "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.");
-        #[cfg(target_os = "macos")]
-        assert_eq!(neural.note, "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.");
+        assert_eq!(neural.note, NO_NPU_NOTE, "the running system's words");
         assert!(neural.series.is_empty() && neural.cells.is_empty(), "empty, not at 0%");
     }
 
