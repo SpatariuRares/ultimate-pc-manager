@@ -38,5 +38,8 @@ greyed out.
   files (a Linux or macOS one may start as an explicit "not yet available" result
   that the UI already handles).
 - Existing Windows code moves into the `windows` submodules unchanged.
+- A hardware maker's library (Energy Meter, Ryzen Master, ADLX, IGCL, DXCore, Intel DTT)
+  is a mechanism, not a concern: it is a sensor provider that only Windows builds and
+  lists. The concern is "sensor providers", and each system lists the providers it has.
 - CI must build and test on all three systems.
 - Windows 10 is not supported.

@@ -4,7 +4,6 @@
 //! IGCL's power telemetry gives energy and activity as running counters,
 //! so power and load come from two reads ([`sample`]).
 
-#[cfg(any(windows, test))]
 use super::gpu::GpuSample;
 use super::vendor_gpu::{Vendor, VendorGpu};
 
@@ -16,7 +15,6 @@ pub fn vendor() -> Vendor {
     Vendor { source: SOURCE, vendor_id: super::gpu::INTEL, not_reported: "IGCL does not report it", prefix: "intel", no_card: "no Intel GPU" }
 }
 
-#[cfg(any(windows, test))]
 /// One read of IGCL's power telemetry (`None` = not supported). Energy in
 /// joules and activity in seconds are running counters.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -31,7 +29,6 @@ pub struct Telemetry {
     pub vram_temperature_c: Option<f64>,
 }
 
-#[cfg(any(windows, test))]
 /// A card's values from its telemetry `now` and the read before (`prev`):
 /// power = energy used / time, load = busy time / time (none on the first
 /// read or when the counters went back).
@@ -60,19 +57,8 @@ pub fn provider() -> VendorGpu {
     VendorGpu::new(vendor(), library, &super::dxcore::adapters().unwrap_or_default())
 }
 
-#[cfg(windows)]
 mod windows;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(windows)]
 use windows as imp;
-#[cfg(target_os = "linux")]
-use linux as imp;
-#[cfg(target_os = "macos")]
-use macos as imp;
 
 #[cfg(test)]
 mod tests {

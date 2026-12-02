@@ -76,56 +76,73 @@ pub trait Provider {
 pub type Factory = Arc<dyn Fn() -> Box<dyn Provider> + Send + Sync>;
 
 /// The providers of the real app, in the order their sources are listed,
-/// each with the group that wakes it (see [`ProviderGroup`]). A provider
-/// whose facility this system lacks is left out, so its section is hidden.
+/// each with the group that wakes it (see [`ProviderGroup`]). Each system
+/// lists the providers it has: the hardware makers' Windows libraries
+/// (Energy Meter, Ryzen Master, ADLX, IGCL, DXCore, Intel DTT) are built
+/// only on Windows. A provider whose facility this system lacks at run time
+/// is left out too, so its section is hidden.
 pub fn standard() -> Vec<(ProviderGroup, Factory)> {
     use ProviderGroup::{Counters, Hardware};
-    fn of(group: ProviderGroup, factory: Factory) -> (ProviderGroup, Factory) {
-        (group, factory)
-    }
     // Each provider with the facility it needs, when it needs one.
-    let all: Vec<(Option<Feature>, (ProviderGroup, Factory))> = vec![
-        (None, of(Counters, Arc::new(|| Box::new(super::cpu::CpuCounters::new())))),
-        (Some(Feature::CpuPower), of(Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new())))),
-        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::ryzen::RyzenMaster::new())))),
-        (None, of(Hardware, Arc::new(|| Box::new(super::power_plan::PowerPlan::new())))),
-        (Some(Feature::DiskCounters), of(Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new())))),
-        (None, of(Counters, Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new())))),
-        (None, of(Counters, Arc::new(|| Box::new(super::system_counters::SystemCounters::new())))),
-        (None, of(Counters, Arc::new(|| Box::new(super::machine::MachineFacts::new())))),
-        (None, of(Hardware, Arc::new(|| Box::new(super::power::PowerStatusProvider::new())))),
-        // Vendor GPU providers before DXCore: their values and reasons win
-        // over DXCore's grey rows for the same card.
-        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::nvml::Nvml::new())))),
-        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::adlx::provider())))),
-        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::igcl::provider())))),
-        (Some(Feature::GraphicsAdapters), of(Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new())))),
-        (None, of(Hardware, Arc::new(|| Box::new(super::board::FirmwareTables::new())))),
-        (Some(Feature::VendorLibraries), of(Hardware, Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new())))),
-        // A new provider: one line here (its module under `sensors/`), in
-        // the group that should wake it.
-    ];
+    let mut all: Vec<(Option<Feature>, (ProviderGroup, Factory))> = Vec::new();
+    let mut add = |needs: Option<Feature>, group: ProviderGroup, factory: Factory| all.push((needs, (group, factory)));
+    add(None, Counters, Arc::new(|| Box::new(super::cpu::CpuCounters::new())));
+    #[cfg(windows)]
+    add(Some(Feature::CpuPower), Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new())));
+    #[cfg(windows)]
+    add(Some(Feature::VendorLibraries), Hardware, Arc::new(|| Box::new(super::ryzen::RyzenMaster::new())));
+    add(None, Hardware, Arc::new(|| Box::new(super::power_plan::PowerPlan::new())));
+    add(Some(Feature::DiskCounters), Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new())));
+    add(None, Counters, Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new())));
+    add(None, Counters, Arc::new(|| Box::new(super::system_counters::SystemCounters::new())));
+    add(None, Counters, Arc::new(|| Box::new(super::machine::MachineFacts::new())));
+    add(None, Hardware, Arc::new(|| Box::new(super::power::PowerStatusProvider::new())));
+    // Vendor GPU providers before DXCore: their values and reasons win
+    // over DXCore's grey rows for the same card.
+    add(Some(Feature::VendorLibraries), Hardware, Arc::new(|| Box::new(super::nvml::Nvml::new())));
+    #[cfg(windows)]
+    add(Some(Feature::VendorLibraries), Hardware, Arc::new(|| Box::new(super::adlx::provider())));
+    #[cfg(windows)]
+    add(Some(Feature::VendorLibraries), Hardware, Arc::new(|| Box::new(super::igcl::provider())));
+    #[cfg(windows)]
+    add(Some(Feature::GraphicsAdapters), Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new())));
+    add(None, Hardware, Arc::new(|| Box::new(super::board::FirmwareTables::new())));
+    #[cfg(windows)]
+    add(Some(Feature::VendorLibraries), Hardware, Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new())));
+    // A new provider: one line here (its module under `sensors/`), in the
+    // group that should wake it, behind `#[cfg(windows)]` when only one
+    // system has it.
     all.into_iter().filter(|(needs, _)| needs.is_none_or(is_available)).map(|(_, p)| p).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use crate::availability::{unavailable_in_test, Feature};
-    use crate::sensors::{adlx, cpu, disk, dxcore, energy, igcl, intel_dtt, nvml, ryzen};
+    use crate::sensors::{cpu, disk, nvml};
+    #[cfg(windows)]
+    use crate::sensors::{adlx, dxcore, energy, igcl, intel_dtt, ryzen};
 
     fn names() -> Vec<&'static str> {
         super::standard().iter().map(|(_, factory)| factory().name()).collect()
     }
 
+    /// The hardware makers' libraries this system has providers for.
+    fn vendors() -> Vec<&'static str> {
+        #[cfg(windows)]
+        return vec![ryzen::SOURCE, nvml::SOURCE, adlx::SOURCE, igcl::SOURCE, intel_dtt::SOURCE];
+        #[cfg(not(windows))]
+        vec![nvml::SOURCE]
+    }
+
     #[test]
     fn without_the_hardware_makers_libraries_their_providers_are_not_registered() {
-        let vendors = [ryzen::SOURCE, nvml::SOURCE, adlx::SOURCE, igcl::SOURCE, intel_dtt::SOURCE];
+        let vendors = vendors();
         let all = names();
         assert!(vendors.iter().all(|v| all.contains(v)), "registered where the libraries exist: {all:?}");
         let _hidden = unavailable_in_test(&[Feature::VendorLibraries]);
         let left = names();
-        for vendor in vendors {
-            assert!(!left.contains(&vendor), "{vendor} is hidden: {left:?}");
+        for vendor in &vendors {
+            assert!(!left.contains(vendor), "{vendor} is hidden: {left:?}");
         }
         assert_eq!(left.len(), all.len() - vendors.len(), "the others stay: {left:?}");
     }
@@ -133,13 +150,29 @@ mod tests {
     #[test]
     fn a_provider_whose_facility_is_missing_is_not_registered() {
         let all = names();
-        assert!([energy::SOURCE, disk::SOURCE, dxcore::SOURCE].iter().all(|p| all.contains(p)), "{all:?}");
-        for (feature, provider) in [(Feature::CpuPower, energy::SOURCE), (Feature::DiskCounters, disk::SOURCE), (Feature::GraphicsAdapters, dxcore::SOURCE)] {
+        #[cfg_attr(not(windows), allow(unused_mut))] // Windows adds its own
+        let mut gated = vec![(Feature::DiskCounters, disk::SOURCE)];
+        #[cfg(windows)]
+        gated.extend([(Feature::CpuPower, energy::SOURCE), (Feature::GraphicsAdapters, dxcore::SOURCE)]);
+        assert!(gated.iter().all(|(_, p)| all.contains(p)), "{all:?}");
+        for (feature, provider) in gated {
             let _hidden = unavailable_in_test(&[feature]);
             let left = names();
             assert!(!left.contains(&provider), "{provider} is hidden without {feature:?}: {left:?}");
             assert_eq!(left.len(), all.len() - 1, "{feature:?}");
         }
         assert!(all.contains(&cpu::SOURCE), "the CPU counters need nothing more");
+    }
+
+    #[test]
+    fn only_windows_lists_the_hardware_makers_windows_libraries() {
+        let all = names();
+        let windows_only = ["Energy Meter", "AMD Ryzen Master SDK", "ADLX", "IGCL", "DXCore", "Intel DTT"];
+        let listed: Vec<_> = windows_only.iter().filter(|n| all.contains(n)).collect();
+        if cfg!(windows) {
+            assert_eq!(listed.len(), windows_only.len(), "{all:?}");
+        } else {
+            assert!(listed.is_empty(), "{listed:?} in {all:?}");
+        }
     }
 }

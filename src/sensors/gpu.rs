@@ -157,6 +157,7 @@ mod tests {
     use std::time::Instant;
 
     #[test]
+    #[cfg(windows)] // Energy Meter's rows: Windows-only
     fn this_pc_gpu_power_is_the_sum_of_the_cards_board_power() {
         let at = Instant::now();
         let energy = crate::sensors::energy::readings(&[], "CPU", at);

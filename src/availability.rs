@@ -220,7 +220,7 @@ pub(crate) fn system_has(feature: Feature) -> bool {
             | Feature::CommitCharge
             | Feature::FirmwareDetails
             | Feature::CpuPower
-            // Their sensor providers stay registered on Linux, as they were.
+            // NVML's provider; the other makers' libraries are Windows-only.
             | Feature::VendorLibraries
             | Feature::DiskCounters
             | Feature::GraphicsAdapters

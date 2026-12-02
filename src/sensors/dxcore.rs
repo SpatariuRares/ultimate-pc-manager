@@ -50,19 +50,8 @@ impl Provider for DxCore {
 /// The video cards of this PC, in DXCore's order.
 pub use imp::adapters;
 
-#[cfg(windows)]
 mod windows;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(windows)]
 use windows as imp;
-#[cfg(target_os = "linux")]
-use linux as imp;
-#[cfg(target_os = "macos")]
-use macos as imp;
 
 #[cfg(test)]
 mod tests {

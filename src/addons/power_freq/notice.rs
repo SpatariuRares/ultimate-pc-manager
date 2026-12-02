@@ -2,14 +2,14 @@
 //! temperature are missing, with "Get AMD's add-on" and "Restart as
 //! administrator" when they help.
 
-use crate::sensors::ryzen::{self, NEEDS_ADMIN, NEEDS_SDK, SDK_TOO_OLD};
+use crate::sensors::amd_addon::{self, NEEDS_ADMIN, NEEDS_SDK, SDK_TOO_OLD};
 use crate::sensors::Frame;
 
 /// The band's words and the actions it offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     pub text: String,
-    /// "Get AMD's add-on" (opens [`ryzen::AMD_URL`]).
+    /// "Get AMD's add-on" (opens [`amd_addon::AMD_URL`]).
     pub get_addon: bool,
     /// "Restart as administrator".
     pub restart: bool,
@@ -46,8 +46,8 @@ pub fn notice(frame: &Frame, admin: bool) -> Option<Notice> {
     let too_old = why(SDK_TOO_OLD);
     let get_addon = why(NEEDS_SDK) || too_old;
     let restart = !admin && why(NEEDS_ADMIN);
-    let ryzen_admin = frame.sources.iter().any(|s| s.name == ryzen::SOURCE && s.problem.as_deref() == Some(NEEDS_ADMIN));
-    let site = ryzen::AMD_URL.trim_start_matches("https://www.");
+    let ryzen_admin = frame.sources.iter().any(|s| s.name == amd_addon::SOURCE && s.problem.as_deref() == Some(NEEDS_ADMIN));
+    let site = amd_addon::AMD_URL.trim_start_matches("https://www.");
     let text = if too_old {
         format!("Ryzen temperature and power need a newer add-on from AMD; see {site}")
     } else if get_addon {
@@ -65,6 +65,8 @@ pub fn notice(frame: &Frame, admin: bool) -> Option<Notice> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use crate::sensors::ryzen;
     use crate::sensors::model::{Device, Group, Reading, SourceStatus, Unit};
     use std::time::Instant;
 
@@ -72,11 +74,13 @@ mod tests {
         Frame::build(1, &[rows], sources)
     }
 
+    #[cfg(windows)]
     fn ryzen_rows(why: &str) -> (Vec<Reading>, Vec<SourceStatus>) {
         let rows = ryzen::readings(Err(why), "AMD Ryzen 5 7600X", Instant::now());
         (rows, vec![SourceStatus { name: ryzen::SOURCE, problem: Some(why.into()) }])
     }
 
+    #[cfg(windows)] // Ryzen rows: the AMD provider is Windows-only
     #[test]
     fn without_amds_sdk_the_band_offers_the_add_on() {
         let (rows, sources) = ryzen_rows(NEEDS_SDK);
@@ -86,6 +90,7 @@ mod tests {
         assert!(!n.restart, "administrator would not help yet");
     }
 
+    #[cfg(windows)] // Ryzen rows: the AMD provider is Windows-only
     #[test]
     fn with_an_sdk_too_old_the_band_offers_the_add_on_again() {
         let (rows, sources) = ryzen_rows(ryzen::SDK_TOO_OLD);
@@ -94,6 +99,7 @@ mod tests {
         assert!(n.get_addon && !n.restart);
     }
 
+    #[cfg(windows)] // Ryzen rows: the AMD provider is Windows-only
     #[test]
     fn sdk_failures_the_user_cannot_fix_here_draw_no_band() {
         for why in [ryzen::DRIVER_STOPPED, ryzen::VIRTUAL_MACHINE, ryzen::ZEROS, ryzen::SDK_DID_NOT_START, ryzen::SDK_READ_FAILED] {
@@ -102,6 +108,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)] // Ryzen rows: the AMD provider is Windows-only
     #[test]
     fn when_the_sdk_needs_administrator_the_band_offers_a_restart() {
         let (rows, sources) = ryzen_rows(NEEDS_ADMIN);
@@ -124,12 +131,14 @@ mod tests {
         assert_eq!(admin.lines(), vec![(Offer::Restart, "Restart".to_string())]);
     }
 
+    #[cfg(windows)] // Ryzen rows: the AMD provider is Windows-only
     #[test]
     fn running_as_administrator_never_offers_a_restart() {
         let (rows, sources) = ryzen_rows(NEEDS_ADMIN);
         assert_eq!(notice(&frame(rows, sources), true), None);
     }
 
+    #[cfg(windows)] // Ryzen rows: the AMD provider is Windows-only
     #[test]
     fn with_no_provider_to_unlock_there_is_no_band() {
         let none = Reading::measure("pc.power.gpu_w", Device::this_pc(), Group::Powers, "GPU", Unit::Watt, "Energy Meter", Instant::now()).with(None, "no provider on this PC");
