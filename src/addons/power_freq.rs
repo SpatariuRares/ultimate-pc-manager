@@ -380,7 +380,7 @@ fn device_glyph(k: DeviceKind) -> Glyph {
 }
 
 /// The CPU package's power (Energy Meter, or a vendor SDK with the same id).
-pub const PACKAGE_POWER: &str = crate::sensors::energy::PACKAGE;
+pub const PACKAGE_POWER: &str = crate::sensors::cpu::PACKAGE_POWER;
 /// The CPU package's temperature (a vendor SDK; none reads it yet).
 pub const PACKAGE_TEMPERATURE: &str = crate::sensors::cpu::PACKAGE_TEMPERATURE;
 
@@ -592,7 +592,7 @@ impl PowerFreq {
     /// "Get AMD's add-on": AMD's page of the Ryzen Master Monitoring SDK.
     pub fn get_amd_addon(&self) -> Result<(), String> {
         let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
-        ctx.open(crate::sensors::ryzen::AMD_URL)
+        ctx.open(crate::sensors::amd_addon::AMD_URL)
     }
 
     /// The metric id shown in the side panel.
@@ -1364,7 +1364,7 @@ mod tests {
         let mut p = PowerFreq::default();
         p.start(&ctx);
         let _ = p.get_amd_addon();
-        assert_eq!(runner.launches(), vec![crate::platform::Launch::Open(crate::sensors::ryzen::AMD_URL.into())]);
+        assert_eq!(runner.launches(), vec![crate::platform::Launch::Open(crate::sensors::amd_addon::AMD_URL.into())]);
     }
 
     #[test]
@@ -1704,9 +1704,10 @@ mod tests {
     /// a Ryzen sensor that needs administrator rights.
     fn side_and_band_words() -> Vec<String> {
         use crate::sensors::model::SourceStatus;
-        use crate::sensors::ryzen;
-        let rows = ryzen::readings(Err(ryzen::NEEDS_ADMIN), "AMD Ryzen 5 7600X", Instant::now());
-        let sources = vec![SourceStatus { name: ryzen::SOURCE, problem: Some(ryzen::NEEDS_ADMIN.into()) }];
+        use crate::sensors::amd_addon::{NEEDS_ADMIN, SOURCE};
+        let cpu = Device::cpu("AMD Ryzen 5 7600X");
+        let rows = vec![Reading::measure(PACKAGE_TEMPERATURE, cpu, Group::Temperatures, "CPU Package", Unit::Celsius, SOURCE, Instant::now()).with(None, NEEDS_ADMIN)];
+        let sources = vec![SourceStatus { name: SOURCE, problem: Some(NEEDS_ADMIN.into()) }];
         let frame = Frame::build(1, &[rows, made_up_frame().readings().cloned().collect()], sources);
         let mut p = PowerFreq::default();
         let (settings, snap) = (Settings::default(), Snapshot::default());
@@ -2421,7 +2422,7 @@ mod tests {
         let known = Frame::build(1, &[vec![Reading::measure(PACKAGE_TEMPERATURE, cpu.clone(), Group::Temperatures, "CPU Package", Unit::Celsius, "AMD Ryzen Master SDK", at).with(Some(71.5), "")]], Vec::new());
         assert_eq!(status(&known, false).details.last().map(String::as_str), Some("Package 71.5 °C"));
         assert_eq!(status(&known, true).details.last().map(String::as_str), Some("Package 160.7 °F"), "in the app's unit");
-        let grey = Frame::build(1, &[crate::sensors::ryzen::readings(Err(crate::sensors::ryzen::NEEDS_SDK), "AMD Ryzen 5 7600X", at)], Vec::new());
+        let grey = Frame::build(1, &[vec![Reading::measure(PACKAGE_TEMPERATURE, cpu, Group::Temperatures, "CPU Package", Unit::Celsius, "AMD Ryzen Master SDK", at).with(None, crate::sensors::amd_addon::NEEDS_SDK)]], Vec::new());
         assert_eq!(status(&grey, false).details.len(), 4, "not known: not on the line");
         assert!(status(&grey, false).details.iter().all(|d| !d.starts_with("Package")));
     }

@@ -129,7 +129,7 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
         .find(|d| d.item == PerfItem::Power)
         .filter(|_| s.perf.cpu_power_w.is_some())
         .map(|d| d.line2.clone())
-        .or_else(|| read(crate::sensors::energy::PACKAGE));
+        .or_else(|| read(crate::sensors::cpu::PACKAGE_POWER));
     if crate::availability::is_available(crate::availability::Feature::CpuPower) {
         tiles.push(Tile { kind: TileKind::CpuPower, label: "CPU Power".into(), value: power, lines: vec!["CPU package".into()] });
     }
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn the_sensors_package_power_fills_cpu_power_when_the_snapshot_has_none() {
         let at = Instant::now();
-        let package = Reading::measure(crate::sensors::energy::PACKAGE, Device::cpu("CPU"), Group::Powers, "CPU Package", crate::sensors::model::Unit::Watt, "t", at).with(Some(41.26), "");
+        let package = Reading::measure(crate::sensors::cpu::PACKAGE_POWER, Device::cpu("CPU"), Group::Powers, "CPU Package", crate::sensors::model::Unit::Watt, "t", at).with(Some(41.26), "");
         let view = view_of(sample(None), Some(Frame::build(1, &[vec![package]], Vec::new())));
         assert_eq!(view.tiles.last().map(|t| t.value_text()), Some("41.3 W"));
     }
