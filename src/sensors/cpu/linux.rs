@@ -8,6 +8,13 @@ use crate::sensors::cpu::{CoreSample, CpuCounters, CpuSample};
 use crate::sensors::model::{CounterSet, Instance};
 use crate::sensors::proc_stat::{self, Stat};
 
+/// The provider's name in "Sources on this PC" / "Read from".
+pub const SOURCE: &str = "Linux counters";
+/// The source of the Limits rows in "Sources on this PC" / "Read from".
+pub const LIMITS_SOURCE: &str = "CPU limits (Linux counters)";
+/// The source of the Idle states rows in "Sources on this PC" / "Read from".
+pub const IDLE_SOURCE: &str = "Idle states (Linux counters)";
+
 /// The processor query: the previous tallies, to say what happened since.
 pub struct Counters {
     root: FsRoot,

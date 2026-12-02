@@ -20,6 +20,8 @@ use crate::sampler::Snapshot;
 use crate::theme::{self, Mode, Theme};
 use crate::widgets::{cpu_brand, fmt_uptime, local_ip, refresh_button};
 
+mod words;
+
 /// Samples kept per series: the 57 samples a 920-pixel graph shows at
 /// 16 pixels each, times a history multiplier of 15.
 pub const PERF_HISTORY: usize = 900;
@@ -844,12 +846,12 @@ impl<'a> Frame<'a> {
                 st.fact_row("L2 cache:", fmt_size(c.l2));
                 st.fact_row("L3 cache:", fmt_size(c.l3));
                 if clocks {
-                    st.row("Frequency driver:", "Windows processor power management");
+                    st.row("Frequency driver:", crate::sensors::power_plan::FREQUENCY_DRIVER);
                     st.fact_row("Frequency governor:", if c.plan.is_empty() { dash.to_string() } else { c.plan.clone() });
                     st.fact_row("Power preference:", if c.overlay.is_empty() { dash.to_string() } else { c.overlay.clone() });
                 }
                 if is_available(Feature::ProcessHandleCounts) {
-                    st.row("Handles:", pf.handles.to_string());
+                    st.row(words::HANDLES, pf.handles.to_string());
                 }
                 pressure_row(&mut st, pf.cpu_pressure);
             }
@@ -1431,10 +1433,10 @@ mod tests {
     #[test]
     fn without_handle_counts_the_cpu_panel_has_no_handles_row() {
         let (_, table) = apple_m4_stats();
-        assert!(table.iter().any(|(k, _)| k == "Handles:"), "kept where the system counts handles: {table:?}");
+        assert!(table.iter().any(|(k, _)| k == words::HANDLES), "kept where the system counts handles: {table:?}");
         let _hidden = crate::availability::unavailable_in_test(&[Feature::ProcessHandleCounts]);
         let (_, table) = apple_m4_stats();
-        assert!(!table.iter().any(|(k, _)| k == "Handles:"), "{table:?}");
+        assert!(!table.iter().any(|(k, _)| k == words::HANDLES), "{table:?}");
     }
 
     #[test]

@@ -11,8 +11,9 @@ use super::gpu::{self, Adapter, GpuSample};
 use super::model::Reading;
 use super::provider::Provider;
 
-/// The provider's name in "Sources on this PC" / "Read from".
-pub const SOURCE: &str = "DXCore";
+/// The provider's name in "Sources on this PC" / "Read from": each system
+/// names its own (and words what it does not report, in its submodule).
+pub use imp::SOURCE;
 
 /// The provider. Lists the cards once, when built.
 pub struct DxCore {
@@ -25,9 +26,6 @@ impl DxCore {
         DxCore { listed: adapters(), npus: imp::Npus::open() }
     }
 }
-
-/// What DXCore does not report about an NPU (power, hence interval energy).
-const NOT_REPORTED: &str = "DXCore does not report it";
 
 impl Provider for DxCore {
     fn name(&self) -> &'static str {

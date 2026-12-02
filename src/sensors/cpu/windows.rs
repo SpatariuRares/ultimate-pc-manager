@@ -7,6 +7,13 @@ use crate::sensors::cpu::{logical_index, CoreSample, CpuCounters, CpuSample};
 use crate::sensors::model::CounterSet;
 use crate::sensors::pdh::Query;
 
+/// The provider's name in "Sources on this PC" / "Read from".
+pub const SOURCE: &str = "Windows counters";
+/// The source of the Limits rows in "Sources on this PC" / "Read from".
+pub const LIMITS_SOURCE: &str = "CPU limits (Windows counters)";
+/// The source of the Idle states rows in "Sources on this PC" / "Read from".
+pub const IDLE_SOURCE: &str = "Idle states (Windows counters)";
+
 /// Rate counters need this much time between two collections.
 const MIN_SPAN: Duration = Duration::from_millis(200);
 
