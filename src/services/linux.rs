@@ -14,6 +14,9 @@ use crate::action_elevation::spawn_and_wait;
 use crate::platform::SystemRunner;
 use crate::system_lists::ServiceKey;
 
+/// Where the Services page says the list comes from, and when it is read.
+pub const SOURCE_NOTE: &str = "From the service managers of this system, read when the page opens and on Refresh.";
+
 /// Every service manager this app can read, in the order they are asked.
 fn sources() -> Vec<Box<dyn ServiceSource>> {
     vec![Box::new(Systemd), Box::new(OpenRc), Box::new(Runit::new(FsRoot::system()))]

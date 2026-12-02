@@ -35,7 +35,7 @@ use linux as system;
 /// The Services page's row (the page owns it; this adapter fills it).
 pub use crate::system_lists::ServiceRow;
 
-pub use system::{control_service, running_services, service_description};
+pub use system::{control_service, running_services, service_description, SOURCE_NOTE};
 #[cfg(windows)]
 pub use system::list_services;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
