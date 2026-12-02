@@ -120,14 +120,7 @@ mod linux {
     ];
 
     // Flight Recorder
-    const FLIGHT_RECORDER: &[Known] = &[
-        Known {
-            page: "flight-recorder",
-            word: "Windows",
-            text: "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines Windows reports.",
-        },
-        Known { page: "flight-recorder", word: "Windows", text: "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved." },
-    ];
+    const FLIGHT_RECORDER: &[Known] = &[];
 
     // Package Manager
     const PACKAGE_MANAGER: &[Known] = &[
