@@ -94,17 +94,7 @@ mod linux {
     ];
 
     // Installed Apps
-    const INSTALLED_APPS: &[Known] = &[
-        Known { page: "installed-apps", word: "Windows", text: "Windows did not publish any visible uninstall entries." },
-        Known { page: "settings › add-ons", word: "winget", text: "Installed programs, their updates and uninstall, via winget." },
-        Known {
-            page: "settings › add-ons › installed-apps",
-            word: "winget",
-            text: "Updates need the internet and winget (App Installer); the Store apps are read with PowerShell. Administrator rights are asked through UAC only when an installer or uninstaller needs them: do not start this app as administrator.",
-        },
-        Known { page: "settings › add-ons › installed-apps", word: "winget", text: "Runs winget (App Installer)" },
-        Known { page: "settings › add-ons › installed-apps", word: "PowerShell", text: "Runs PowerShell" },
-    ];
+    const INSTALLED_APPS: &[Known] = &[];
 
     // Drivers
     const DRIVERS: &[Known] = &[
@@ -201,16 +191,7 @@ mod macos {
     ];
 
     // Installed Apps
-    const INSTALLED_APPS: &[Known] = &[
-        Known { page: "settings › add-ons", word: "winget", text: "Installed programs, their updates and uninstall, via winget." },
-        Known {
-            page: "settings › add-ons › installed-apps",
-            word: "winget",
-            text: "Updates need the internet and winget (App Installer); the Store apps are read with PowerShell. Administrator rights are asked through UAC only when an installer or uninstaller needs them: do not start this app as administrator.",
-        },
-        Known { page: "settings › add-ons › installed-apps", word: "winget", text: "Runs winget (App Installer)" },
-        Known { page: "settings › add-ons › installed-apps", word: "PowerShell", text: "Runs PowerShell" },
-    ];
+    const INSTALLED_APPS: &[Known] = &[];
 
     // Drivers
     const DRIVERS: &[Known] = &[];
