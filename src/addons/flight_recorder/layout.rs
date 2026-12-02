@@ -12,7 +12,6 @@ use crate::perfdata::{GpuInfo, GpuLive};
 use crate::sampler::Snapshot;
 use crate::sensors::npu::{NpuSample, NO_NPU};
 use crate::sensors::Frame;
-use crate::system::System;
 use crate::widgets::{fmt_bytes, push};
 
 /// The band's heading while live.
@@ -30,26 +29,26 @@ pub struct SystemWords {
     pub save_hint: &'static str,
 }
 
-/// The page's texts on `system`.
-pub const fn system_words(system: System) -> SystemWords {
-    match system {
-        System::MacOs => SystemWords {
-            explanation: "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines macOS reports.",
-            npu_note: "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
-            no_npu_note: "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.",
-            save_hint: "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved.",
-        },
-        System::Windows | System::Linux => SystemWords {
-            explanation: "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines Windows reports.",
-            npu_note: "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
-            no_npu_note: "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.",
-            save_hint: "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved.",
-        },
-    }
-}
+// Each system states its own words; a system without them does not compile.
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as imp;
+#[cfg(target_os = "macos")]
+use macos as imp;
+#[cfg(windows)]
+use windows as imp;
+
+/// The page's texts on the system the app runs on.
+pub const SYSTEM_WORDS: SystemWords = imp::WORDS;
 
 /// What Record does, under the band (PRD story 4).
-pub const EXPLANATION: &str = system_words(System::current()).explanation;
+pub const EXPLANATION: &str = SYSTEM_WORDS.explanation;
 
 /// The band's hardware line.
 pub fn hardware_line(performance: usize, efficiency: usize, gpu_engines: usize) -> String {
@@ -289,10 +288,13 @@ pub fn media_sub(video: &[String]) -> String {
 }
 
 /// The Neural Engine panel's note with an NPU.
-pub const NPU_NOTE: &str = system_words(System::current()).npu_note;
+pub const NPU_NOTE: &str = SYSTEM_WORDS.npu_note;
 
 /// The Neural Engine panel's note without one (the approved prototype's text).
-pub const NO_NPU_NOTE: &str = system_words(System::current()).no_npu_note;
+pub const NO_NPU_NOTE: &str = SYSTEM_WORDS.no_npu_note;
+
+/// Under "Saving" while no trace waits (the approved prototype's text).
+pub const SAVE_HINT: &str = SYSTEM_WORDS.save_hint;
 
 /// The Neural Engine panel's value without an NPU (the prototype's text).
 pub const UNAVAILABLE: &str = "Unavailable";
@@ -660,18 +662,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_texts_that_name_the_system_name_the_one_it_runs_on() {
-        let mac = system_words(System::MacOs);
-        assert!(mac.explanation.ends_with("the hardware engines macOS reports."));
-        assert_eq!(mac.no_npu_note, "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.");
-        assert!(mac.save_hint.starts_with("Stop opens the Save panel"));
-        for text in [mac.explanation, mac.npu_note, mac.no_npu_note, mac.save_hint] {
-            assert!(!text.contains("Windows") && !text.contains("DXCore"), "{text}");
+    fn the_texts_that_name_the_system_are_the_running_systems_own() {
+        let engines = EXPLANATION.strip_prefix("Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines ");
+        #[cfg(windows)]
+        {
+            assert_eq!(engines, Some("Windows reports."), "as it was");
+            assert_eq!(NPU_NOTE, "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported.", "as it was");
+            assert_eq!(NO_NPU_NOTE, "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.", "as it was");
+            assert_eq!(SAVE_HINT, "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
         }
-        for system in [System::Windows, System::Linux] {
-            let w = system_words(system);
-            assert_eq!(w.no_npu_note, "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.", "as it was");
-            assert_eq!(w.save_hint, "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(engines, Some("macOS reports."), "as it was");
+            assert_eq!(NPU_NOTE, "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.", "as it was");
+            assert_eq!(NO_NPU_NOTE, "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.", "as it was");
+            assert_eq!(SAVE_HINT, "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            // The app reads no GPU engines or NPUs here and its file dialog always cancels.
+            assert_eq!(engines, Some("the system reports."));
+            assert_eq!(NPU_NOTE, "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.");
+            assert_eq!(NO_NPU_NOTE, "No NPU reported by the system: the panel stays empty, not at 0%.");
+            assert_eq!(SAVE_HINT, "Stop keeps the trace here as unsaved: no Save dialog opens on this system yet.");
         }
     }
     use crate::cpu_topology::CoreTopology;
@@ -953,10 +966,7 @@ mod tests {
         let neural = view(&panels, Slot::NeuralEngine);
         assert_eq!(neural.sub, "No NPU in this PC");
         assert_eq!(neural.value, "Unavailable");
-        #[cfg(not(target_os = "macos"))]
-        assert_eq!(neural.note, "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.");
-        #[cfg(target_os = "macos")]
-        assert_eq!(neural.note, "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.");
+        assert_eq!(neural.note, NO_NPU_NOTE, "the running system's words");
         assert!(neural.series.is_empty() && neural.cells.is_empty(), "empty, not at 0%");
     }
 

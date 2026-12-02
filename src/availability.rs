@@ -128,7 +128,13 @@ features! {
 /// specific one.
 fn reason(system: System, feature: Feature) -> Option<&'static str> {
     match feature {
-        Feature::Winget => Some("needs winget"),
+        // No package source is implemented on Linux yet: its users read the
+        // plain wording, which names no other system's tool.
+        Feature::Winget => match system {
+            System::Windows => Some("needs winget"),
+            System::MacOs => Some("needs winget"),
+            System::Linux => None,
+        },
         Feature::Homebrew => Some("needs Homebrew"),
         Feature::PowerOptionsPanel => Some("a Windows panel"),
         // The Finder moves items to the Trash on macOS: no gio there.
@@ -390,7 +396,8 @@ mod tests {
     #[test]
     fn the_wording_is_one_sentence_with_or_without_a_reason() {
         assert_eq!(unavailable_error(Feature::Notifications), "Not available on this system.");
-        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.");
+        assert_eq!(unavailable_error_on(System::Windows, Feature::Winget), "Not available on this system: needs winget.");
+        assert_eq!(unavailable_error_on(System::Linux, Feature::Winget), "Not available on this system.", "no package source on Linux yet");
         assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system: a Windows panel.");
         assert_eq!(unavailable_error(Feature::HardwareSensors), "Not available on this system.");
         assert_eq!(unavailable_error_on(System::Linux, Feature::MoveToTrash), "Not available on this system: needs gio.");

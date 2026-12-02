@@ -128,28 +128,10 @@ mod linux {
     ];
 
     // Flight Recorder
-    const FLIGHT_RECORDER: &[Known] = &[
-        Known {
-            page: "flight-recorder",
-            word: "Windows",
-            text: "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines Windows reports.",
-        },
-        Known { page: "flight-recorder", word: "Windows", text: "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved." },
-    ];
+    const FLIGHT_RECORDER: &[Known] = &[];
 
     // Package Manager
-    const PACKAGE_MANAGER: &[Known] = &[
-        Known { page: "package-manager", word: "winget", text: "Checking winget…" },
-        Known { page: "package-manager", word: "winget", text: "Search, bundles and the installed list appear when winget is ready." },
-        Known { page: "settings › add-ons", word: "winget", text: "Install, update and remove programs from the winget catalogs." },
-        Known {
-            page: "settings › add-ons › package-manager",
-            word: "winget",
-            text: "Installing needs the internet and winget (App Installer). Some installers ask for administrator rights through their own UAC prompt; this app does not start as administrator.",
-        },
-        Known { page: "settings › add-ons › package-manager", word: "winget", text: "Runs winget (App Installer)" },
-        Known { page: "settings › add-ons › package-manager", word: "PowerShell", text: "Runs PowerShell" },
-    ];
+    const PACKAGE_MANAGER: &[Known] = &[];
 
     // Power & Freq (its requirements and settings link name no facility in
     // the word lists; its provider names are under Sensor sources)
@@ -232,16 +214,7 @@ mod macos {
     const FLIGHT_RECORDER: &[Known] = &[];
 
     // Package Manager
-    const PACKAGE_MANAGER: &[Known] = &[
-        Known { page: "settings › add-ons", word: "winget", text: "Install, update and remove programs from the winget catalogs." },
-        Known {
-            page: "settings › add-ons › package-manager",
-            word: "winget",
-            text: "Installing needs the internet and winget (App Installer). Some installers ask for administrator rights through their own UAC prompt; this app does not start as administrator.",
-        },
-        Known { page: "settings › add-ons › package-manager", word: "winget", text: "Runs winget (App Installer)" },
-        Known { page: "settings › add-ons › package-manager", word: "PowerShell", text: "Runs PowerShell" },
-    ];
+    const PACKAGE_MANAGER: &[Known] = &[];
 
     // Power & Freq
     const POWER_AND_FREQ: &[Known] = &[];
