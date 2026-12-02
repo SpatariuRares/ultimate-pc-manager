@@ -92,6 +92,7 @@ impl Sha256 {
 }
 
 /// SHA-256 of `data` as lowercase hex.
+#[cfg(any(windows, test))]
 pub fn sha256_hex(data: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.update(data);

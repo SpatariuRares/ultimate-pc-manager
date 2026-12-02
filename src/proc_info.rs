@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
+#[cfg(any(windows, test))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::sampler::ProcRow;
@@ -204,6 +205,7 @@ pub struct Resource {
 
 /// What asking for one handle's name gave.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(any(windows, test))]
 pub enum Named {
     Name(String),
     /// The handle has no name.
@@ -214,19 +216,23 @@ pub enum Named {
 
 /// After this many stuck asks in one [`name_each`] the rest are not asked:
 /// each one leaves a thread blocked until Windows answers it.
+#[cfg(any(windows, test))]
 const MAX_STUCK: usize = 8;
 /// At most this many name helper threads live at once in the whole
 /// process, stuck ones included, however many reads run or ran.
+#[cfg(any(windows, test))]
 const MAX_HELPERS: usize = 16;
 
 /// A count of live name helper threads with a cap: a helper takes a slot
 /// before it starts and gives it back when its thread ends, so threads
 /// left blocked by stuck asks cannot pile up across calls.
+#[cfg(any(windows, test))]
 pub struct Helpers {
     live: AtomicUsize,
     cap: usize,
 }
 
+#[cfg(any(windows, test))]
 impl Helpers {
     pub const fn new(cap: usize) -> Self {
         Helpers { live: AtomicUsize::new(0), cap }
@@ -246,8 +252,10 @@ impl Helpers {
 
 /// A taken slot of [`Helpers`], given back when dropped (when its helper
 /// thread ends, or at once when the thread could not start).
+#[cfg(any(windows, test))]
 struct Slot(&'static Helpers);
 
+#[cfg(any(windows, test))]
 impl Drop for Slot {
     fn drop(&mut self) {
         self.0.live.fetch_sub(1, Ordering::SeqCst);
@@ -255,9 +263,11 @@ impl Drop for Slot {
 }
 
 /// The process-wide helper slots behind [`name_each`].
+#[cfg(any(windows, test))]
 static HELPERS: Helpers = Helpers::new(MAX_HELPERS);
 
 /// How [`name_each`] asks an item's name.
+#[cfg(any(windows, test))]
 pub type NameQuery<T> = std::sync::Arc<dyn Fn(&T) -> Option<String> + Send + Sync>;
 
 /// Asks `query` for each item's name on a helper thread, waiting at most
@@ -266,11 +276,13 @@ pub type NameQuery<T> = std::sync::Arc<dyn Fn(&T) -> Option<String> + Send + Syn
 /// finish on its own (it drops the item then) and a new one asks the rest,
 /// while the process has fewer than `MAX_HELPERS` helpers alive. So a
 /// handle that blocks the name query cannot block the caller.
+#[cfg(any(windows, test))]
 pub fn name_each<T: Send + 'static>(items: Vec<T>, query: NameQuery<T>, each: Duration) -> Vec<Named> {
     name_each_in(&HELPERS, items, query, each)
 }
 
 /// [`name_each`] with its helper threads counted in `helpers`.
+#[cfg(any(windows, test))]
 fn name_each_in<T: Send + 'static>(helpers: &'static Helpers, items: Vec<T>, query: NameQuery<T>, each: Duration) -> Vec<Named> {
     use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
     let spawn = |query: NameQuery<T>| -> Option<(Sender<T>, std::sync::mpsc::Receiver<Option<String>>)> {
@@ -322,6 +334,7 @@ fn name_each_in<T: Send + 'static>(helpers: &'static Helpers, items: Vec<T>, que
 /// The variables of an environment block (UTF-16 "NAME=VALUE" strings,
 /// each ending in a NUL, the block in two). Names may start with "="
 /// (the per-drive current folders).
+#[cfg(windows)]
 pub fn parse_environment(block: &[u16]) -> Vec<(String, String)> {
     block
         .split(|&c| c == 0)

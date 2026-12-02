@@ -181,6 +181,7 @@ impl SpaceTree {
     }
 
     /// Counts one file. Paths outside the root are ignored.
+    #[cfg(test)]
     pub fn add_file(&mut self, path: &Path, size: u64) {
         self.count_file(path, size);
         self.revision = next_revision();
@@ -227,6 +228,7 @@ impl SpaceTree {
     }
 
     /// Counts one folder that could not be read.
+    #[cfg(test)]
     pub fn add_unreadable(&mut self, path: &Path) {
         self.count_unreadable(path);
         self.revision = next_revision();

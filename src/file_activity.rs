@@ -81,6 +81,7 @@ impl Feed {
 
     /// Hands an event over without waiting; when the feed is full it is
     /// dropped and counted. False once the window is gone.
+    #[cfg(any(windows, test))]
     pub fn event(&self, e: FileEvent) -> bool {
         match self.tx.try_send(TraceMsg::Event(e)) {
             Ok(()) => true,
@@ -117,6 +118,7 @@ pub fn window_id(pid: u32) -> egui::Id {
 
 /// A file operation, as the window names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows backend builds these; every platform matches on them
 pub enum Op {
     Open,
     Read,
@@ -381,12 +383,14 @@ pub fn clock_text(ms: i64) -> String {
 }
 
 /// Now, in local milliseconds since 1970.
+#[cfg(windows)]
 pub fn now_local_ms() -> i64 {
     let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     utc + local_offset_ms()
 }
 
 /// How far local time is ahead of UTC, in milliseconds.
+#[cfg(windows)]
 fn local_offset_ms() -> i64 {
     let utc_secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     (crate::platform::local_secs() - utc_secs) * 1000
@@ -415,6 +419,7 @@ pub fn status_text(s: &Status) -> String {
 
 /// What the trace's worker sends the window.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows backend builds these; every platform matches on them
 pub enum TraceMsg {
     Started { since_ms: i64 },
     Event(FileEvent),
@@ -452,6 +457,7 @@ impl Stopper {
 
     /// Hands over a session just started; false (and the session stopped)
     /// when a stop came first.
+    #[cfg(any(windows, test))]
     pub fn register(&self, handle: u64) -> bool {
         let mut s = lock_state(&self.state);
         if s.0 {
@@ -463,6 +469,7 @@ impl Stopper {
     }
 
     /// Whether a stop was asked.
+    #[cfg(any(windows, test))]
     pub fn requested(&self) -> bool {
         lock_state(&self.state).0
     }

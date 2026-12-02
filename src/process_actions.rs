@@ -33,6 +33,7 @@ pub const PRIORITIES: [&str; 6] = ["Realtime", "High", "Above normal", "Normal",
 
 /// A process's processor affinity as Set affinity reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(target_os = "macos", allow(dead_code))] // the macOS backend never builds these
 pub enum Affinity {
     /// The process's mask and the system's: one bit per logical processor.
     Mask { process: u64, system: u64 },

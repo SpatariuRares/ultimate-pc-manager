@@ -13,6 +13,7 @@ impl PowerFreq {
     }
 
     /// The alerts set in Settings.
+    #[cfg(test)]
     pub fn alerts(&self) -> &[alerts::Rule] {
         &self.alerts
     }
@@ -28,6 +29,7 @@ impl PowerFreq {
     }
 
     /// The sensor `id` has a triggered alert (its row is highlighted).
+    #[cfg(test)]
     pub fn alerted(&self, id: &str) -> bool {
         self.alerted_ids().contains(id)
     }

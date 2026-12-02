@@ -19,13 +19,3 @@ pub fn availability() -> Result<(), String> {
 pub fn sample(cpu: &str) -> PlanSample {
     PlanSample { cpu: cpu.into(), ..Default::default() }
 }
-
-/// The active plan's name: none.
-pub fn plan_name() -> Option<String> {
-    None
-}
-
-/// The Windows power mode's overlay scheme: none.
-pub fn overlay() -> Option<u128> {
-    None
-}

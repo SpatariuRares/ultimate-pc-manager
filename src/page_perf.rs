@@ -1552,9 +1552,9 @@ mod tests {
     fn performance_network_device_is_unchanged_by_the_shared_combining() {
         use crate::sampler::NetRow;
         let both = network_device(vec![
-            NetRow { name: "Ethernet".into(), rx_bps: 1024.0, tx_bps: 2048.0, total_rx: 10, total_tx: 0 },
-            NetRow { name: "Wi-Fi".into(), rx_bps: 1024.0, tx_bps: 0.0, total_rx: 0, total_tx: 5 },
-            NetRow { name: "Bluetooth".into(), ..Default::default() },
+            NetRow { rx_bps: 1024.0, tx_bps: 2048.0, total_rx: 10, total_tx: 0 },
+            NetRow { rx_bps: 1024.0, tx_bps: 0.0, total_rx: 0, total_tx: 5 },
+            NetRow { ..Default::default() },
         ]);
         assert_eq!(both.line1, "2 network interfaces", "adapters that carried bytes");
         let two_kb = fmt_bytes_rate(2048.0);

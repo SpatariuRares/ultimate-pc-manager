@@ -10,12 +10,14 @@ use std::collections::HashMap;
 
 /// The signer of a driver Microsoft's hardware compatibility program
 /// (WHQL) tested: when it is in the signer chain, the driver is WHQL.
+#[cfg(any(windows, test))]
 pub const WHQL_PUBLISHER: &str = "Microsoft Windows Hardware Compatibility Publisher";
 
 /// What was found about one driver file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signature {
     /// Signed, and the signer chain has [`WHQL_PUBLISHER`].
+    #[cfg(any(windows, test))]
     Whql { signer: String },
     /// Signed by someone else.
     Signed { signer: String },
@@ -29,6 +31,7 @@ impl Signature {
     /// What the column and the Signature row show.
     pub fn label(&self) -> String {
         match self {
+            #[cfg(any(windows, test))]
             Signature::Whql { .. } => "WHQL".into(),
             Signature::Signed { .. } => "Signed".into(),
             Signature::Unsigned => "Unsigned".into(),
@@ -39,7 +42,9 @@ impl Signature {
     /// The signer's name, when there is one.
     pub fn signer(&self) -> Option<&str> {
         match self {
-            Signature::Whql { signer } | Signature::Signed { signer } if !signer.is_empty() => Some(signer),
+            #[cfg(any(windows, test))]
+            Signature::Whql { signer } if !signer.is_empty() => Some(signer),
+            Signature::Signed { signer } if !signer.is_empty() => Some(signer),
             _ => None,
         }
     }
@@ -55,6 +60,7 @@ pub fn signature_text(found: Option<&Signature>) -> String {
 /// certificates from the signer up to the root. An empty chain has no
 /// signer, so it is unsigned; a chain with [`WHQL_PUBLISHER`] anywhere in it
 /// is WHQL. The signer shown is the first name.
+#[cfg(any(windows, test))]
 pub fn verdict(chain: &[String]) -> Signature {
     let Some(signer) = chain.first() else { return Signature::Unsigned };
     let signer = signer.clone();
@@ -85,10 +91,12 @@ impl SignatureBook {
         self.0.insert(Self::key(path), signature);
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

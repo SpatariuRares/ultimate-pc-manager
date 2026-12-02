@@ -2,6 +2,7 @@
 //! the processor's external (bus) clock, the motherboard's name and the
 //! memory modules. Pure parsing; the read is in [`crate::sensors::board`].
 
+#[cfg(any(windows, target_os = "linux", test))]
 use crate::perfdata::MemInfo;
 
 /// What the firmware says about the board, the bus clock and the memory.
@@ -84,6 +85,7 @@ pub fn parse(raw: &[u8]) -> Firmware {
     fw
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// The memory facts of a table's type 17 entries (the structures, without
 /// the `RawSMBIOSData` header): how many slots, how many are filled, and the
 /// form factor, type and fastest rated speed of the filled ones. Nothing the

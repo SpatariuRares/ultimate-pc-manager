@@ -82,6 +82,7 @@ impl DeviceConfirm {
     }
 
     /// May the action run: no warning, or the user ticked it.
+    #[cfg(test)]
     pub fn confirmable(&self) -> bool {
         self.warning.is_none() || self.understood
     }
@@ -1531,6 +1532,7 @@ impl DriversPage {
                         (0, true) => th.on_selected,
                         (0, false) => th.text,
                         (7, _) => match signature {
+                            #[cfg(any(windows, test))]
                             Some(Signature::Whql { .. }) => th.green,
                             Some(Signature::Unsigned) => th.red,
                             Some(Signature::Signed { .. }) => th.soft,
@@ -2267,6 +2269,7 @@ const BACKUP_ALL_LABEL: &str = "Back up drivers\u{2026}";
 const FORCE_LABEL: &str = "Remove even if in use\u{2026}";
 const REMOVE_SELECTED_NOTE: &str = "Never forced. Packages in use are refused.";
 const REMOVE_OLD_NOTE: &str = "Only packages flagged Old and not In use.";
+#[cfg(test)]
 const FORCE_UNDERSTOOD: &str = "I understand, continue anyway";
 
 /// Said in the side panel of an inbox package.

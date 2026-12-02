@@ -51,8 +51,8 @@ fn as_on_this_system() -> impl Drop {
 }
 
 /// Names a snapshot of this system would hold: its init process, a browser
-/// and its child, the browser's program folder, the network interface and
-/// the system disk (name, mount, file system); and the machine's facts
+/// and its child, the browser's program folder and the
+/// system disk (name, mount, file system); and the machine's facts
 /// System Info shows, so no page draws the facts of the machine the test
 /// runs on (a CI runner is a virtual machine of another vendor).
 struct Native {
@@ -60,7 +60,6 @@ struct Native {
     browser: &'static str,
     browser_child: &'static str,
     program: fn(&str) -> String,
-    interface: &'static str,
     disk: (&'static str, &'static str, &'static str),
     facts: fn() -> Vec<(&'static str, String)>,
 }
@@ -81,7 +80,6 @@ const NATIVE: Native = Native {
     browser: "firefox.exe",
     browser_child: "firefox.exe",
     program: |name| format!("C:\\Program Files\\Mozilla Firefox\\{name}"),
-    interface: "Ethernet",
     disk: ("Local Disk", "C:\\", "NTFS"),
     facts: || machine("DESKTOP-4F2K9QH", "Windows 11 Pro", "24H2", "26100", "x86_64", PROCESSOR),
 };
@@ -92,7 +90,6 @@ const NATIVE: Native = Native {
     browser: "firefox",
     browser_child: "Isolated Web Co",
     program: |name| format!("/usr/lib/firefox/{name}"),
-    interface: "eth0",
     disk: ("/dev/nvme0n1p2", "/", "ext4"),
     // The Linux facts as read from a fixture tree (vendor, board, BIOS...).
     facts: || {
@@ -108,7 +105,6 @@ const NATIVE: Native = Native {
     browser: "Safari",
     browser_child: "Safari Networking",
     program: |name| format!("/Applications/{name}.app/Contents/MacOS/{name}"),
-    interface: "en0",
     disk: ("Macintosh HD", "/", "apfs"),
     // The macOS facts as read from fixture answers (model, memory, security...).
     facts: || {
@@ -193,7 +189,7 @@ fn native_snapshot() -> Snapshot {
         mem_avail: 7 << 30,
         swap_total: 2 << 30,
         swap_used: 1 << 30,
-        net: vec![NetRow { name: NATIVE.interface.into(), rx_bps: 2e5, tx_bps: 5e4, total_rx: 1 << 30, total_tx: 1 << 28 }],
+        net: vec![NetRow { rx_bps: 2e5, tx_bps: 5e4, total_rx: 1 << 30, total_tx: 1 << 28 }],
         disks: vec![DiskRow { name: disk.into(), mount: mount.into(), fs: fs.into(), kind: "SSD".into(), total: 500 << 30, free: 200 << 30, removable: false }],
         uptime: 90_061,
         seq: 3,

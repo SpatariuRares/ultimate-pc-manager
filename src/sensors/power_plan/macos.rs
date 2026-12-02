@@ -83,16 +83,6 @@ pub fn sample(_cpu: &str) -> LowPowerSample {
     LowPowerSample { low_power_mode }
 }
 
-/// The active plan's name: none.
-pub fn plan_name() -> Option<String> {
-    None
-}
-
-/// The Windows power mode's overlay scheme: none.
-pub fn overlay() -> Option<u128> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

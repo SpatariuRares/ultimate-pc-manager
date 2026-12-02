@@ -61,6 +61,7 @@ impl StorePackage {
 // --------------------------------------------------------------- reading
 
 /// Reads the tool's XML into packages, in the tool's order.
+#[cfg(any(windows, test))]
 pub fn parse_store(xml: &str) -> Result<Vec<StorePackage>, String> {
     let root = parse_xml(xml).map_err(|e| format!("pnputil did not return the driver store as XML ({e})"))?;
     if root.name != "PnpUtil" {
@@ -102,6 +103,7 @@ pub fn parse_store(xml: &str) -> Result<Vec<StorePackage>, String> {
 /// "10/28/2024 24.30.0.2" -> ("2024-10-28", "24.30.0.2"). The tool writes
 /// month/day/year; a first number above 12 can only be a day. A date that
 /// cannot be read leaves the date empty and the text as the version.
+#[cfg(any(windows, test))]
 fn split_version(s: &str) -> (String, String) {
     let Some((date, version)) = s.split_once(' ') else { return (String::new(), s.to_string()) };
     let parts: Vec<u32> = date.split('/').filter_map(|p| p.parse().ok()).collect();
@@ -277,6 +279,7 @@ impl Selection {
         self.0.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -437,6 +440,7 @@ pub fn backup_outcome(folder: &str, runs: &[PackageRun]) -> (String, bool) {
 // ------------------------------------------------------------------- XML
 
 /// An element of the tool's XML: the part of the format the tool writes.
+#[cfg(any(windows, test))]
 #[derive(Debug, Default)]
 struct Node {
     name: String,
@@ -445,6 +449,7 @@ struct Node {
     children: Vec<Node>,
 }
 
+#[cfg(any(windows, test))]
 impl Node {
     fn attr(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
@@ -455,6 +460,7 @@ impl Node {
 }
 
 /// `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and numeric references.
+#[cfg(any(windows, test))]
 fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
@@ -493,6 +499,7 @@ fn unescape(s: &str) -> String {
 }
 
 /// The attributes of a start tag's text after the element name.
+#[cfg(any(windows, test))]
 fn parse_attrs(mut s: &str) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     loop {
@@ -510,6 +517,7 @@ fn parse_attrs(mut s: &str) -> Result<Vec<(String, String)>, String> {
     }
 }
 
+#[cfg(any(windows, test))]
 fn parse_xml(src: &str) -> Result<Node, String> {
     let mut stack: Vec<Node> = Vec::new();
     let mut root: Option<Node> = None;

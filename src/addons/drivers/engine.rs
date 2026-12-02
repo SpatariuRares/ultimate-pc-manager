@@ -102,6 +102,7 @@ pub struct KernelDriver {
 }
 
 /// One image of the loaded-module list: its full path, size and load order.
+#[cfg(any(windows, test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadedModule {
     pub path: String,
@@ -111,6 +112,7 @@ pub struct LoadedModule {
 
 /// A path as compared: lowercase, without the `\??\` prefix, `\SystemRoot`
 /// spelled out as the Windows folder.
+#[cfg(any(windows, test))]
 pub fn normal_path(path: &str, windir: &str) -> String {
     let p = path.trim().to_lowercase().replace('/', "\\");
     let p = p.strip_prefix(r"\??\").unwrap_or(&p);
@@ -123,6 +125,7 @@ pub fn normal_path(path: &str, windir: &str) -> String {
 /// The loaded module of a driver image: matched by full path; by file name
 /// only when the image path has no folder and one module has that name, so
 /// two files with one name in different folders never share a size.
+#[cfg(any(windows, test))]
 pub fn find_module<'a>(modules: &'a [LoadedModule], image_path: &str, windir: &str) -> Option<&'a LoadedModule> {
     let want = normal_path(image_path, windir);
     if let Some(m) = modules.iter().find(|m| normal_path(&m.path, windir) == want) {
@@ -154,6 +157,7 @@ pub fn service_state_name(code: Option<u32>) -> Option<&'static str> {
 }
 
 /// The kind of a driver service from its service type bits.
+#[cfg(any(windows, test))]
 pub fn kernel_kind_from_type(service_type: u32) -> KernelKind {
     match service_type {
         t if t & 2 != 0 => KernelKind::FileSystem,
@@ -167,6 +171,7 @@ pub fn kernel_kind_from_type(service_type: u32) -> KernelKind {
 /// Splits a service's dependency list (UTF-16 strings, each ended by a nul, the list
 /// ended by an empty string) into (services, load order groups). A group
 /// is written with the prefix '+' (SC_GROUP_IDENTIFIER).
+#[cfg(any(windows, test))]
 pub fn parse_dependencies(units: &[u16]) -> (Vec<String>, Vec<String>) {
     let (mut services, mut groups) = (Vec::new(), Vec::new());
     for entry in units.split(|&u| u == 0) {
@@ -183,6 +188,7 @@ pub fn parse_dependencies(units: &[u16]) -> (Vec<String>, Vec<String>) {
 }
 
 /// The start type shown for a service start code; "Unknown" when the configuration was not read.
+#[cfg(any(windows, test))]
 pub fn start_type_name(code: Option<u32>) -> &'static str {
     match code {
         Some(0) => "Boot",
@@ -341,7 +347,9 @@ pub enum KernelKind {
     #[default]
     Kernel,
     FileSystem,
+    #[cfg(any(windows, test))]
     Recognizer,
+    #[cfg(any(windows, test))]
     Adapter,
 }
 
@@ -350,7 +358,9 @@ impl KernelKind {
         match self {
             Self::Kernel => "Kernel",
             Self::FileSystem => "File system",
+            #[cfg(any(windows, test))]
             Self::Recognizer => "Recognizer",
+            #[cfg(any(windows, test))]
             Self::Adapter => "Adapter",
         }
     }
@@ -896,6 +906,7 @@ impl Hub {
     }
 
     /// Downloads and installs the given Windows Update driver updates.
+    #[cfg(test)]
     pub fn install(&self, ids: Vec<String>) {
         self.install_with(ids, false);
     }
@@ -934,6 +945,7 @@ impl Hub {
 
     /// Adds a driver package and installs it on matching devices
     /// (pnputil /add-driver … /install). A folder installs every INF in it.
+    #[cfg(test)]
     pub fn install_inf(&self, path: String) {
         self.install_inf_with(path, false);
     }
@@ -1727,6 +1739,7 @@ pub enum Reading {
     /// The DWORD the value holds.
     Value(u32),
     /// The key or the value does not exist: Windows was never told.
+    #[cfg(any(windows, test))]
     NotSet,
     /// The read failed (access denied, a value of another type): why.
     Failed(String),
@@ -1775,18 +1788,22 @@ pub fn setting_of(reading: &Reading) -> Setting {
     match reading {
         Reading::Value(1) => Setting::On,
         Reading::Value(0) => Setting::Off,
-        Reading::NotSet | Reading::Value(_) | Reading::Failed(_) => Setting::Unreadable,
+        #[cfg(any(windows, test))]
+        Reading::NotSet => Setting::Unreadable,
+        Reading::Value(_) | Reading::Failed(_) => Setting::Unreadable,
     }
 }
 
 /// The first Windows build (11 22H2) on which Microsoft turns the
 /// vulnerable-driver blocklist on by default.
+#[cfg(any(windows, test))]
 pub const BLOCKLIST_ON_BY_DEFAULT_FROM_BUILD: u32 = 22621;
 
 /// The blocklist's reading with Windows' own default filled in: a missing
 /// value means On from build 22621 and Off before it. `build` is only asked
 /// when the value is missing; a build that cannot be read leaves the value
 /// unreadable rather than guessed.
+#[cfg(any(windows, test))]
 pub fn blocklist_reading(raw: Reading, build: impl FnOnce() -> Result<u32, String>) -> Reading {
     match raw {
         Reading::NotSet => match build() {
@@ -1803,6 +1820,7 @@ pub fn blocklist_reading(raw: Reading, build: impl FnOnce() -> Result<u32, Strin
 /// other than 0 and 1 stays unreadable.
 pub fn memory_integrity_of(reading: &Reading) -> Setting {
     match reading {
+        #[cfg(any(windows, test))]
         Reading::NotSet => Setting::Off,
         other => setting_of(other),
     }

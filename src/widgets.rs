@@ -166,21 +166,6 @@ fn paint_run(p: &egui::Painter, rect: Rect, pts: Vec<Pos2>, color: Color32) {
     }
 }
 
-pub fn stats_grid(ui: &mut Ui, id: &str, items: &[(&str, String)], sub: Color32) {
-    egui::Grid::new(id).num_columns(4).spacing(vec2(28.0, 6.0)).show(ui, |ui| {
-        for (i, (k, v)) in items.iter().enumerate() {
-            ui.vertical(|ui| {
-                ui.set_min_width(120.0);
-                ui.add(egui::Label::new(RichText::new(*k).size(11.5).color(sub)).extend());
-                ui.add(egui::Label::new(RichText::new(v).size(17.0)).extend());
-            });
-            if i % 4 == 3 {
-                ui.end_row();
-            }
-        }
-    });
-}
-
 /// The outlined "Refresh" button with the refresh glyph, top right of a page.
 pub fn refresh_button(ui: &mut Ui) -> egui::Response {
     let resp = ui.add(egui::Button::new("      Refresh").min_size(vec2(90.0, 32.0)));

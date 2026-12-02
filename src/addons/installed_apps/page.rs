@@ -330,6 +330,7 @@ fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: Lis
 fn kind_words(a: &App) -> &'static str {
     match a.source {
         Source::Msix => "Microsoft Store app",
+        #[cfg(any(windows, test))]
         Source::Msi => "Windows Installer (MSI)",
         Source::Registry => "Classic installer",
         Source::Bundle => "App bundle",
@@ -1222,6 +1223,9 @@ fn tick_box(p: &egui::Painter, r: Rect, on: bool, hovered: bool) {
     }
 }
 
+/// What the app's own uninstaller does (a classic installer or an MSI).
+const REGISTRY_UNINSTALL_NOTE: &str = "The app's own uninstaller will start. It may ask questions of its own, and it decides what is removed. This can't be undone from here.";
+
 /// What the confirmation says before one app is uninstalled: a Store app is
 /// removed by Windows for this account, a macOS bundle goes to the Trash, a
 /// cask through Homebrew, any other runs its own uninstaller.
@@ -1230,7 +1234,9 @@ fn single_uninstall_note(a: &App) -> &'static str {
         apps::Source::Msix => "Windows removes this Store app for your account. This can't be undone from here.",
         apps::Source::Bundle | apps::Source::AppStore => "The app is moved to the Trash; the Finder asks for your password when the app is not yours. You can put it back from the Trash.",
         apps::Source::Cask => "Homebrew uninstalls this cask and the app it installed. This can't be undone from here.",
-        apps::Source::Registry | apps::Source::Msi => "The app's own uninstaller will start. It may ask questions of its own, and it decides what is removed. This can't be undone from here.",
+        apps::Source::Registry => REGISTRY_UNINSTALL_NOTE,
+        #[cfg(any(windows, test))]
+        apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
     }
 }
 

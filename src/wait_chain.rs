@@ -28,6 +28,7 @@ pub struct Node {
 
 /// What Wait Chain Traversal gave for one thread.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows backend builds these; every platform matches on them
 pub enum ThreadChain {
     /// The chain, starting with the thread itself; `cycle` when Windows
     /// found a deadlock cycle, `cut` when the chain was longer than

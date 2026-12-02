@@ -2762,7 +2762,7 @@ mod tests {
                 cpu_freq_mhz: 3_400,
                 cpu_freqs: (0..64).map(|i| 2_000 + i * 37).collect(),
                 procs: (0..600).map(|i| ProcRow { pid: i, name: format!("proc{i}.exe"), cpu: (i % 7) as f32, ..Default::default() }).collect(),
-                net: (0..4).map(|i| NetRow { name: format!("eth{i}"), rx_bps: 1e6, tx_bps: 2e5, ..Default::default() }).collect(),
+                net: (0..4).map(|i| NetRow { rx_bps: 1e6, tx_bps: 2e5, ..Default::default() }).collect(),
                 mem_total: 64 << 30,
                 mem_used: 20 << 30,
                 ..Default::default()

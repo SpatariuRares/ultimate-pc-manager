@@ -302,6 +302,7 @@ impl Shared {
 pub struct SensorService(Arc<Shared>);
 
 impl SensorService {
+    #[cfg(test)]
     /// A service over these providers, all of the [`ProviderGroup::Hardware`]
     /// group; nothing runs until someone asks.
     pub fn new(factories: Vec<Factory>) -> Self {
