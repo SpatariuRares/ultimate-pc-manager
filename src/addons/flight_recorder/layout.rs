@@ -937,7 +937,7 @@ mod tests {
         assert_eq!(cores.note, "One cell per logical core, brighter = busier. Dotted: CPU temperature.");
         let gpu = view(&panels, Slot::GpuCores);
         assert_eq!(gpu.series[1].values, [2.5, 2.5, 2.5]);
-        assert_eq!(gpu.note, "The 1 engine Windows reports. Dashed: GPU clock. Dotted: GPU temperature.");
+        assert_eq!(gpu.note, format!("The 1 engine {} reports. Dashed: GPU clock. Dotted: GPU temperature.", SYSTEM_WORDS.gpu_engines_by));
     }
 
     #[test]
