@@ -649,7 +649,9 @@ mod tests {
         let c = all.get(&me()).expect("this process is listed");
         assert!(c.threads >= 1, "{c:?}");
         assert!(c.working_set > 0 && c.cpu_time >= std::time::Duration::from_millis(150), "{c:?}");
-        assert!(c.cpu_time >= c.user_time && c.user_time > c.kernel_time, "{c:?}");
+        // The loop above runs in user mode, but the times are the whole process's:
+        // tests running in parallel threads add kernel time of their own.
+        assert!(c.cpu_time >= c.user_time && c.user_time >= std::time::Duration::from_millis(150), "{c:?}");
         assert!(c.handles >= 3, "stdin, stdout, stderr: {c:?}");
         assert!(!c.suspended);
         assert!(!exe_path(me()).unwrap_or_default().is_empty());

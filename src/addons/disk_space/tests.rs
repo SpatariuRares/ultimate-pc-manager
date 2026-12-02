@@ -199,6 +199,8 @@ fn move_to_trash_asks_first_naming_the_item_and_its_size() {
     assert!(said.is_empty() && runner.launches().is_empty() && d.trash_question().is_none(), "{said:?}");
 }
 
+// Windows has no trash command (the trash is not offered there); see actions' own test.
+#[cfg(not(windows))]
 #[test]
 fn a_confirmed_trash_runs_the_trash_command_on_the_item_and_says_the_result() {
     use crate::platform::{Launch, When};
@@ -208,7 +210,7 @@ fn a_confirmed_trash_runs_the_trash_command_on_the_item_and_says_the_result() {
     said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &key, page));
     let said = said_by(&mut d, |d, page| d.answer_trash(true, page));
     let launches = runner.launches();
-    let (trasher, trash_args) = actions::trash_command(&file);
+    let (trasher, trash_args) = actions::trash_command(&file).expect("this system's trash command");
     assert!(matches!(&launches[..], [Launch::Run { program, args, .. }] if program == trasher && *args == trash_args), "{launches:?}");
     assert!(matches!(&said[..], [Action::Say(s)] if *s == format!("Moved to the trash: {}. Rescan to update the sizes.", file.display())), "{said:?}");
     // The tool could not be started (the recording runner has no answer): the way to a missing tool.

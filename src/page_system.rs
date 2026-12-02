@@ -28,6 +28,15 @@ pub(crate) fn merge_fields(mut fields: Vec<(&'static str, String)>, extra: Vec<(
     fields
 }
 
+impl SystemInfoPage {
+    /// The page showing `facts` in place of the machine's own, field by
+    /// field (see [`merge_fields`]): tests draw the same facts anywhere.
+    #[cfg(test)]
+    pub(crate) fn over(facts: Vec<(&'static str, String)>) -> Self {
+        SystemInfoPage { extra: Some(facts) }
+    }
+}
+
 impl CorePage for SystemInfoPage {
     fn title(&self) -> Option<&'static str> {
         Some("System Info")

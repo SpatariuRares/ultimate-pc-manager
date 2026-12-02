@@ -776,6 +776,13 @@ impl AddonHost {
         Self::for_tests_with(registry(), section)
     }
 
+    /// Like [`AddonHost::from_section`] with every add-on on, for tests:
+    /// the registry is `entries` (the standard one with stand-ins).
+    #[cfg(test)]
+    pub fn system_with(entries: Vec<Entry>) -> Self {
+        Self::with_context(entries, &serde_json::json!({}), AddonContext::system())
+    }
+
     /// The standard registry with every add-on on, over a context whose
     /// sensor service is `sensors` (made of fake providers).
     #[cfg(test)]

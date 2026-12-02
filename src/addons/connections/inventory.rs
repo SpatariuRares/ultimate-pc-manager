@@ -414,6 +414,8 @@ pub fn services_by_pid(pairs: impl IntoIterator<Item = (u32, String)>) -> HashMa
 
 /// Reads the four tables of this PC, and the services each process runs.
 pub use system::read;
+/// The running system's words for the Local IPC scope it cannot fill.
+pub use system::{LOCAL_IPC_NOTE, LOCAL_IPC_SUMMARY};
 
 #[cfg(target_os = "linux")]
 mod linux;

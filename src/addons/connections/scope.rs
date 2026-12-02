@@ -5,10 +5,10 @@ use super::inventory::{Proto, Row, TcpState};
 use super::page::Cells;
 use super::Scope;
 
-/// The scope Windows cannot fill, shown disabled after the others.
+/// The scope the inventory cannot fill, shown disabled after the others.
 pub const LOCAL_IPC: &str = "Local IPC";
-/// Why Local IPC is disabled.
-pub const LOCAL_IPC_NOTE: &str = "unavailable on Windows";
+/// Why Local IPC is disabled, in the running system's words.
+pub use super::inventory::LOCAL_IPC_NOTE;
 /// Shown when the scope and Find leave no row.
 pub const NO_MATCH: &str = "No connections match";
 

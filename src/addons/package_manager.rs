@@ -45,6 +45,8 @@ pub mod page;
 pub mod readiness;
 /// `winget export` files: imported as a bundle and written from one.
 pub mod winget_file;
+/// Its description, requirements and source facility on the running system.
+pub mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -65,30 +67,6 @@ use readiness::{Readiness, Repair};
 
 /// The add-on's id, and its page's.
 pub const ID: &str = "package-manager";
-
-/// The note under its requirements in Settings › Add-ons.
-pub const NEEDS: &str = "Installing needs the internet and winget (App Installer). Some installers ask for administrator \
-rights through their own UAC prompt; this app does not start as administrator.";
-
-/// The note under its requirements on macOS.
-pub const NEEDS_HOMEBREW: &str = "Searching and installing needs the internet and Homebrew (brew.sh). Homebrew runs \
-with your own rights; an app's installer may ask for your password itself.";
-
-/// What it is for, in the words of `system`'s package source.
-pub fn description_on(system: crate::system::System) -> &'static str {
-    match system {
-        crate::system::System::MacOs => "Install, update and remove Homebrew formulae and casks.",
-        _ => "Install, update and remove programs from the winget catalogs.",
-    }
-}
-
-/// What it needs on `system`: the tools of that system's package source.
-pub fn requirements_on(system: crate::system::System) -> Requirements {
-    match system {
-        crate::system::System::MacOs => Requirements { admin: false, network: true, programs: &["Homebrew"], note: Some(NEEDS_HOMEBREW), ..Requirements::default() },
-        _ => Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() },
-    }
-}
 
 /// The status bar's link, from the start of the app, to a run that was
 /// interrupted; it opens the page, which offers to continue it.
@@ -1079,10 +1057,10 @@ impl Addon for PackageManager {
         "Package Manager"
     }
     fn description(&self) -> &'static str {
-        description_on(catalog::home_system())
+        words::DESCRIPTION
     }
     fn requirements(&self) -> Requirements {
-        requirements_on(catalog::home_system())
+        words::requirements()
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Low", network: "While checking, searching or installing", disk: "While installing", when: "Only while its page is open or a job runs" }
@@ -1131,8 +1109,11 @@ impl Addon for PackageManager {
         let series = series.gated(self.job_gate.clone());
         self.series = Some(series);
         // Reading a small folder: no program runs, and a broken journal is
-        // passed over.
-        lock_state(&self.state).interrupted = journal::interrupted(&self.journals);
+        // passed over. Without the package source nothing could continue it,
+        // so it is not read.
+        if crate::availability::is_available(words::SOURCE) {
+            lock_state(&self.state).interrupted = journal::interrupted(&self.journals);
+        }
     }
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
@@ -1161,8 +1142,12 @@ impl Addon for PackageManager {
     }
     /// While a run that was interrupted waits for an answer: a link that
     /// opens the page with its offer to continue (also when the page was
-    /// never opened since the app started).
+    /// never opened since the app started). Nothing without the package
+    /// source, which the page would only say is not available.
     fn status_bar(&mut self, ui: &mut Ui, page: &mut PageContext) {
+        if !crate::availability::is_available(words::SOURCE) {
+            return;
+        }
         let Some(i) = self.state().interrupted else { return };
         let text = format!("{INTERRUPTED_NOTICE} ({} of {} done)", i.total - i.missing.len(), i.total);
         if ui.link(text).on_hover_text("Open Package Manager to continue or ignore it").clicked() {
@@ -1170,11 +1155,15 @@ impl Addon for PackageManager {
         }
     }
     fn refresh(&mut self) {
-        if !self.state().busy() {
+        if !self.state().busy() && crate::availability::is_available(words::SOURCE) {
             self.begin_check();
         }
     }
     fn ui(&mut self, ui: &mut Ui, _page: &mut PageContext) {
+        if let Some(why) = crate::availability::unavailable_text(words::SOURCE) {
+            crate::widgets::note_text(ui, crate::widgets::Tone::Neutral, &why);
+            return;
+        }
         self.apply_commands();
         self.advance();
         let st = self.state();
@@ -1247,10 +1236,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn its_requirements_name_the_internet_winget_and_admin_only_through_uac() {
+    /// The requirements Settings › Add-ons lists for it on the running system.
+    fn listed_requirements() -> crate::addons::overview::Detail {
         let (host, _) = AddonHost::for_tests(&json!({ "package-manager": { "enabled": false } }));
-        let d = crate::addons::overview::Overview::of(&host, Some("package-manager")).detail.expect("listed in Settings › Add-ons");
+        crate::addons::overview::Overview::of(&host, Some("package-manager")).detail.expect("listed in Settings › Add-ons")
+    }
+
+    #[test]
+    fn without_its_source_the_page_says_it_is_not_available_and_runs_nothing() {
+        let _lacking = crate::availability::unavailable_in_test(&[words::SOURCE]);
+        let (mut host, runner, _) = host();
+        let text = crate::test_ui::page_text(|ui, pc| host.ui(ID, ui, pc));
+        assert_eq!(text.trim(), crate::availability::unavailable_error(words::SOURCE), "only the availability wording");
+        host.refresh(ID);
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(runner.launches().is_empty(), "launched {:?}", runner.launches());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_its_requirements_name_the_internet_winget_and_admin_only_through_uac() {
+        let d = listed_requirements();
         assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs winget (App Installer)", "Runs PowerShell"]);
         let note = d.note.expect("a note under the requirements");
         for words in ["internet", "winget", "UAC", "not start as administrator"] {
@@ -1258,18 +1264,21 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
-    fn on_macos_its_requirements_name_homebrew_not_winget_or_powershell() {
-        let r = requirements_on(crate::system::System::MacOs);
-        assert_eq!(r.programs, ["Homebrew"]);
-        assert!(r.network && !r.admin, "Homebrew never runs as administrator");
-        let note = r.note.expect("a note under the requirements");
+    fn on_macos_its_requirements_name_homebrew_and_the_internet_without_admin() {
+        let d = listed_requirements();
+        assert_eq!(d.requirements, ["Uses the internet", "Runs Homebrew"], "Homebrew never runs as administrator");
+        let note = d.note.expect("a note under the requirements");
         assert!(note.contains("Homebrew") && note.contains("internet"), "{note}");
-        for windows_only in ["winget", "PowerShell", "UAC", "App Installer"] {
-            assert!(!note.contains(windows_only), "{windows_only:?} in {note}");
-        }
-        assert!(description_on(crate::system::System::MacOs).contains("Homebrew"));
-        assert_eq!(requirements_on(crate::system::System::Windows).programs, ["winget (App Installer)", "PowerShell"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_its_requirements_name_no_program_while_no_source_is_implemented() {
+        let d = listed_requirements();
+        assert_eq!(d.requirements, ["Needs nothing extra"], "no source, so no program and no internet");
+        assert_eq!(d.note, None);
     }
 
     #[test]
@@ -2298,6 +2307,15 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         assert!(lock_state(&view).interrupted.is_some());
         act(&mut host, &commands, Command::IgnoreInterrupted);
         assert!(!status_bar_text(&mut host).contains(INTERRUPTED_NOTICE), "gone once answered");
+    }
+
+    #[test]
+    fn without_its_source_an_interrupted_run_is_neither_read_nor_offered() {
+        let _lacking = crate::availability::unavailable_in_test(&[words::SOURCE]);
+        let (mut host, runner, view, _commands, _logs) = host_after_an_interrupted_run("nosource");
+        assert!(lock_state(&view).interrupted.is_none(), "the journal is not read");
+        assert!(!status_bar_text(&mut host).contains(INTERRUPTED_NOTICE));
+        assert!(runner.launches().is_empty());
     }
 
     #[test]

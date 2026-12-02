@@ -314,11 +314,11 @@ mod tests {
         assert_eq!(drivers.tier, "Free");
         // The tools of the system it runs on (#159; each system's are
         // pinned by the Drivers tests).
-        assert!(drivers.needs.ends_with(crate::addons::drivers::requirements_on(crate::system::System::current()).programs), "{:?}", drivers.needs);
+        assert!(drivers.needs.ends_with(crate::addons::drivers::requirements().programs), "{:?}", drivers.needs);
         let recorder = view.rows.iter().find(|r| r.id == "flight-recorder").unwrap();
         assert_eq!(recorder.switch, Switch::On);
         assert!(recorder.needs.is_empty());
-        assert_eq!(drivers.description, crate::addons::drivers::description_on(crate::system::System::current()));
+        assert_eq!(drivers.description, crate::addons::drivers::DESCRIPTION);
     }
 
     #[test]
@@ -330,8 +330,8 @@ mod tests {
         assert_eq!(selected, ["drivers"]);
         let d = view.detail.unwrap();
         assert_eq!((d.id, d.name, d.tier, d.switch), ("drivers", "Drivers", "Free", Switch::Off));
-        assert_eq!(d.description, crate::addons::drivers::description_on(crate::system::System::current()));
-        let shown: Vec<String> = crate::addons::drivers::requirements_on(crate::system::System::current()).programs.iter().map(|p| format!("Runs {p}")).collect();
+        assert_eq!(d.description, crate::addons::drivers::DESCRIPTION);
+        let shown: Vec<String> = crate::addons::drivers::requirements().programs.iter().map(|p| format!("Runs {p}")).collect();
         assert!(d.requirements.ends_with(&shown), "{:?}", d.requirements);
         assert_eq!(
             d.consumption,
@@ -441,11 +441,38 @@ mod tests {
         assert_eq!([Act::TurnOn, Act::TurnOff, Act::OpenPage].map(Act::label), ["Turn on", "Turn off", "Open page"]);
     }
 
+    /// An add-on that needs every kind of thing: administrator rights, the
+    /// internet and two programs, whatever system the tests run on.
+    struct Needy;
+
+    impl Addon for Needy {
+        fn id(&self) -> &'static str {
+            "needy"
+        }
+        fn name(&self) -> &'static str {
+            "Needy"
+        }
+        fn description(&self) -> &'static str {
+            "Needs everything."
+        }
+        fn requirements(&self) -> Requirements {
+            Requirements { admin: true, network: true, programs: &["Tool A", "Tool B"], ..Requirements::default() }
+        }
+        fn consumption(&self) -> Consumption {
+            Consumption { cpu: "Low", network: "None", disk: "None", when: "On your actions" }
+        }
+        fn tier(&self) -> Tier {
+            Tier::Free
+        }
+        fn ui(&mut self, _: &mut egui::Ui, _: &mut crate::platform::PageContext) {}
+    }
+
     #[test]
     fn programs_share_one_requirement_icon_and_the_panel_knows_each_kind() {
-        let (host, _) = AddonHost::for_tests(&json!({}));
-        let view = Overview::of(&host, Some("installed-apps"));
-        let row = view.rows.iter().find(|r| r.id == "installed-apps").unwrap();
+        let entries = vec![Entry::Core(crate::addons::Core::Summary), Entry::Addon(Box::new(Needy))];
+        let (host, _) = AddonHost::for_tests_with(entries, &json!({}));
+        let view = Overview::of(&host, Some("needy"));
+        let row = view.rows.iter().find(|r| r.id == "needy").unwrap();
         let marks = row.marks();
         let kinds: Vec<_> = marks.iter().map(|(k, _)| *k).collect();
         assert_eq!(kinds, [Need::Admin, Need::Internet, Need::Program]);
@@ -454,7 +481,8 @@ mod tests {
         let d = view.detail.unwrap();
         assert_eq!(d.needs.len(), d.requirements.len());
         assert_eq!(d.needs[..2], [Need::Admin, Need::Internet]);
-        assert!(Overview::of(&host, Some("flight-recorder")).detail.unwrap().needs.is_empty());
+        let (app_host, _) = AddonHost::for_tests(&json!({}));
+        assert!(Overview::of(&app_host, Some("flight-recorder")).detail.unwrap().needs.is_empty());
     }
 
     #[test]

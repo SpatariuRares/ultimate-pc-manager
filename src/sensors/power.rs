@@ -10,12 +10,9 @@ use super::model::Reading;
 use super::model::{Device, DeviceKind, Group, Unit};
 use super::provider::Provider;
 
-/// The provider's name in "Sources on this PC" / "Read from".
-#[cfg(not(target_os = "macos"))]
-pub const SOURCE: &str = "Windows power status";
-/// The provider's name in "Sources on this PC" / "Read from".
-#[cfg(target_os = "macos")]
-pub const SOURCE: &str = "macOS power sources";
+/// The provider's name in "Sources on this PC" / "Read from": each system
+/// names its own.
+pub use imp::SOURCE;
 #[cfg(any(windows, target_os = "linux", test))]
 /// Shown under ACPI Thermal Zones when the counter has no instance.
 pub const NO_ZONES: &str = "firmware publishes no ACPI thermal zones";
