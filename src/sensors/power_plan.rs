@@ -10,18 +10,14 @@ use std::time::Instant;
 use super::model::{Device, Group, Reading, Unit};
 use super::provider::Provider;
 
-/// The provider's name in "Sources on this PC" / "Read from".
-#[cfg(not(target_os = "macos"))]
-pub const SOURCE: &str = "Windows power plan";
-/// The provider's name in "Sources on this PC" / "Read from".
-#[cfg(target_os = "macos")]
-pub const SOURCE: &str = "macOS power settings (pmset)";
+/// The provider's name in "Sources on this PC" / "Read from", and what
+/// decides the processor's clocks (Frequency Driver): each system names
+/// its own.
+pub use imp::{FREQUENCY_DRIVER, SOURCE};
 /// The metric of the active plan's name ("Governor").
 pub const GOVERNOR: &str = "cpu.power.governor";
 /// The metric of the Windows power mode ("Power Preference").
 pub const PREFERENCE: &str = "cpu.power.preference";
-/// What decides the clocks on Windows.
-pub const FREQUENCY_DRIVER: &str = "Windows processor power management";
 const NO_PLAN: &str = "no active power plan";
 
 /// The name of a Windows power mode (Settings › Power › Power mode) from
@@ -161,7 +157,7 @@ mod tests {
         let text = |id: &str| frame.reading(id).unwrap().text();
         assert_eq!(text(GOVERNOR), "Ultimate Performance");
         assert_eq!(text(PREFERENCE), "Balanced");
-        assert_eq!(text("cpu.power.frequency_driver"), "Windows processor power management");
+        assert_eq!(text("cpu.power.frequency_driver"), FREQUENCY_DRIVER, "this system's own words");
         assert_eq!(text("cpu.power.min_state_percent"), "5 %");
         assert_eq!(text("cpu.power.max_state_percent"), "100 %");
         assert_eq!(text("cpu.power.epp_percent"), "33 %");

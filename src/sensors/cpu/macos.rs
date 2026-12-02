@@ -7,6 +7,13 @@ use crate::sensors::cpu::{CoreSample, CpuSample};
 use crate::sensors::model::CounterSet;
 use crate::sensors::proc_stat::Stat;
 
+/// The provider's name in "Sources on this PC" / "Read from".
+pub const SOURCE: &str = "macOS counters";
+/// The source of the Limits rows in "Sources on this PC" / "Read from".
+pub const LIMITS_SOURCE: &str = "CPU limits (macOS counters)";
+/// The source of the Idle states rows in "Sources on this PC" / "Read from".
+pub const IDLE_SOURCE: &str = "Idle states (macOS counters)";
+
 /// The processor query: the previous tallies, to say what happened since.
 pub struct Counters {
     previous: Option<Stat>,

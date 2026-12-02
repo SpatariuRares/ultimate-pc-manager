@@ -1,11 +1,18 @@
-//! Linux: DXCore is a Windows interface, so there are no cards or NPUs to list.
+//! Linux: the graphics adapters' interface is not read yet, so there are no
+//! cards or NPUs to list, and the words stay neutral.
 
 use std::time::Instant;
 
-use crate::sensors::dxcore::{NOT_REPORTED, SOURCE};
+use crate::availability::{unavailable_error, Feature};
 use crate::sensors::gpu::Adapter;
 use crate::sensors::model::Reading;
 use crate::sensors::npu;
+
+/// The provider's name in "Sources on this PC" / "Read from".
+pub const SOURCE: &str = "Graphics adapters";
+/// What the provider does not report about an NPU (power, hence interval
+/// energy).
+pub const NOT_REPORTED: &str = "not reported";
 
 /// The NPUs: none, not available yet.
 pub struct Npus;
@@ -22,5 +29,5 @@ impl Npus {
 
 /// The video cards of this PC: not available on this system.
 pub fn adapters() -> Result<Vec<Adapter>, String> {
-    Err("DXCore is a Windows interface".into())
+    Err(unavailable_error(Feature::GraphicsAdapters))
 }
