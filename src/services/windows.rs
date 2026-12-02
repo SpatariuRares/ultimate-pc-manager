@@ -5,6 +5,9 @@ use crate::win_ffi::{from_wide, wide};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::System::Services::*;
 
+/// Where the Services page says the list comes from, and when it is read.
+pub const SOURCE_NOTE: &str = "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.";
+
 /// Whether the Windows service `name` runs; `None` when it is not
 /// installed (or the service manager cannot be opened).
 pub fn service_running(name: &str) -> Option<bool> {

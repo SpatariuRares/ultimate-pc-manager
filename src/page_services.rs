@@ -133,7 +133,7 @@ impl CorePage for ServicesPage {
             None => Vec::new(),
         };
         let scoped = list.iter().any(|s| !s.scope.is_empty());
-        summary_band(ui, Mark::None, &services_headline(&list), source_note(crate::system::System::current(), scoped));
+        summary_band(ui, Mark::None, &services_headline(&list), crate::services::SOURCE_NOTE);
         for notice in &self.notices {
             let t = theme::of_ui(ui);
             ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).size(12.5));
@@ -308,31 +308,46 @@ fn services_headline(rows: &[ServiceRow]) -> String {
     format!("{} {noun} ({running} running, {stopped} stopped)", rows.len())
 }
 
-/// Where the list comes from, under the band: launchd on macOS; elsewhere
-/// the service managers when the rows carry a scope, else the Service
-/// Control Manager.
-fn source_note(system: crate::system::System, scoped: bool) -> &'static str {
-    match system {
-        crate::system::System::MacOs => "From launchd, read when the page opens, on Refresh and after each start, stop or restart.",
-        _ if scoped => "From the service managers of this system, read when the page opens and on Refresh.",
-        _ => "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::list_pages::testing::{click, has, texts, Env};
     use crate::widgets::parts::EMPTY_DETAIL;
 
+    /// The services band of this system, drawn over `rows` (with a scope
+    /// or not).
+    fn band_words(rows: Vec<ServiceRow>) -> Vec<String> {
+        let env = Env::new();
+        env.system.script_services(rows);
+        texts(&ui_ctx(), &mut ServicesPage::default(), &env.ctx())
+    }
+
+    #[cfg(windows)]
     #[test]
-    fn the_source_note_names_launchd_on_a_mac_and_stays_as_it_was_elsewhere() {
-        use crate::system::System;
-        for scoped in [false, true] {
-            assert_eq!(source_note(System::MacOs, scoped), "From launchd, read when the page opens, on Refresh and after each start, stop or restart.");
-        }
-        assert_eq!(source_note(System::Windows, false), "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.");
-        assert_eq!(source_note(System::Linux, true), "From the service managers of this system, read when the page opens and on Refresh.");
+    fn on_windows_the_band_says_the_list_comes_from_the_service_control_manager() {
+        let note = "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.";
+        assert!(has(&band_words(vec![running("Spooler")]), note));
+        assert!(has(&band_words(Vec::new()), note), "with no service either");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_the_band_says_the_list_comes_from_the_service_managers_of_this_system() {
+        let note = "From the service managers of this system, read when the page opens and on Refresh.";
+        let scoped = ServiceRow { scope: "system".into(), ..running("cron") };
+        assert!(has(&band_words(vec![scoped]), note));
+        let words = band_words(Vec::new());
+        assert!(has(&words, note), "with no service either: {words:?}");
+        assert!(!words.iter().any(|w| w.contains("Service Control Manager")), "{words:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_band_says_the_list_comes_from_launchd() {
+        let note = "From launchd, read when the page opens, on Refresh and after each start, stop or restart.";
+        let scoped = ServiceRow { scope: "system".into(), ..running("com.apple.cron") };
+        assert!(has(&band_words(vec![scoped]), note));
+        assert!(has(&band_words(Vec::new()), note), "with no service either");
     }
 
     fn service(status: &str) -> ServiceRow {

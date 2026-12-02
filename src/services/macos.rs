@@ -13,6 +13,9 @@ use crate::fs_root::FsRoot;
 use crate::platform::{ProcessRunner, SystemRunner};
 use crate::system_lists::ServiceKey;
 
+/// Where the Services page says the list comes from, and when it is read.
+pub const SOURCE_NOTE: &str = "From launchd, read when the page opens, on Refresh and after each start, stop or restart.";
+
 fn launchd() -> Launchd {
     let home = std::env::var("HOME").unwrap_or_default();
     // SAFETY: getuid cannot fail and touches no memory.

@@ -118,8 +118,7 @@ mod linux {
     const POWER_AND_FREQ: &[Known] = &[];
 
     // Services
-    const SERVICES: &[Known] =
-        &[Known { page: "services", word: "Service Control Manager", text: "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart." }];
+    const SERVICES: &[Known] = &[];
 
     // Disk Space (its trash label is already the system's own)
     const DISK_SPACE: &[Known] = &[];

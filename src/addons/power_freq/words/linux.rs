@@ -1,0 +1,13 @@
+//! Power & Freq's words on Linux.
+
+use crate::addons::Requirements;
+
+/// No administrator rights (the app asks for none on Linux), no internet,
+/// and the only maker's library Linux loads: NVIDIA's (`libnvidia-ml.so.1`),
+/// when the driver installed it.
+pub fn requirements() -> Requirements {
+    Requirements { admin: false, network: false, programs: &["NVIDIA's management library (NVML) if installed"], note: None, ..Requirements::default() }
+}
+
+/// The link that opens the power settings.
+pub const POWER_OPTIONS_LABEL: &str = "Open power settings";
