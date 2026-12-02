@@ -18,7 +18,9 @@ use std::time::Instant;
 use crate::availability::{unavailable_error, Feature};
 use crate::mac_iokit::{self, Dict, Value};
 use crate::sensors::model::{Device, DeviceKind, Group, Reading, Unit};
-use crate::sensors::power::SOURCE;
+
+/// The provider's name in "Sources on this PC" / "Read from".
+pub const SOURCE: &str = "macOS power sources";
 
 /// The words of the macOS thermal state, worst last (`NSProcessInfoThermalState`).
 pub const THERMAL_STATES: &[&str] = &["nominal", "fair", "serious", "critical"];

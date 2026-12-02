@@ -120,28 +120,10 @@ mod linux {
     ];
 
     // Flight Recorder
-    const FLIGHT_RECORDER: &[Known] = &[
-        Known {
-            page: "flight-recorder",
-            word: "Windows",
-            text: "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines Windows reports.",
-        },
-        Known { page: "flight-recorder", word: "Windows", text: "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved." },
-    ];
+    const FLIGHT_RECORDER: &[Known] = &[];
 
     // Package Manager
-    const PACKAGE_MANAGER: &[Known] = &[
-        Known { page: "package-manager", word: "winget", text: "Checking winget…" },
-        Known { page: "package-manager", word: "winget", text: "Search, bundles and the installed list appear when winget is ready." },
-        Known { page: "settings › add-ons", word: "winget", text: "Install, update and remove programs from the winget catalogs." },
-        Known {
-            page: "settings › add-ons › package-manager",
-            word: "winget",
-            text: "Installing needs the internet and winget (App Installer). Some installers ask for administrator rights through their own UAC prompt; this app does not start as administrator.",
-        },
-        Known { page: "settings › add-ons › package-manager", word: "winget", text: "Runs winget (App Installer)" },
-        Known { page: "settings › add-ons › package-manager", word: "PowerShell", text: "Runs PowerShell" },
-    ];
+    const PACKAGE_MANAGER: &[Known] = &[];
 
     // Power & Freq (its requirements and settings link name no facility in
     // the word lists; its provider names are under Sensor sources)
@@ -153,29 +135,14 @@ mod linux {
     // Disk Space (its trash label is already the system's own)
     const DISK_SPACE: &[Known] = &[];
 
-    // Sensor sources: the providers' names in Power & Freq's "Sources on
-    // this PC" (sensors::cpu, power_plan, power, npu, vendor_gpu). No ticket
-    // of spec #168 owns them yet.
-    const SENSOR_SOURCES: &[Known] = &[
-        Known { page: "power-freq", word: "Windows", text: "Windows counters" },
-        Known { page: "power-freq", word: "Windows", text: "CPU limits (Windows counters)" },
-        Known { page: "power-freq", word: "Windows", text: "Idle states (Windows counters)" },
-        Known { page: "power-freq", word: "Windows", text: "Windows power plan" },
-        Known { page: "power-freq", word: "Windows", text: "Windows power status" },
-        Known { page: "power-freq", word: "DXCore", text: "DXCore" },
-        Known { page: "power-freq", word: "Windows", text: "DXCore is a Windows interface" },
-    ];
+    // Sensor sources
+    const SENSOR_SOURCES: &[Known] = &[];
 
-    // Performance: the CPU panel's frequency driver and the process
-    // handle count (page_perf). No ticket of spec #168 owns them yet.
-    const PERFORMANCE: &[Known] = &[Known { page: "performance", word: "Windows", text: "Windows processor power management" }, Known { page: "performance", word: "Handles:", text: "Handles:" }];
+    // Performance
+    const PERFORMANCE: &[Known] = &[];
 
-    // Microsoft signatures: the Settings switch that hides Microsoft's
-    // services and processes. No ticket of spec #168 owns it yet.
-    const MICROSOFT_SIGNATURES: &[Known] = &[
-        Known { page: "settings", word: "Microsoft", text: "Hide Microsoft Services and Processes" },
-        Known { page: "settings", word: "Windows", text: "Hides services and processes whose program file carries a verified Microsoft Windows signature." },
-    ];
+    // Microsoft signatures
+    const MICROSOFT_SIGNATURES: &[Known] = &[];
 }
 
 /// Observed on macOS. Users never see these: in the app's tests the
@@ -218,16 +185,7 @@ mod macos {
     const FLIGHT_RECORDER: &[Known] = &[];
 
     // Package Manager
-    const PACKAGE_MANAGER: &[Known] = &[
-        Known { page: "settings › add-ons", word: "winget", text: "Install, update and remove programs from the winget catalogs." },
-        Known {
-            page: "settings › add-ons › package-manager",
-            word: "winget",
-            text: "Installing needs the internet and winget (App Installer). Some installers ask for administrator rights through their own UAC prompt; this app does not start as administrator.",
-        },
-        Known { page: "settings › add-ons › package-manager", word: "winget", text: "Runs winget (App Installer)" },
-        Known { page: "settings › add-ons › package-manager", word: "PowerShell", text: "Runs PowerShell" },
-    ];
+    const PACKAGE_MANAGER: &[Known] = &[];
 
     // Power & Freq
     const POWER_AND_FREQ: &[Known] = &[];

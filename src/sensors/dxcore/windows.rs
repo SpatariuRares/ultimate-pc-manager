@@ -2,10 +2,14 @@
 
 use std::time::Instant;
 
-use crate::sensors::dxcore::{NOT_REPORTED, SOURCE};
 use crate::sensors::gpu::Adapter;
 use crate::sensors::model::Reading;
 use crate::sensors::npu::{self, NpuSample};
+
+/// The provider's name in "Sources on this PC" / "Read from".
+pub const SOURCE: &str = "DXCore";
+/// What DXCore does not report about an NPU (power, hence interval energy).
+pub const NOT_REPORTED: &str = "DXCore does not report it";
 
 /// The NPUs (#58), opened once and read every interval: engine running
 /// times become the load, between two reads.
