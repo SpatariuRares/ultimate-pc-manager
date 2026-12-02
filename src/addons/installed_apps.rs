@@ -8,6 +8,8 @@
 pub mod apps;
 /// The Installed Apps page.
 pub mod page;
+/// Its words on the running system.
+pub mod words;
 
 use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Asked, Capability, PathOwner, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
@@ -18,34 +20,6 @@ use apps::Hub;
 const ID: &str = "installed-apps";
 const NAME: &str = "Installed Apps";
 use page::AppsPage;
-
-/// The note under its requirements in Settings › Add-ons.
-pub const NEEDS: &str = "Updates need the internet and winget (App Installer); the Store apps are read with PowerShell. \
-Administrator rights are asked through UAC only when an installer or uninstaller needs them: do not start this app as administrator.";
-
-/// The note under its requirements on macOS.
-pub const NEEDS_MAC: &str = "The apps are read from /Applications and ~/Applications, the casks from Homebrew's Caskroom, and when each \
-was last opened from Spotlight. Uninstalling moves an app to the Trash through the Finder, which asks for your password when the app \
-is not yours; a cask is uninstalled with Homebrew.";
-
-/// What the add-on does, in the words of `system`.
-pub fn description_on(system: crate::system::System) -> &'static str {
-    match system {
-        crate::system::System::MacOs => "Installed apps, Mac App Store apps and Homebrew casks, and their uninstall.",
-        _ => "Installed programs, their updates and uninstall, via winget.",
-    }
-}
-
-/// The programs and rights the add-on needs on `system`: winget and
-/// PowerShell on Windows (the internet for the updates, administrator
-/// rights only when a setup asks); on macOS, Homebrew for the casks,
-/// Spotlight for the last use and the Finder for the Trash.
-pub fn requirements_on(system: crate::system::System) -> Requirements {
-    match system {
-        crate::system::System::MacOs => Requirements { admin: false, network: false, programs: &["Homebrew (for casks)", "Spotlight (mdls)", "Finder"], note: Some(NEEDS_MAC), ..Requirements::default() },
-        _ => Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() },
-    }
-}
 
 /// The add-on: its page while it is on, and while it waits to turn off.
 #[derive(Default)]
@@ -133,11 +107,10 @@ impl Addon for InstalledApps {
         NAME
     }
     fn description(&self) -> &'static str {
-        description_on(crate::addons::package_manager::catalog::home_system())
+        words::WORDS.description
     }
-    /// See [`requirements_on`]: the running system's (Windows in the app's tests).
     fn requirements(&self) -> Requirements {
-        requirements_on(crate::addons::package_manager::catalog::home_system())
+        words::WORDS.requirements
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Medium", network: "On checks and updates", disk: "On install and uninstall", when: "On open and on your actions" }
@@ -328,36 +301,44 @@ mod tests {
         assert!(!addon.page().unwrap().apps.lock().listing);
     }
 
-    #[test]
-    fn its_requirements_name_winget_powershell_and_admin_only_through_uac() {
+    /// The requirements and note the running system shows before the
+    /// add-on is turned on.
+    fn shown_requirements() -> (Vec<String>, Option<String>) {
         let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "installed-apps": { "enabled": false } }));
         let d = crate::addons::overview::Overview::of(&host, Some("installed-apps")).detail.unwrap();
+        (d.requirements.iter().map(|r| r.to_string()).collect(), d.note.map(|n| n.to_string()))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn its_requirements_name_winget_powershell_and_admin_only_through_uac() {
+        let (requirements, note) = shown_requirements();
         assert_eq!(
-            d.requirements,
+            requirements,
             ["Asks for administrator rights for some actions", "Uses the internet", "Runs winget (App Installer)", "Runs PowerShell"],
             "shown before turning it on"
         );
-        let note = d.note.expect("a note under the requirements");
+        let note = note.expect("a note under the requirements");
         for words in ["winget", "Store apps", "UAC", "not start this app as administrator"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
-    fn on_macos_its_requirements_name_homebrew_and_spotlight_not_winget_or_powershell() {
-        use crate::system::System;
-        let r = requirements_on(System::MacOs);
-        assert_eq!(r.programs, ["Homebrew (for casks)", "Spotlight (mdls)", "Finder"]);
-        assert!(!r.admin && !r.network, "no internet; the Finder asks for a password itself");
-        let note = r.note.expect("a note under the requirements");
+    fn on_macos_its_requirements_name_homebrew_spotlight_and_the_finder() {
+        let (requirements, note) = shown_requirements();
+        assert_eq!(requirements, ["Runs Homebrew (for casks)", "Runs Spotlight (mdls)", "Runs Finder"], "no internet; the Finder asks for a password itself");
+        let note = note.expect("a note under the requirements");
         for words in ["/Applications", "Homebrew", "Spotlight", "Trash"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
-        for windows_only in ["winget", "PowerShell", "UAC", "App Installer", "Store apps"] {
-            assert!(!note.contains(windows_only), "{windows_only:?} in {note}");
-        }
-        assert!(!description_on(System::MacOs).contains("winget"));
-        assert_eq!(requirements_on(System::Windows).programs, ["winget (App Installer)", "PowerShell"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_it_asks_for_nothing_while_the_list_is_not_read() {
+        assert_eq!(shown_requirements(), (vec!["Needs nothing extra".to_string()], None));
     }
 
     #[test]

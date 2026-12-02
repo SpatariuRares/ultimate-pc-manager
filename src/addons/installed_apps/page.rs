@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use egui::{vec2, Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 
 use super::apps::{self, App, Hub, Source};
+use super::words::WORDS;
 use crate::availability::{is_available, Feature};
 use crate::page_perf::{display, fit};
 use crate::platform::{csv_field, AddonContext};
@@ -306,19 +307,6 @@ const SCANNING: (&str, &str) = ("Scanning", "Reading the machine and current-use
 /// What the list says while `shown` apps are listed. `total` counts every
 /// app the system reported, before the group and the search.
 fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: ListGroup) -> Option<ListNote> {
-    list_note_on(crate::system::System::current(), listing, shown, total, search, group)
-}
-
-/// Why the system reported no app, in the words of `system`.
-const fn nothing_reported(system: crate::system::System) -> &'static str {
-    match system {
-        crate::system::System::MacOs => "No app bundle or Homebrew cask was found in the application folders.",
-        crate::system::System::Windows | crate::system::System::Linux => "Windows did not publish any visible uninstall entries.",
-    }
-}
-
-/// [`list_note`] on `system`.
-fn list_note_on(system: crate::system::System, listing: bool, shown: usize, total: usize, search: &str, group: ListGroup) -> Option<ListNote> {
     let note = if listing {
         if shown > 0 {
             ListNote::Above(SCANNING.0, SCANNING.1)
@@ -328,7 +316,7 @@ fn list_note_on(system: crate::system::System, listing: bool, shown: usize, tota
     } else if shown > 0 {
         return None;
     } else if total == 0 {
-        ListNote::Instead("No installed applications were reported", Some(nothing_reported(system)))
+        ListNote::Instead("No installed applications were reported", WORDS.nothing_reported)
     } else if !search.trim().is_empty() {
         ListNote::Instead("No app or publisher matches what you typed.", None)
     } else if group == ListGroup::Updates {
@@ -446,7 +434,7 @@ impl AppsPage {
                         self.export_apps_csv(&list);
                         ui.close();
                     }
-                    if let Some((label, url)) = settings_link_on(crate::system::System::current()) {
+                    if let Some((label, url)) = WORDS.settings_link {
                         if ui.add(egui::Button::new(label).min_size(vec2(0.0, 30.0))).clicked() {
                             ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                             ui.close();
@@ -1246,25 +1234,9 @@ fn single_uninstall_note(a: &App) -> &'static str {
     }
 }
 
-/// The system's own list of installed apps, under More actions: its label
-/// and link; none on macOS, where the Finder's Applications folder is it.
-fn settings_link_on(system: crate::system::System) -> Option<(&'static str, &'static str)> {
-    match system {
-        crate::system::System::MacOs => None,
-        _ => Some(("Open Windows Settings \u{203a} Installed apps", "ms-settings:appsfeatures")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_windows_settings_link_is_not_offered_on_a_mac() {
-        use crate::system::System;
-        assert_eq!(settings_link_on(System::MacOs), None);
-        assert_eq!(settings_link_on(System::Windows), Some(("Open Windows Settings \u{203a} Installed apps", "ms-settings:appsfeatures")));
-    }
 
     #[test]
     fn the_store_group_holds_microsoft_store_and_mac_app_store_apps() {
@@ -1415,15 +1387,23 @@ mod tests {
     #[test]
     fn empty_list_says_why_it_is_empty() {
         let reading = ListNote::Instead("Scanning", Some("Reading the machine and current-user application inventory."));
-        let nothing = ListNote::Instead("No installed applications were reported", Some("Windows did not publish any visible uninstall entries."));
+        // Why the running system reported nothing, in its own words; on
+        // Linux the "Not available on this system" message says why.
+        #[cfg(windows)]
+        let why = Some("Windows did not publish any visible uninstall entries.");
+        #[cfg(target_os = "macos")]
+        let why = Some("No app bundle or Homebrew cask was found in the application folders.");
+        #[cfg(target_os = "linux")]
+        let why = None;
+        let nothing = ListNote::Instead("No installed applications were reported", why);
         let no_match = ListNote::Instead("No app or publisher matches what you typed.", None);
         let no_update = ListNote::Instead("No app has a newer version.", None);
-        let note = |listing, total, search, group| list_note_on(crate::system::System::Windows, listing, 0, total, search, group);
+        let note = |listing, total, search, group| list_note(listing, 0, total, search, group);
 
         // Reading wins over everything else, even with a search typed.
         assert_eq!(note(true, 0, "zip", ListGroup::Updates), Some(reading));
         assert_eq!(note(true, 12, "", ListGroup::All), Some(reading));
-        // Windows reported nothing: not a filter problem.
+        // The system reported nothing: not a filter problem.
         assert_eq!(note(false, 0, "", ListGroup::All), Some(nothing));
         assert_eq!(note(false, 0, "zip", ListGroup::Updates), Some(nothing));
         // Apps exist but the search hides them.
@@ -1431,14 +1411,6 @@ mod tests {
         assert_eq!(note(false, 12, "zip", ListGroup::All), Some(no_match));
         // Apps exist, no search, none has an update.
         assert_eq!(note(false, 12, "   ", ListGroup::Updates), Some(no_update));
-    }
-
-    #[test]
-    fn an_empty_list_on_a_mac_says_where_apps_were_looked_for_not_windows() {
-        let nothing = list_note_on(crate::system::System::MacOs, false, 0, 0, "", ListGroup::All);
-        assert_eq!(nothing, Some(ListNote::Instead("No installed applications were reported", Some("No app bundle or Homebrew cask was found in the application folders."))));
-        let linux = list_note_on(crate::system::System::Linux, false, 0, 0, "", ListGroup::All);
-        assert_eq!(linux, Some(ListNote::Instead("No installed applications were reported", Some("Windows did not publish any visible uninstall entries."))), "as it was");
     }
 
     #[test]
