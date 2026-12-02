@@ -29,16 +29,8 @@ fn windows_tools() -> bool {
     crate::availability::is_available(crate::availability::Feature::PowerShell)
 }
 
-/// The tab of the drivers that come with `system`.
-const fn builtin_tab(system: crate::system::System) -> &'static str {
-    match system {
-        crate::system::System::MacOs => "Built into the Mac",
-        crate::system::System::Windows | crate::system::System::Linux => "Windows built-in",
-    }
-}
-
 /// The tab of the drivers that come with the system.
-const BUILTIN_TAB: &str = builtin_tab(crate::system::System::current());
+use super::BUILTIN_TAB;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -971,7 +963,7 @@ impl DriversPage {
     fn security_strip(&mut self, ui: &mut Ui, reading: Option<&drivers::SecurityReading>) {
         let th = theme::of_ui(ui);
         let view = drivers::security_view(reading);
-        let words = drivers::security_words(crate::system::System::current());
+        let words = drivers::security_words();
         let mut open = false;
         crate::widgets::strip(ui, |ui| {
             ui.label(RichText::new("Security").size(12.0).strong().color(th.soft));
@@ -993,8 +985,10 @@ impl DriversPage {
             if !view.note.is_empty() {
                 ui.label(RichText::new(&view.note).size(12.0).color(th.label));
             }
-            if ui.link(RichText::new(words.link_text).size(12.0)).clicked() {
-                open = true;
+            if let Some((text, _)) = words.link {
+                if ui.link(RichText::new(text).size(12.0)).clicked() {
+                    open = true;
+                }
             }
             ui.label(RichText::new(words.read_only).size(12.0).color(th.faint));
         });
@@ -1007,7 +1001,8 @@ impl DriversPage {
     /// isolation page, or Privacy & Security in System Settings); a failure
     /// is told in the status bar.
     pub fn open_security_settings(&mut self) {
-        if let Err(e) = self.context.open(drivers::security_words(crate::system::System::current()).link) {
+        let Some((_, link)) = drivers::security_words().link else { return };
+        if let Err(e) = self.context.open(link) {
             self.say(e);
         }
     }

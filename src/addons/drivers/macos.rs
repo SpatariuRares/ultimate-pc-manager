@@ -53,6 +53,45 @@ impl ListingReader for SystemListing {
     }
 }
 
+// What the add-on says on macOS: a Mac has no driver updates to offer, so
+// its line names what it lists.
+
+/// What the add-on does.
+pub const DESCRIPTION: &str = "Devices, kernel and system extensions, their versions and signatures.";
+
+/// The note under its requirements in Settings › Add-ons.
+pub const NEEDS: &str = "Reading the devices (the hardware profile), the loaded kernel extensions, the system extensions, \
+their signatures and the security settings (SIP and Gatekeeper) needs normal rights only; nothing is changed. \
+\nThe internet is used only by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256.";
+
+/// The hardware profile and the extension and security tools, without
+/// administrator rights.
+pub fn requirements() -> crate::addons::Requirements {
+    crate::addons::Requirements {
+        admin: false,
+        network: true,
+        programs: &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"],
+        note: Some(NEEDS),
+        ..crate::addons::Requirements::default()
+    }
+}
+
+/// The tab of the drivers that come with the system.
+pub const BUILTIN_TAB: &str = "Built into the Mac";
+
+/// The Security band: System Integrity Protection and Gatekeeper.
+pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
+    first: "System Integrity Protection",
+    second: "Gatekeeper",
+    both_unreadable: "macOS did not tell us these settings, so we do not guess.",
+    first_unreadable: "macOS did not tell us whether System Integrity Protection is on, so we do not guess.",
+    second_unreadable: "macOS did not tell us whether Gatekeeper is on, so we do not guess.",
+    first_off: "System Integrity Protection is off: macOS does not protect its own files and kernel from changes.",
+    second_off: "Gatekeeper is off: apps from anywhere open without a check.",
+    link: Some(("Open Privacy & Security", "x-apple.systempreferences:com.apple.preference.security")),
+    read_only: "Read-only: change them in System Settings (SIP only from macOS Recovery).",
+};
+
 /// The hardware profile's data types the device list is read from.
 const PROFILE_TYPES: [&str; 3] = ["SPUSBHostDataType", "SPThunderboltDataType", "SPPCIDataType"];
 
@@ -295,6 +334,40 @@ fn bundle(path: &Path, with_build: bool) -> Option<Bundle> {
 mod tests {
     use super::*;
     use crate::platform::{Launch, RecordingRunner, When};
+
+    #[test]
+    fn its_requirements_name_the_macos_tools_and_no_windows_one() {
+        let r = requirements();
+        assert_eq!((r.admin, r.network, r.programs), (false, true, &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"][..]));
+        let note = r.note.expect("a note under the requirements");
+        for words in ["normal rights only", "kernel extensions", "system extensions", "SIP", "Gatekeeper", "VirusTotal"] {
+            assert!(note.contains(words), "the note says {words:?}: {note}");
+        }
+        for windows in ["PowerShell", "pnputil", "UAC", "Windows"] {
+            assert!(!note.contains(windows), "no {windows:?} on a Mac: {note}");
+        }
+        assert_eq!(DESCRIPTION, "Devices, kernel and system extensions, their versions and signatures.", "no updates on a Mac");
+        assert_eq!(BUILTIN_TAB, "Built into the Mac");
+    }
+
+    #[test]
+    fn the_band_names_sip_and_gatekeeper_and_says_what_off_means() {
+        use super::super::engine::{security_view, Reading, Setting};
+        let view = |sip: Reading, gatekeeper: Reading| security_view(Some(&SecurityReading { memory_integrity: sip, blocklist: gatekeeper }));
+        let v = view(Reading::Value(1), Reading::Value(1));
+        assert_eq!(v.items, [("System Integrity Protection", Some(Setting::On)), ("Gatekeeper", Some(Setting::On))]);
+        assert_eq!(v.note, "");
+        assert_eq!(
+            view(Reading::Value(0), Reading::Value(0)).note,
+            "System Integrity Protection is off: macOS does not protect its own files and kernel from changes. \
+Gatekeeper is off: apps from anywhere open without a check."
+        );
+        let v = view(Reading::Failed("x".into()), Reading::Value(1));
+        assert_eq!(v.items[0].1, Some(Setting::Unreadable), "an unreadable value is not guessed");
+        assert_eq!(v.note, "macOS did not tell us whether System Integrity Protection is on, so we do not guess.");
+        assert_eq!(SECURITY.link, Some(("Open Privacy & Security", "x-apple.systempreferences:com.apple.preference.security")));
+        assert_eq!(SECURITY.read_only, "Read-only: change them in System Settings (SIP only from macOS Recovery).");
+    }
 
     /// `kmutil showloaded --list-only --no-kernel-components` on a MacBook
     /// Air M4 (macOS 26), a few of its lines, plus one third-party kext.

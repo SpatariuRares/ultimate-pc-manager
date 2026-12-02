@@ -107,17 +107,7 @@ mod linux {
     ];
 
     // Drivers
-    const DRIVERS: &[Known] = &[
-        Known { page: "drivers", word: "Windows", text: "Open Windows Security" },
-        Known { page: "drivers", word: "Windows", text: "Read-only: change them in Windows Security." },
-        Known { page: "drivers", word: "Windows", text: "Windows built-in  0" },
-        Known {
-            page: "settings › add-ons › drivers",
-            word: "Windows",
-            text: "Searching for driver updates needs the internet and the Windows Update service. Administrator rights are asked through UAC only to install, scan for hardware changes, unload drivers, remove driver packages, back up drivers, disable, enable, restart or roll back a device, and create a restore point (with PowerShell, pnputil and sc): do not start this app as administrator. Reading the lists, problems, signatures, driver store, security settings and filter drivers needs normal rights only. \nThe internet is also used by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256.",
-        },
-        Known { page: "settings › add-ons › drivers", word: "PowerShell", text: "Runs PowerShell" },
-    ];
+    const DRIVERS: &[Known] = &[];
 
     // Flight Recorder
     const FLIGHT_RECORDER: &[Known] = &[
