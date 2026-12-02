@@ -17,6 +17,7 @@ pub struct FilterDriver {
 
 /// What reading the loaded filters came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows backend builds these; every platform matches on them
 pub enum FilterRead {
     Filters(Vec<FilterDriver>),
     /// Windows lists filters to administrators only.
@@ -35,19 +36,24 @@ pub const FILTERS_READ_ONLY: &str = "Read-only: unloading a filter can disable s
 pub const FILTERS_SIDE: &str = "Filter drivers are listed for information only.";
 
 /// `FILTER_INFORMATION_CLASS::FilterAggregateStandardInformation`.
+#[cfg(any(windows, test))]
 pub const AGGREGATE_STANDARD_INFORMATION: i32 = 2;
 /// `FLTFL_ASI_IS_MINIFILTER`.
+#[cfg(any(windows, test))]
 const IS_MINIFILTER: u32 = 1;
 
+#[cfg(any(windows, test))]
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
 }
 
+#[cfg(any(windows, test))]
 fn u32_at(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
 }
 
 /// A UTF-16 string of `len` bytes at `offset` in `b`.
+#[cfg(any(windows, test))]
 fn utf16_at(b: &[u8], offset: u16, len: u16) -> Option<String> {
     let bytes = b.get(offset as usize..offset as usize + len as usize)?;
     let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
@@ -57,6 +63,7 @@ fn utf16_at(b: &[u8], offset: u16, len: u16) -> Option<String> {
 /// One `FILTER_AGGREGATE_STANDARD_INFORMATION` entry as the Filter Manager
 /// wrote it. A minifilter gives its row; a legacy filter, which has no
 /// altitude frame or instances, and a damaged entry give none.
+#[cfg(any(windows, test))]
 pub fn parse_entry(b: &[u8]) -> Option<FilterDriver> {
     // NextEntryOffset (0), Flags (4), then the MiniFilter member from 8:
     // Flags, FrameID, NumberOfInstances, name length and offset, altitude
@@ -73,6 +80,7 @@ pub fn parse_entry(b: &[u8]) -> Option<FilterDriver> {
 }
 
 /// The list in `fltmc` order: highest altitude first.
+#[cfg(any(windows, test))]
 pub fn sorted(mut list: Vec<FilterDriver>) -> Vec<FilterDriver> {
     let key = |f: &FilterDriver| f.altitude.parse::<f64>().unwrap_or(0.0);
     list.sort_by(|a, b| key(b).total_cmp(&key(a)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -80,10 +88,12 @@ pub fn sorted(mut list: Vec<FilterDriver>) -> Vec<FilterDriver> {
 }
 
 /// `HRESULT_FROM_WIN32(ERROR_NO_MORE_ITEMS)`: the list ends.
+#[cfg(any(windows, test))]
 pub const NO_MORE_ITEMS: i32 = 0x8007_0103_u32 as i32;
 
 /// How a failed Filter Manager call is told: access denied and a missing
 /// privilege mean "run as administrator"; anything else is a failure.
+#[cfg(any(windows, test))]
 pub fn failure(hresult: i32) -> FilterRead {
     match hresult as u32 {
         // E_ACCESSDENIED, ERROR_ACCESS_DENIED, ERROR_PRIVILEGE_NOT_HELD

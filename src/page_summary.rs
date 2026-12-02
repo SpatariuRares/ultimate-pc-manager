@@ -320,7 +320,7 @@ mod tests {
             mem_total: 64 << 30,
             mem_used: 25 << 30,
             perf: PerfLive { cpu_perf_pct: 110.0, ..Default::default() },
-            net: vec![NetRow { name: "Ethernet".into(), rx_bps: 1_500_000.0, tx_bps: 500_000.0, total_rx: 9, total_tx: 9 }],
+            net: vec![NetRow { rx_bps: 1_500_000.0, tx_bps: 500_000.0, total_rx: 9, total_tx: 9 }],
             procs: procs(),
             ..Default::default()
         }

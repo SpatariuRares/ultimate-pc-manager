@@ -19,6 +19,7 @@ pub enum DeviceKind {
     Memory,
     Disk,
     Battery,
+    #[cfg_attr(target_os = "macos", allow(dead_code))] // the macOS backend never builds these
     ThermalZone,
 }
 
@@ -68,6 +69,7 @@ pub enum Group {
     Speed,
     Powers,
     Voltages,
+    #[cfg_attr(target_os = "macos", allow(dead_code))] // the macOS backend never builds these
     Levels,
     Smart,
     General,
@@ -114,8 +116,10 @@ pub enum Unit {
     /// Degrees Celsius, shown in °C or °F (the app's setting).
     Celsius,
     /// Hours (Power On Hours), with thousands separators.
+    #[cfg_attr(not(windows), allow(dead_code))] // only Windows S.M.A.R.T. builds it
     Hours,
     /// Bytes (Data Read), shown as GB below 1 TB, TB above (decimal).
+    #[cfg_attr(target_os = "macos", allow(dead_code))] // the macOS backend never builds these
     Bytes,
     /// A plain count (commands, power cycles), with thousands separators.
     Count,
@@ -247,6 +251,7 @@ impl Reading {
     /// The same reading, its value told in `words` instead of its unit's
     /// format (a number with words, e.g. "draining at 12 W"); Min/Avg/Max
     /// and the graph still use the number.
+    #[cfg(any(windows, target_os = "linux", test))]
     pub fn told_as(mut self, words: String) -> Self {
         self.words = self.value.is_some().then_some(words).filter(|w| !w.is_empty());
         self

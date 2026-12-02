@@ -253,6 +253,7 @@ pub mod counter {
 pub const COUNTERS: &[&str] = &[counter::KERNEL, counter::PAGEIN, counter::IDLE, counter::DREAD, counter::DWRITE, counter::DRESP];
 
 /// Counters a healthy PC may never answer (VMs, no page file): gaps, but not counted in the provider state.
+#[cfg(test)]
 pub const OPTIONAL: &[&str] = &[counter::PERF, counter::COMPR, counter::PAGEFILE];
 
 /// Not a counter but the GetPerformanceInfo call (threads, handles, commit,

@@ -415,9 +415,9 @@ pub(crate) mod tests {
                 ..Default::default()
             },
             net: vec![
-                NetRow { name: "Ethernet".into(), rx_bps: 1_000_000.0, tx_bps: 250_000.0, total_rx: 90 * GB, total_tx: 10 * GB },
-                NetRow { name: "Wi-Fi".into(), rx_bps: 500_000.0, tx_bps: 250_000.0, total_rx: GB, total_tx: GB },
-                NetRow { name: "Bluetooth".into(), ..Default::default() },
+                NetRow { rx_bps: 1_000_000.0, tx_bps: 250_000.0, total_rx: 90 * GB, total_tx: 10 * GB },
+                NetRow { rx_bps: 500_000.0, tx_bps: 250_000.0, total_rx: GB, total_tx: GB },
+                NetRow { ..Default::default() },
             ],
             ..sample()
         }

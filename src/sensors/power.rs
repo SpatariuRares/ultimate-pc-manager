@@ -5,7 +5,9 @@
 
 use std::time::Instant;
 
-use super::model::{Device, DeviceKind, Group, Reading, Unit};
+use super::model::Reading;
+#[cfg(any(windows, target_os = "linux", test))]
+use super::model::{Device, DeviceKind, Group, Unit};
 use super::provider::Provider;
 
 /// The provider's name in "Sources on this PC" / "Read from".
@@ -14,14 +16,20 @@ pub const SOURCE: &str = "Windows power status";
 /// The provider's name in "Sources on this PC" / "Read from".
 #[cfg(target_os = "macos")]
 pub const SOURCE: &str = "macOS power sources";
+#[cfg(any(windows, target_os = "linux", test))]
 /// Shown under ACPI Thermal Zones when the counter has no instance.
 pub const NO_ZONES: &str = "firmware publishes no ACPI thermal zones";
+#[cfg(any(windows, target_os = "linux", test))]
 /// The battery device's only row on a desktop.
 pub const NO_BATTERY: &str = "No battery in this PC";
+#[cfg(any(windows, target_os = "linux", test))]
 const NO_COUNTER: &str = "no counter on this PC";
+#[cfg(any(windows, target_os = "linux", test))]
 const UNKNOWN: &str = "Windows does not know";
+#[cfg(any(windows, target_os = "linux", test))]
 const NOT_REPORTED: &str = "the battery does not report it";
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// One ACPI thermal zone as read.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Zone {
@@ -33,13 +41,16 @@ pub struct Zone {
     pub passive_limit: Option<f64>,
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// The words of the thermal state, worst last.
 pub const THERMAL_STATES: &[&str] = &["nominal", "elevated", "serious", "critical"];
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// "Read from" of the thermal state: it says the state is our inference.
 pub const THERMAL_STATE_SOURCE: &str =
     "Windows power status, inferred from the ACPI zones' lowest % Passive Limit: 100 nominal, 80 or more elevated, 50 or more serious, below critical";
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// The thermal state (index into [`THERMAL_STATES`]) from the lowest
 /// passive limit of the zones: 100 % nominal, 80 % or more elevated, 50 % or
 /// more serious, below that critical.
@@ -57,6 +68,7 @@ pub fn thermal_state(lowest_passive_limit: f64) -> usize {
     }
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// `SYSTEM_POWER_STATUS`, as `GetSystemPowerStatus` fills it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PowerStatus {
@@ -73,6 +85,7 @@ pub struct PowerStatus {
     pub battery_life_time: u32,
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// What the battery's IOCTLs report (`BATTERY_INFORMATION`, device name,
 /// `BATTERY_STATUS`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -91,15 +104,20 @@ pub struct BatteryDetails {
     pub rate: Option<i32>,
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// The battery's charge / discharge rate in signed watts (+ charging,
 /// - draining).
 pub const BATTERY_RATE: &str = "battery.rate_w";
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// `BATTERY_UNKNOWN_RATE` (batclass.h, 0x80000000) in the signed `Rate`.
 pub const BATTERY_UNKNOWN_RATE: i32 = i32::MIN;
+#[cfg(any(windows, target_os = "linux", test))]
 const NO_RATE: &str = "the battery does not report its rate right now";
+#[cfg(any(windows, target_os = "linux", test))]
 const RELATIVE_RATE: &str = "the battery reports its rate in relative units, not watts";
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// The charge / discharge rate of `BATTERY_STATUS.Rate`: signed watts
 /// (positive charging) and the words shown, or why it cannot be shown.
 ///
@@ -128,6 +146,7 @@ pub fn decode_rate(rate: i32, relative: bool) -> Result<(f64, String), &'static 
     Ok((watts, words))
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// One read of the power and thermal raw values.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PowerSample {
@@ -138,15 +157,18 @@ pub struct PowerSample {
     pub zones: Vec<Zone>,
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 /// Degrees Celsius from tenths of a kelvin.
 pub fn celsius_from_tenths_kelvin(tenths: f64) -> f64 {
     tenths / 10.0 - 273.15
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 fn zones_device() -> Device {
     Device::new(DeviceKind::ThermalZone, "acpi-thermal-zones", "ACPI Thermal Zones")
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 impl PowerSample {
     /// The readings of this sample, in the order shown.
     pub fn readings(&self, at: Instant) -> Vec<Reading> {

@@ -31,6 +31,7 @@ pub enum TcpState {
     Closing,
     LastAck,
     TimeWait,
+    #[cfg(any(windows, test))]
     DeleteTcb,
 }
 
@@ -110,6 +111,7 @@ pub struct Inventory {
 
 /// How old a socket created at `created` (a FILETIME) is at `now`; None
 /// when Windows gives no creation time (0).
+#[cfg(any(windows, test))]
 pub fn socket_age(created: i64, now: i64) -> Option<Duration> {
     if created <= 0 {
         return None;
@@ -186,6 +188,7 @@ pub fn exposure(row: &Row) -> Exposure {
 impl TcpState {
     /// The state of a MIB_TCP_STATE value; None for anything else (e.g.
     /// Bound), which the inventory leaves out.
+    #[cfg(any(windows, test))]
     pub fn from_mib(n: u32) -> Option<TcpState> {
         use TcpState::*;
         Some(match n {
@@ -220,6 +223,7 @@ impl TcpState {
             Closing => "Closing",
             LastAck => "Last ACK",
             TimeWait => "Time wait",
+            #[cfg(any(windows, test))]
             DeleteTcb => "Delete TCB",
         }
     }
@@ -375,11 +379,13 @@ pub fn status_line(inventory: Option<&Inventory>) -> String {
 }
 
 /// A port of an IP Helper row (network byte order in the low 16 bits).
+#[cfg(any(windows, test))]
 pub fn port_from_mib(raw: u32) -> u16 {
     u16::from_be((raw & 0xffff) as u16)
 }
 
 /// A row of a TCP table; None for a state outside the twelve (Bound).
+#[cfg(any(windows, test))]
 pub fn tcp_row(local: IpAddr, local_port: u32, remote: IpAddr, remote_port: u32, state: u32, pid: u32) -> Option<Row> {
     let state = TcpState::from_mib(state)?;
     let remote = (state != TcpState::Listening).then(|| SocketAddr::new(remote, port_from_mib(remote_port)));
@@ -387,12 +393,14 @@ pub fn tcp_row(local: IpAddr, local_port: u32, remote: IpAddr, remote_port: u32,
 }
 
 /// A row of a UDP table.
+#[cfg(any(windows, test))]
 pub fn udp_row(local: IpAddr, local_port: u32, pid: u32) -> Row {
     Row { proto: Proto::Udp, local: SocketAddr::new(local, port_from_mib(local_port)), remote: None, state: None, pid }
 }
 
 /// (PID, service) pairs grouped by PID, names sorted; PID 0 (a service
 /// that is not running) is left out.
+#[cfg(any(windows, test))]
 pub fn services_by_pid(pairs: impl IntoIterator<Item = (u32, String)>) -> HashMap<u32, Vec<String>> {
     let mut map: HashMap<u32, Vec<String>> = HashMap::new();
     for (pid, name) in pairs.into_iter().filter(|(pid, _)| *pid != 0) {

@@ -19,6 +19,7 @@ use crate::system_lists::{ServiceKey, ServiceRow};
 /// What control needs from the system: how a program is started and waited
 /// for (the one place a launch happens, so tests see command lines and start
 /// nothing) and the environment.
+#[cfg_attr(target_os = "macos", allow(dead_code))] // launchd goes through the runner; only Linux reads these
 pub struct ControlHost<'a> {
     pub launch: &'a dyn Fn(&[String]) -> Spawned,
     pub env: &'a dyn Fn(&str) -> Option<String>,
@@ -82,6 +83,7 @@ pub fn check_name(name: &str) -> Result<(), String> {
 /// single quotes, which keep each character when the command line is split
 /// into words again; the caller has checked the names in them. What the
 /// program says is the error; pkexec's own refusals keep their plain wording.
+#[cfg(any(target_os = "linux", test))]
 pub fn run_elevated(host: &ControlHost, program: &str, words: &[&str]) -> Result<(), String> {
     use crate::system::System;
     let line = std::iter::once(program.to_string()).chain(words.iter().map(|w| format!("'{w}'"))).collect::<Vec<_>>().join(" ");

@@ -89,6 +89,7 @@ pub fn effective_hz(base_mhz: Option<f64>, performance_percent: Option<f64>) -> 
     crate::metrics::cpu_speed_mhz(base_mhz, performance_percent).map(|mhz| mhz * 1e6)
 }
 
+#[cfg(any(windows, test))]
 /// The logical processor of a `Processor Information` instance ("g,n"),
 /// numbered across groups of 64; `None` for totals.
 pub fn logical_index(instance: &str) -> Option<usize> {

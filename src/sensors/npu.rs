@@ -1,7 +1,9 @@
 //! NPUs (pure): the readings of each NPU DXCore lists, or the single
 //! "No NPU in this PC" row when it lists none.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
+#[cfg(any(windows, test))]
+use std::time::Duration;
 
 use super::model::{Device, DeviceKind, Frame, Group, Reading, Unit};
 
@@ -82,6 +84,7 @@ pub fn in_frame(frame: &Frame) -> Vec<NpuSample> {
     npus.into_iter().map(|(_, s)| s).collect()
 }
 
+#[cfg(any(windows, test))]
 /// How busy an engine was, from its running time (microseconds) at two
 /// reads `elapsed` apart: 0..=100 %. `None` without a previous read.
 pub fn busy_percent(before_us: Option<u64>, now_us: u64, elapsed: Duration) -> Option<f64> {
@@ -90,6 +93,7 @@ pub fn busy_percent(before_us: Option<u64>, now_us: u64, elapsed: Duration) -> O
     (span > 0).then(|| (ran as f64 / span as f64 * 100.0).min(100.0))
 }
 
+#[cfg(any(windows, test))]
 /// Energy used over an interval at `power_w` (joules).
 pub fn interval_energy_j(power_w: Option<f64>, elapsed: Duration) -> Option<f64> {
     (!elapsed.is_zero()).then(|| power_w.map(|w| w * elapsed.as_secs_f64())).flatten()

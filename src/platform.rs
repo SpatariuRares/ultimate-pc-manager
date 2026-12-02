@@ -21,7 +21,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 #[cfg(windows)]
 mod elevated;
 mod sha256;
-pub use sha256::{sha256_hex, Sha256};
+#[cfg(any(windows, test))]
+pub use sha256::sha256_hex;
+pub use sha256::Sha256;
 pub mod install_queue;
 pub mod series;
 /// Windows notifications (toasts) through the notification area.

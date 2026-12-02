@@ -92,7 +92,6 @@ pub struct ServiceInfo {
 
 #[derive(Clone, Debug, Default)]
 pub struct NetRow {
-    pub name: String,
     pub rx_bps: f64,
     pub tx_bps: f64,
     pub total_rx: u64,
@@ -488,9 +487,8 @@ fn system_fill() -> Fill {
             snap.swap_used = sys.used_swap();
             snap.disk_read_bps = dr;
             snap.disk_write_bps = dw;
-            for (name, data) in networks.iter() {
+            for (_, data) in networks.iter() {
                 snap.net.push(NetRow {
-                    name: name.clone(),
                     rx_bps: data.received() as f64 / secs,
                     tx_bps: data.transmitted() as f64 / secs,
                     total_rx: data.total_received(),

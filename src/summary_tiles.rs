@@ -173,8 +173,8 @@ mod tests {
         Snapshot {
             seq: 1,
             net: vec![
-                NetRow { name: "Ethernet".into(), rx_bps: 1000.0, tx_bps: 200.0, total_rx: 5, total_tx: 5 },
-                NetRow { name: "Wi-Fi".into(), rx_bps: 24.0, tx_bps: 0.0, total_rx: 9, total_tx: 1 },
+                NetRow { rx_bps: 1000.0, tx_bps: 200.0, total_rx: 5, total_tx: 5 },
+                NetRow { rx_bps: 24.0, tx_bps: 0.0, total_rx: 9, total_tx: 1 },
             ],
             perf: PerfLive {
                 disks: vec![

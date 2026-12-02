@@ -15,11 +15,13 @@ use super::provider::Provider;
 
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "Intel DTT";
+#[cfg(any(windows, test))]
 /// The Windows service of Intel Dynamic Tuning (ESIF upper framework).
 pub const SERVICE: &str = "esifsvc";
 /// Why DTT's row has no value in this build.
 pub const NOT_SUPPORTED: &str = "reading Intel DTT is not supported yet";
 
+#[cfg(any(windows, test))]
 /// Whether DTT runs here: `vendor` is the CPU's vendor id
 /// ("GenuineIntel"), `service_running` is `None` when DTT is not installed.
 pub fn availability(vendor: &str, service_running: Option<bool>) -> Result<(), String> {
@@ -64,6 +66,7 @@ impl Provider for IntelDtt {
     }
 }
 
+#[cfg(any(windows, test))]
 /// Whether a processor of `vendor` ("GenuineIntel") is one DTT is for.
 pub fn for_a_cpu_from(vendor: &str) -> bool {
     vendor == "GenuineIntel"

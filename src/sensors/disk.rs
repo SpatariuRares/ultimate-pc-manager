@@ -5,14 +5,18 @@
 //! NVMe health log whenever the app is elevated, the SATA attributes only
 //! after the Manual SMART Probe consent too ([`blocked`]).
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
+#[cfg(any(windows, test))]
+use std::time::Duration;
 
 use super::model::{CounterSet, Device, DeviceKind, Group, Reading, Unit};
 use super::provider::Provider;
 
+#[cfg(any(windows, test))]
 /// NVMe S.M.A.R.T.: the health log and its readings.
 pub mod nvme;
 
+#[cfg(any(windows, test))]
 /// ATA (SATA) S.M.A.R.T.: the attributes and thresholds pages and their readings.
 pub mod ata;
 
@@ -23,11 +27,14 @@ pub const SOURCE: &str = "Disk counters";
 /// with its own state.
 pub const SMART_SOURCE: &str = "S.M.A.R.T.";
 
+#[cfg(any(windows, test))]
 /// Why the S.M.A.R.T. rows are empty when the app is not elevated.
 pub const NEEDS_ADMIN: &str = "needs administrator";
+#[cfg(any(windows, test))]
 /// Why the S.M.A.R.T. rows are empty before the user ran the Manual SMART Probe.
 pub const PROBE_OFF: &str = "Manual SMART Probe not run";
 
+#[cfg(any(windows, test))]
 /// What the last direct S.M.A.R.T. query of a disk gave.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Probe<T> {
@@ -40,6 +47,7 @@ pub enum Probe<T> {
     Read(T),
 }
 
+#[cfg(any(windows, test))]
 impl<T> Probe<T> {
     /// What was read, and why nothing was ("" when read).
     pub fn value(&self) -> (Option<&T>, &str) {
@@ -52,6 +60,7 @@ impl<T> Probe<T> {
     }
 }
 
+#[cfg(any(windows, test))]
 /// Whether a direct disk query may run: never without administrator
 /// rights. The ATA pass-through of SATA disks (`ata`) also waits for the
 /// user to agree to the Manual SMART Probe; the NVMe health log, a standard
@@ -115,7 +124,9 @@ pub fn smart_bus(bus: &str) -> Option<bool> {
 /// The S.M.A.R.T. query of a disk, by its kind.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DiskSmart {
+    #[cfg(any(windows, test))]
     Nvme(nvme::Smart),
+    #[cfg(any(windows, test))]
     Ata(ata::Smart),
 }
 const NO_COUNTER: &str = "no counter on this PC";
@@ -140,9 +151,11 @@ pub struct DiskSample {
     pub smart: Option<DiskSmart>,
 }
 
+#[cfg(any(windows, test))]
 /// How often the NVMe health log is read (slower than the refresh).
 pub const SMART_PERIOD: Duration = Duration::from_secs(10);
 
+#[cfg(any(windows, test))]
 /// Whether the health log last read at `last` is due again at `now`.
 pub fn smart_due(last: Option<Instant>, now: Instant) -> bool {
     last.is_none_or(|t| now.saturating_duration_since(t) >= SMART_PERIOD)
@@ -163,11 +176,14 @@ impl DiskSample {
             row("speed.read_bytes_per_sec", Group::Speed, "Read Speed", Unit::BytesPerSec, self.read_bytes_per_sec.map(|v| v.max(0.0))),
             row("speed.write_bytes_per_sec", Group::Speed, "Write Speed", Unit::BytesPerSec, self.write_bytes_per_sec.map(|v| v.max(0.0))),
         ];
-        match &self.smart {
-            Some(DiskSmart::Nvme(smart)) => out.extend(nvme::readings(n, &disk, smart, at)),
-            Some(DiskSmart::Ata(smart)) => out.extend(ata::readings(n, &disk, smart, at)),
-            None => {}
-        }
+        let smart: Vec<Reading> = match &self.smart {
+            #[cfg(any(windows, test))]
+            Some(DiskSmart::Nvme(smart)) => nvme::readings(n, &disk, smart, at).into_iter().collect(),
+            #[cfg(any(windows, test))]
+            Some(DiskSmart::Ata(smart)) => ata::readings(n, &disk, smart, at).into_iter().collect(),
+            _ => Vec::new(),
+        };
+        out.extend(smart);
         out
     }
 }
