@@ -2491,8 +2491,20 @@ mod tests {
     }
 
     pub(super) fn page_and_runner(devices: Vec<DeviceDriver>, kernel: Vec<KernelDriver>) -> (DriversPage, Arc<crate::platform::RecordingRunner>) {
+        let (page, runner, _) = page_runner_and_fake(devices, kernel);
+        (page, runner)
+    }
+
+    /// The page over the adapter fake its actions are asked of.
+    pub(super) fn page_and_fake(devices: Vec<DeviceDriver>, kernel: Vec<KernelDriver>) -> (DriversPage, Arc<FakeAdapter>) {
+        let (page, _, fake) = page_runner_and_fake(devices, kernel);
+        (page, fake)
+    }
+
+    fn page_runner_and_fake(devices: Vec<DeviceDriver>, kernel: Vec<KernelDriver>) -> (DriversPage, Arc<crate::platform::RecordingRunner>, Arc<FakeAdapter>) {
         let (ctx, runner) = AddonContext::recording();
-        let hub = Hub::new(ctx.clone(), Arc::new(FakeAdapter::default()));
+        let fake = Arc::new(FakeAdapter::default());
+        let hub = Hub::new(ctx.clone(), fake.clone());
         {
             let mut st = hub.lock();
             st.devices = devices.into();
@@ -2500,7 +2512,7 @@ mod tests {
         }
         let mut page = DriversPage::new(hub, ctx);
         page.drv_ui.started = true;
-        (page, runner)
+        (page, runner, fake)
     }
 
     pub(super) fn gpu(name: &str) -> DeviceDriver {
@@ -2939,7 +2951,7 @@ Unload: Not offered: Windows loaded it at boot, and the kernel refuses to stop a
 #[cfg(test)]
 mod list_note_tests {
 use super::*;
-use super::tests::{gpu, page_and_runner, page_with};
+use super::tests::{gpu, page_and_fake, page_and_runner, page_with};
 use crate::addons::drivers::fake::FakeAdapter;
 
     /// The note for an empty list (`shown` 0) with these inputs.
@@ -3201,13 +3213,9 @@ use crate::addons::drivers::fake::FakeAdapter;
         screen.click(page, row, egui::PointerButton::Secondary)
     }
 
-    fn wait_for_launches(runner: &crate::platform::RecordingRunner, n: usize) {
-        for _ in 0..200 {
-            if runner.launches().len() >= n {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+    /// What the device action the page asked the adapter for.
+    fn asked_device(action: drivers::DeviceAction, name: &str, restore_point: bool) -> crate::addons::drivers::fake::Asked {
+        crate::addons::drivers::fake::Asked::DeviceAction { action, instance_id: format!(r"ROOT\{name}\0000"), restore_point }
     }
 
     #[test]
@@ -3248,36 +3256,28 @@ use crate::addons::drivers::fake::FakeAdapter;
     }
 
     #[test]
-    fn rolling_back_asks_first_and_launches_the_job_with_the_restore_point_option() {
-        let ((mut page, runner), mut screen) = (page_and_runner(vec![device("Alpha NIC", "Net")], vec![]), Screen::new());
+    fn rolling_back_asks_first_and_asks_the_adapter_with_the_restore_point_option() {
+        let ((mut page, fake), mut screen) = (page_and_fake(vec![device("Alpha NIC", "Net")], vec![]), Screen::new());
         let shown = device_menu(&mut screen, &mut page, "Alpha NIC");
         screen.click(&mut page, at_button(&shown, "Roll back driver"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
         assert!(drawn(&dialog, "Windows goes back to the previous driver it kept for this device."), "{dialog:?}");
-        assert!(runner.launches().is_empty(), "nothing starts before the answer");
+        assert!(fake.actions.asked().is_empty(), "nothing starts before the answer");
         screen.click(&mut page, at_button(&dialog, "Roll back driver"), egui::PointerButton::Primary);
-        wait_for_launches(&runner, 1);
-        match &runner.launches()[0] {
-            crate::platform::Launch::PowerShell { args, elevated, .. } => {
-                assert!(*elevated);
-                assert!(args.contains(&("Mode".to_string(), "rollback-device".to_string())));
-                assert!(args.contains(&("Arg".to_string(), r"ROOT\Alpha NIC\0000".to_string())));
-                assert!(args.contains(&("Steps".to_string(), "restore-point,rollback-device".to_string())));
-            }
-            other => panic!("{other:?}"),
-        }
+        fake.actions.wait_for(1);
+        assert_eq!(fake.actions.asked(), [asked_device(drivers::DeviceAction::Rollback, "Alpha NIC", true)]);
     }
 
     #[test]
     fn rolling_back_a_protected_device_needs_the_stronger_warning_ticked() {
-        let ((mut page, runner), mut screen) = (page_and_runner(vec![device("Alpha GPU", "Display")], vec![]), Screen::new());
+        let ((mut page, fake), mut screen) = (page_and_fake(vec![device("Alpha GPU", "Display")], vec![]), Screen::new());
         let shown = device_menu(&mut screen, &mut page, "Alpha GPU");
         screen.click(&mut page, at_button(&shown, "Roll back driver"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
         assert!(drawn(&dialog, "This is a display adapter: you may lose your screen or your boot disk until Windows restarts."), "{dialog:?}");
         screen.click(&mut page, at_button(&dialog, "Roll back driver"), egui::PointerButton::Primary);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(runner.launches().is_empty(), "inert before the tick");
+        assert!(fake.actions.asked().is_empty(), "inert before the tick");
     }
 
     #[test]
@@ -3398,42 +3398,33 @@ use crate::addons::drivers::fake::FakeAdapter;
 
     #[test]
     fn a_device_action_asks_first_saying_what_will_happen_and_launches_nothing_before_the_answer() {
-        let ((mut page, runner), mut screen) = (page_and_runner(vec![device("Alpha NIC", "Net")], vec![]), Screen::new());
+        let ((mut page, fake), mut screen) = (page_and_fake(vec![device("Alpha NIC", "Net")], vec![]), Screen::new());
         let shown = device_menu(&mut screen, &mut page, "Alpha NIC");
         screen.click(&mut page, at_button(&shown, "Disable device"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
         assert!(drawn(&dialog, "The device stops working until you enable it again."), "{dialog:?}");
         assert!(drawn(&dialog, "Create a restore point first") || dialog.iter().any(|(_, t)| t.contains("restore point")), "{dialog:?}");
-        assert!(runner.launches().is_empty());
+        assert!(fake.actions.asked().is_empty());
         screen.click(&mut page, at(&dialog, "Cancel"), egui::PointerButton::Primary);
         assert!(page.drv_ui.confirm_device.is_none());
-        assert!(runner.launches().is_empty(), "cancel changes nothing");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(fake.actions.asked().is_empty(), "cancel changes nothing");
     }
 
     #[test]
-    fn confirming_an_ordinary_device_action_launches_the_job_with_the_restore_point_option() {
-        let ((mut page, runner), mut screen) = (page_and_runner(vec![device("Alpha NIC", "Net")], vec![]), Screen::new());
+    fn confirming_an_ordinary_device_action_asks_the_adapter_with_the_restore_point_option() {
+        let ((mut page, fake), mut screen) = (page_and_fake(vec![device("Alpha NIC", "Net")], vec![]), Screen::new());
         let shown = device_menu(&mut screen, &mut page, "Alpha NIC");
         screen.click(&mut page, at_button(&shown, "Restart device"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
         screen.click(&mut page, at_button(&dialog, "Restart device"), egui::PointerButton::Primary);
-        wait_for_launches(&runner, 1);
-        let launches = runner.launches();
-        assert_eq!(launches.len(), 1, "{launches:?}");
-        match &launches[0] {
-            crate::platform::Launch::PowerShell { args, elevated, .. } => {
-                assert!(*elevated);
-                assert!(args.contains(&("Mode".to_string(), "restart-device".to_string())));
-                assert!(args.contains(&("Arg".to_string(), r"ROOT\Alpha NIC\0000".to_string())));
-                assert!(args.contains(&("Steps".to_string(), "restore-point,restart-device".to_string())), "the option is on by default");
-            }
-            other => panic!("{other:?}"),
-        }
+        fake.actions.wait_for(1);
+        assert_eq!(fake.actions.asked(), [asked_device(drivers::DeviceAction::Restart, "Alpha NIC", true)], "the option is on by default");
     }
 
     #[test]
     fn a_protected_device_needs_the_stronger_warning_ticked_before_the_confirm_button_works() {
-        let ((mut page, runner), mut screen) = (page_and_runner(vec![device("Alpha GPU", "Display")], vec![]), Screen::new());
+        let ((mut page, fake), mut screen) = (page_and_fake(vec![device("Alpha GPU", "Display")], vec![]), Screen::new());
         let shown = device_menu(&mut screen, &mut page, "Alpha GPU");
         screen.click(&mut page, at_button(&shown, "Disable device"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
@@ -3444,7 +3435,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         // The button is off until the box is ticked: a click launches nothing.
         screen.click(&mut page, at_button(&dialog, "Disable device"), egui::PointerButton::Primary);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(runner.launches().is_empty(), "the confirm button is inert before the explicit tick");
+        assert!(fake.actions.asked().is_empty(), "the confirm button is inert before the explicit tick");
         assert!(page.drv_ui.confirm_device.is_some(), "the dialog stays open");
 
         let dialog = screen.settle(&mut page);
@@ -3452,8 +3443,8 @@ use crate::addons::drivers::fake::FakeAdapter;
         assert!(page.drv_ui.confirm_device.as_ref().is_some_and(|c| c.understood));
         let dialog = screen.settle(&mut page);
         screen.click(&mut page, at_button(&dialog, "Disable device"), egui::PointerButton::Primary);
-        wait_for_launches(&runner, 1);
-        assert_eq!(runner.launches().len(), 1);
+        fake.actions.wait_for(1);
+        assert_eq!(fake.actions.asked(), [asked_device(drivers::DeviceAction::Disable, "Alpha GPU", true)]);
     }
 
     #[test]
@@ -3468,13 +3459,13 @@ use crate::addons::drivers::fake::FakeAdapter;
 
     #[test]
     fn the_device_actions_are_off_while_another_job_runs() {
-        let ((mut page, runner), mut screen) = (page_and_runner(vec![device("Alpha NIC", "Net")], vec![]), Screen::new());
+        let ((mut page, fake), mut screen) = (page_and_fake(vec![device("Alpha NIC", "Net")], vec![]), Screen::new());
         page.drv.lock().busy = Some("Installing\u{2026}".into());
         let shown = device_menu(&mut screen, &mut page, "Alpha NIC");
         screen.click(&mut page, at_button(&shown, "Disable device"), egui::PointerButton::Primary);
         screen.settle(&mut page);
         assert!(page.drv_ui.confirm_device.is_none(), "a disabled entry opens nothing");
-        assert!(runner.launches().is_empty());
+        assert!(fake.actions.asked().is_empty());
     }
 
     #[test]

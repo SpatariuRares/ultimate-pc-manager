@@ -7,11 +7,11 @@
 //!   image from the kernel's module list.
 //! - Updates: the driver updates the system's adapter finds (on Windows,
 //!   Windows Update's driver catalogue), matched to devices by hardware ID.
-//! - Installing (Windows Update or an INF file through pnputil), scanning
-//!   for hardware changes and stopping a driver need administrator rights:
-//!   they run elevated, so Windows asks through UAC. Installing driver
-//!   updates is asked of the Drivers adapter ([`Hub::act`]); the other
-//!   jobs still run the engine's elevated PowerShell until they move too.
+//! - Installing driver updates or a driver package, the device actions,
+//!   scanning for hardware changes and unloading a driver are asked of the
+//!   Drivers adapter ([`Hub::act`]), which runs them with administrator
+//!   rights; the driver store jobs still run the engine's elevated
+//!   PowerShell until they move too.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +23,7 @@ use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::platform::{AddonContext, Generation};
 
-use super::action::{Outcome, PackageRuns, Search, UpdatesInstalled};
+use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
 use super::signature::{Signature, SignatureBook};
 use super::store::{self, StorePackage};
 use super::DriversAdapter;
@@ -406,7 +406,7 @@ pub struct State {
     /// says [`BUSY_TEXT`] while that job runs. Cleared when the next job
     /// starts.
     pub busy_refused: bool,
-    /// Output of the last pnputil / sc run.
+    /// The text the last tool action reported.
     pub output: String,
     pub reboot_required: bool,
     /// The last read of the security settings; `None` until the first
@@ -471,7 +471,7 @@ pub enum Redo {
     Device(DeviceAction, String),
 }
 
-/// What a device can be asked to do through pnputil, with the instance ID.
+/// What a device can be asked to do, with its instance ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceAction {
     Disable,
@@ -482,20 +482,6 @@ pub enum DeviceAction {
 }
 
 impl DeviceAction {
-    /// The mode of the elevated tool script (and the job's change name).
-    pub fn mode(self) -> &'static str {
-        match self {
-            DeviceAction::Disable => "disable-device",
-            DeviceAction::Enable => "enable-device",
-            DeviceAction::Restart => "restart-device",
-            DeviceAction::Rollback => ROLLBACK_MODE,
-        }
-    }
-
-    fn from_mode(mode: &str) -> Option<DeviceAction> {
-        [DeviceAction::Disable, DeviceAction::Enable, DeviceAction::Restart, DeviceAction::Rollback].into_iter().find(|a| a.mode() == mode)
-    }
-
     /// The button and menu label.
     pub fn label(self) -> &'static str {
         match self {
@@ -870,17 +856,20 @@ impl Hub {
         });
     }
 
-    /// Adds a driver package and installs it on matching devices
-    /// (pnputil /add-driver … /install). A folder installs every INF in it.
+    /// Asks the adapter to add a driver package and install it on matching
+    /// devices. A folder installs every package in it.
     #[cfg(test)]
     pub fn install_inf(&self, path: String) {
         self.install_inf_with(path, false);
     }
 
-    /// Like [`Hub::install_inf`]; `restore_point` makes the same elevated job
-    /// create a restore point first.
+    /// Like [`Hub::install_inf`]; `restore_point` asks the adapter for a
+    /// restore point first. It waits for its install-queue turn and ends
+    /// before the add-on turns off.
     pub fn install_inf_with(&self, path: String, restore_point: bool) {
-        self.pnputil("inf", path, true, "Installing the driver package \u{2014} confirm the Windows prompt\u{2026}", restore_point);
+        let busy = "Installing the driver package \u{2014} confirm the Windows prompt\u{2026}".to_string();
+        let job = ActionJob { busy, uninterruptible: true, queue: Some(vec![("inf".to_string(), path.clone())]), redo: Some(Redo::Inf(path.clone())) };
+        self.act(job, move |adapter| adapter.install_package(&path, restore_point), told);
     }
 
     /// Asks the adapter to remove the driver store packages `names`, never
@@ -1005,6 +994,7 @@ impl Hub {
     /// that was refused (the page asks what to do), then the outcome `finish`
     /// builds goes into the state. A dismissed UAC prompt changed nothing, so
     /// no job reads the lists again after it, whatever its kind.
+    #[allow(dead_code)] // the old script path; #216 removes it
     fn elevated(&self, job: ElevatedJob, finish: impl FnOnce(Result<serde_json::Value, String>) -> Finish + Send + 'static) {
         let ElevatedJob { busy, uninterruptible, script, name, args, steps, queue, redo } = job;
         self.spawn(Some(busy), uninterruptible, move |hub, run| {
@@ -1070,6 +1060,7 @@ impl Hub {
     /// refuses the change (a restore point that could not be made) stops the
     /// job before anything is changed. With no steps the launch is the
     /// change's own script and arguments, as before.
+    #[allow(dead_code)] // the old script path; #216 removes it
     fn run_job(&self, change: &str, change_name: &str, args: &[(&str, &str)], steps: &[&Step]) -> JobRun {
         if steps.is_empty() {
             return JobRun::Done { result: self.ctx.powershell(change, args, true), note: None };
@@ -1117,9 +1108,10 @@ impl Hub {
         }
     }
 
-    /// Disables, enables or restarts the device with this instance ID
-    /// (pnputil, elevated). `restore_point` makes the same elevated job
-    /// create a restore point first; one job at a time, like every other.
+    /// Asks the adapter to disable, enable, restart or roll back the device
+    /// with this instance ID. `restore_point` asks for a restore point
+    /// first; one job at a time, like every other, and it ends before the
+    /// add-on turns off.
     pub fn device_action_with(&self, action: DeviceAction, instance_id: String, restore_point: bool) {
         let busy = match action {
             DeviceAction::Disable => "Disabling the device \u{2014} confirm the Windows prompt\u{2026}",
@@ -1127,17 +1119,22 @@ impl Hub {
             DeviceAction::Restart => "Restarting the device \u{2014} confirm the Windows prompt\u{2026}",
             DeviceAction::Rollback => "Rolling back the driver \u{2014} confirm the Windows prompt\u{2026}",
         };
-        self.pnputil(action.mode(), instance_id, true, busy, restore_point);
+        let job = ActionJob { busy: busy.into(), uninterruptible: true, queue: None, redo: Some(Redo::Device(action, instance_id.clone())) };
+        self.act(job, move |adapter| adapter.device_action(action, &instance_id, restore_point), told);
     }
 
-    /// Asks Windows to look for new or removed hardware (pnputil /scan-devices).
+    /// Asks the adapter to look for new or removed hardware. Its outcome is
+    /// dropped when the add-on is turned off meanwhile.
     pub fn scan(&self) {
-        self.pnputil("scan", String::new(), false, "Scanning for hardware changes \u{2014} confirm the Windows prompt\u{2026}", false);
+        let job = ActionJob { busy: "Scanning for hardware changes \u{2014} confirm the Windows prompt\u{2026}".into(), uninterruptible: false, queue: None, redo: None };
+        self.act(job, |adapter| adapter.scan_hardware(), told);
     }
 
-    /// Stops (unloads) a kernel driver service (sc stop).
+    /// Asks the adapter to unload (stop) a kernel driver service. Its
+    /// outcome is dropped when the add-on is turned off meanwhile.
     pub fn unload(&self, service: String) {
-        self.pnputil("stop", service, false, "Asking the driver to unload \u{2014} confirm the Windows prompt\u{2026}", false);
+        let job = ActionJob { busy: "Asking the driver to unload \u{2014} confirm the Windows prompt\u{2026}".into(), uninterruptible: false, queue: None, redo: None };
+        self.act(job, move |adapter| adapter.unload(&service), told);
     }
 
     /// Reads the file at `path` in pieces and hashes it with SHA-256 (no
@@ -1184,37 +1181,10 @@ impl Hub {
     pub fn take_hashed(&self) -> Option<Hashed> {
         self.lock().hashed.take()
     }
-
-    /// Installing a package is uninterruptible; scanning and unloading are
-    /// not (their outcome is dropped when the add-on is turned off).
-    fn pnputil(&self, mode: &'static str, arg: String, uninterruptible: bool, busy: &str, restore_point: bool) {
-        let device = DeviceAction::from_mode(mode);
-        let redo = match (mode, device) {
-            (_, Some(action)) => Some(Redo::Device(action, arg.clone())),
-            ("inf", None) => Some(Redo::Inf(arg.clone())),
-            _ => None,
-        };
-        let job = ElevatedJob {
-            busy: busy.into(),
-            uninterruptible,
-            script: TOOL_SCRIPT,
-            name: mode,
-            // Only adding a driver package installs something.
-            queue: (mode == "inf").then(|| vec![("inf".to_string(), arg.clone())]),
-            steps: if mode == "inf" || device.is_some() { restore_steps(restore_point) } else { Vec::new() },
-            args: vec![("Mode", mode.to_string()), ("Arg", arg)],
-            redo,
-        };
-        self.elevated(job, move |result| {
-            let outcome = tool_outcome(mode, result);
-            // A dismissed prompt ran nothing: the last output stays.
-            let output = (!outcome.cancelled).then_some(outcome.output);
-            Finish { message: outcome.message, reboot: outcome.reboot, output, refresh: true, edit: None }
-        });
-    }
 }
 
 /// One elevated job: what to launch and how to undo a refused start.
+#[allow(dead_code)] // the old script path; #216 removes it
 struct ElevatedJob {
     /// What the page shows while it runs.
     busy: String,
@@ -1265,6 +1235,14 @@ impl Finish {
     }
 }
 
+/// What a tool action that ran (a package install, a device action, a scan
+/// or an unload) puts into the state: its verdict and its text, and the
+/// lists are read again, since the change may have happened even when the
+/// tool reports a failure.
+fn told(told: Told) -> Finish {
+    Finish { message: (told.message, told.error), reboot: false, output: Some(told.output), refresh: true, edit: None }
+}
+
 /// A step an elevated job runs before its change. Adding one to a job is one
 /// entry in the `steps` of [`Hub::run_job`]: the step's PowerShell is put in
 /// front of the change, its result is stored under its name in the job's
@@ -1280,6 +1258,7 @@ pub struct Step {
 /// Creates a restore point of the device-driver-install type.
 pub const RESTORE_POINT: Step = Step { name: "restore-point", snippet: RESTORE_STEP };
 
+#[allow(dead_code)] // the old script path; #216 removes it
 fn restore_steps(restore_point: bool) -> Vec<&'static Step> {
     if restore_point {
         vec![&RESTORE_POINT]
@@ -1346,75 +1325,12 @@ const CANCELLED_TEXT: &str = "Cancelled at the Windows prompt: nothing was chang
 
 /// The message for an elevated script that did not run: a dismissed UAC
 /// prompt (not an error) or a launch failure.
+#[allow(dead_code)] // the old script path; #216 removes it
 fn not_run(e: String) -> (String, bool) {
     if e == crate::platform::ELEVATION_CANCELLED {
         (CANCELLED_TEXT.into(), false)
     } else {
         (e, true)
-    }
-}
-
-/// What a pnputil / sc run reported.
-#[derive(Debug)]
-pub struct ToolOutcome {
-    /// The page's message; the flag marks an error.
-    pub message: (String, bool),
-    /// The tool's text output (empty when it did not run).
-    pub output: String,
-    pub reboot: bool,
-    /// The UAC prompt was dismissed: nothing ran.
-    pub cancelled: bool,
-}
-
-/// The tool script's mode for a driver rollback.
-const ROLLBACK_MODE: &str = "rollback-device";
-/// Win32 `ERROR_NO_MORE_ITEMS`: what `DiRollbackDriver` reports for a device
-/// without a backup driver.
-const ERROR_NO_MORE_ITEMS: i64 = 259;
-/// What a rollback says when Windows keeps no previous driver for the device.
-pub const NO_PREVIOUS_DRIVER: &str = "No previous driver is kept for this device.";
-
-/// Reads the tool script's result for `mode` ("inf", "scan" or "stop").
-/// pnputil: 0 done, 3010 done but restart needed, 259 nothing newer to
-/// install. sc: 0 asked, 1062 not started, 1052 refused, 1051 has dependents.
-pub fn tool_outcome(mode: &str, result: Result<serde_json::Value, String>) -> ToolOutcome {
-    let v = match result {
-        Ok(v) => v,
-        Err(e) => {
-            let cancelled = e == crate::platform::ELEVATION_CANCELLED;
-            return ToolOutcome { message: not_run(e), output: String::new(), reboot: false, cancelled };
-        }
-    };
-    if v["ok"].as_bool() != Some(true) {
-        let message = (v["error"].as_str().unwrap_or("unknown error").to_string(), true);
-        return ToolOutcome { message, output: String::new(), reboot: false, cancelled: false };
-    }
-    let code = v["code"].as_i64().unwrap_or(0);
-    let device = DeviceAction::from_mode(mode).is_some();
-    let message: (String, bool) = match (mode, code) {
-        (ROLLBACK_MODE, ERROR_NO_MORE_ITEMS) => (NO_PREVIOUS_DRIVER.into(), true),
-        _ if device && code == 0 => ("Done.".into(), false),
-        _ if device && code == 3010 => ("Restart Windows to finish.".into(), false),
-        _ if device => (format!("Windows refused: {}", refusal_reason(v["output"].as_str().unwrap_or_default(), code)), true),
-        (_, 3010) => ("Done. Restart Windows to finish.".into(), false),
-        ("inf", 0) => ("Driver package installed.".into(), false),
-        ("inf", 259) => ("The package was added, but no device needed it (its driver is not newer or does not match).".into(), false),
-        ("scan", 0) => ("Hardware scan finished.".into(), false),
-        ("stop", 0) => ("The driver was asked to unload.".into(), false),
-        ("stop", 1062) => ("The driver is not loaded.".into(), false),
-        ("stop", 1052) => ("The driver refused to unload; it stays loaded until Windows restarts.".into(), true),
-        ("stop", 1051) => ("Not unloaded: other drivers depend on it.".into(), true),
-        (_, c) => (format!("Finished with code {c}. See the output below."), true),
-    };
-    ToolOutcome { message, output: v["output"].as_str().unwrap_or_default().to_string(), reboot: code == 3010, cancelled: false }
-}
-
-/// Why pnputil refused: the last line it printed (it ends with the
-/// reason, for example "Access is denied."), or its exit code.
-fn refusal_reason(output: &str, code: i64) -> String {
-    match output.lines().map(str::trim).rev().find(|l| !l.is_empty()) {
-        Some(line) => line.to_string(),
-        None => format!("pnputil exited with code {code}."),
     }
 }
 
@@ -1475,73 +1391,6 @@ pub(crate) const RESTORE_STEP: &str = r#"if (($Steps -split ',') -contains 'rest
     return
   }
 }"#;
-
-pub(crate) const TOOL_SCRIPT: &str = r#"param([string]$Out, [string]$Mode, [string]$Arg)
-$pnputil = Join-Path ([Environment]::SystemDirectory) 'pnputil.exe'
-$sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
-$res = [ordered]@{ ok = $false; error = ''; code = 0; output = '' }
-try {
-  switch ($Mode) {
-    'inf' {
-      if (Test-Path -LiteralPath $Arg -PathType Container) {
-        $o = & $pnputil /add-driver (Join-Path $Arg '*.inf') /subdirs /install 2>&1
-      } else {
-        $o = & $pnputil /add-driver $Arg /install 2>&1
-      }
-    }
-    'scan' { $o = & $pnputil /scan-devices 2>&1 }
-    'disable-device' { $o = & $pnputil /disable-device $Arg 2>&1 }
-    'enable-device' { $o = & $pnputil /enable-device $Arg 2>&1 }
-    'restart-device' { $o = & $pnputil /restart-device $Arg 2>&1 }
-    'rollback-device' {
-      # Device Manager's own rollback (DiRollbackDriver), called from a dynamic
-      # assembly that lives only in memory: no file is written and nothing is
-      # compiled to disk. Both DLLs are loaded by their System32 path.
-      $newdev = Join-Path ([Environment]::SystemDirectory) 'newdev.dll'
-      $setupapi = Join-Path ([Environment]::SystemDirectory) 'setupapi.dll'
-      $asm = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'UpcmRollback'), [Reflection.Emit.AssemblyBuilderAccess]::Run)
-      $tb = $asm.DefineDynamicModule('UpcmRollback').DefineType('Native', 'Public,Class,Sealed,Abstract')
-      $import = [Runtime.InteropServices.DllImportAttribute]
-      $fields = [Reflection.FieldInfo[]]@($import.GetField('SetLastError'), $import.GetField('ExactSpelling'), $import.GetField('CharSet'))
-      $imports = @(
-        @('SetupDiCreateDeviceInfoList', $setupapi, [IntPtr], [Type[]]@([IntPtr], [IntPtr])),
-        @('SetupDiOpenDeviceInfoW', $setupapi, [bool], [Type[]]@([IntPtr], [string], [IntPtr], [uint32], [byte[]])),
-        @('SetupDiDestroyDeviceInfoList', $setupapi, [bool], [Type[]]@([IntPtr])),
-        @('DiRollbackDriver', $newdev, [bool], [Type[]]@([IntPtr], [byte[]], [IntPtr], [uint32], [int].MakeByRefType()))
-      )
-      foreach ($i in $imports) {
-        $m = $tb.DefineMethod($i[0], 'Public,Static', $i[2], $i[3])
-        $m.SetCustomAttribute((New-Object Reflection.Emit.CustomAttributeBuilder($import.GetConstructor([Type[]]@([string])), @([string]$i[1]), $fields, @($true, $true, [Runtime.InteropServices.CharSet]::Unicode))))
-      }
-      $n = $tb.CreateType()
-      # SP_DEVINFO_DATA: cbSize is 28 bytes in a 32-bit process and 32 in a 64-bit one.
-      $data = New-Object byte[] ([IntPtr]::Size + 24)
-      [BitConverter]::GetBytes([uint32]$data.Length).CopyTo($data, 0)
-      $set = $n::SetupDiCreateDeviceInfoList([IntPtr]::Zero, [IntPtr]::Zero)
-      $err = 0; $reboot = 0; $failed = $false
-      if ($set -eq [IntPtr](-1)) { $failed = $true; $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error() }
-      else {
-        try {
-          if (-not $n::SetupDiOpenDeviceInfoW($set, $Arg, [IntPtr]::Zero, 0, $data)) { $failed = $true; $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error() }
-          # ROLLBACK_FLAG_NO_UI is 0x00000001 (newdev.h).
-          elseif (-not $n::DiRollbackDriver($set, $data, [IntPtr]::Zero, 1, [ref]$reboot)) { $failed = $true; $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error() }
-        } finally { [void]$n::SetupDiDestroyDeviceInfoList($set) }
-      }
-      # A failure is never shown as success, even when Windows left no error code.
-      if ($failed -and $err -eq 0) { $err = 31 }
-      if ($err -ne 0) { $rc = $err; $o = (New-Object ComponentModel.Win32Exception($err)).Message }
-      elseif ($reboot -ne 0) { $rc = 3010; $o = 'Restart Windows to finish.' }
-      else { $rc = 0; $o = 'The previous driver was restored.' }
-    }
-    'stop' { $o = & $sc stop $Arg 2>&1 }
-    default { throw "Unknown mode $Mode" }
-  }
-  if ($null -ne $rc) { $res.code = $rc } else { $res.code = $LASTEXITCODE }
-  $res.output = ($o | Out-String).Trim()
-  $res.ok = $true
-} catch { $res.error = $_.Exception.Message }
-ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
-"#;
 
 /// One registry value of the security band, as read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1722,7 +1571,6 @@ mod tests {
     use crate::addons::drivers::store::PackageRun;
     use crate::addons::drivers::fake::Asked;
     use crate::addons::drivers::SystemAdapter;
-    use crate::platform::Launch;
 
     #[test]
     fn hardware_id_match_ignores_case() {
@@ -1752,118 +1600,170 @@ mod tests {
         panic!("the job did not finish");
     }
 
-    #[test]
-    fn scanning_asks_for_an_elevated_powershell_through_the_context() {
-        let (ctx, runner) = AddonContext::recording();
-        let hub = Hub::new(ctx, Arc::new(Counting::default()));
-        hub.scan();
-        wait_until_idle(&hub);
-        assert_eq!(
-            runner.launches(),
-            vec![Launch::PowerShell { script: TOOL_SCRIPT.into(), args: vec![("Mode".into(), "scan".into()), ("Arg".into(), String::new())], elevated: true }]
-        );
-    }
+    // ------------------------------------------- tool actions (#212)
 
     const ID: &str = r"PCI\VEN_10DE&DEV_2504\4&1A2B3C&0&0008";
 
-    fn device_launch(action: DeviceAction, steps: bool) -> Launch {
-        let mut args = vec![("Mode".to_string(), action.mode().to_string()), ("Arg".to_string(), ID.to_string())];
-        let script = if steps {
-            args.push(("Steps".into(), format!("restore-point,{}", action.mode())));
-            with_steps(TOOL_SCRIPT, &[&RESTORE_POINT])
-        } else {
-            TOOL_SCRIPT.to_string()
-        };
-        Launch::PowerShell { script, args, elevated: true }
+    /// What the adapter answers for a tool action that ran.
+    fn told(message: &str, error: bool, output: &str, restart: bool, restore_note: Option<&str>) -> Outcome<Told> {
+        let value = Told { message: message.into(), error, output: output.into() };
+        Outcome::Ran(Ran { restore_note: restore_note.map(str::to_string), restart, value })
+    }
+
+    fn asked_device(action: DeviceAction, restore_point: bool) -> Asked {
+        Asked::DeviceAction { action, instance_id: ID.into(), restore_point }
+    }
+
+    /// Sets what every tool action answers.
+    fn answer_every_tool(reader: &Counting, outcome: Outcome<Told>) {
+        reader.actions.answer_install_package(outcome.clone());
+        reader.actions.answer_device_action(outcome.clone());
+        reader.actions.answer_scan_hardware(outcome.clone());
+        reader.actions.answer_unload(outcome);
+    }
+
+    /// Every tool action, each by its own entry point, and what it asks.
+    fn every_tool_action() -> Vec<(&'static str, fn(&Hub), Asked)> {
+        vec![
+            ("package install", |h| h.install_inf_with(r"C:\pkg\a.inf".into(), true), Asked::InstallPackage { path: r"C:\pkg\a.inf".into(), restore_point: true }),
+            ("disable", |h| h.device_action_with(DeviceAction::Disable, ID.into(), false), asked_device(DeviceAction::Disable, false)),
+            ("enable", |h| h.device_action_with(DeviceAction::Enable, ID.into(), true), asked_device(DeviceAction::Enable, true)),
+            ("restart", |h| h.device_action_with(DeviceAction::Restart, ID.into(), true), asked_device(DeviceAction::Restart, true)),
+            ("rollback", |h| h.device_action_with(DeviceAction::Rollback, ID.into(), true), asked_device(DeviceAction::Rollback, true)),
+            ("scan", |h| h.scan(), Asked::ScanHardware),
+            ("unload", |h| h.unload("beep".into()), Asked::Unload { service: "beep".into() }),
+        ]
     }
 
     #[test]
-    fn each_device_action_is_one_elevated_launch_with_the_instance_id() {
-        for action in [DeviceAction::Disable, DeviceAction::Enable, DeviceAction::Restart] {
-            let (hub, runner, _) = install_hub();
-            hub.device_action_with(action, ID.into(), false);
+    fn each_tool_action_asks_the_adapter_for_its_family_and_target_and_shows_what_it_told() {
+        for (name, start, asked) in every_tool_action() {
+            let (hub, runner, reader) = install_hub();
+            let before = reads(&reader);
+            answer_every_tool(&reader, told("Done.", false, "pnputil said ok", false, None));
+            start(&hub);
             wait_until_idle(&hub);
-            assert_eq!(runner.launches(), vec![device_launch(action, false)], "{action:?}");
+            assert_eq!(reader.actions.asked(), [asked], "{name}");
+            assert!(runner.launches().is_empty(), "{name}: the engine runs no script of its own");
+            let st = hub.lock();
+            assert_eq!(st.message, Some(("Done.".to_string(), false)), "{name}");
+            assert_eq!(st.output, "pnputil said ok", "{name}: the tool's text is shown");
+            assert!(!st.reboot_required, "{name}");
+            drop(st);
+            crate::addons::until("the list is read again", || reads(&reader) == before + 1);
         }
     }
 
     #[test]
-    fn the_tool_script_runs_each_device_action_through_pnputil_by_its_system_path() {
-        for (mode, switch) in [("disable-device", "/disable-device"), ("enable-device", "/enable-device"), ("restart-device", "/restart-device")] {
-            let line = TOOL_SCRIPT.lines().find(|l| l.contains(&format!("'{mode}'"))).unwrap_or_else(|| panic!("no {mode} arm"));
-            assert!(line.contains(&format!("& $pnputil {switch} $Arg")), "{line}");
-        }
-    }
-
-    #[test]
-    fn a_device_action_with_a_restore_point_is_one_launch_with_the_ordered_steps() {
-        let (hub, runner, _) = install_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"code":0,"output":"","steps":{"restore-point":{"state":"created","drive":"C:"}}}"#);
-        hub.device_action_with(DeviceAction::Disable, ID.into(), true);
+    fn a_tool_action_that_ran_shows_its_restore_note_and_a_needed_restart() {
+        let (hub, _, reader) = install_hub();
+        reader.actions.answer_device_action(told("Restart Windows to finish.", false, "", true, Some("Restore point created.")));
+        hub.device_action_with(DeviceAction::Restart, ID.into(), true);
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![device_launch(DeviceAction::Disable, true)]);
-        assert_eq!(hub.lock().message, Some(("Restore point created. Done.".to_string(), false)));
-    }
-
-    #[test]
-    fn a_finished_device_action_says_done_and_reads_the_list_again() {
-        let (hub, runner, reader) = install_hub();
-        let before = reads(&reader);
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"code":0,"output":"Device disabled successfully."}"#);
-        hub.device_action_with(DeviceAction::Disable, ID.into(), false);
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some(("Done.".to_string(), false)));
-        assert_eq!(reads(&reader), before + 1);
+        let st = hub.lock();
+        assert_eq!(st.message, Some(("Restore point created. Restart Windows to finish.".to_string(), false)));
+        assert!(st.reboot_required, "the restart the adapter asked for is shown");
+        assert!(st.restore_prompt.is_none());
     }
 
     #[test]
     fn a_refused_device_action_says_why_and_still_reads_the_list_again() {
-        let (hub, runner, reader) = install_hub();
+        let (hub, _, reader) = install_hub();
         let before = reads(&reader);
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"code":5,"output":"Failed to disable device.\r\n\r\nAccess is denied.\r\n"}"#);
+        reader.actions.answer_device_action(told("Windows refused: Access is denied.", true, "Access is denied.", false, None));
         hub.device_action_with(DeviceAction::Disable, ID.into(), false);
         wait_until_idle(&hub);
         assert_eq!(hub.lock().message, Some(("Windows refused: Access is denied.".to_string(), true)));
-        assert_eq!(reads(&reader), before + 1);
+        assert_eq!(hub.lock().output, "Access is denied.");
+        crate::addons::until("the list is read again", || reads(&reader) == before + 1);
     }
 
     #[test]
-    fn a_dismissed_prompt_for_a_device_action_changes_nothing_and_reads_nothing_again() {
-        let (hub, runner, reader) = install_hub();
+    fn a_rollback_without_a_previous_driver_says_so_and_reads_the_list_again() {
+        let (hub, _, reader) = install_hub();
         let before = reads(&reader);
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
-        hub.device_action_with(DeviceAction::Restart, ID.into(), false);
+        reader.actions.answer_device_action(told("No previous driver is kept for this device.", true, "No more data is available.", false, None));
+        hub.device_action_with(DeviceAction::Rollback, ID.into(), false);
         wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)));
-        assert_eq!(reads(&reader), before);
-        assert_eq!(runner.launches().len(), 1);
+        assert_eq!(reader.actions.asked(), [asked_device(DeviceAction::Rollback, false)]);
+        assert_eq!(hub.lock().message, Some(("No previous driver is kept for this device.".to_string(), true)));
+        crate::addons::until("the list is read again", || reads(&reader) == before + 1);
     }
 
     #[test]
-    fn device_action_outcomes() {
-        let done = |mode, code, out: &str| tool_outcome(mode, Ok(serde_json::json!({ "ok": true, "code": code, "output": out })));
-        for mode in ["disable-device", "enable-device", "restart-device"] {
-            assert_eq!(done(mode, 0, "ok").message, ("Done.".to_string(), false));
-            let restart = done(mode, 3010, "ok");
-            assert_eq!(restart.message, ("Restart Windows to finish.".to_string(), false));
-            assert!(restart.reboot);
-            assert_eq!(done(mode, 1, "Failed.\nThe device is in use.").message, ("Windows refused: The device is in use.".to_string(), true));
-            assert_eq!(done(mode, 1, "").message, ("Windows refused: pnputil exited with code 1.".to_string(), true));
+    fn a_tool_action_that_could_not_start_a_dismissed_prompt_or_no_such_action_changes_nothing() {
+        for (outcome, message) in [
+            (Outcome::Failed("PowerShell finished without a result.".into()), ("PowerShell finished without a result.", true)),
+            (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
+            (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
+        ] {
+            for (name, start, _) in every_tool_action() {
+                let (hub, _, reader) = install_hub();
+                hub.lock().output = "the last tool text".into();
+                let before = reads(&reader);
+                answer_every_tool(&reader, outcome.clone());
+                start(&hub);
+                wait_until_idle(&hub);
+                let st = hub.lock();
+                assert_eq!(st.message, Some((message.0.to_string(), message.1)), "{name}: {outcome:?}");
+                assert_eq!(st.output, "the last tool text", "{name}: {outcome:?}: the last output stays");
+                assert!(!st.reboot_required && st.restore_prompt.is_none(), "{name}: {outcome:?}");
+                drop(st);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                assert_eq!(reads(&reader), before, "{name}: {outcome:?}: nothing changed, so no re-read");
+            }
         }
     }
 
     #[test]
-    fn a_failed_restore_point_stops_a_device_action_and_continue_runs_it_without_one() {
-        let (hub, runner, _) = install_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, &refused("recent"));
-        runner.prepare(crate::platform::When::Nth(1), 0, r#"{"ok":true,"code":0,"output":""}"#);
-        hub.device_action_with(DeviceAction::Restart, ID.into(), true);
+    fn a_refused_restore_point_stops_a_package_install_or_device_action_and_continuing_asks_again_without_one() {
+        type Start = fn(&Hub);
+        let jobs: Vec<(&str, Start, Redo, Asked, Asked)> = vec![
+            (
+                "package install",
+                |h| h.install_inf_with(r"C:\pkg\a.inf".into(), true),
+                Redo::Inf(r"C:\pkg\a.inf".into()),
+                Asked::InstallPackage { path: r"C:\pkg\a.inf".into(), restore_point: true },
+                Asked::InstallPackage { path: r"C:\pkg\a.inf".into(), restore_point: false },
+            ),
+            ("restart", |h| h.device_action_with(DeviceAction::Restart, ID.into(), true), Redo::Device(DeviceAction::Restart, ID.into()), asked_device(DeviceAction::Restart, true), asked_device(DeviceAction::Restart, false)),
+            ("rollback", |h| h.device_action_with(DeviceAction::Rollback, ID.into(), true), Redo::Device(DeviceAction::Rollback, ID.into()), asked_device(DeviceAction::Rollback, true), asked_device(DeviceAction::Rollback, false)),
+        ];
+        for (name, start, redo, first, again) in jobs {
+            let (hub, _, reader) = install_hub();
+            let before = reads(&reader);
+            answer_every_tool(&reader, Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
+            start(&hub);
+            wait_until_idle(&hub);
+            {
+                let st = hub.lock();
+                assert_eq!(st.restore_prompt, Some(RestorePrompt { reason: "Windows already created a restore point in the last 24 hours.".into(), redo }), "{name}");
+                assert_eq!(st.message, None, "{name}: the change did not run, so no outcome");
+            }
+            assert_eq!(reads(&reader), before, "{name}: nothing changed, so no re-read");
+
+            answer_every_tool(&reader, told("Done.", false, "", false, None));
+            hub.continue_without_restore();
+            wait_until_idle(&hub);
+            assert_eq!(reader.actions.asked(), [first, again], "{name}");
+            assert!(hub.lock().restore_prompt.is_none(), "{name}");
+            assert_eq!(hub.lock().message, Some(("Done.".to_string(), false)), "{name}");
+        }
+    }
+
+    #[test]
+    fn cancelling_after_a_refused_restore_point_for_a_package_install_asks_nothing_more() {
+        let (hub, _, reader) = install_hub();
+        reader.actions.answer_install_package(Outcome::RestoreRefused("System Restore is off on drive C:.".into()));
+        hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
         wait_until_idle(&hub);
-        assert_eq!(hub.lock().restore_prompt.as_ref().map(|p| p.redo.clone()), Some(Redo::Device(DeviceAction::Restart, ID.into())));
-        hub.continue_without_restore();
+        assert!(hub.lock().restore_prompt.is_some());
+        hub.cancel_restore();
         wait_until_idle(&hub);
-        assert_eq!(runner.launches()[1], device_launch(DeviceAction::Restart, false));
-        assert_eq!(hub.lock().message, Some(("Done.".to_string(), false)));
+        assert_eq!(reader.actions.asked().len(), 1, "no second ask");
+        let st = hub.lock();
+        assert!(st.restore_prompt.is_none());
+        assert_eq!(st.message, Some(("Cancelled: nothing was changed.".to_string(), false)));
     }
 
     /// Every job a user can start, each by its own entry point; the flag
@@ -1885,81 +1785,6 @@ mod tests {
     }
 
     #[test]
-    fn rolling_back_is_one_elevated_launch_with_the_instance_id_and_the_restore_point_step() {
-        let (hub, runner, _) = install_hub();
-        hub.device_action_with(DeviceAction::Rollback, ID.into(), true);
-        wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![device_launch(DeviceAction::Rollback, true)]);
-        match &runner.launches()[0] {
-            Launch::PowerShell { args, .. } => assert!(args.contains(&("Mode".to_string(), "rollback-device".to_string()))),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn the_rollback_arm_calls_device_managers_api_from_memory_by_system_paths() {
-        let arm = TOOL_SCRIPT.split("'rollback-device' {").nth(1).and_then(|r| r.split("'stop' {").next()).expect("a rollback arm");
-        for needed in ["DiRollbackDriver", "newdev.dll", "setupapi.dll", "SetupDiOpenDeviceInfoW", "SetupDiDestroyDeviceInfoList", "AssemblyBuilderAccess]::Run", "[Environment]::SystemDirectory"] {
-            assert!(arm.contains(needed), "missing {needed}");
-        }
-        // ROLLBACK_FLAG_NO_UI (0x1 in newdev.h) is the flags argument.
-        assert!(arm.contains("[IntPtr]::Zero, 1, [ref]$reboot"), "{arm}");
-        // Nothing is compiled to disk, nothing is written, no other tool runs.
-        for forbidden in ["Add-Type", "csc", "Out-File", "Set-Content", "& $pnputil", "RunAndSave", "AssemblyBuilderAccess]::Save"] {
-            assert!(!arm.contains(forbidden), "{forbidden} must not be in the rollback arm");
-        }
-    }
-
-    #[test]
-    fn rollback_outcomes() {
-        let done = |code, out: &str| tool_outcome("rollback-device", Ok(serde_json::json!({ "ok": true, "code": code, "output": out })));
-        assert_eq!(done(0, "The previous driver was restored.").message, ("Done.".to_string(), false));
-        let restart = done(3010, "Restart Windows to finish.");
-        assert_eq!(restart.message, ("Restart Windows to finish.".to_string(), false));
-        assert!(restart.reboot);
-        assert_eq!(done(259, "No more data is available.").message, ("No previous driver is kept for this device.".to_string(), true));
-        assert_eq!(done(5, "Access is denied.").message, ("Windows refused: Access is denied.".to_string(), true));
-        // Only a rollback reads 259 that way.
-        assert_eq!(tool_outcome("disable-device", Ok(serde_json::json!({ "ok": true, "code": 259, "output": "No." }))).message, ("Windows refused: No.".to_string(), true));
-    }
-
-    #[test]
-    fn a_rollback_without_a_previous_driver_says_so_and_reads_the_list_again() {
-        let (hub, runner, reader) = install_hub();
-        let before = reads(&reader);
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"code":259,"output":"No more data is available."}"#);
-        hub.device_action_with(DeviceAction::Rollback, ID.into(), false);
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some(("No previous driver is kept for this device.".to_string(), true)));
-        assert_eq!(reads(&reader), before + 1);
-    }
-
-    #[test]
-    fn a_failed_restore_point_stops_a_rollback_and_continue_runs_it_without_one() {
-        let (hub, runner, _) = install_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, &refused("recent"));
-        runner.prepare(crate::platform::When::Nth(1), 0, r#"{"ok":true,"code":0,"output":""}"#);
-        hub.device_action_with(DeviceAction::Rollback, ID.into(), true);
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().restore_prompt.as_ref().map(|p| p.redo.clone()), Some(Redo::Device(DeviceAction::Rollback, ID.into())));
-        hub.continue_without_restore();
-        wait_until_idle(&hub);
-        assert_eq!(runner.launches()[1], device_launch(DeviceAction::Rollback, false));
-        assert_eq!(hub.lock().message, Some(("Done.".to_string(), false)));
-    }
-
-    #[test]
-    fn a_dismissed_prompt_for_a_rollback_changes_nothing_and_reads_nothing_again() {
-        let (hub, runner, reader) = install_hub();
-        let before = reads(&reader);
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
-        hub.device_action_with(DeviceAction::Rollback, ID.into(), false);
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)));
-        assert_eq!(reads(&reader), before);
-    }
-
-    #[test]
     fn a_rollback_gets_the_same_stronger_warning_as_a_disable_on_protected_classes() {
         for class in ["DiskDrive", "Display", "System"] {
             assert_eq!(strong_warning(DeviceAction::Rollback, class), strong_warning(DeviceAction::Disable, class), "{class}");
@@ -1978,6 +1803,7 @@ mod tests {
             reader.actions.answer_install_updates(Outcome::Cancelled(CANCELLED_TEXT.into()));
             reader.actions.answer_remove_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
             reader.actions.answer_export_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
+            answer_every_tool(&reader, Outcome::Cancelled(CANCELLED_TEXT.into()));
             start(&hub);
             wait_until_idle(&hub);
             assert!(elevated && started(&runner, &reader), "{name}: it asked for the prompt");
@@ -2044,12 +1870,12 @@ mod tests {
         assert!(runner.launches().is_empty());
 
         // Not blocking: a job asked for while a big file is hashed starts.
-        let (hub, runner, _) = install_hub();
+        let (hub, _, reader) = install_hub();
         hub.hash_file(zero_file("big", 16 * 1024 * 1024), HashFor::VirusTotal);
         assert_eq!(hub.lock().busy, None, "hashing does not hold the page");
         hub.scan();
         wait_until_idle(&hub);
-        assert_eq!(runner.launches().len(), 1, "the scan started");
+        assert_eq!(reader.actions.asked(), [Asked::ScanHardware], "the scan started");
         assert!(!hub.lock().busy_refused, "and was not refused");
         assert!(hashed_within_a_few_seconds(&hub).is_some());
     }
@@ -2293,105 +2119,15 @@ mod tests {
         assert_eq!(st.message, Some(("Cancelled: nothing was changed.".to_string(), false)));
     }
 
-    fn refused(state: &str) -> String {
-        format!(r#"{{"ok":true,"ran":false,"steps":{{"restore-point":{{"state":"{state}","drive":"C:","error":"boom"}}}}}}"#)
-    }
-
-    #[test]
-    fn an_inf_install_with_a_restore_point_is_one_elevated_launch_and_without_it_is_as_before() {
-        let (hub, runner, _) = install_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"code":0,"output":"","steps":{"restore-point":{"state":"created","drive":"C:"}}}"#);
-        hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
-        wait_until_idle(&hub);
-        assert_eq!(
-            runner.launches(),
-            vec![Launch::PowerShell {
-                script: with_steps(TOOL_SCRIPT, &[&RESTORE_POINT]),
-                args: vec![("Mode".into(), "inf".into()), ("Arg".into(), r"C:\pkg\a.inf".into()), ("Steps".into(), "restore-point,inf".into())],
-                elevated: true
-            }]
-        );
-        assert_eq!(hub.lock().message, Some(("Restore point created. Driver package installed.".to_string(), false)));
-
-        let (hub, runner, _) = install_hub();
-        hub.install_inf(r"C:\pkg\a.inf".into());
-        wait_until_idle(&hub);
-        assert_eq!(
-            runner.launches(),
-            vec![Launch::PowerShell { script: TOOL_SCRIPT.into(), args: vec![("Mode".into(), "inf".into()), ("Arg".into(), r"C:\pkg\a.inf".into())], elevated: true }]
-        );
-    }
-
-    #[test]
-    fn each_restore_point_failure_stops_before_the_change_and_says_why() {
-        for (state, text) in [
-            ("off", "System Restore is off on drive C:."),
-            ("recent", "Windows already created a restore point in the last 24 hours."),
-            ("failed", "The restore point could not be created: boom"),
-        ] {
-            let (hub, runner, reader) = install_hub();
-            let before = reads(&reader);
-            runner.prepare(crate::platform::When::Nth(0), 0, &refused(state));
-            hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
-            wait_until_idle(&hub);
-            let st = hub.lock();
-            assert_eq!(st.restore_prompt.as_ref().map(|p| p.reason.as_str()), Some(text));
-            assert_eq!(st.message, None, "the change did not run, so no outcome");
-            drop(st);
-            assert_eq!(runner.launches().len(), 1);
-            assert_eq!(reads(&reader), before, "nothing changed, so no re-read");
-        }
-    }
-
-    #[test]
-    fn continuing_after_a_failed_restore_point_runs_the_change_without_one() {
-        let (hub, runner, _) = install_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, &refused("recent"));
-        runner.prepare(crate::platform::When::Nth(1), 0, r#"{"ok":true,"code":0,"output":""}"#);
-        hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
-        wait_until_idle(&hub);
-        hub.continue_without_restore();
-        wait_until_idle(&hub);
-        let launches = runner.launches();
-        assert_eq!(launches.len(), 2);
-        assert_eq!(launches[1], Launch::PowerShell { script: TOOL_SCRIPT.into(), args: vec![("Mode".into(), "inf".into()), ("Arg".into(), r"C:\pkg\a.inf".into())], elevated: true });
-        assert!(hub.lock().restore_prompt.is_none());
-        assert_eq!(hub.lock().message, Some(("Driver package installed.".to_string(), false)));
-    }
-
-    #[test]
-    fn cancelling_after_a_failed_restore_point_changes_nothing() {
-        let (hub, runner, _) = install_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, &refused("off"));
-        hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
-        wait_until_idle(&hub);
-        assert!(hub.lock().restore_prompt.is_some());
-        hub.cancel_restore();
-        wait_until_idle(&hub);
-        assert_eq!(runner.launches().len(), 1, "no second launch");
-        let st = hub.lock();
-        assert!(st.restore_prompt.is_none());
-        assert_eq!(st.message, Some(("Cancelled: nothing was changed.".to_string(), false)));
-    }
-
-    #[test]
-    fn a_dismissed_prompt_with_a_restore_point_is_a_cancel_not_a_restore_failure() {
-        let (hub, runner, _) = install_hub();
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
-        hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
-        wait_until_idle(&hub);
-        let st = hub.lock();
-        assert!(st.restore_prompt.is_none());
-        assert_eq!(st.message, Some((CANCELLED_TEXT.to_string(), false)));
-    }
-
     #[test]
     fn a_step_goes_in_front_of_the_change_and_its_result_joins_the_job_result() {
-        let script = with_steps(TOOL_SCRIPT, &[&RESTORE_POINT]);
-        assert!(script.starts_with("param([string]$Out, [string]$Steps, [string]$Mode, [string]$Arg)"));
+        // A change shaped like the Windows jobs: param line, change, JSON result.
+        const CHANGE: &str = "param([string]$Out, [string]$Mode, [string]$Names)\n$res = [ordered]@{ ok = $false }\n$o = & $pnputil /delete-driver $Names 2>&1\n$res.ok = $true\nConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8\n";
+        let script = with_steps(CHANGE, &[&RESTORE_POINT]);
+        assert!(script.starts_with("param([string]$Out, [string]$Steps, [string]$Mode, [string]$Names)"));
         let step = script.find("Checkpoint-Computer").expect("the restore point step");
         assert!(script.contains("-RestorePointType DEVICE_DRIVER_INSTALL"));
-        assert!(step < script.find("$pnputil /add-driver").expect("the change"), "the step runs first");
+        assert!(step < script.find("$pnputil /delete-driver").expect("the change"), "the step runs first");
         assert!(script.contains("$res['steps'] = $stepResults; ConvertTo-Json -InputObject $res"));
     }
 
@@ -2622,38 +2358,6 @@ mod tests {
             assert_eq!(reader.actions.asked(), [asked_export(&["oem1.inf", "oem2.inf", "oem3.inf"], r"D:\B")], "a backup makes no restore point");
             assert_eq!(hub.lock().message, Some((text.to_string(), error)), "{outcome:?}");
         }
-    }
-
-    /// Reads this PC's drivers: `cargo test -- --ignored --nocapture`.
-    /// Runs the rollback arm in real Windows PowerShell, without elevation and
-    /// without ever calling `DiRollbackDriver`: it builds the dynamic assembly
-    /// and opens a present device through SetupAPI. Catches the arm's own bugs
-    /// (argument types, struct size) that the launch tests cannot.
-    #[test]
-    #[ignore]
-    fn the_rollback_arm_builds_its_assembly_and_opens_a_present_device_on_this_pc() {
-        let device = SystemAdapter::from_context(&AddonContext::system()).devices().expect("devices listed").into_iter().find(|d| d.present && !d.instance_id.is_empty()).expect("a present device");
-        let arm = TOOL_SCRIPT.split("'rollback-device' {").nth(1).and_then(|r| r.split("'stop' {").next()).expect("a rollback arm");
-        let call = "elseif (-not $n::DiRollbackDriver($set, $data, [IntPtr]::Zero, 1, [ref]$reboot))";
-        assert!(arm.contains(call), "the rollback call changed: update this test");
-        // The very same arm, with the rollback call itself taken out.
-        let arm = arm.replace(call, "elseif ($false)");
-        let script = format!(
-            "$ErrorActionPreference='Stop'\n$Arg={}\nswitch ('rollback-device') {{\n'rollback-device' {{{arm}}}\nWrite-Output \"rc=$rc\"\nWrite-Output \"out=$o\"\n",
-            format!("'{}'", device.instance_id.replace('\'', "''"))
-        );
-        let file = std::env::temp_dir().join(format!("upcm-rollback-arm-{}.ps1", std::process::id()));
-        std::fs::write(&file, format!("\u{feff}{script}")).expect("script written");
-        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        let out = std::process::Command::new(format!(r"{system}\System32\WindowsPowerShell\v1.0\powershell.exe"))
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&file)
-            .output()
-            .expect("powershell ran");
-        let _ = std::fs::remove_file(&file);
-        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        println!("{text}");
-        assert!(text.lines().any(|l| l.trim() == "rc=0"), "the arm did not open {}: {text}", device.instance_id);
     }
 
     #[test]
@@ -3235,94 +2939,10 @@ mod listing_tests {
     }
 }
 
-/// Outcomes of the elevated actions, read from what their scripts report.
+/// What the page offers for unloading a kernel driver, and its states.
 #[cfg(test)]
 mod outcome_tests {
     use super::*;
-    use crate::addons::drivers::SystemAdapter;
-    use crate::platform::ELEVATION_CANCELLED;
-    use serde_json::json;
-
-    const CANCELLED: &str = "Cancelled at the Windows prompt: nothing was changed.";
-
-    fn tool(mode: &str, code: i64) -> ToolOutcome {
-        tool_outcome(mode, Ok(json!({ "ok": true, "code": code, "output": "out" })))
-    }
-
-    #[test]
-    fn the_elevated_tool_script_calls_system_tools_by_their_system32_path() {
-        for line in TOOL_SCRIPT.lines() {
-            assert!(!line.contains("& pnputil") && !line.contains("& sc.exe"), "found a PATH lookup: {line}");
-        }
-        assert!(TOOL_SCRIPT.contains("[Environment]::SystemDirectory"));
-    }
-
-    #[test]
-    fn pnputil_codes_for_a_driver_package() {
-        assert_eq!(tool("inf", 0).message, ("Driver package installed.".to_string(), false));
-        assert_eq!(tool("inf", 259).message, ("The package was added, but no device needed it (its driver is not newer or does not match).".to_string(), false));
-        let restart = tool("inf", 3010);
-        assert_eq!(restart.message, ("Done. Restart Windows to finish.".to_string(), false));
-        assert!(restart.reboot);
-        assert!(!tool("inf", 0).reboot);
-        assert_eq!(tool("inf", 2).message, ("Finished with code 2. See the output below.".to_string(), true));
-    }
-
-    #[test]
-    fn pnputil_codes_for_a_hardware_scan() {
-        assert_eq!(tool("scan", 0).message, ("Hardware scan finished.".to_string(), false));
-        assert!(tool("scan", 3010).reboot);
-        assert_eq!(tool("scan", 5).message, ("Finished with code 5. See the output below.".to_string(), true));
-    }
-
-    #[test]
-    fn sc_codes_for_an_unload() {
-        assert_eq!(tool("stop", 0).message, ("The driver was asked to unload.".to_string(), false));
-        assert_eq!(tool("stop", 1062).message, ("The driver is not loaded.".to_string(), false));
-        assert_eq!(tool("stop", 1052).message, ("The driver refused to unload; it stays loaded until Windows restarts.".to_string(), true));
-        assert_eq!(tool("stop", 1051).message, ("Not unloaded: other drivers depend on it.".to_string(), true));
-        assert_eq!(tool("stop", 1060).message, ("Finished with code 1060. See the output below.".to_string(), true));
-    }
-
-    #[test]
-    fn a_tool_run_keeps_its_output() {
-        assert_eq!(tool("scan", 0).output, "out");
-    }
-
-    #[test]
-    fn a_tool_script_error_or_launch_failure_is_an_error() {
-        assert_eq!(tool_outcome("inf", Ok(json!({ "ok": false, "error": "Unknown mode x" }))).message, ("Unknown mode x".to_string(), true));
-        assert_eq!(tool_outcome("scan", Err("boom".into())).message, ("boom".to_string(), true));
-    }
-
-    #[test]
-    fn a_dismissed_uac_prompt_for_a_tool_changes_nothing() {
-        for mode in ["inf", "scan", "stop"] {
-            let o = tool_outcome(mode, Err(ELEVATION_CANCELLED.into()));
-            assert_eq!(o.message, (CANCELLED.to_string(), false), "{mode}");
-            assert!(!o.reboot && o.output.is_empty());
-        }
-    }
-
-    fn wait_until_idle(hub: &Hub) {
-        for _ in 0..1000 {
-            if hub.lock().busy.is_none() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        panic!("the job did not finish");
-    }
-
-    #[test]
-    fn the_page_tells_a_dismissed_prompt_apart_from_a_failed_package_install() {
-        let (ctx, runner) = AddonContext::recording();
-        runner.answer(ELEVATION_CANCELLED);
-        let hub = Hub::new(ctx.clone(), Arc::new(SystemAdapter::from_context(&ctx)));
-        hub.install_inf(r"C:\drivers\x.inf".into());
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some((CANCELLED.to_string(), false)));
-    }
 
     fn kernel(running: bool, start_code: u32) -> KernelDriver {
         KernelDriver { running, start_code: Some(start_code), ..Default::default() }
