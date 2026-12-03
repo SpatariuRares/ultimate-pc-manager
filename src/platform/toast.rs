@@ -181,6 +181,8 @@ use macos as system;
 #[cfg(windows)]
 use windows as system;
 
+pub use system::FACILITIES;
+
 
 #[cfg(test)]
 mod tests {

@@ -1403,8 +1403,12 @@ pub struct EndAsk {
 
 impl EndAsk {
     /// "End task" for the selected `rows` (the detail panel's button and
-    /// the Delete key); None with nothing selected.
+    /// the Delete key); None with nothing selected, or where this system
+    /// cannot end a process.
     pub fn task(rows: &[&ProcRow]) -> Option<EndAsk> {
+        if !crate::availability::is_available(crate::availability::SystemFacility::ProcessControl) {
+            return None;
+        }
         let name = match rows {
             [] => return None,
             [p] => p.name.clone(),
@@ -1573,7 +1577,9 @@ fn process_details(ui: &mut Ui, t: &Theme, chosen: &[&ProcRow], procs: &[ProcRow
             ui.label(RichText::new(&p.name).font(t.fonts.figure_small.clone()).color(t.text));
             ui.label(RichText::new(format!("({})", p.pid)).font(t.fonts.figure_small.clone()).color(t.label));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                end = parts::destructive_button(ui, "End task", true).clicked();
+                if crate::availability::is_available(crate::availability::SystemFacility::ProcessControl) {
+                    end = parts::destructive_button(ui, "End task", true).clicked();
+                }
             });
         });
         let program = if p.exe.is_empty() { &p.cmd } else { &p.exe };
@@ -1916,6 +1922,36 @@ pub(crate) mod tests {
         let ask = app.page.confirm_end.clone().expect("Delete asks first");
         assert_eq!((ask.question(), ask.note()), ("End reads-most.exe?".to_string(), "Unsaved data in this process may be lost."));
         assert_eq!(ask.action(), Action::End { pid: 12, force: false, tree: false, name: "reads-most.exe".into() });
+    }
+
+    #[test]
+    fn without_process_control_ending_suspending_and_priorities_are_hidden() {
+        let _off = crate::availability::unavailable_in_test(&[crate::availability::SystemFacility::ProcessControl]);
+        let mut app = Shown::headless(crate::settings::Settings::default(), disk_sample());
+        let p = ProcRow { exe: "C:/Code/Code.exe".into(), ..proc(7, "Code.exe", "spata", 0.0, 0) };
+        let menu: Vec<String> = {
+            let view = process_view_items(&app.settings);
+            let entries = menu_entries(&p, &[&p], &no_view_state(&view));
+            labels(&entries).into_iter().map(String::from).collect()
+        };
+        let menu: Vec<&str> = menu.iter().map(String::as_str).collect();
+        for gone in ["End task", "End process tree", "Suspend", "Resume", "Set priority"] {
+            assert!(!menu.contains(&gone), "{gone} in {menu:?}");
+        }
+        for kept in ["Inspect", "Open file location", "Copy process name"] {
+            assert!(menu.contains(&kept), "{kept} missing from {menu:?}");
+        }
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        app.page.selected = Selection::only(12);
+        processes_frame(&ctx, &mut app, vec![key(egui::Key::Delete)], egui::Modifiers::NONE, 1.0);
+        assert_eq!(app.page.confirm_end, None, "Delete ends nothing");
+        let t = Theme::of(theme::Mode::Dark);
+        let out = crate::test_ui::run(&ctx, (1200.0, 260.0), vec![], |ui| {
+            process_details(ui, &t, &[&p], &[]);
+        });
+        let texts = crate::test_ui::texts(&out);
+        assert!(!texts.iter().any(|t| t == "End task"), "no End task button: {texts:?}");
+        assert!(texts.iter().any(|t| t == "Code.exe"), "the panel stays: {texts:?}");
     }
 
     #[test]

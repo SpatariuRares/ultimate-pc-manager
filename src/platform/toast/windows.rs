@@ -2,6 +2,11 @@
 //! hidden message-only window.
 
 use super::{fill, Toasts, Tray, IDLE, SHUTDOWN_WAIT};
+use crate::availability::SystemFacility;
+
+/// The system facilities the notifications implement on Windows: they are
+/// shown from the notification area.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Notifications];
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;

@@ -121,6 +121,8 @@ impl MenuSlot {
     /// feature the system lacks is hidden.
     fn feature(self) -> Option<Feature> {
         match self {
+            // Ending, suspending, resuming and priorities send signals.
+            MenuSlot::End(_) | MenuSlot::Restart | MenuSlot::Suspend | MenuSlot::Resume | MenuSlot::SetPriority => Some(Feature::ProcessControl),
             MenuSlot::EfficiencyMode => Some(Feature::ProcessEfficiency),
             MenuSlot::SetAffinity => Some(Feature::ProcessAffinity),
             MenuSlot::FileActivity => Some(Feature::ProcessFileActivity),

@@ -742,7 +742,9 @@ impl Addon for PowerFreq {
                 }
             });
         });
-        self.alerts_section(ui, page);
+        if alerts_ui::alerts_here() {
+            self.alerts_section(ui, page);
+        }
     }
 
     /// Its choices (selected sensor, closed rows, Settings), with the
@@ -1731,6 +1733,36 @@ mod tests {
         let words = side_and_band_words();
         assert_eq!(offers(&words), (false, false), "{words:?}");
         assert!(words.iter().any(|w| w == "Sources on this PC"), "the page stays: {words:?}");
+    }
+
+    /// The words of one frame of Settings › Power & Freq.
+    fn settings_words(p: &mut PowerFreq) -> Vec<String> {
+        let (settings, snap) = (Settings::default(), Snapshot::default());
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let out = crate::test_ui::run(&ctx, (1000.0, 900.0), vec![], |ui| p.settings_section(ui, &mut PageContext::new(&settings, &snap)));
+        crate::test_ui::texts(&out)
+    }
+
+    #[test]
+    fn without_notifications_the_alerts_are_hidden_and_not_watched() {
+        use crate::availability::unavailable_in_test;
+        let shown = |words: &[String]| words.iter().any(|w| w == "Alerts" || w == "Add alert");
+        let words = settings_words(&mut PowerFreq::default());
+        assert!(shown(&words), "offered where the system shows notifications: {words:?}");
+        let _off = unavailable_in_test(&[Feature::Notifications]);
+        let (ctx, _) = AddonContext::recording();
+        let mut p = PowerFreq::default();
+        p.load_settings(&serde_json::json!({ "alerts": [always_triggered()] }));
+        p.start(&ctx);
+        let words = settings_words(&mut p);
+        assert!(!shown(&words), "an alert is a notification: hidden, never greyed out: {words:?}");
+        assert!(words.iter().any(|w| w == "Show readings that are not available"), "the rest of Settings stays: {words:?}");
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(p.threads(), 0, "saved alerts are not watched");
+        p.add_alert();
+        assert_eq!(p.alerts().len(), 1, "nor added");
+        assert_eq!(p.settings()["alerts"], serde_json::json!([always_triggered()]), "the saved alerts are kept");
+        p.stop();
     }
 
     /// What Settings › Add-ons reads for Power & Freq on this system.

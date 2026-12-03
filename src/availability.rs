@@ -200,6 +200,8 @@ enum Owner {
     VendorLibraries,
     /// The platform: program launch, elevation, PowerShell and winget.
     Platform,
+    /// The notifications (shown by the alerts of Power & Freq).
+    Notifications,
     /// Disk Space's trash action (its part of [`SystemFacility::MoveToTrash`]).
     DiskSpaceTrash,
     /// The process actions: signals and priorities, efficiency mode,
@@ -229,6 +231,7 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
         SystemFacility::ProgramLaunch | SystemFacility::Elevation | SystemFacility::PowerShell | SystemFacility::Winget => Owner::Platform,
         SystemFacility::MoveToTrash => Owner::DiskSpaceTrash,
+        SystemFacility::Notifications => Owner::Notifications,
         SystemFacility::ProcessControl
         | SystemFacility::ProcessEfficiency
         | SystemFacility::ProcessAffinity
@@ -256,6 +259,7 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
         Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
         Owner::VendorLibraries => crate::sensors::nvml::FACILITIES,
         Owner::Platform => crate::platform::FACILITIES,
+        Owner::Notifications => crate::platform::toast::FACILITIES,
         Owner::DiskSpaceTrash => crate::addons::disk_space::actions::FACILITIES,
         Owner::ProcessActions => crate::process_actions::FACILITIES,
         Owner::WaitChain => crate::wait_chain::FACILITIES,
@@ -317,7 +321,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
             | SystemFacility::CommitCharge
             | SystemFacility::FirmwareDetails
     );
-    // macOS: notifications go to Notification Center, and the power settings open in
+    // macOS: the power settings open in
     // System Settings. The processor's facts come from sysctl; its clocks
     // need root (`powermetrics`), so they stay hidden. There is no commit
     // charge. The services are launchd's jobs; the startup entries are the
@@ -331,8 +335,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
     #[cfg(target_os = "macos")]
     return matches!(
         facility,
-        SystemFacility::Notifications
-            | SystemFacility::PowerOptionsPanel
+        SystemFacility::PowerOptionsPanel
             | SystemFacility::MachineInformation
             | SystemFacility::ServiceListing
             | SystemFacility::ServiceControl
@@ -436,7 +439,6 @@ mod tests {
     #[test]
     fn on_macos_every_system_facility_with_a_macos_implementation_is_in_the_system_so_far() {
         let here = [
-            SystemFacility::Notifications,
             SystemFacility::PowerOptionsPanel,
             SystemFacility::MachineInformation,
             SystemFacility::ServiceListing,
