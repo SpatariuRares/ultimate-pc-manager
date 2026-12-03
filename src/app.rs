@@ -300,6 +300,8 @@ impl TaskApp {
         system: std::sync::Arc<dyn SystemLists>,
         actions: std::sync::Arc<dyn crate::system_actions::SystemActions>,
     ) -> Self {
+        #[cfg(not(test))]
+        let availability = addons.context().availability();
         let mut app = TaskApp {
             addons,
             settings,
@@ -314,8 +316,9 @@ impl TaskApp {
             page,
             process_table_saved: Default::default(),
             system,
+            // The add-ons' value: one availability for pages and add-ons.
             #[cfg(not(test))]
-            availability: *crate::availability::Availability::at_start_up(),
+            availability,
             // A test app has every facility except those the test's thread
             // hides; a test may set the field instead.
             #[cfg(test)]
