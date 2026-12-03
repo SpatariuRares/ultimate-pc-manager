@@ -276,9 +276,9 @@ mod tests {
 
     #[test]
     fn an_unavailable_listing_reports_it_and_reads_nothing() {
-        use crate::availability::{unavailable_in_test, Feature};
-        let _unavailable = unavailable_in_test(&[Feature::UninstallRegistry]);
+        use crate::availability::{Availability, SystemFacility};
         let (ctx, _) = AddonContext::recording();
+        let ctx = ctx.on(Availability::everything_without(&[SystemFacility::UninstallRegistry]));
         let mut addon = InstalledApps::default();
         addon.start(&ctx);
         let hub = addon.page().unwrap().apps.clone().with_registry(|| vec![tool("a")]);

@@ -798,6 +798,13 @@ impl AddonHost {
         (Self::with_context(entries, section, context), runner)
     }
 
+    /// Like [`AddonHost::for_tests_with`], on a system having `availability`.
+    #[cfg(test)]
+    pub fn for_tests_having(entries: Vec<Entry>, section: &serde_json::Value, availability: crate::availability::Availability) -> (Self, std::sync::Arc<crate::platform::RecordingRunner>) {
+        let (context, runner) = AddonContext::recording();
+        (Self::with_context(entries, section, context.on(availability)), runner)
+    }
+
     /// Like [`AddonHost::for_tests_with`], as if the app ran on `system`.
     #[cfg(test)]
     pub fn for_tests_on(entries: Vec<Entry>, system: System) -> (Self, std::sync::Arc<crate::platform::RecordingRunner>) {

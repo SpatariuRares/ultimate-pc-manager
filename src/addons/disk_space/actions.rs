@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::nav::Key;
-use crate::availability::{is_available, unavailable_error, SystemFacility};
+use crate::availability::{unavailable_error, Availability, SystemFacility};
 use crate::platform::{AddonContext, Owner, Ran};
 
 #[cfg(target_os = "linux")]
@@ -55,10 +55,10 @@ impl Verb {
     pub const ALL: [Verb; 4] = [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath, Verb::MoveToTrash];
 
     /// The actions offered for an item, in order. The trash is offered when
-    /// the system has one ([`SystemFacility::MoveToTrash`]) and `trashable` (see
-    /// [`trashable`]).
-    pub fn offered(trashable: bool) -> Vec<Verb> {
-        Verb::ALL.into_iter().filter(|v| *v != Verb::MoveToTrash || (trashable && is_available(SystemFacility::MoveToTrash))).collect()
+    /// the system has one ([`SystemFacility::MoveToTrash`] in `availability`)
+    /// and `trashable` (see [`trashable`]).
+    pub fn offered(trashable: bool, availability: Availability) -> Vec<Verb> {
+        Verb::ALL.into_iter().filter(|v| *v != Verb::MoveToTrash || (trashable && availability.is_available(SystemFacility::MoveToTrash))).collect()
     }
 
     /// Its words on the button and in the context menu on this system.
@@ -288,25 +288,23 @@ mod tests {
 
     #[test]
     fn the_trash_is_offered_for_an_item_that_can_go_there_and_where_the_system_has_one() {
-        assert_eq!(Verb::offered(true), Verb::ALL);
-        assert_eq!(Verb::offered(false), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "not for the scanned folder or a drive");
-        let _off = crate::availability::unavailable_in_test(&[SystemFacility::MoveToTrash]);
-        assert_eq!(Verb::offered(true), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "hidden where the system has no trash");
+        let everything = Availability::everything();
+        assert_eq!(Verb::offered(true, everything), Verb::ALL);
+        assert_eq!(Verb::offered(false, everything), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "not for the scanned folder or a drive");
+        let no_trash = Availability::everything_without(&[SystemFacility::MoveToTrash]);
+        assert_eq!(Verb::offered(true, no_trash), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "hidden where the system has no trash");
     }
 
     #[test]
     fn without_program_launch_the_trash_is_not_offered() {
-        let _off = crate::availability::unavailable_in_test(&[SystemFacility::ProgramLaunch]);
-        assert_eq!(Verb::offered(true), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "the trash command could not be started");
+        let no_launch = Availability::everything_without(&[SystemFacility::ProgramLaunch]);
+        assert_eq!(Verb::offered(true, no_launch), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "the trash command could not be started");
     }
 
     #[test]
     fn on_this_system_the_trash_is_offered_only_on_macos() {
-        use crate::availability::{system_has, unavailable_in_test};
-        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
-        let _as_here = unavailable_in_test(&lacking);
         assert_eq!(
-            Verb::offered(true).contains(&Verb::MoveToTrash),
+            Verb::offered(true, Availability::this_system()).contains(&Verb::MoveToTrash),
             cfg!(target_os = "macos"),
             "Linux cannot start gio yet; Windows leaves the Recycle Bin to File Explorer"
         );

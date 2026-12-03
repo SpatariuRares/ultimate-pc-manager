@@ -12,7 +12,7 @@ use egui::{vec2, Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rec
 
 use super::apps::{self, App, Hub, Source};
 use super::words::WORDS;
-use crate::availability::{is_available, Feature};
+use crate::availability::SystemFacility;
 use crate::page_perf::{display, fit};
 use crate::platform::{csv_field, AddonContext};
 use crate::theme::{self, Theme};
@@ -447,7 +447,7 @@ impl AppsPage {
         ui.add_space(8.0);
 
         // The updates come from winget: without it there is nothing to check.
-        if is_available(Feature::Winget) {
+        if self.context.availability().is_available(SystemFacility::Winget) {
             self.apps_band(ui, &list, checked, &checked_at, busy.as_deref(), waiting, message.as_ref(), t, idle);
         }
         if !output.is_empty() {
@@ -831,7 +831,7 @@ impl AppsPage {
                     let folder = a.folder();
                     let details = details_text(a);
                     let blocked = a.uninstall_blocker().is_some();
-                    let can_uninstall = is_available(Feature::UninstallRegistry);
+                    let can_uninstall = self.context.availability().is_available(SystemFacility::UninstallRegistry);
                     resp.context_menu(|ui| {
                         if can_uninstall && ui.add_enabled(!blocked, egui::Button::new("Uninstall\u{2026}")).clicked() {
                             menu_uninstall = Some(key.clone());
@@ -929,7 +929,7 @@ impl AppsPage {
             if !upd.is_empty() && parts::primary_button(ui, &format!("Update {} with a newer version", upd.len()), idle).clicked() {
                 self.apps_ui.confirm_update = Some(upd.clone());
             }
-            if is_available(Feature::UninstallRegistry) && parts::destructive_button(ui, &format!("Uninstall {} apps\u{2026}", ticked.len()), idle).clicked() {
+            if self.context.availability().is_available(SystemFacility::UninstallRegistry) && parts::destructive_button(ui, &format!("Uninstall {} apps\u{2026}", ticked.len()), idle).clicked() {
                 self.apps_ui.confirm_uninstall = Some(ticked.iter().map(|a| a.key.clone()).collect());
             }
             if parts::outline_button(ui, "Clear ticks", true).clicked() {
@@ -1052,9 +1052,10 @@ impl AppsPage {
         }
         // Without the system's uninstall registry the app stays listed but
         // offers no uninstall.
-        let blocker = a.uninstall_blocker().filter(|_| is_available(Feature::UninstallRegistry));
+        let can_uninstall = self.context.availability().is_available(SystemFacility::UninstallRegistry);
+        let blocker = a.uninstall_blocker().filter(|_| can_uninstall);
         ui.horizontal_wrapped(|ui| {
-            if is_available(Feature::UninstallRegistry) {
+            if can_uninstall {
                 let un = parts::destructive_button(ui, "Uninstall\u{2026}", idle && blocker.is_none());
                 if let Some(b) = &blocker {
                     un.on_disabled_hover_text(b);
@@ -1511,11 +1512,13 @@ mod csv_export_tests {
 #[cfg(test)]
 mod unavailable_registry_tests {
     use super::*;
-    use crate::availability::unavailable_in_test;
+    use crate::availability::Availability;
 
-    /// The words of one frame of a page listing `Tool`, selected or ticked.
-    fn words_of_page(ticked: bool) -> Vec<String> {
+    /// The words of one frame of a page listing `Tool`, selected or ticked,
+    /// on a system with `availability`.
+    fn words_of_page(ticked: bool, availability: Availability) -> Vec<String> {
         let (ctx, _) = AddonContext::recording();
+        let ctx = ctx.on(availability);
         let hub = Hub::new(ctx.clone());
         hub.lock().apps = vec![App { key: "HKLM\\Tool".into(), name: "Tool".into(), uninstall: "tool.exe /S".into(), ..Default::default() }];
         let mut page = AppsPage::new(hub, ctx);
@@ -1537,11 +1540,8 @@ mod unavailable_registry_tests {
     fn an_unavailable_uninstall_registry_hides_the_uninstall_buttons_and_the_page_stays() {
         let uninstalls = |words: &[String]| words.iter().filter(|w| w.starts_with("Uninstall")).count();
         for ticked in [false, true] {
-            if is_available(Feature::UninstallRegistry) {
-                assert!(uninstalls(&words_of_page(ticked)) > 0, "the buttons are there when the registry is (ticked: {ticked})");
-            }
-            let _unavailable = unavailable_in_test(&[Feature::UninstallRegistry]);
-            let words = words_of_page(ticked);
+            assert!(uninstalls(&words_of_page(ticked, Availability::everything())) > 0, "the buttons are there when the registry is (ticked: {ticked})");
+            let words = words_of_page(ticked, Availability::everything_without(&[SystemFacility::UninstallRegistry]));
             assert_eq!(uninstalls(&words), 0, "no uninstall offered (ticked: {ticked}): {words:?}");
             assert!(words.iter().any(|w| w == "Tool" || w.starts_with("Tool")), "the page and its apps stay (ticked: {ticked}): {words:?}");
         }

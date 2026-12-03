@@ -158,9 +158,15 @@ fn a_folder_deeper_than_260_characters_is_measured_shown_and_copied() {
 
 /// A scan of a temp tree holding `old/big.iso`, entered at `old`, with a recording runner.
 fn trash_fixture(name: &str) -> (TempTree, DiskSpace, std::sync::Arc<crate::platform::RecordingRunner>, nav::Key) {
+    trash_fixture_on(name, crate::availability::Availability::everything())
+}
+
+/// [`trash_fixture`] on a system with `availability`.
+fn trash_fixture_on(name: &str, availability: crate::availability::Availability) -> (TempTree, DiskSpace, std::sync::Arc<crate::platform::RecordingRunner>, nav::Key) {
     let t = TempTree::new(name);
     t.file("old/big.iso", 4000);
     let (ctx, runner) = AddonContext::recording();
+    let ctx = ctx.on(availability);
     let mut d = DiskSpace::default();
     d.start(&ctx);
     d.scan(&t.0, None);
@@ -216,7 +222,7 @@ fn a_confirmed_trash_runs_the_trash_command_on_the_item_and_says_the_result() {
     // The tool could not be started (the recording runner has no answer): the way to a missing tool.
     said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &key, page));
     let said = said_by(&mut d, |d, page| d.answer_trash(true, page));
-    let missing = crate::availability::unavailable_error(crate::availability::Feature::MoveToTrash);
+    let missing = crate::availability::unavailable_error(crate::availability::SystemFacility::MoveToTrash);
     assert!(matches!(&said[..], [Action::Say(s)] if s.ends_with(&missing) && !s.contains("cancel")), "{said:?}");
     // A vanished item is not even asked about.
     let gone = nav::Key::File(t.0.join("gone.bin"));
@@ -240,10 +246,10 @@ fn the_scanned_folder_is_never_moved_to_the_trash() {
 
 #[test]
 fn where_the_system_has_no_trash_the_action_says_so_through_availability() {
-    let (_t, mut d, runner, key) = trash_fixture("addon-trash-hidden");
-    let _off = crate::availability::unavailable_in_test(&[crate::availability::Feature::MoveToTrash]);
+    use crate::availability::{unavailable_error, Availability, SystemFacility};
+    let (_t, mut d, runner, key) = trash_fixture_on("addon-trash-hidden", Availability::everything_without(&[SystemFacility::MoveToTrash]));
     let said = said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &key, page));
-    assert!(matches!(&said[..], [Action::Say(s)] if *s == crate::availability::unavailable_error(crate::availability::Feature::MoveToTrash)), "{said:?}");
+    assert!(matches!(&said[..], [Action::Say(s)] if *s == unavailable_error(SystemFacility::MoveToTrash)), "{said:?}");
     assert!(d.trash_question().is_none() && runner.launches().is_empty());
 }
 
