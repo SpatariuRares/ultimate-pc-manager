@@ -3,37 +3,47 @@
 //!
 //! One question, one place. Pages ask here instead of deciding for themselves
 //! what to do off Windows, and every "not here" text is built in this module,
-//! so the wording cannot drift. A [`Feature`] is named by the facility of the
-//! system that may be missing, never by the page or add-on that needs it. On
-//! Windows every current feature is available. An empty result ("nothing
-//! found") is a different thing from an unavailable feature: callers report
-//! the second through this module and never as an empty list, and hide an
-//! unavailable feature while its page stays.
+//! so the wording cannot drift. A [`SystemFacility`] is something the running
+//! system can do, which may be missing; it is named by the facility, never by
+//! the page or add-on that needs it. A page's features (its columns, actions
+//! and panels) are hidden when the system facility behind them is missing,
+//! while the page stays. On Windows every current system facility is
+//! available. An empty result ("nothing found") is a different thing from an
+//! unavailable system facility: callers report the second through this module
+//! and never as an empty list.
 //!
-//! In the app's own tests every feature is available (the tests give the add-ons
-//! their data through seams, as on Windows), whatever system they run on;
-//! [`unavailable_in_test`] makes a feature unavailable, so the unavailable
-//! state of a page is exercised on every system. What the running system
-//! really has is [`system_has`], tested on its own.
+//! In the app's own tests every system facility is available (the tests give
+//! the add-ons their data through seams, as on Windows), whatever system they
+//! run on; [`unavailable_in_test`] makes a system facility unavailable, so the
+//! unavailable state of a page is exercised on every system. What the running
+//! system really has is [`system_has`], tested on its own.
 
-/// Declares [`Feature`] together with [`Feature::ALL`], so the list of every
-/// feature cannot fall out of step with the enum.
-macro_rules! features {
+/// The old name of [`SystemFacility`], kept while callers move to the
+/// glossary's name (spec #202). Transitional: it is removed once no caller
+/// uses it. A re-export rather than a type alias, so callers can still
+/// import its variants (`use Feature::*`).
+pub use SystemFacility as Feature;
+
+/// Declares [`SystemFacility`] together with [`SystemFacility::ALL`], so the list of every
+/// system facility cannot fall out of step with the enum.
+macro_rules! system_facilities {
     ($($(#[$doc:meta])* $name:ident,)*) => {
-        /// A facility of the system the app runs on, which may be missing.
+        /// A system facility: something the system the app runs on can do, which
+        /// may be missing. Named by the facility, never by the page or add-on
+        /// that needs it.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub enum Feature {
+        pub enum SystemFacility {
             $($(#[$doc])* $name,)*
         }
 
-        impl Feature {
-            /// Every feature, in declaration order.
-            pub const ALL: &'static [Feature] = &[$(Feature::$name,)*];
+        impl SystemFacility {
+            /// Every system facility, in declaration order.
+            pub const ALL: &'static [SystemFacility] = &[$(SystemFacility::$name,)*];
         }
     };
 }
 
-features! {
+system_facilities! {
     /// Running PowerShell scripts.
     PowerShell,
     /// The winget package manager.
@@ -122,13 +132,13 @@ features! {
     GraphicsAdapters,
 }
 
-/// The reason the app knows for a feature on this system, when it has a
+/// The reason the app knows for a facility on this system, when it has a
 /// specific one: a package source's own, or one the system states.
-fn reason(feature: Feature) -> Option<&'static str> {
-    match feature {
-        Feature::Homebrew => Some("needs Homebrew"),
-        Feature::CpuClocks => Some("needs root"),
-        _ => system::reason(feature),
+fn reason(facility: SystemFacility) -> Option<&'static str> {
+    match facility {
+        SystemFacility::Homebrew => Some("needs Homebrew"),
+        SystemFacility::CpuClocks => Some("needs root"),
+        _ => system::reason(facility),
     }
 }
 
@@ -145,12 +155,12 @@ use windows as system;
 /// Space, and no other reason to name.
 #[cfg(windows)]
 mod windows {
-    use super::Feature;
+    use super::SystemFacility;
 
-    pub fn reason(feature: Feature) -> Option<&'static str> {
-        match feature {
-            Feature::Winget => Some("needs winget"),
-            Feature::PowerOptionsPanel => Some("a Windows panel"),
+    pub fn reason(facility: SystemFacility) -> Option<&'static str> {
+        match facility {
+            SystemFacility::Winget => Some("needs winget"),
+            SystemFacility::PowerOptionsPanel => Some("a Windows panel"),
             _ => None,
         }
     }
@@ -160,11 +170,11 @@ mod windows {
 /// wording; the trash is moved to with `gio`.
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::Feature;
+    use super::SystemFacility;
 
-    pub fn reason(feature: Feature) -> Option<&'static str> {
-        match feature {
-            Feature::MoveToTrash => Some("needs gio"),
+    pub fn reason(facility: SystemFacility) -> Option<&'static str> {
+        match facility {
+            SystemFacility::MoveToTrash => Some("needs gio"),
             _ => None,
         }
     }
@@ -175,19 +185,19 @@ mod linux {
 /// one, so nothing else is named either.
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::Feature;
+    use super::SystemFacility;
 
-    pub fn reason(_feature: Feature) -> Option<&'static str> {
+    pub fn reason(_feature: SystemFacility) -> Option<&'static str> {
         None
     }
 }
 
-/// Whether this system has the feature at all.
-pub(crate) fn system_has(feature: Feature) -> bool {
+/// Whether this system has the facility at all.
+pub(crate) fn system_has(facility: SystemFacility) -> bool {
     // Windows has the trash too, but through its own file manager: Disk Space does not offer it there.
     // Homebrew is the package manager of macOS.
     #[cfg(windows)]
-    return !matches!(feature, Feature::MoveToTrash | Feature::Homebrew);
+    return !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew);
     // Linux: signals, nice values and affinity work through kill, renice and taskset;
     // the startup entries are read from the XDG autostart folders and the user's
     // systemd units; the service list and its control come from its sources (they
@@ -201,29 +211,29 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // of each process from the DRM interface, and the trash is moved to with `gio trash`.
     #[cfg(target_os = "linux")]
     return matches!(
-        feature,
-        Feature::ProcessControl
-            | Feature::StartupEntries
-            | Feature::ServiceListing
-            | Feature::ServiceControl
-            | Feature::ProcessHandleCounts
-            | Feature::ProcessArchitecture
-            | Feature::FileSignatures
-            | Feature::FileVersionInfo
-            | Feature::OpenHandles
-            | Feature::MachineInformation
-            | Feature::ProcessGpuUsage
-            | Feature::MoveToTrash
-            | Feature::CpuClocks
-            | Feature::ProcessAffinity
-            | Feature::ProcessFileActivity
-            | Feature::CommitCharge
-            | Feature::FirmwareDetails
-            | Feature::CpuPower
+        facility,
+        SystemFacility::ProcessControl
+            | SystemFacility::StartupEntries
+            | SystemFacility::ServiceListing
+            | SystemFacility::ServiceControl
+            | SystemFacility::ProcessHandleCounts
+            | SystemFacility::ProcessArchitecture
+            | SystemFacility::FileSignatures
+            | SystemFacility::FileVersionInfo
+            | SystemFacility::OpenHandles
+            | SystemFacility::MachineInformation
+            | SystemFacility::ProcessGpuUsage
+            | SystemFacility::MoveToTrash
+            | SystemFacility::CpuClocks
+            | SystemFacility::ProcessAffinity
+            | SystemFacility::ProcessFileActivity
+            | SystemFacility::CommitCharge
+            | SystemFacility::FirmwareDetails
+            | SystemFacility::CpuPower
             // NVML's provider; the other makers' libraries are Windows-only.
-            | Feature::VendorLibraries
-            | Feature::DiskCounters
-            | Feature::GraphicsAdapters
+            | SystemFacility::VendorLibraries
+            | SystemFacility::DiskCounters
+            | SystemFacility::GraphicsAdapters
     );
     // macOS: processes are signalled and reniced (through the authorisation
     // prompt for another user's process or a raised priority), programs are
@@ -249,74 +259,74 @@ pub(crate) fn system_has(feature: Feature) -> bool {
     // Windows signature. The CPU's power needs root (`powermetrics`).
     #[cfg(target_os = "macos")]
     return matches!(
-        feature,
-        Feature::ProcessControl
-            | Feature::ProgramLaunch
-            | Feature::Elevation
-            | Feature::Notifications
-            | Feature::MoveToTrash
-            | Feature::PowerOptionsPanel
-            | Feature::MachineInformation
-            | Feature::ProcessArchitecture
-            | Feature::OpenHandles
-            | Feature::FileSignatures
-            | Feature::FileVersionInfo
-            | Feature::ServiceListing
-            | Feature::ServiceControl
-            | Feature::StartupEntries
-            | Feature::Homebrew
-            | Feature::UninstallRegistry
-            | Feature::DeviceSetupApi
+        facility,
+        SystemFacility::ProcessControl
+            | SystemFacility::ProgramLaunch
+            | SystemFacility::Elevation
+            | SystemFacility::Notifications
+            | SystemFacility::MoveToTrash
+            | SystemFacility::PowerOptionsPanel
+            | SystemFacility::MachineInformation
+            | SystemFacility::ProcessArchitecture
+            | SystemFacility::OpenHandles
+            | SystemFacility::FileSignatures
+            | SystemFacility::FileVersionInfo
+            | SystemFacility::ServiceListing
+            | SystemFacility::ServiceControl
+            | SystemFacility::StartupEntries
+            | SystemFacility::Homebrew
+            | SystemFacility::UninstallRegistry
+            | SystemFacility::DeviceSetupApi
     );
 }
 
-/// Is the feature available on this system.
-pub fn is_available(feature: Feature) -> bool {
+/// Is the facility available on this system.
+pub fn is_available(facility: SystemFacility) -> bool {
     #[cfg(test)]
-    return !test_override::hides(feature);
+    return !test_override::hides(facility);
     #[cfg(not(test))]
-    system_has(feature)
+    system_has(facility)
 }
 
-/// What the user reads when the feature is not here, with the reason the app
+/// What the user reads when the facility is not here, with the reason the app
 /// knows for it. The one wording of "not available on this system"; the text
 /// a stub off Windows returns, whatever the system the code runs on.
-pub fn unavailable_error(feature: Feature) -> String {
-    match reason(feature) {
+pub fn unavailable_error(facility: SystemFacility) -> String {
+    match reason(facility) {
         Some(reason) => format!("Not available on this system: {reason}."),
         None => "Not available on this system.".to_string(),
     }
 }
 
-/// What a page shows in place of the feature: `None` when it is available,
+/// What a page shows in place of the facility: `None` when it is available,
 /// else the [`unavailable_error`] text.
-pub fn unavailable_text(feature: Feature) -> Option<String> {
-    (!is_available(feature)).then(|| unavailable_error(feature))
+pub fn unavailable_text(facility: SystemFacility) -> Option<String> {
+    (!is_available(facility)).then(|| unavailable_error(facility))
 }
 
-/// The features this system lacks (none on Windows).
+/// The system facilities this system lacks (none on Windows).
 // The list of what a supported system lacks is part of the spec (story 10);
 // no page shows it yet.
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn unavailable_features() -> Vec<Feature> {
-    Feature::ALL.iter().copied().filter(|f| !is_available(*f)).collect()
+pub fn unavailable_facilities() -> Vec<SystemFacility> {
+    SystemFacility::ALL.iter().copied().filter(|f| !is_available(*f)).collect()
 }
 
 #[cfg(test)]
 mod test_override {
-    use super::Feature;
+    use super::SystemFacility;
     use std::cell::RefCell;
 
     thread_local! {
-        static HIDDEN: RefCell<Vec<Feature>> = const { RefCell::new(Vec::new()) };
+        static HIDDEN: RefCell<Vec<SystemFacility>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub fn hides(feature: Feature) -> bool {
-        HIDDEN.with(|h| h.borrow().contains(&feature))
+    pub fn hides(facility: SystemFacility) -> bool {
+        HIDDEN.with(|h| h.borrow().contains(&facility))
     }
 
-    /// Keeps the features unavailable on this thread until it is dropped.
-    pub struct Guard(Vec<Feature>);
+    /// Keeps the facilities unavailable on this thread until it is dropped.
+    pub struct Guard(Vec<SystemFacility>);
 
     impl Drop for Guard {
         fn drop(&mut self) {
@@ -324,17 +334,17 @@ mod test_override {
         }
     }
 
-    pub fn hide(features: &[Feature]) -> Guard {
-        HIDDEN.with(|h| h.borrow_mut().extend_from_slice(features));
-        Guard(features.to_vec())
+    pub fn hide(facilities: &[SystemFacility]) -> Guard {
+        HIDDEN.with(|h| h.borrow_mut().extend_from_slice(facilities));
+        Guard(facilities.to_vec())
     }
 }
 
-/// Make the features unavailable on the current thread, as on a system
+/// Make the facilities unavailable on the current thread, as on a system
 /// without them, until the guard is dropped.
 #[cfg(test)]
-pub fn unavailable_in_test(features: &[Feature]) -> impl Drop {
-    test_override::hide(features)
+pub fn unavailable_in_test(facilities: &[SystemFacility]) -> impl Drop {
+    test_override::hide(facilities)
 }
 
 #[cfg(test)]
@@ -343,132 +353,139 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn every_current_feature_is_available_on_windows_but_the_trash_of_disk_space_and_homebrew() {
-        for &feature in Feature::ALL {
-            assert_eq!(system_has(feature), !matches!(feature, Feature::MoveToTrash | Feature::Homebrew), "{feature:?}");
-            assert!(is_available(feature), "{feature:?}");
-            assert_eq!(unavailable_text(feature), None);
+    fn every_current_system_facility_is_available_on_windows_but_the_trash_of_disk_space_and_homebrew() {
+        for &facility in SystemFacility::ALL {
+            assert_eq!(system_has(facility), !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew), "{facility:?}");
+            assert!(is_available(facility), "{facility:?}");
+            assert_eq!(unavailable_text(facility), None);
         }
-        assert_eq!(unavailable_features(), Vec::<Feature>::new());
+        assert_eq!(unavailable_facilities(), Vec::<SystemFacility>::new());
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn on_macos_every_feature_with_a_macos_implementation_is_in_the_system_so_far() {
+    fn on_macos_every_system_facility_with_a_macos_implementation_is_in_the_system_so_far() {
         let here = [
-            Feature::ProcessControl,
-            Feature::ProgramLaunch,
-            Feature::Elevation,
-            Feature::Notifications,
-            Feature::MoveToTrash,
-            Feature::PowerOptionsPanel,
-            Feature::MachineInformation,
-            Feature::ProcessArchitecture,
-            Feature::OpenHandles,
-            Feature::FileSignatures,
-            Feature::FileVersionInfo,
-            Feature::ServiceListing,
-            Feature::ServiceControl,
-            Feature::StartupEntries,
-            Feature::Homebrew,
-            Feature::UninstallRegistry,
-            Feature::DeviceSetupApi,
+            SystemFacility::ProcessControl,
+            SystemFacility::ProgramLaunch,
+            SystemFacility::Elevation,
+            SystemFacility::Notifications,
+            SystemFacility::MoveToTrash,
+            SystemFacility::PowerOptionsPanel,
+            SystemFacility::MachineInformation,
+            SystemFacility::ProcessArchitecture,
+            SystemFacility::OpenHandles,
+            SystemFacility::FileSignatures,
+            SystemFacility::FileVersionInfo,
+            SystemFacility::ServiceListing,
+            SystemFacility::ServiceControl,
+            SystemFacility::StartupEntries,
+            SystemFacility::Homebrew,
+            SystemFacility::UninstallRegistry,
+            SystemFacility::DeviceSetupApi,
         ];
-        for &feature in Feature::ALL {
-            assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
+        for &facility in SystemFacility::ALL {
+            assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
         }
-        assert!(!system_has(Feature::DriverStore) && !system_has(Feature::FilterDrivers), "Windows facilities");
-        assert_eq!(unavailable_error(Feature::CpuClocks), "Not available on this system: needs root.");
+        assert!(!system_has(SystemFacility::DriverStore) && !system_has(SystemFacility::FilterDrivers), "Windows facilities");
+        assert_eq!(unavailable_error(SystemFacility::CpuClocks), "Not available on this system: needs root.");
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn on_linux_every_feature_with_a_linux_reader_is_in_the_system_so_far() {
+    fn on_linux_every_system_facility_with_a_linux_reader_is_in_the_system_so_far() {
         let here = [
-            Feature::ProcessControl,
-            Feature::StartupEntries,
-            Feature::ServiceListing,
-            Feature::ServiceControl,
-            Feature::ProcessHandleCounts,
-            Feature::ProcessArchitecture,
-            Feature::FileSignatures,
-            Feature::FileVersionInfo,
-            Feature::OpenHandles,
-            Feature::MachineInformation,
-            Feature::ProcessGpuUsage,
-            Feature::MoveToTrash,
-            Feature::CpuClocks,
-            Feature::ProcessAffinity,
-            Feature::ProcessFileActivity,
-            Feature::CommitCharge,
-            Feature::FirmwareDetails,
-            Feature::CpuPower,
-            Feature::VendorLibraries,
-            Feature::DiskCounters,
-            Feature::GraphicsAdapters,
+            SystemFacility::ProcessControl,
+            SystemFacility::StartupEntries,
+            SystemFacility::ServiceListing,
+            SystemFacility::ServiceControl,
+            SystemFacility::ProcessHandleCounts,
+            SystemFacility::ProcessArchitecture,
+            SystemFacility::FileSignatures,
+            SystemFacility::FileVersionInfo,
+            SystemFacility::OpenHandles,
+            SystemFacility::MachineInformation,
+            SystemFacility::ProcessGpuUsage,
+            SystemFacility::MoveToTrash,
+            SystemFacility::CpuClocks,
+            SystemFacility::ProcessAffinity,
+            SystemFacility::ProcessFileActivity,
+            SystemFacility::CommitCharge,
+            SystemFacility::FirmwareDetails,
+            SystemFacility::CpuPower,
+            SystemFacility::VendorLibraries,
+            SystemFacility::DiskCounters,
+            SystemFacility::GraphicsAdapters,
         ];
-        for &feature in Feature::ALL {
-            assert_eq!(system_has(feature), here.contains(&feature), "{feature:?}");
+        for &facility in SystemFacility::ALL {
+            assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
         }
     }
 
     #[test]
-    fn in_a_test_every_feature_is_available_whatever_the_system() {
-        for &feature in Feature::ALL {
-            assert!(is_available(feature), "{feature:?}");
-            assert_eq!(unavailable_text(feature), None);
+    fn in_a_test_every_system_facility_is_available_whatever_the_system() {
+        for &facility in SystemFacility::ALL {
+            assert!(is_available(facility), "{facility:?}");
+            assert_eq!(unavailable_text(facility), None);
         }
-        assert_eq!(unavailable_features(), Vec::<Feature>::new());
+        assert_eq!(unavailable_facilities(), Vec::<SystemFacility>::new());
+    }
+
+    #[test]
+    fn the_old_feature_name_is_the_same_system_facility() {
+        let facility: SystemFacility = Feature::Winget;
+        assert_eq!(facility, SystemFacility::Winget);
+        assert_eq!(Feature::ALL, SystemFacility::ALL);
     }
 
     #[test]
     fn the_wording_is_one_sentence_with_or_without_a_reason() {
-        assert_eq!(unavailable_error(Feature::Notifications), "Not available on this system.");
-        assert_eq!(unavailable_error(Feature::HardwareSensors), "Not available on this system.");
-        assert_eq!(unavailable_error(Feature::Homebrew), "Not available on this system: needs Homebrew.");
+        assert_eq!(unavailable_error(SystemFacility::Notifications), "Not available on this system.");
+        assert_eq!(unavailable_error(SystemFacility::HardwareSensors), "Not available on this system.");
+        assert_eq!(unavailable_error(SystemFacility::Homebrew), "Not available on this system: needs Homebrew.");
     }
 
     #[cfg(windows)]
     #[test]
     fn on_windows_the_reasons_name_only_windows_facilities() {
-        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system: needs winget.");
-        assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system: a Windows panel.");
-        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system.", "no gio on Windows");
+        assert_eq!(unavailable_error(SystemFacility::Winget), "Not available on this system: needs winget.");
+        assert_eq!(unavailable_error(SystemFacility::PowerOptionsPanel), "Not available on this system: a Windows panel.");
+        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system.", "no gio on Windows");
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_the_reasons_name_only_linux_facilities() {
-        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system.", "no package source on Linux yet");
-        assert_eq!(unavailable_error(Feature::PowerOptionsPanel), "Not available on this system.");
-        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error(SystemFacility::Winget), "Not available on this system.", "no package source on Linux yet");
+        assert_eq!(unavailable_error(SystemFacility::PowerOptionsPanel), "Not available on this system.");
+        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system: needs gio.");
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_finder_moves_to_the_trash_without_gio() {
-        assert_eq!(unavailable_error(Feature::Winget), "Not available on this system.", "winget is a Windows facility");
-        assert_eq!(unavailable_error(Feature::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
+        assert_eq!(unavailable_error(SystemFacility::Winget), "Not available on this system.", "winget is a Windows facility");
+        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
     }
 
     #[test]
-    fn a_test_answer_makes_only_the_named_features_unavailable_until_dropped() {
+    fn a_test_answer_makes_only_the_named_system_facilities_unavailable_until_dropped() {
         {
-            let _guard = unavailable_in_test(&[Feature::DeviceSetupApi]);
-            assert!(!is_available(Feature::DeviceSetupApi));
-            assert_eq!(unavailable_text(Feature::DeviceSetupApi).as_deref(), Some("Not available on this system."));
-            assert!(is_available(Feature::Winget), "the others stay available");
+            let _guard = unavailable_in_test(&[SystemFacility::DeviceSetupApi]);
+            assert!(!is_available(SystemFacility::DeviceSetupApi));
+            assert_eq!(unavailable_text(SystemFacility::DeviceSetupApi).as_deref(), Some("Not available on this system."));
+            assert!(is_available(SystemFacility::Winget), "the others stay available");
         }
-        assert!(is_available(Feature::DeviceSetupApi));
+        assert!(is_available(SystemFacility::DeviceSetupApi));
     }
 
     #[test]
-    fn the_features_a_system_lacks_are_listed() {
-        let lacking_here = unavailable_features();
-        let _guard = unavailable_in_test(&[Feature::Winget, Feature::Elevation]);
-        let lacking = unavailable_features();
-        assert!(lacking.contains(&Feature::Winget) && lacking.contains(&Feature::Elevation), "{lacking:?}");
+    fn the_system_facilities_a_system_lacks_are_listed() {
+        let lacking_here = unavailable_facilities();
+        let _guard = unavailable_in_test(&[SystemFacility::Winget, SystemFacility::Elevation]);
+        let lacking = unavailable_facilities();
+        assert!(lacking.contains(&SystemFacility::Winget) && lacking.contains(&SystemFacility::Elevation), "{lacking:?}");
         assert_eq!(lacking.len() - lacking_here.len(), 2, "only the named ones are added");
-        assert!(lacking.iter().all(|f| Feature::ALL.contains(f)));
+        assert!(lacking.iter().all(|f| SystemFacility::ALL.contains(f)));
     }
 }
