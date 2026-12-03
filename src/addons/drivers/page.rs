@@ -1491,7 +1491,7 @@ impl DriversPage {
                 if offered.reads_store && parts::outline_button(ui, "Open the driver's folder", true).clicked() {
                     actions.push(Action::OpenLocation(d.inf_path()));
                 }
-                if offered.device_actions && parts::outline_button(ui, "Open in Device Manager", true).clicked() {
+                if offered.device_manager && parts::outline_button(ui, "Open in Device Manager", true).clicked() {
                     self.open_device_manager();
                 }
                 if parts::outline_button(ui, "Copy details", true).clicked() {
@@ -1616,7 +1616,7 @@ impl DriversPage {
                         actions.push(reveal(&path, |p| p.exists()));
                         ui.close();
                     }
-                    if offered.device_actions && ui.button("Open Device Manager").clicked() {
+                    if offered.device_manager && ui.button("Open Device Manager").clicked() {
                         open_manager = true;
                         ui.close();
                     }
@@ -1731,7 +1731,7 @@ impl DriversPage {
                 if parts::outline_button(ui, "Open file location", true).clicked() {
                     actions.push(reveal(&d.path, |p| p.exists()));
                 }
-                if offered.device_actions && parts::outline_button(ui, "Open in Device Manager", true).clicked() {
+                if offered.device_manager && parts::outline_button(ui, "Open in Device Manager", true).clicked() {
                     self.open_device_manager();
                 }
                 if parts::outline_button(ui, "Copy service name", true).clicked() {
@@ -3552,6 +3552,28 @@ use crate::addons::drivers::fake::FakeAdapter;
         let all = screen.settle(&mut page);
         let offered: Vec<&String> = all.iter().map(|(_, t)| t).filter(|t| action_only(t)).collect();
         assert!(offered.is_empty(), "the side panel too: {offered:?}");
+    }
+
+    #[test]
+    fn opening_the_device_manager_follows_its_own_offer_not_the_device_actions() {
+        let only = |offered: Offered| {
+            let mut page = page_offering(offered, vec![device("Alpha NIC", "Net")], vec![module(r"C:\Windows\System32\drivers\acme.sys")]);
+            let mut screen = Screen::new();
+            page.drv_ui.selected_device = Some(r"ROOT\Alpha NIC\0000".into());
+            let mut shown = device_menu(&mut screen, &mut page, "Alpha NIC");
+            let mut screen = Screen::new();
+            page.drv_ui.selected_kernel = Some("acme".into());
+            let (row, items) = opened_menu(&mut screen, &mut page);
+            shown.extend(items.into_iter().map(|(y, t)| (Pos2::new(row.x, y), t)));
+            shown.extend(screen.settle(&mut page));
+            shown
+        };
+        let manager = only(Offered { device_manager: true, ..Offered::NONE });
+        assert!(drawn(&manager, "Open in Device Manager") && drawn(&manager, "Open Device Manager"), "{manager:?}");
+        assert!(!drawn(&manager, "Disable device") && !drawn(&manager, "Restart device"), "{manager:?}");
+        let actions = only(Offered { device_actions: true, ..Offered::NONE });
+        assert!(drawn(&actions, "Disable device") && drawn(&actions, "Restart device"), "{actions:?}");
+        assert!(!actions.iter().any(|(_, t)| t.contains("Device Manager")), "{actions:?}");
     }
 
     #[test]

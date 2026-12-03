@@ -23,9 +23,10 @@ pub struct Offered {
     pub remove_packages: bool,
     /// Backing up (exporting) driver store packages.
     pub back_up_packages: bool,
-    /// Disabling, enabling, restarting and rolling back a device, and
-    /// opening the system's device manager.
+    /// Disabling, enabling, restarting and rolling back a device.
     pub device_actions: bool,
+    /// Opening the system's device manager (Windows' Device Manager).
+    pub device_manager: bool,
     /// Scanning for hardware changes.
     pub scan_hardware: bool,
     /// Unloading a kernel driver.
@@ -46,6 +47,7 @@ impl Offered {
         remove_packages: false,
         back_up_packages: false,
         device_actions: false,
+        device_manager: false,
         scan_hardware: false,
         unload: false,
         reads_store: false,
@@ -60,6 +62,7 @@ impl Offered {
         remove_packages: true,
         back_up_packages: true,
         device_actions: true,
+        device_manager: true,
         scan_hardware: true,
         unload: true,
         reads_store: true,
