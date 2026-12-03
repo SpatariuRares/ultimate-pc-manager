@@ -2,6 +2,10 @@
 //! never a script's raw output. Each system's adapter fills them in its own
 //! words; the shared engine turns them into the page's state.
 
+// The engine still runs its own jobs: these are read only by tests until
+// it asks the adapter for its actions (spec #201).
+#![cfg_attr(not(test), allow(dead_code))]
+
 use super::engine::DriverUpdate;
 use super::store::PackageRun;
 
@@ -68,8 +72,8 @@ pub struct UpdatesInstalled {
 pub type PackageRuns = Result<Vec<PackageRun>, String>;
 
 /// Asks `adapter` for every action and checks each one answers
-/// "unsupported" (a system without driver actions).
-#[cfg(test)]
+/// "unsupported" (a system without driver actions: macOS and Linux).
+#[cfg(all(test, not(windows)))]
 pub fn assert_every_action_unsupported(adapter: &dyn super::DriversAdapter) {
     use super::engine::DeviceAction;
     let names = vec!["x".to_string()];

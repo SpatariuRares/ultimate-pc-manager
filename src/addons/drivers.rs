@@ -35,10 +35,13 @@ mod linux;
 mod macos;
 #[cfg(windows)]
 mod windows;
-// The Windows adapter's actions run only through the program runner, so
-// their tests run on every system.
-#[cfg(all(test, not(windows)))]
-#[path = "drivers/windows/actions.rs"]
+// The Windows adapter's pure listing helpers: also built for tests, so
+// every system runs their tests.
+#[cfg(any(windows, test))]
+mod windows_listing;
+// The Windows adapter's actions: they run only through the program runner,
+// so they are also built for tests and every system runs their tests.
+#[cfg(any(windows, test))]
 mod windows_actions;
 
 #[cfg(target_os = "linux")]
@@ -67,10 +70,14 @@ const ID: &str = "drivers";
 const NAME: &str = "Drivers";
 
 /// The Drivers adapter: how this system reads its devices, kernel drivers,
-/// security settings, driver store, filter drivers and signatures. Each
-/// system's submodule answers every read explicitly (ADR-0001), so a read a
-/// system forgets is a compile error there; tests use a fake. Owned by the
-/// add-on, not by the shared add-on context.
+/// security settings, driver store, filter drivers and signatures, and how
+/// it performs each driver action. Each system's submodule answers every
+/// read and action explicitly (ADR-0001), so one a system forgets is a
+/// compile error there; tests use a fake (`fake`). Owned by the add-on,
+/// not by the shared add-on context.
+// The engine still runs its own jobs: the actions are asked for only by
+// tests until it moves to them (spec #201).
+#[cfg_attr(not(test), allow(dead_code))]
 pub trait DriversAdapter: Send + Sync {
     /// The devices with a driver, or why they could not be read.
     fn devices(&self) -> Result<Vec<DeviceDriver>, String>;
@@ -1307,7 +1314,7 @@ mod reader_tests {
     #[cfg(windows)]
     #[test]
     fn the_security_strip_shows_each_state_with_its_own_text() {
-        use engine::Reading::{Failed, NotSet, Value};
+        use engine::Reading::{Failed, Value};
         let mut host = secure_host(Value(1), Value(0));
         until("the strip is read", || shown(&mut host).contains("The blocklist is off"));
         let page = shown(&mut host);
@@ -1321,15 +1328,12 @@ mod reader_tests {
         assert!(page.contains("Windows did not let us read these settings, so we do not guess."), "{page}");
         assert!(!page.contains("Memory integrity is off") && !page.contains("The blocklist is off"), "an unreadable value is never shown as off: {page}");
 
-        let mut host = secure_host(NotSet, Value(1));
+        // A missing value is filled in by the adapter (`windows_listing`), so
+        // the band only ever shows a value or a failed read.
+        let mut host = secure_host(windows_listing::memory_integrity_reading(None), Value(1));
         until("the missing memory integrity value is shown as off", || shown(&mut host).contains("Memory integrity is off"));
         let page = shown(&mut host);
         assert!(!page.contains("Not set") && !page.contains("could not be read"), "a missing value is off, as Windows Security shows it: {page}");
-
-        // Nothing on the page says "Not set": a missing value is filled in by the reader.
-        let mut host = secure_host(Value(1), NotSet);
-        until("the strip is read", || shown(&mut host).contains("Memory integrity:"));
-        assert!(!shown(&mut host).contains("Not set"));
     }
 
     /// A reader whose Filter Manager read answers `filters`.

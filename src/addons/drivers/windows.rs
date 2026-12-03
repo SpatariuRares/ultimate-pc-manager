@@ -1,5 +1,5 @@
 //! The Windows Drivers adapter: today's SetupDi, service-manager and file-version
-//! code, moved unchanged, and the driver actions (in [`actions`]).
+//! code, moved unchanged, and the driver actions (in `windows_actions`).
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -9,10 +9,8 @@ use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::store::StorePackage;
 use super::filters::FilterRead;
 use super::DriversAdapter;
+use super::windows_actions as actions;
 use crate::platform::ProcessRunner;
-
-/// The Windows Update search, installs, pnputil and sc jobs.
-pub mod actions;
 
 /// The Drivers adapter on Windows: it reads through the system's own
 /// interfaces (SetupDi, the service manager, the filter manager) and
@@ -134,6 +132,7 @@ pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords 
 
 mod imp {
     use super::super::engine::*;
+    use super::super::windows_listing::*;
     use super::StorePackage;
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
@@ -145,17 +144,18 @@ mod imp {
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows_sys::Win32::System::Services::*;
 
-    /// One DWORD of HKLM, opened with read rights only (no write path).
-    fn read_dword(subkey: &str, name: &str) -> Reading {
+    /// One DWORD of HKLM, opened with read rights only (no write path);
+    /// `None` when the key or the value does not exist (Windows was never told).
+    fn read_dword(subkey: &str, name: &str) -> Option<Reading> {
         use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ};
         let missing = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
         match winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(subkey, KEY_READ) {
-            Err(e) if missing(&e) => Reading::NotSet,
-            Err(e) => Reading::Failed(e.to_string()),
+            Err(e) if missing(&e) => None,
+            Err(e) => Some(Reading::Failed(e.to_string())),
             Ok(key) => match key.get_value::<u32, _>(name) {
-                Ok(v) => Reading::Value(v),
-                Err(e) if missing(&e) => Reading::NotSet,
-                Err(e) => Reading::Failed(e.to_string()),
+                Ok(v) => Some(Reading::Value(v)),
+                Err(e) if missing(&e) => None,
+                Err(e) => Some(Reading::Failed(e.to_string())),
             },
         }
     }
@@ -163,7 +163,7 @@ mod imp {
     /// Memory integrity and the vulnerable-driver blocklist.
     pub fn read_security() -> SecurityReading {
         SecurityReading {
-            memory_integrity: read_dword(r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled"),
+            memory_integrity: memory_integrity_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled")),
             // Microsoft turns the blocklist on by default from build 22621,
             // so a missing value is read together with the build.
             blocklist: blocklist_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\CI\Config", "VulnerableDriverBlocklistEnable"), read_build),
@@ -681,7 +681,7 @@ mod words_tests {
         let denied = || Reading::Failed("access is denied".into());
         assert_eq!(view(Reading::Value(1), Reading::Value(1)).items, [(MEMORY_INTEGRITY, Some(Setting::On)), (BLOCKLIST, Some(Setting::On))]);
         assert_eq!(view(Reading::Value(1), Reading::Value(0)).note, "The blocklist is off: Windows does not block known vulnerable drivers.");
-        assert_eq!(view(Reading::NotSet, Reading::Value(1)).note, "Memory integrity is off: Windows does not isolate the kernel from unsafe code.");
+        assert_eq!(view(super::super::windows_listing::memory_integrity_reading(None), Reading::Value(1)).note, "Memory integrity is off: Windows does not isolate the kernel from unsafe code.");
         assert_eq!(view(denied(), denied()).note, "Windows did not let us read these settings, so we do not guess.");
         assert_eq!(view(Reading::Value(1), denied()).note, "Windows did not let us read the vulnerable driver blocklist, so we do not guess.");
         assert_eq!(view(denied(), Reading::Value(0)).note, "Windows did not let us read Memory integrity, so we do not guess. The blocklist is off: Windows does not block known vulnerable drivers.");

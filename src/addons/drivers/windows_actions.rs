@@ -7,8 +7,8 @@
 //! front of its change, in the same job (one UAC prompt); a restore point
 //! that could not be made stops the job before anything is changed.
 //!
-//! It runs only through the runner, so it is built (and tested) on every
-//! system for tests, and only on Windows in the app.
+//! They run only through the runner, so they are also built for tests and
+//! checked on every system; only the Windows adapter (`windows.rs`) uses them.
 
 use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
 use crate::addons::drivers::engine::{version_from_title, DeviceAction, DriverUpdate, INSTALL_SCRIPT, RESTORE_STEP, SEARCH_SCRIPT, STORE_SCRIPT, TOOL_SCRIPT};

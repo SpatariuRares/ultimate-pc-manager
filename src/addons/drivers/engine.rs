@@ -101,46 +101,6 @@ pub struct KernelDriver {
     pub depends_groups: Vec<String>,
 }
 
-/// One image of the loaded-module list: its full path, size and load order.
-#[cfg(any(windows, test))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LoadedModule {
-    pub path: String,
-    pub size: u64,
-    pub index: u32,
-}
-
-/// A path as compared: lowercase, without the `\??\` prefix, `\SystemRoot`
-/// spelled out as the Windows folder.
-#[cfg(any(windows, test))]
-pub fn normal_path(path: &str, windir: &str) -> String {
-    let p = path.trim().to_lowercase().replace('/', "\\");
-    let p = p.strip_prefix(r"\??\").unwrap_or(&p);
-    match p.strip_prefix(r"\systemroot") {
-        Some(rest) => format!("{}{rest}", windir.to_lowercase()),
-        None => p.to_string(),
-    }
-}
-
-/// The loaded module of a driver image: matched by full path; by file name
-/// only when the image path has no folder and one module has that name, so
-/// two files with one name in different folders never share a size.
-#[cfg(any(windows, test))]
-pub fn find_module<'a>(modules: &'a [LoadedModule], image_path: &str, windir: &str) -> Option<&'a LoadedModule> {
-    let want = normal_path(image_path, windir);
-    if let Some(m) = modules.iter().find(|m| normal_path(&m.path, windir) == want) {
-        return Some(m);
-    }
-    if want.contains('\\') {
-        return None;
-    }
-    let mut same = modules.iter().filter(|m| normal_path(&m.path, windir).rsplit('\\').next() == Some(want.as_str()));
-    match (same.next(), same.next()) {
-        (Some(m), None) => Some(m),
-        _ => None,
-    }
-}
-
 
 /// The SCM state shown for a state code; `None` when the state was not read.
 pub fn service_state_name(code: Option<u32>) -> Option<&'static str> {
@@ -153,50 +113,6 @@ pub fn service_state_name(code: Option<u32>) -> Option<&'static str> {
         6 => Some("Pause pending"),
         7 => Some("Paused"),
         _ => None,
-    }
-}
-
-/// The kind of a driver service from its service type bits.
-#[cfg(any(windows, test))]
-pub fn kernel_kind_from_type(service_type: u32) -> KernelKind {
-    match service_type {
-        t if t & 2 != 0 => KernelKind::FileSystem,
-        t if t & 1 != 0 => KernelKind::Kernel,
-        t if t & 8 != 0 => KernelKind::Recognizer,
-        t if t & 4 != 0 => KernelKind::Adapter,
-        _ => KernelKind::Kernel,
-    }
-}
-
-/// Splits a service's dependency list (UTF-16 strings, each ended by a nul, the list
-/// ended by an empty string) into (services, load order groups). A group
-/// is written with the prefix '+' (SC_GROUP_IDENTIFIER).
-#[cfg(any(windows, test))]
-pub fn parse_dependencies(units: &[u16]) -> (Vec<String>, Vec<String>) {
-    let (mut services, mut groups) = (Vec::new(), Vec::new());
-    for entry in units.split(|&u| u == 0) {
-        if entry.is_empty() {
-            break;
-        }
-        let text = String::from_utf16_lossy(entry);
-        match text.strip_prefix('+') {
-            Some(group) => groups.push(group.to_string()),
-            None => services.push(text),
-        }
-    }
-    (services, groups)
-}
-
-/// The start type shown for a service start code; "Unknown" when the configuration was not read.
-#[cfg(any(windows, test))]
-pub fn start_type_name(code: Option<u32>) -> &'static str {
-    match code {
-        Some(0) => "Boot",
-        Some(1) => "System",
-        Some(2) => "Automatic",
-        Some(3) => "Manual",
-        Some(4) => "Disabled",
-        _ => "Unknown",
     }
 }
 
@@ -347,10 +263,10 @@ pub enum KernelKind {
     #[default]
     Kernel,
     FileSystem,
-    #[cfg(any(windows, test))]
-    Recognizer,
-    #[cfg(any(windows, test))]
-    Adapter,
+    /// A kind only one system has, by its label (a Windows file system
+    /// recognizer or adapter driver).
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter reports such kinds today
+    Other(&'static str),
 }
 
 impl KernelKind {
@@ -358,10 +274,7 @@ impl KernelKind {
         match self {
             Self::Kernel => "Kernel",
             Self::FileSystem => "File system",
-            #[cfg(any(windows, test))]
-            Self::Recognizer => "Recognizer",
-            #[cfg(any(windows, test))]
-            Self::Adapter => "Adapter",
+            Self::Other(label) => label,
         }
     }
 }
@@ -1736,11 +1649,9 @@ ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding ut
 /// One registry value of the security band, as read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reading {
-    /// The DWORD the value holds.
+    /// The DWORD the value holds (a missing one is filled in by the
+    /// system's adapter with that system's default).
     Value(u32),
-    /// The key or the value does not exist: Windows was never told.
-    #[cfg(any(windows, test))]
-    NotSet,
     /// The read failed (access denied, a value of another type): why.
     Failed(String),
 }
@@ -1789,41 +1700,7 @@ pub fn setting_of(reading: &Reading) -> Setting {
     match reading {
         Reading::Value(1) => Setting::On,
         Reading::Value(0) => Setting::Off,
-        #[cfg(any(windows, test))]
-        Reading::NotSet => Setting::Unreadable,
         Reading::Value(_) | Reading::Failed(_) => Setting::Unreadable,
-    }
-}
-
-/// The first Windows build (11 22H2) on which Microsoft turns the
-/// vulnerable-driver blocklist on by default.
-#[cfg(any(windows, test))]
-pub const BLOCKLIST_ON_BY_DEFAULT_FROM_BUILD: u32 = 22621;
-
-/// The blocklist's reading with Windows' own default filled in: a missing
-/// value means On from build 22621 and Off before it. `build` is only asked
-/// when the value is missing; a build that cannot be read leaves the value
-/// unreadable rather than guessed.
-#[cfg(any(windows, test))]
-pub fn blocklist_reading(raw: Reading, build: impl FnOnce() -> Result<u32, String>) -> Reading {
-    match raw {
-        Reading::NotSet => match build() {
-            Ok(b) if b >= BLOCKLIST_ON_BY_DEFAULT_FROM_BUILD => Reading::Value(1),
-            Ok(_) => Reading::Value(0),
-            Err(why) => Reading::Failed(format!("The Windows build could not be read: {why}")),
-        },
-        other => other,
-    }
-}
-
-/// Memory integrity: as Windows Security shows it, a missing value (or key)
-/// means it was never turned on, so it is off. A failed read or any number
-/// other than 0 and 1 stays unreadable.
-pub fn memory_integrity_of(reading: &Reading) -> Setting {
-    match reading {
-        #[cfg(any(windows, test))]
-        Reading::NotSet => Setting::Off,
-        other => setting_of(other),
     }
 }
 
@@ -1874,7 +1751,7 @@ fn security_view_with(w: &SecurityWords, reading: Option<&SecurityReading>) -> S
     };
     // A missing Memory integrity value is off (as Windows Security shows it);
     // the macOS reader never leaves a value missing.
-    let (first, second) = (memory_integrity_of(&r.memory_integrity), setting_of(&r.blocklist));
+    let (first, second) = (setting_of(&r.memory_integrity), setting_of(&r.blocklist));
     let mut notes: Vec<&str> = Vec::new();
     match (first, second) {
         (Setting::Unreadable, Setting::Unreadable) => notes.push(w.both_unreadable),
@@ -2950,22 +2827,6 @@ mod kernel_scope_tests {
     }
 
     #[test]
-    fn same_file_name_in_two_folders_gets_its_own_module() {
-        let m = |path: &str, size, index| LoadedModule { path: path.into(), size, index };
-        let mods = [m(r"\SystemRoot\system32\drivers\a.sys", 10, 1), m(r"\??\D:\other\a.sys", 20, 2)];
-        let win = r"C:\Windows";
-        assert_eq!(find_module(&mods, r"C:\Windows\System32\drivers\a.sys", win).map(|m| (m.size, m.index)), Some((10, 1)));
-        assert_eq!(find_module(&mods, r"D:\Other\a.sys", win).map(|m| (m.size, m.index)), Some((20, 2)));
-        assert_eq!(find_module(&mods, r"E:\x\a.sys", win), None, "no guess by name when the folder differs");
-    }
-
-    #[test]
-    fn a_lone_module_is_found_by_name_when_the_path_has_no_folder() {
-        let mods = [LoadedModule { path: r"\SystemRoot\system32\ntoskrnl.exe".into(), size: 9, index: 0 }];
-        assert_eq!(find_module(&mods, "ntoskrnl.exe", r"C:\Windows").map(|m| m.size), Some(9));
-    }
-
-    #[test]
     fn four_figures_of_an_empty_list() {
         assert_eq!(KernelFigures::of(&[]), KernelFigures { memory: Some(0), ..Default::default() });
     }
@@ -3450,10 +3311,7 @@ mod outcome_tests {
     }
 
     #[test]
-    fn an_unread_configuration_shows_unknown_and_offers_no_unload() {
-        assert_eq!(start_type_name(None), "Unknown");
-        assert_eq!(start_type_name(Some(3)), "Manual");
-        assert_eq!(start_type_name(Some(2)), "Automatic");
+    fn an_unread_configuration_offers_no_unload() {
         let unread = KernelDriver { running: true, start_code: None, ..Default::default() };
         let note = (false, "Not offered: its configuration could not be read.");
         assert_eq!(unread.unload_note(true), note);
@@ -3470,26 +3328,6 @@ mod outcome_tests {
         assert_eq!(KernelDriver { running: true, ..Default::default() }.state_label(), "Running");
         assert_eq!(KernelDriver { running: false, ..Default::default() }.state_label(), "Stopped");
         assert_eq!(KernelDriver { running: false, state_code: Some(3), ..Default::default() }.state_label(), "Stop pending");
-    }
-
-    #[test]
-    fn every_service_type_has_its_own_kind() {
-        assert_eq!(kernel_kind_from_type(1).label(), "Kernel");
-        assert_eq!(kernel_kind_from_type(2).label(), "File system");
-        assert_eq!(kernel_kind_from_type(8).label(), "Recognizer");
-        assert_eq!(kernel_kind_from_type(4).label(), "Adapter");
-        assert_eq!(kernel_kind_from_type(2 | 8).label(), "File system");
-    }
-
-    #[test]
-    fn dependencies_split_into_services_and_groups() {
-        // '#' stands for the nul that ends each string; the list ends with an empty string.
-        let units: Vec<u16> = "+Base#Tcpip#Ndis##".encode_utf16().map(|u| if u == 0x23 { 0 } else { u }).collect();
-        let (s, g) = parse_dependencies(&units);
-        assert_eq!(s, ["Tcpip", "Ndis"]);
-        assert_eq!(g, ["Base"]);
-        assert_eq!(parse_dependencies(&[0, 0]), (vec![], vec![]));
-        assert_eq!(parse_dependencies(&[]), (vec![], vec![]));
     }
 
     #[test]
@@ -3528,10 +3366,9 @@ mod security_tests {
     use std::sync::atomic::AtomicUsize;
 
     #[test]
-    fn a_value_shows_as_on_off_not_set_or_unreadable() {
+    fn a_value_shows_as_on_off_or_unreadable() {
         assert_eq!(setting_of(&Reading::Value(1)), Setting::On);
         assert_eq!(setting_of(&Reading::Value(0)), Setting::Off);
-        assert_eq!(setting_of(&Reading::NotSet), Setting::Unreadable, "a missing value is only filled in by a rule that knows the default");
         assert_eq!(setting_of(&Reading::Failed("access is denied".into())), Setting::Unreadable);
         assert_eq!(setting_of(&Reading::Value(7)), Setting::Unreadable, "an unexpected number is not guessed as off");
     }
@@ -3590,44 +3427,6 @@ mod security_tests {
         assert_eq!(one.items[0].1, Some(Setting::On), "the other value is still shown");
         assert_eq!(one.note, "second unreadable");
         assert_eq!(view(denied(), Reading::Value(0)).note, "first unreadable second off");
-    }
-
-    #[test]
-    fn a_missing_memory_integrity_value_is_off_as_windows_security_shows_it() {
-        let v = view(Reading::NotSet, Reading::Value(1));
-        assert_eq!(v.items, [("First", Some(Setting::Off)), ("Second", Some(Setting::On))]);
-        assert_eq!(v.note, "first off");
-        assert_eq!(memory_integrity_of(&Reading::Value(1)), Setting::On);
-        assert_eq!(memory_integrity_of(&Reading::Value(0)), Setting::Off);
-        assert_eq!(memory_integrity_of(&Reading::Value(7)), Setting::Unreadable, "an unknown value is not guessed");
-        assert_eq!(memory_integrity_of(&Reading::Failed("access is denied".into())), Setting::Unreadable, "a failed read is not off");
-    }
-
-    #[test]
-    fn a_missing_blocklist_value_is_on_from_windows_11_22h2_and_off_before() {
-        let missing = |build: Result<u32, String>| blocklist_reading(Reading::NotSet, || build);
-        assert_eq!(setting_of(&missing(Ok(22621))), Setting::On);
-        assert_eq!(setting_of(&missing(Ok(26100))), Setting::On);
-        assert_eq!(setting_of(&missing(Ok(22000))), Setting::Off, "Windows 11 21H2");
-        assert_eq!(setting_of(&missing(Ok(19045))), Setting::Off, "Windows 10");
-        let v = view(Reading::Value(1), missing(Ok(19045)));
-        assert_eq!((v.items[1], v.note.as_str()), (("Second", Some(Setting::Off)), "second off"));
-        let v = view(Reading::Value(1), missing(Ok(26100)));
-        assert_eq!((v.items[1], v.note.as_str()), (("Second", Some(Setting::On)), ""));
-    }
-
-    #[test]
-    fn a_missing_blocklist_value_with_an_unreadable_build_is_not_guessed() {
-        let raw = blocklist_reading(Reading::NotSet, || Err("access is denied".into()));
-        let v = view(Reading::Value(1), raw);
-        assert_eq!((v.items[1], v.note.as_str()), (("Second", Some(Setting::Unreadable)), "second unreadable"));
-    }
-
-    #[test]
-    fn a_blocklist_value_that_exists_never_asks_for_the_build() {
-        for raw in [Reading::Value(1), Reading::Value(0), Reading::Value(7), Reading::Failed("denied".into())] {
-            assert_eq!(blocklist_reading(raw.clone(), || panic!("the build is not needed")), raw);
-        }
     }
 
     #[test]
