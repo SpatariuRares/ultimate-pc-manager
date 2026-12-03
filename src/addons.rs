@@ -777,10 +777,11 @@ impl AddonHost {
     }
 
     /// Like [`AddonHost::from_section`] with every add-on on, for tests:
-    /// the registry is `entries` (the standard one with stand-ins).
+    /// the registry is `entries` (the standard one with stand-ins), over the
+    /// real context on a system having `availability`.
     #[cfg(test)]
-    pub fn system_with(entries: Vec<Entry>) -> Self {
-        Self::with_context(entries, &serde_json::json!({}), AddonContext::system())
+    pub fn system_with(entries: Vec<Entry>, availability: crate::availability::Availability) -> Self {
+        Self::with_context(entries, &serde_json::json!({}), AddonContext::system().on(availability))
     }
 
     /// The standard registry with every add-on on, over a context whose

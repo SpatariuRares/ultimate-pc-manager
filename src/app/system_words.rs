@@ -43,12 +43,6 @@ struct Violation {
     text: String,
 }
 
-/// The features this system lacks, unavailable as for its users (the tests
-/// make every feature available whatever the system).
-fn as_on_this_system() -> impl Drop {
-    let lacking: Vec<_> = crate::availability::Feature::ALL.iter().copied().filter(|f| !crate::availability::system_has(*f)).collect();
-    crate::availability::unavailable_in_test(&lacking)
-}
 
 /// Names a snapshot of this system would hold: its init process, a browser
 /// and its child, the browser's program folder and the
@@ -177,7 +171,8 @@ const DRIVERS_OWN_KERNEL: &str = "kbdclass";
 /// machine: the hand-built snapshot, System Info's facts, Connections'
 /// inventory and the Drivers listing, whose page view `steer` changes. The
 /// sensors are this system's own providers: their names and problems are
-/// the app's words (see [`texts_once`]).
+/// the app's words (see [`texts_once`]). Its pages and add-ons are given
+/// this system's availability, so what it lacks is hidden as for its users.
 fn native_app(steer: &crate::addons::drivers::Steer) -> TaskApp {
     use crate::addons::{connections, drivers, Entry};
     let entries = crate::addons::registry()
@@ -189,7 +184,9 @@ fn native_app(steer: &crate::addons::drivers::Steer) -> TaskApp {
         })
         .collect();
     let (_, rx) = std::sync::mpsc::channel();
-    let mut app = TaskApp::recording_build(Settings::default(), crate::sampler::Sampler::detached(rx), crate::addons::AddonHost::system_with(entries));
+    let here = crate::availability::Availability::this_system();
+    let mut app = TaskApp::recording_build(Settings::default(), crate::sampler::Sampler::detached(rx), crate::addons::AddonHost::system_with(entries, here));
+    app.availability = here;
     app.snap = native_snapshot();
     app.pages.system_info = crate::page_system::SystemInfoPage::over((NATIVE.facts)());
     app
@@ -276,7 +273,6 @@ fn native_snapshot() -> Snapshot {
 /// description), and its side panel with each add-on selected (what it
 /// needs; the list's own texts are counted once, under the list).
 fn violations_on_this_system() -> Vec<Violation> {
-    let _system = as_on_this_system();
     let forbidden = other_systems_words();
     let steer = crate::addons::drivers::Steer::default();
     let mut app = native_app(&steer);
@@ -358,4 +354,12 @@ fn is_test_only_package_source(page: &str, text: &str) -> bool {
 fn no_page_or_addon_names_another_systems_facility() {
     let found: Vec<String> = violations_on_this_system().iter().map(|v| format!("{}: {:?} in {:?}", v.page, v.word, v.text)).collect();
     assert!(found.is_empty(), "another system's words on this system:\n{}", found.join("\n"));
+}
+
+#[test]
+fn the_check_draws_the_pages_and_addons_with_this_systems_availability() {
+    let app = native_app(&crate::addons::drivers::Steer::default());
+    let here = crate::availability::Availability::this_system();
+    assert_eq!(app.availability, here, "the pages are drawn with this system's availability");
+    assert_eq!(app.addons.context().availability(), here, "the add-ons are drawn with this system's availability");
 }
