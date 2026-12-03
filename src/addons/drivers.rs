@@ -75,9 +75,6 @@ const NAME: &str = "Drivers";
 /// read and action explicitly (ADR-0001), so one a system forgets is a
 /// compile error there; tests use a fake (`fake`). Owned by the add-on,
 /// not by the shared add-on context.
-// The engine still runs its own jobs: the actions are asked for only by
-// tests until it moves to them (spec #201).
-#[cfg_attr(not(test), allow(dead_code))]
 pub trait DriversAdapter: Send + Sync {
     /// The devices with a driver, or why they could not be read.
     fn devices(&self) -> Result<Vec<DeviceDriver>, String>;
@@ -106,6 +103,8 @@ pub trait DriversAdapter: Send + Sync {
     // an elevated one says when its administrator prompt was dismissed and,
     // with `restore_point`, when the restore point could not be made (then
     // nothing was changed). Each runs on a background thread and waits.
+    // An action the engine does not ask for yet is asked only by tests
+    // until it moves to the adapter (spec #201).
 
     /// Searches for driver updates for this PC; a set `halt` (the add-on
     /// turned off) ends the search at once.
@@ -114,18 +113,24 @@ pub trait DriversAdapter: Send + Sync {
     fn install_updates(&self, ids: &[String], restore_point: bool) -> action::Outcome<action::UpdatesInstalled>;
     /// Adds the driver package at `path` (a file, or a folder of them) and
     /// installs it on the devices it matches.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn install_package(&self, path: &str, restore_point: bool) -> action::Outcome<action::Told>;
     /// Removes the driver store packages `names`; `force` also uninstalls
     /// a package that is in use.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn remove_packages(&self, names: &[String], force: bool, restore_point: bool) -> action::Outcome<action::PackageRuns>;
     /// Copies the driver store packages `names` into `folder`, created
     /// first. A copy changes nothing, so it makes no restore point.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn export_packages(&self, names: &[String], folder: &str) -> action::Outcome<action::PackageRuns>;
     /// Disables, enables, restarts or rolls back the device `instance_id`.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn device_action(&self, action: engine::DeviceAction, instance_id: &str, restore_point: bool) -> action::Outcome<action::Told>;
     /// Asks the system to look for new or removed hardware.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn scan_hardware(&self) -> action::Outcome<action::Told>;
     /// Asks the kernel driver `service` to unload.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn unload(&self, service: &str) -> action::Outcome<action::Told>;
 }
 
@@ -470,23 +475,30 @@ mod tests {
 
     #[test]
     fn turning_off_during_a_windows_update_install_keeps_its_page_to_follow_it_and_shows_nothing_of_it_later() {
+        use action::{Outcome, Ran, UpdatesInstalled};
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
+        let fake = Arc::new(fake::FakeAdapter::default());
+        let done = UpdatesInstalled { installed: vec!["update-1".into()], message: "Installed 1 driver update.".into(), error: false };
+        fake.actions.answer_install_updates(Outcome::Ran(Ran { restore_note: None, restart: false, value: done }));
+        let mut addon = Drivers::with_reader(fake.clone());
+        addon.start(&ctx);
+        fake.actions.hold();
         hub(&mut addon).install(vec!["update-1".into()]);
-        runner.wait_for(1);
+        fake.actions.wait_for(1);
         assert!(addon.uninterruptible(), "a driver install is running");
 
         addon.stop();
         assert!(addon.uninterruptible(), "turning off does not cut the install short");
         let old = hub(&mut addon);
         assert!(old.lock().busy.as_deref().is_some_and(|b| b.starts_with("Installing")), "its page shows the running install");
-        runner.release();
+        fake.actions.release();
         until("the install ends", || !addon.uninterruptible());
         let st = old.lock();
-        assert!(st.busy.is_none() && st.message.is_some(), "the page shows how the install ended");
+        assert!(st.busy.is_none(), "the install ended");
+        assert_eq!(st.message, Some(("Installed 1 driver update.".to_string(), false)), "the page shows how the install ended");
         drop(st);
-        assert_eq!(runner.launches().len(), 1, "nothing else is started");
+        assert_eq!(fake.actions.asked(), [fake::Asked::InstallUpdates { ids: vec!["update-1".into()], restore_point: false }], "nothing else is asked");
+        assert!(runner.launches().is_empty(), "and nothing is launched");
 
         addon.start(&ctx);
         let st = hub(&mut addon).lock().message.clone();
@@ -537,27 +549,33 @@ mod tests {
     }
 
     #[test]
-    fn turning_off_stops_checking_windows_update_at_once() {
+    fn turning_off_ends_a_slow_update_search_without_waiting_for_it() {
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
-        hub(&mut addon).check_updates();
-        runner.wait_for(1);
-        assert!(!addon.uninterruptible(), "a check can be dropped");
-
+        let fake = Arc::new(fake::FakeAdapter::default());
+        let mut addon = Drivers::with_reader(fake.clone());
+        addon.start(&ctx);
+        fake.actions.answer_search(action::Search::Found(vec![engine::DriverUpdate { id: "late".into(), ..Default::default() }]));
+        fake.actions.hold_search();
         let old = hub(&mut addon);
+        old.check_updates();
+        until("the search is asked", || fake.actions.asked() == [fake::Asked::SearchUpdates]);
+        assert!(!addon.uninterruptible(), "a search can be dropped");
+
         addon.stop();
         assert!(!addon.uninterruptible());
         assert!(addon.page().is_none(), "with nothing to wait for, the page goes at once");
-        runner.release();
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        let st = old.lock();
-        assert!(st.message.is_none() && st.updates.is_none(), "the late answer of Windows Update is dropped");
-        drop(st);
+        until("the search is ended without being let go", || fake.actions.searches_halted() == 1);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(old.lock().updates.is_none() && old.lock().message.is_none(), "its result is dropped");
+
+        fake.actions.release_search();
         addon.start(&ctx);
-        let h = hub(&mut addon);
-        let st = h.lock();
-        assert!(st.message.is_none() && st.busy.is_none() && st.updates.is_none());
+        let fresh = hub(&mut addon);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let st = fresh.lock();
+        assert!(st.updates.is_none() && st.message.is_none() && st.busy.is_none(), "nothing old once on again");
+        assert_eq!(fake.actions.asked(), [fake::Asked::SearchUpdates], "nothing else is asked");
+        assert!(runner.launches().is_empty(), "the engine runs no program of its own");
     }
 
     #[test]
@@ -576,28 +594,6 @@ mod tests {
     }
 
     #[test]
-    fn turning_off_ends_a_slow_windows_update_search_without_waiting_for_it() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
-        let old = hub(&mut addon);
-        old.check_updates();
-        runner.wait_for(1);
-        assert!(matches!(&runner.launches()[0], Launch::PowerShell { elevated: false, .. }), "the search runs without elevation");
-
-        addon.stop();
-        until("the search's PowerShell is ended", || runner.stopped() == 1);
-        assert!(old.lock().updates.is_none() && old.lock().message.is_none(), "its result is dropped");
-        runner.release();
-
-        addon.start(&ctx);
-        let fresh = hub(&mut addon);
-        let st = fresh.lock();
-        assert!(st.updates.is_none() && st.message.is_none() && st.busy.is_none(), "nothing old once on again");
-        assert_eq!(runner.launches().len(), 1, "nothing else is started");
-    }
-
-    #[test]
     fn turned_off_it_asks_for_no_program() {
         let off = serde_json::json!({ "drivers": { "enabled": false, "settings": { "checkOnOpen": true, "summaryTile": true } } });
         let (mut host, runner) = crate::addons::AddonHost::for_tests(&off);
@@ -606,7 +602,9 @@ mod tests {
 
         // A page's buttons still pressed after turning it off launch nothing.
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
+        let fake = Arc::new(fake::FakeAdapter::default());
+        let mut addon = Drivers::with_reader(fake.clone());
+        addon.start(&ctx);
         let h = hub(&mut addon);
         addon.stop();
         h.check_updates();
@@ -617,6 +615,7 @@ mod tests {
         h.refresh();
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert_eq!(runner.launches(), Vec::<Launch>::new(), "Check, install, INF install, scan and unload launch nothing");
+        assert_eq!(fake.actions.asked(), [], "and ask the adapter for nothing");
         assert!(!h.lock().listing && h.lock().busy.is_none() && !addon.uninterruptible());
     }
 
@@ -653,11 +652,17 @@ mod settings_tests {
     use super::page::Scope;
     use super::*;
     use crate::addons::until;
-    use crate::platform::{Launch, RecordingRunner};
+    use crate::platform::Launch;
 
-    /// How many times Windows Update was searched.
-    fn searches(runner: &RecordingRunner) -> usize {
-        runner.launches().iter().filter(|l| matches!(l, Launch::PowerShell { script, .. } if script == engine::SEARCH_SCRIPT)).count()
+    /// The add-on over a fake adapter, and the fake.
+    fn faked() -> (Drivers, Arc<fake::FakeAdapter>) {
+        let fake = Arc::new(fake::FakeAdapter::default());
+        (Drivers::with_reader(fake.clone()), fake)
+    }
+
+    /// How many update searches the adapter was asked for.
+    fn searches(fake: &fake::FakeAdapter) -> usize {
+        fake.actions.asked().iter().filter(|a| **a == fake::Asked::SearchUpdates).count()
     }
 
     /// The add-on over an adapter fake offering only `offered`.
@@ -667,13 +672,14 @@ mod settings_tests {
 
     #[test]
     fn without_the_update_search_opening_the_page_never_searches() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = offering(action::Offered { search_updates: false, ..action::Offered::ALL });
+        let (ctx, _) = AddonContext::recording();
+        let fake = Arc::new(fake::FakeAdapter::offering(action::Offered { search_updates: false, ..action::Offered::ALL }));
+        let mut addon = Drivers::with_reader(fake.clone());
         addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
         addon.start(&ctx);
         addon.page().unwrap().opened();
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert_eq!(searches(&runner), 0);
+        assert_eq!(searches(&fake), 0);
     }
 
     /// Every text the add-on's Settings section draws.
@@ -831,22 +837,21 @@ mod settings_tests {
 
     #[test]
     fn checking_windows_update_when_the_page_opens_is_off_by_default() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = offering(action::Offered::ALL);
+        let (ctx, _) = AddonContext::recording();
+        let (mut addon, fake) = faked();
         addon.start(&ctx);
         addon.page().unwrap().opened();
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert_eq!(searches(&runner), 0, "only the list is read");
+        assert_eq!(searches(&fake), 0, "only the list is read");
 
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = offering(action::Offered::ALL);
+        let (mut addon, fake) = faked();
         addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
         addon.start(&ctx);
         addon.page().unwrap().opened();
         addon.page().unwrap().opened();
-        until("Windows Update is asked", || searches(&runner) == 1);
+        until("a search is asked", || searches(&fake) == 1);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!(searches(&runner), 1, "once, the first time the page opens");
+        assert_eq!(searches(&fake), 1, "once, the first time the page opens");
         assert_eq!(addon.settings(), serde_json::json!({ "checkOnOpen": true }));
     }
 
@@ -900,6 +905,35 @@ mod settings_tests {
 
         addon.load_settings(&serde_json::Value::Null);
         assert_eq!(addon.summary_lines(), None, "the tile is off by default");
+    }
+
+    #[test]
+    fn the_summary_tile_counts_the_newer_drivers_a_search_by_hand_found() {
+        let (ctx, _) = AddonContext::recording();
+        let (mut addon, fake) = faked();
+        addon.load_settings(&serde_json::json!({ "summaryTile": true }));
+        addon.start(&ctx);
+        let h = addon.page().unwrap().drv.clone();
+        until("the list is read", || !h.lock().listing);
+        let found = |id: &str| engine::DriverUpdate { id: id.into(), ..Default::default() };
+        fake.actions.answer_search(action::Search::Found(vec![found("u1"), found("u2")]));
+        h.check_updates_on_open();
+        until("the search ends", || h.lock().updates.is_some() && h.lock().busy.is_none());
+        assert_eq!(addon.summary_lines(), None, "a search the page started does not count");
+
+        h.check_updates();
+        until("the search by hand ends", || h.lock().hand_check.is_some());
+        assert_eq!(addon.summary_lines().unwrap()[0], "2 newer drivers");
+
+        fake.actions.answer_search(action::Search::Failed("offline".into()));
+        h.check_updates();
+        until("the failure is told", || h.lock().message.is_some());
+        assert_eq!(addon.summary_lines().unwrap()[0], "2 newer drivers", "a failed search keeps the last count");
+
+        fake.actions.answer_search(action::Search::Found(Vec::new()));
+        h.check_updates();
+        until("the empty search ends", || h.lock().hand_check.as_ref().is_some_and(|c| c.newer == 0));
+        assert_eq!(addon.summary_lines().unwrap()[0], "0 newer drivers");
     }
 
     fn on(ctx: &AddonContext) -> Drivers {
@@ -1122,7 +1156,6 @@ mod command_line_tests {
 mod reader_tests {
     use super::*;
     use crate::addons::{until, AddonHost, Entry};
-    use crate::platform::When;
     use crate::sampler::Snapshot;
     use crate::settings::Settings;
     use serde_json::json;
@@ -1139,6 +1172,7 @@ mod reader_tests {
         kernel: Script<KernelDriver>,
         devices_asked: AtomicUsize,
         kernel_asked: AtomicUsize,
+        actions: fake::FakeActions,
     }
 
     fn next<T: Clone>(script: &Script<T>) -> Result<Vec<T>, String> {
@@ -1157,6 +1191,7 @@ mod reader_tests {
                 kernel: Mutex::new(kernel.into()),
                 devices_asked: AtomicUsize::new(0),
                 kernel_asked: AtomicUsize::new(0),
+                actions: fake::FakeActions::default(),
             })
         }
         /// A reader whose kernel list is empty.
@@ -1192,7 +1227,7 @@ mod reader_tests {
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
             crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
-        crate::addons::drivers::fake::fake_actions!();
+        crate::addons::drivers::fake::fake_actions!(actions);
     }
 
     fn device(name: &str) -> DeviceDriver {
@@ -1334,12 +1369,12 @@ mod reader_tests {
     }
 
     #[test]
-    fn windows_update_offers_are_matched_against_the_drivers_a_refresh_just_listed() {
+    fn update_offers_are_matched_against_the_drivers_a_refresh_just_listed() {
         let installed = |version: &str| DeviceDriver { hardware_ids: vec![r"PCI\VEN_1".into()], version: version.into(), date: "2020-01-01".into(), ..device("Alpha GPU") };
         let reader = Fake::devices(vec![Ok(vec![installed("1.0.0.0")]), Ok(vec![installed("2.0.0.0")])]);
-        let (mut host, runner) = host_with(&reader, json!({ "enabled": true, "settings": { "checkOnOpen": true } }));
-        let offer = json!({ "ok": true, "updates": [{ "Id": "u1", "Title": "Acme GPU (2.0.0.0)", "HardwareId": r"PCI\VEN_1", "Date": "2024-01-01" }] });
-        runner.prepare(When::Nth(0), 0, &offer.to_string());
+        let offer = engine::DriverUpdate { id: "u1".into(), title: "Acme GPU (2.0.0.0)".into(), hardware_id: r"PCI\VEN_1".into(), date: "2024-01-01".into(), version: "2.0.0.0".into(), ..Default::default() };
+        reader.actions.answer_search(action::Search::Found(vec![offer]));
+        let (mut host, _) = host_with(&reader, json!({ "enabled": true, "settings": { "checkOnOpen": true } }));
 
         until("the offer is newer than the installed driver", || shown(&mut host).contains("New: 2.0.0.0"));
 
