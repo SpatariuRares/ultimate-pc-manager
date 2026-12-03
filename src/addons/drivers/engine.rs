@@ -7,11 +7,11 @@
 //!   image from the kernel's module list.
 //! - Updates: the driver updates the system's adapter finds (on Windows,
 //!   Windows Update's driver catalogue), matched to devices by hardware ID.
-//! - Installing (Windows Update or an INF file through pnputil), scanning
-//!   for hardware changes and stopping a driver need administrator rights:
-//!   they run elevated, so Windows asks through UAC. Installing driver
-//!   updates is asked of the Drivers adapter ([`Hub::act`]); the other
-//!   jobs still run the engine's elevated PowerShell until they move too.
+//! - Installing driver updates or a driver package, the device actions,
+//!   scanning for hardware changes and unloading a driver are asked of the
+//!   Drivers adapter ([`Hub::act`]), which runs them with administrator
+//!   rights; the driver store jobs still run the engine's elevated
+//!   PowerShell until they move too.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -406,7 +406,7 @@ pub struct State {
     /// says [`BUSY_TEXT`] while that job runs. Cleared when the next job
     /// starts.
     pub busy_refused: bool,
-    /// Output of the last pnputil / sc run.
+    /// The text the last tool action reported.
     pub output: String,
     pub reboot_required: bool,
     /// The last read of the security settings; `None` until the first
