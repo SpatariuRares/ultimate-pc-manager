@@ -2477,6 +2477,7 @@ mod tests {
             name: name.into(),
             class: "Display".into(),
             provider: "Acme".into(),
+            third_party: true,
             version: "1.0.0.0".into(),
             date: "2025-01-01".into(),
             present: true,
@@ -2538,7 +2539,9 @@ mod tests {
     }
 
     fn loaded(service: &str, vendor: &str, path: &str, size: Option<u64>) -> KernelDriver {
-        KernelDriver { service: service.into(), display: service.into(), vendor: vendor.into(), running: true, path: path.into(), image_size: size, ..Default::default() }
+        // As the Windows adapter reads it.
+        let third_party = crate::addons::drivers::windows_listing::third_party_on_windows(vendor);
+        KernelDriver { service: service.into(), display: service.into(), vendor: vendor.into(), third_party, running: true, path: path.into(), image_size: size, ..Default::default() }
     }
 
     fn tile_values(page: &mut DriversPage) -> Vec<String> {
@@ -2553,7 +2556,7 @@ mod tests {
         let kernel = vec![
             loaded("nvlddmkm", "NVIDIA", "nv.sys", Some(2048)),
             loaded("disk", "Microsoft", "disk.sys", Some(1024)),
-            KernelDriver { service: "vbox".into(), display: "vbox".into(), vendor: "Oracle".into(), ..Default::default() },
+            KernelDriver { service: "vbox".into(), display: "vbox".into(), vendor: "Oracle".into(), third_party: true, ..Default::default() },
         ];
         let mut page = page_with(Vec::new(), kernel);
         page.drv_ui.scope = Scope::Kernel;
@@ -3623,7 +3626,9 @@ mod age_tests {
     use super::*;
 
     fn driver(provider: &str, date: &str) -> DeviceDriver {
-        DeviceDriver { provider: provider.into(), date: date.into(), ..Default::default() }
+        // As the Windows adapter reads it.
+        let third_party = crate::addons::drivers::windows_listing::third_party_on_windows(provider);
+        DeviceDriver { provider: provider.into(), third_party, date: date.into(), ..Default::default() }
     }
 
     #[test]
@@ -3837,7 +3842,7 @@ mod store_tests {
     #[test]
     fn the_other_tabs_keep_their_rows_and_show_disconnected_only_where_it_applies() {
         let mut page = page();
-        page.drv.lock().devices = vec![DeviceDriver { instance_id: "a".into(), name: "Alpha GPU".into(), class: "Display".into(), provider: "Acme".into(), present: true, ..Default::default() }].into();
+        page.drv.lock().devices = vec![DeviceDriver { instance_id: "a".into(), name: "Alpha GPU".into(), class: "Display".into(), provider: "Acme".into(), third_party: true, present: true, ..Default::default() }].into();
         page.drv_ui.scope = Scope::Hardware;
         let t = frame(&mut page);
         assert!(t.iter().any(|x| x == "Alpha GPU") && t.iter().any(|x| x == "Show disconnected"));

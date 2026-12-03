@@ -404,12 +404,12 @@ mod imp {
                 if name.is_empty() {
                     name = prop_str(dn, &DEVPKEY_Device_DeviceDesc);
                 }
+                let provider = prop_str(dn, &DEVPKEY_Device_DriverProvider);
                 out.push(DeviceDriver {
                     instance_id: String::from_utf16_lossy(id),
                     name,
                     class: prop_str(dn, &DEVPKEY_Device_Class),
                     manufacturer: prop_str(dn, &DEVPKEY_Device_Manufacturer),
-                    provider: prop_str(dn, &DEVPKEY_Device_DriverProvider),
                     version: prop_str(dn, &DEVPKEY_Device_DriverVersion),
                     date: prop_date(dn, &DEVPKEY_Device_DriverDate),
                     inf,
@@ -419,6 +419,8 @@ mod imp {
                     present,
                     started: present && status & DN_STARTED != 0,
                     problem: if present && status & DN_HAS_PROBLEM != 0 { problem } else { 0 },
+                    third_party: third_party_on_windows(&provider),
+                    provider,
                 });
             }
         }
@@ -612,6 +614,7 @@ mod imp {
                     d.version = v;
                     d.vendor = c;
                 }
+                d.third_party = third_party_on_windows(&d.vendor);
                 if d.is_loaded() {
                     match &modules {
                         Some(list) => {

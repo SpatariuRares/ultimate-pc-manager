@@ -200,14 +200,14 @@ pub fn parse_devices(json: &str) -> Result<Vec<DeviceDriver>, String> {
 /// The maker named for the Mac's own buses and controllers.
 const APPLE: &str = "Apple";
 
-/// The provider of a device or extension: empty for Apple's own, which is
-/// built in, so it never counts as third-party (as Microsoft's on Windows).
-fn provider(maker: &str) -> String {
-    if maker.trim().to_lowercase().starts_with("apple") {
-        String::new()
-    } else {
-        maker.to_string()
-    }
+/// Shipped with the Mac: Apple's, named "Apple" or "Apple Inc.".
+fn apple(maker: &str) -> bool {
+    maker.trim().to_lowercase().starts_with("apple")
+}
+
+/// An extension of Apple's own: its bundle id is under `com.apple.`.
+fn apple_bundle(id: &str) -> bool {
+    id.starts_with("com.apple.")
 }
 
 fn collect_device(item: &serde_json::Value, class: &str, out: &mut Vec<DeviceDriver>) {
@@ -230,7 +230,9 @@ fn collect_device(item: &serde_json::Value, class: &str, out: &mut Vec<DeviceDri
         instance_id: format!("{class}\\{}", if location.is_empty() { &name } else { &location }),
         name,
         class: class.into(),
-        provider: provider(&maker),
+        // Another maker's device is third party; one without a maker is not counted.
+        third_party: !maker.is_empty() && !apple(&maker),
+        provider: maker.clone(),
         manufacturer: maker,
         version: first(&["USBDeviceKeyProductVersion", "device_revision_key", "sppci_revision-id"]),
         service: driver,
@@ -262,7 +264,8 @@ pub fn parse_kexts(text: &str) -> Vec<KernelDriver> {
                 kind: if id.contains(".filesystems.") { KernelKind::FileSystem } else { KernelKind::Kernel },
                 version,
                 // Apple's are built in; another maker is named by its signer.
-                vendor: String::new(),
+                vendor: if apple_bundle(&id) { APPLE.to_string() } else { String::new() },
+                third_party: !apple_bundle(&id),
                 group: "Kernel extension".into(),
                 image_size: size.filter(|s| *s > 0),
                 load_index: Some(index),
@@ -290,15 +293,17 @@ pub fn parse_system_extensions(text: &str) -> Vec<KernelDriver> {
             continue;
         }
         let Some((id, version)) = cols[3].split_once(" (") else { continue };
+        let id = id.trim();
         let state = cols[5].trim_start_matches('[').trim_end_matches(']').to_string();
         out.push(KernelDriver {
-            service: id.trim().to_string(),
+            service: id.to_string(),
             display: cols[4].to_string(),
             running: cols[0] == "*" && cols[1] == "*",
             start_type: "System extension",
             kind: KernelKind::Kernel,
             version: version.trim_end_matches(')').to_string(),
-            vendor: provider(if cols[2] == "-" { "" } else { cols[2] }),
+            vendor: if apple_bundle(id) { APPLE.to_string() } else if cols[2] == "-" { String::new() } else { cols[2].to_string() },
+            third_party: !apple_bundle(id),
             group: if category.is_empty() { state } else { format!("{category} · {state}") },
             ..Default::default()
         });
@@ -491,8 +496,10 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         assert_eq!(apfs.kind, KernelKind::FileSystem, "a file system extension");
         assert_eq!(rows[2].kind, KernelKind::Kernel, "a driver named after file systems is not one");
         assert!(rows.iter().all(|r| r.is_loaded() && r.state_label() == "Running"));
-        assert!(!apfs.third_party(), "Apple's own");
+        assert_eq!(apfs.vendor, "Apple", "Apple's own shows its maker");
+        assert!(!apfs.third_party(), "Apple's own is built in");
         assert!(rows[3].vendor.is_empty(), "a third-party maker is named by its signature, not guessed");
+        assert!(rows[3].third_party(), "another maker's kernel extension is third party");
     }
 
     #[test]
@@ -517,14 +524,16 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         let names: Vec<(&str, &str)> = rows.iter().map(|d| (d.class.as_str(), d.name.as_str())).collect();
         assert_eq!(names, [("USB", "USB 3.1 Bus"), ("USB", "Magic Keyboard"), ("Thunderbolt", "thunderboltusb4_bus_1"), ("Thunderbolt", "Windows USB4(TM) Connection Manager")]);
         let bus = &rows[0];
-        assert_eq!((bus.manufacturer.as_str(), bus.service.as_str()), ("Apple", "AppleT8132USBXHCI"));
+        assert_eq!((bus.manufacturer.as_str(), bus.provider.as_str(), bus.service.as_str()), ("Apple", "Apple", "AppleT8132USBXHCI"));
         assert!(!bus.third_party(), "the Mac's own bus is built in");
         let keyboard = &rows[1];
         assert_eq!((keyboard.version.as_str(), keyboard.hardware_ids.as_slice()), ("2.07", &["USB\\VID_0x05AC&PID_0x029C".to_string()][..]));
         assert_eq!(keyboard.instance_id, "USB\\0x00100000");
-        assert!(!keyboard.third_party(), "Apple's own keyboard");
+        assert_eq!(keyboard.provider, "Apple Inc.", "Apple's own keyboard shows its maker");
+        assert!(!keyboard.third_party(), "Apple's own keyboard is built in");
         assert!(!rows[2].third_party(), "the Mac's own Thunderbolt bus");
         assert_eq!((rows[3].provider.as_str(), rows[3].version.as_str()), ("Microsoft Corporation", ""), "another maker's device keeps its maker");
+        assert!(rows[3].third_party(), "another maker's device is third party, Microsoft's included");
         assert!(rows.iter().all(|d| d.present && d.started && d.status() == "Working"));
         assert!(parse_devices("not json").is_err(), "an unreadable profile is an error, not an empty list");
     }
