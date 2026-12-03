@@ -14,10 +14,15 @@
 
 use super::{Affinity, DUMP_FAILED, PRIORITIES, UAC_FAILED};
 use crate::action_elevation::{self, Spawned};
-use crate::availability::{unavailable_error, Feature};
+use crate::availability::{unavailable_error, Feature, SystemFacility};
 use crate::fs_root::FsRoot;
 use crate::proc_fast::{self, Capabilities, Kernel, SystemKernel};
 use crate::system::System;
+
+/// The system facilities the process actions implement on Linux: signals,
+/// nice values and affinity (through kill, renice and taskset). Efficiency
+/// mode, UAC virtualisation and memory dumps are Windows facilities.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessControl, SystemFacility::ProcessAffinity];
 
 /// The nice value each entry of [`PRIORITIES`] sets, in the same order.
 const NICE_OF: [i32; 6] = [-20, -10, -5, 0, 5, 19];

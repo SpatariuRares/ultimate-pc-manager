@@ -2535,6 +2535,47 @@ pub(crate) mod tests {
         }
     }
 
+    /// The process menu offers exactly the actions this system's process
+    /// actions, wait chain analysis and file activity tracing declare.
+    #[test]
+    fn the_process_menu_offers_exactly_the_actions_this_systems_code_declares() {
+        use crate::availability::{system_has, SystemFacility};
+        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
+        let _as_here = crate::availability::unavailable_in_test(&lacking);
+        let app = Shown::headless(crate::settings::Settings::default(), tree_sample());
+        let view = process_view_items(&app.settings);
+        let p = ProcRow { exe: "C:/Code/Code.exe".into(), ..proc(7, "Code.exe", "spata", 0.0, 0) };
+        let entries = menu_entries(&p, &[&p], &no_view_state(&view));
+        let menu = labels(&entries);
+        let items = [
+            ("Efficiency mode", SystemFacility::ProcessEfficiency, crate::process_actions::FACILITIES),
+            ("Set affinity", SystemFacility::ProcessAffinity, crate::process_actions::FACILITIES),
+            ("UAC virtualization", SystemFacility::ProcessUacVirtualization, crate::process_actions::FACILITIES),
+            ("Create memory dump file", SystemFacility::ProcessDump, crate::process_actions::FACILITIES),
+            ("Analyze wait chain", SystemFacility::ProcessWaitChain, crate::wait_chain::FACILITIES),
+            ("File activity", SystemFacility::ProcessFileActivity, crate::file_activity::FACILITIES),
+        ];
+        for (label, facility, declared) in items {
+            assert_eq!(menu.contains(&label), declared.contains(&facility), "{label} in {menu:?}");
+        }
+        // Signals and priorities are the process actions' own on every system.
+        assert!(crate::process_actions::FACILITIES.contains(&SystemFacility::ProcessControl));
+        for kept in ["End task", "Suspend", "Resume", "Set priority"] {
+            assert!(menu.contains(&kept), "{kept} missing from {menu:?}");
+        }
+        // As each system's code is today: Windows has every action, Linux sets
+        // affinity, macOS none of these.
+        let expected: &[&str] = if cfg!(windows) {
+            &["Efficiency mode", "Set affinity", "UAC virtualization", "Create memory dump file", "Analyze wait chain", "File activity"]
+        } else if cfg!(target_os = "linux") {
+            &["Set affinity"]
+        } else {
+            &[]
+        };
+        let offered: Vec<&str> = items.iter().map(|(l, _, _)| *l).filter(|l| menu.contains(l)).collect();
+        assert_eq!(offered, expected);
+    }
+
     /// On a Mac: a regular application and a process with an on-screen
     /// window are Apps; a daemon without either is a Background process.
     #[cfg(target_os = "macos")]
