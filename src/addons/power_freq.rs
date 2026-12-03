@@ -2441,7 +2441,7 @@ mod tests {
             utilization_percent: Some(10.0),
             cores: (0..2).map(|_| CoreSample { performance_limit_percent: Some(50.0), limit_flags: Some(flags), ..Default::default() }).collect(),
         };
-        let band_of = |flags| status(&Frame::build(1, &[sample(flags).readings(std::time::Instant::now())], Vec::new()), false).band;
+        let band_of = |flags| status(&Frame::build(1, &[sample(flags).readings(std::time::Instant::now(), crate::availability::Availability::everything())], Vec::new()), false).band;
         assert_eq!(band_of(0x2), "Cores run at 2.35 GHz, 50% below the 4.70 GHz base: power limit");
         assert_eq!(band_of(0), "Cores run at 2.35 GHz, 50% below the 4.70 GHz base", "nothing limits the cores");
     }

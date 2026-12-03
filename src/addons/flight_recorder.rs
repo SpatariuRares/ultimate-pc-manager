@@ -947,7 +947,7 @@ mod tests {
     #[ignore]
     fn lists_this_pcs_gpu_engines() {
         use crate::perfdata::counter;
-        let service = crate::sensors::SensorService::grouped(crate::sensors::provider::standard());
+        let service = crate::sensors::SensorService::grouped(crate::sensors::provider::standard(crate::availability::Availability::everything()));
         let interest = service.interest_in(crate::sensors::service::ProviderGroup::Counters);
         interest.set_interval_ms(1000);
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);

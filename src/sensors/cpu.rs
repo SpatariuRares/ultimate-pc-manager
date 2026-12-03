@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use super::model::{CounterSet, Device, Group, Reading, Unit};
 use super::provider::Provider;
+use crate::availability::{Availability, SystemFacility};
 
 /// The provider's name in "Sources on this PC" / "Read from", and those of
 /// its Limits and Idle states rows: each system names its own counters.
@@ -109,8 +110,9 @@ pub struct CpuSample {
 }
 
 impl CpuSample {
-    /// The readings of this sample, in the order shown.
-    pub fn readings(&self, at: Instant) -> Vec<Reading> {
+    /// The readings of this sample, in the order shown, on a system with
+    /// `availability` (without the processor clocks, only the utilisation).
+    pub fn readings(&self, at: Instant, availability: Availability) -> Vec<Reading> {
         let cpu = Device::cpu(&self.name);
         let row = |id: &str, group: Group, name: &str, unit: Unit, value: Option<f64>| {
             Reading::measure(id, cpu.clone(), group, name, unit, SOURCE, at).with(value, NO_COUNTER)
@@ -138,7 +140,7 @@ impl CpuSample {
         }
         // Without the clocks (macOS needs root for them) their rows are left
         // out, not listed as having no counter.
-        if !crate::availability::is_available(crate::availability::Feature::CpuClocks) {
+        if !availability.is_available(SystemFacility::CpuClocks) {
             out.retain(|r| r.group == Group::Utilization);
         }
         out
@@ -196,17 +198,21 @@ pub struct CpuCounters {
     machine_mhz: u32,
     /// What the last read counted (see [`Provider::counted`]).
     counted: Vec<CounterSet>,
+    /// What this system has: without the processor clocks, their rows are left out.
+    availability: Availability,
 }
 
 impl CpuCounters {
-    pub fn new() -> Self {
-        Self::with_base_mhz(super::machine::base_mhz())
+    /// The provider on a system with `availability`.
+    pub fn new(availability: Availability) -> Self {
+        Self::with_base_mhz(super::machine::base_mhz(), availability)
     }
 
-    /// A provider of a processor rated at `machine_mhz`.
-    pub fn with_base_mhz(machine_mhz: u32) -> Self {
+    /// A provider of a processor rated at `machine_mhz`, on a system with `availability`.
+    pub fn with_base_mhz(machine_mhz: u32, availability: Availability) -> Self {
         CpuCounters {
             machine_mhz,
+            availability,
             counters: imp::Counters::open(),
             name: imp::cpu_name(),
             counted: Vec::new(),
@@ -235,7 +241,7 @@ impl Provider for CpuCounters {
     }
 
     fn read(&mut self, at: Instant) -> Vec<Reading> {
-        self.counters.sample(&self.name, self.machine_mhz, &mut self.counted).readings(at)
+        self.counters.sample(&self.name, self.machine_mhz, &mut self.counted).readings(at, self.availability)
     }
 }
 
@@ -258,7 +264,7 @@ pub fn made_up() -> super::provider::Factory {
                 utilization_percent: Some(10.0),
                 cores: (0..4).map(core).collect(),
             };
-            sample.readings(at)
+            sample.readings(at, Availability::everything())
         }
     }
     std::sync::Arc::new(|| Box::new(MadeUp))
@@ -295,9 +301,9 @@ mod tests {
 
     #[test]
     fn the_processors_rated_clock_given_to_the_provider_is_the_first_base_clock_source() {
-        let provider = CpuCounters::with_base_mhz(3_400);
+        let provider = CpuCounters::with_base_mhz(3_400, Availability::everything());
         assert_eq!(CpuCounters::base_clock(provider.machine_mhz, Some(2_900.0), Some(3_000.0)), Some(3_400.0), "the machine's clock first");
-        let unknown = CpuCounters::with_base_mhz(0);
+        let unknown = CpuCounters::with_base_mhz(0, Availability::everything());
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, Some(2_900.0), Some(3_000.0)), Some(2_900.0), "then the counter");
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, None, Some(3_000.0)), Some(3_000.0), "then the power API");
         assert_eq!(CpuCounters::base_clock(unknown.machine_mhz, None, None), None, "else unknown");
@@ -305,8 +311,8 @@ mod tests {
 
     #[test]
     fn without_the_processor_clocks_only_the_utilisation_rows_are_listed() {
-        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuClocks]);
-        let rows = twelve_cores().readings(Instant::now());
+        let without_clocks = Availability::everything_without(&[SystemFacility::CpuClocks]);
+        let rows = twelve_cores().readings(Instant::now(), without_clocks);
         assert_eq!(rows.len(), 1 + 12, "CPU Total and one row per processor");
         assert!(rows.iter().all(|r| r.group == Group::Utilization), "{:?}", rows.iter().map(|r| &r.name).collect::<Vec<_>>());
     }
@@ -333,7 +339,7 @@ mod tests {
 
     #[test]
     fn core_average_is_the_effective_clock_of_the_package() {
-        let frame = Frame::build(1, &[twelve_cores().readings(std::time::Instant::now())], Vec::new());
+        let frame = Frame::build(1, &[twelve_cores().readings(std::time::Instant::now(), Availability::everything())], Vec::new());
         let avg = frame.reading(CORE_AVERAGE).unwrap();
         assert_eq!(avg.name, "Core Average");
         assert!((avg.value.unwrap() - 5.1089e9).abs() < 1e3);
@@ -342,7 +348,7 @@ mod tests {
 
     #[test]
     fn each_logical_processor_gets_its_clock_max_clock_and_parked_rows() {
-        let frame = Frame::build(1, &[twelve_cores().readings(std::time::Instant::now())], Vec::new());
+        let frame = Frame::build(1, &[twelve_cores().readings(std::time::Instant::now(), Availability::everything())], Vec::new());
         let cpu = &frame.devices[0];
         assert_eq!(cpu.device.name, "AMD Ryzen 5 7600X 6-Core Processor");
         let groups: Vec<_> = cpu.groups.iter().map(|g| g.group).collect();
@@ -365,7 +371,7 @@ mod tests {
         let mut s = twelve_cores();
         s.performance_percent = None;
         s.cores[2].parked = None;
-        let frame = Frame::build(1, &[s.readings(std::time::Instant::now())], Vec::new());
+        let frame = Frame::build(1, &[s.readings(std::time::Instant::now(), Availability::everything())], Vec::new());
         let avg = frame.reading(CORE_AVERAGE).unwrap();
         assert_eq!(avg.value, None);
         assert_eq!(avg.text(), "no counter on this PC");
@@ -398,7 +404,7 @@ mod tests {
 
     #[test]
     fn the_limits_group_has_one_row_per_logical_processor_and_a_package_row() {
-        let frame = Frame::build(1, &[limited(twelve_cores()).readings(std::time::Instant::now())], Vec::new());
+        let frame = Frame::build(1, &[limited(twelve_cores()).readings(std::time::Instant::now(), Availability::everything())], Vec::new());
         let cpu = &frame.devices[0];
         let limits = cpu.groups.iter().find(|g| g.group == Group::Limits).expect("a Limits group");
         assert_eq!(limits.group.name(), "Limits");
@@ -424,7 +430,7 @@ mod tests {
     fn a_failing_limit_counter_greys_only_its_own_rows() {
         let mut s = limited(twelve_cores());
         s.cores.iter_mut().for_each(|c| c.limit_flags = None);
-        let frame = Frame::build(1, &[s.readings(std::time::Instant::now())], Vec::new());
+        let frame = Frame::build(1, &[s.readings(std::time::Instant::now(), Availability::everything())], Vec::new());
         assert_eq!(frame.reading(LIMIT_REASONS).unwrap().value, None);
         assert_eq!(frame.reading(LIMIT_REASONS).unwrap().text(), "no counter on this PC");
         assert_eq!(frame.reading("cpu.core3.limits.reasons").unwrap().value, None);
@@ -437,7 +443,7 @@ mod tests {
     fn the_limits_leave_the_existing_cpu_readings_unchanged() {
         let at = std::time::Instant::now();
         let shown = |s: CpuSample| -> Vec<(String, Option<f64>, String)> {
-            s.readings(at).into_iter().filter(|r| r.group != Group::Limits && r.group != Group::IdleStates).map(|r| (r.id.clone(), r.value, r.text())).collect()
+            s.readings(at, Availability::everything()).into_iter().filter(|r| r.group != Group::Limits && r.group != Group::IdleStates).map(|r| (r.id.clone(), r.value, r.text())).collect()
         };
         let before = shown(twelve_cores());
         assert_eq!(before.len(), 1 + 12 + 3 + 3 * 12);
@@ -455,7 +461,7 @@ mod tests {
 
     #[test]
     fn the_idle_states_group_has_a_row_per_logical_processor_per_state_and_a_package_average() {
-        let frame = Frame::build(1, &[idling(twelve_cores()).readings(std::time::Instant::now())], Vec::new());
+        let frame = Frame::build(1, &[idling(twelve_cores()).readings(std::time::Instant::now(), Availability::everything())], Vec::new());
         let cpu = &frame.devices[0];
         let idle = cpu.groups.iter().find(|g| g.group == Group::IdleStates).expect("an Idle states group");
         assert_eq!(idle.group.name(), "Idle states");
@@ -482,7 +488,7 @@ mod tests {
     fn an_unavailable_idle_state_greys_with_a_reason() {
         let mut s = idling(twelve_cores());
         s.cores.iter_mut().for_each(|c| c.c3_percent = None);
-        let frame = Frame::build(1, &[s.readings(std::time::Instant::now())], Vec::new());
+        let frame = Frame::build(1, &[s.readings(std::time::Instant::now(), Availability::everything())], Vec::new());
         assert_eq!(frame.reading(IDLE_C3).unwrap().value, None);
         assert_eq!(frame.reading(IDLE_C3).unwrap().text(), "no counter on this PC");
         assert_eq!(frame.reading("cpu.core3.idle.c3_pct").unwrap().value, None);
@@ -494,7 +500,7 @@ mod tests {
     fn the_idle_states_leave_the_existing_cpu_and_limits_readings_unchanged() {
         let at = std::time::Instant::now();
         let shown = |s: CpuSample| -> Vec<(String, Option<f64>, String)> {
-            s.readings(at).into_iter().filter(|r| r.group != Group::IdleStates).map(|r| (r.id.clone(), r.value, r.text())).collect()
+            s.readings(at, Availability::everything()).into_iter().filter(|r| r.group != Group::IdleStates).map(|r| (r.id.clone(), r.value, r.text())).collect()
         };
         let before = shown(limited(twelve_cores()));
         assert_eq!(before.len(), 1 + 12 + 3 + 3 * 12 + 2 * 12 + 2);
@@ -504,7 +510,7 @@ mod tests {
     }
 
     fn frame_value(s: &CpuSample, id: &str) -> Option<f64> {
-        Frame::build(1, &[s.readings(std::time::Instant::now())], Vec::new()).reading(id).and_then(|r| r.value)
+        Frame::build(1, &[s.readings(std::time::Instant::now(), Availability::everything())], Vec::new()).reading(id).and_then(|r| r.value)
     }
 
     #[test]
@@ -519,7 +525,7 @@ mod tests {
     #[test]
     #[ignore]
     fn reads_this_pc() {
-        let mut p = CpuCounters::new();
+        let mut p = CpuCounters::new(Availability::everything());
         assert_eq!(p.availability(), Ok(()));
         let readings = p.read(std::time::Instant::now());
         let frame = Frame::build(1, &[readings], Vec::new());
