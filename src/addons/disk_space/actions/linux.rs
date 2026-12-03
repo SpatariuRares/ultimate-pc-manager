@@ -1,5 +1,14 @@
 //! The item actions of this system: their wording and the trash command.
 
+use crate::availability::SystemFacility;
+
+/// The system facilities the trash action implements on Linux: its part of
+/// moving to the trash (`gio trash`, which also needs program launch).
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::MoveToTrash];
+
+/// Why the trash is missing on Linux: the tool it is moved to with.
+pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::MoveToTrash, "needs gio")];
+
 /// The words of the action that shows an item in the system's file manager.
 pub fn reveal_label() -> &'static str {
     "Open location"

@@ -6,6 +6,11 @@ use std::time::{Duration, Instant};
 use crate::perfdata::counter;
 use crate::sensors::model::CounterSet;
 use crate::sensors::pdh::Query;
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the graphics usage of
+/// each process.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessGpuUsage];
 
 /// The shortest span between two collects of the rate counters.
 const MIN_SPAN: Duration = Duration::from_millis(200);

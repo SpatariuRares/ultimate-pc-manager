@@ -74,6 +74,9 @@ pub use system::SystemAdapter;
 // the drivers that come with the system (the Security band's words are
 // read by `engine::security_words`).
 pub use system::{requirements, BUILTIN_TAB, DESCRIPTION};
+// The system facilities its adapter implements on this system, declared
+// next to the adapter's code (spec #202).
+pub use system::FACILITIES;
 
 use crate::addons::{checked_tile_lines, is_default, plural, read_settings, summary_tile, write_settings, Addon, Consumption, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};

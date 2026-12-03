@@ -7,7 +7,11 @@ use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
 use super::store::StorePackage;
 use super::DriversAdapter;
-use crate::availability::{unavailable_error, Feature};
+use crate::availability::{unavailable_error, SystemFacility};
+
+/// The system facilities the Drivers adapter implements on Linux: none yet
+/// (no device setup interface, driver store nor filter drivers).
+pub const FACILITIES: &[SystemFacility] = &[];
 
 /// The Drivers adapter on Linux: every read answers "not available yet"
 /// explicitly, so it runs nothing and needs no program runner.
@@ -29,19 +33,19 @@ impl DriversAdapter for SystemAdapter {
         Self::OFFERED
     }
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-        Err(unavailable_error(Feature::DeviceSetupApi))
+        Err(unavailable_error(SystemFacility::DeviceSetupApi))
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-        Err(unavailable_error(Feature::DeviceSetupApi))
+        Err(unavailable_error(SystemFacility::DeviceSetupApi))
     }
     fn security(&self) -> SecurityReading {
-        SecurityReading::unreadable(&unavailable_error(Feature::DeviceSetupApi))
+        SecurityReading::unreadable(&unavailable_error(SystemFacility::DeviceSetupApi))
     }
     fn store(&self) -> Result<Vec<StorePackage>, String> {
-        Err(unavailable_error(Feature::DeviceSetupApi))
+        Err(unavailable_error(SystemFacility::DeviceSetupApi))
     }
     fn filters(&self) -> FilterRead {
-        FilterRead::Failed(unavailable_error(Feature::DeviceSetupApi))
+        FilterRead::Failed(unavailable_error(SystemFacility::DeviceSetupApi))
     }
     fn signature(&self, path: &str) -> super::signature::Signature {
         super::signature::check(path)
@@ -160,10 +164,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_adapter_declares_no_system_facility_yet() {
+        assert!(FACILITIES.is_empty());
+        for facility in [SystemFacility::DeviceSetupApi, SystemFacility::DriverStore, SystemFacility::FilterDrivers] {
+            assert!(!crate::availability::system_has(facility), "{facility:?}");
+        }
+    }
+
+    #[test]
     fn every_list_says_not_available_yet_and_nothing_is_run() {
         let (ctx, runner) = crate::platform::AddonContext::recording();
         let adapter = SystemAdapter::from_context(&ctx);
-        let not_yet = unavailable_error(Feature::DeviceSetupApi);
+        let not_yet = unavailable_error(SystemFacility::DeviceSetupApi);
         assert_eq!(adapter.devices().unwrap_err(), not_yet);
         assert_eq!(adapter.kernel().unwrap_err(), not_yet);
         assert_eq!(adapter.store().unwrap_err(), not_yet);

@@ -134,8 +134,8 @@ system_facilities! {
 /// specific one: a package source's own, or one the system states.
 fn reason(facility: SystemFacility) -> Option<&'static str> {
     match facility {
-        SystemFacility::Homebrew => Some("needs Homebrew"),
-        _ => declared_reason(owner(facility), facility).or_else(|| system::reason(facility)),
+        SystemFacility::Homebrew => Some(crate::addons::package_manager::words::HOMEBREW_MISSING),
+        _ => reasons(owner(facility)).iter().find(|(f, _)| *f == facility).map(|(_, r)| *r).or_else(|| system::reason(facility)),
     }
 }
 
@@ -148,37 +148,28 @@ use macos as system;
 #[cfg(windows)]
 use windows as system;
 
-/// Windows: winget. It has no trash for Disk Space, and no other reason to
-/// name.
+/// Windows: no reason left to name here.
 #[cfg(windows)]
 mod windows {
     use super::SystemFacility;
 
-    pub fn reason(facility: SystemFacility) -> Option<&'static str> {
-        match facility {
-            SystemFacility::Winget => Some("needs winget"),
-            _ => None,
-        }
+    pub fn reason(_facility: SystemFacility) -> Option<&'static str> {
+        None
     }
 }
 
-/// Linux: no package source is implemented yet, so its users read the plain
-/// wording; the trash is moved to with `gio`.
+/// Linux: no reason left to name here.
 #[cfg(target_os = "linux")]
 mod linux {
     use super::SystemFacility;
 
-    pub fn reason(facility: SystemFacility) -> Option<&'static str> {
-        match facility {
-            SystemFacility::MoveToTrash => Some("needs gio"),
-            _ => None,
-        }
+    pub fn reason(_facility: SystemFacility) -> Option<&'static str> {
+        None
     }
 }
 
-/// macOS: the Finder moves items to the Trash, so that needs nothing named;
-/// its package source is Homebrew (a shared reason), and winget is a Windows
-/// one, so nothing else is named either.
+/// macOS: its package source is Homebrew (a shared reason), so nothing else
+/// is named.
 #[cfg(target_os = "macos")]
 mod macos {
     use super::SystemFacility;
@@ -203,6 +194,16 @@ enum Owner {
     /// The hardware makers' libraries (NVML is the one read on every system
     /// that reads any).
     VendorLibraries,
+    /// The platform: program launch, elevation, PowerShell and winget.
+    Platform,
+    /// Disk Space's trash action (its part of [`SystemFacility::MoveToTrash`]).
+    DiskSpaceTrash,
+    /// The Drivers adapter.
+    Drivers,
+    /// The installed programs' list of the Installed Apps add-on.
+    InstalledApps,
+    /// The Package Manager's package sources.
+    PackageManager,
     /// The process actions: signals and priorities, efficiency mode,
     /// affinity, UAC virtualisation and memory dumps.
     ProcessActions,
@@ -210,6 +211,14 @@ enum Owner {
     WaitChain,
     /// The tracing of a process's file activity.
     FileActivity,
+    /// The GPU counters reader (the graphics usage of each process).
+    GpuCounters,
+    /// The per-process facts reader (handles, architecture, open resources).
+    ProcessFacts,
+    /// The files' signature reader.
+    Signatures,
+    /// The files' version details reader.
+    VersionInfo,
     /// The services: their list and their control.
     Services,
     /// The programs that start with the system.
@@ -232,6 +241,11 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
+        SystemFacility::ProgramLaunch | SystemFacility::Elevation | SystemFacility::PowerShell | SystemFacility::Winget => Owner::Platform,
+        SystemFacility::MoveToTrash => Owner::DiskSpaceTrash,
+        SystemFacility::DeviceSetupApi | SystemFacility::DriverStore | SystemFacility::FilterDrivers => Owner::Drivers,
+        SystemFacility::UninstallRegistry => Owner::InstalledApps,
+        SystemFacility::Homebrew => Owner::PackageManager,
         SystemFacility::ProcessControl
         | SystemFacility::ProcessEfficiency
         | SystemFacility::ProcessAffinity
@@ -239,6 +253,13 @@ fn owner(facility: SystemFacility) -> Owner {
         | SystemFacility::ProcessDump => Owner::ProcessActions,
         SystemFacility::ProcessWaitChain => Owner::WaitChain,
         SystemFacility::ProcessFileActivity => Owner::FileActivity,
+        SystemFacility::ProcessGpuUsage => Owner::GpuCounters,
+        SystemFacility::ProcessHandleCounts
+        | SystemFacility::ProcessArchitecture
+        | SystemFacility::OpenHandles
+        | SystemFacility::ProcessRegistryKeys => Owner::ProcessFacts,
+        SystemFacility::FileSignatures | SystemFacility::MicrosoftSignatures => Owner::Signatures,
+        SystemFacility::FileVersionInfo => Owner::VersionInfo,
         SystemFacility::ServiceListing | SystemFacility::ServiceControl => Owner::Services,
         SystemFacility::StartupEntries => Owner::StartupEntries,
         SystemFacility::MachineInformation | SystemFacility::FirmwareDetails => Owner::MachineFacts,
@@ -257,9 +278,18 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
         Owner::DiskCounters => crate::sensors::disk::FACILITIES,
         Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
         Owner::VendorLibraries => crate::sensors::nvml::FACILITIES,
+        Owner::Platform => crate::platform::FACILITIES,
+        Owner::DiskSpaceTrash => crate::addons::disk_space::actions::FACILITIES,
+        Owner::Drivers => crate::addons::drivers::FACILITIES,
+        Owner::InstalledApps => crate::addons::installed_apps::apps::FACILITIES,
+        Owner::PackageManager => crate::addons::package_manager::words::FACILITIES,
         Owner::ProcessActions => crate::process_actions::FACILITIES,
         Owner::WaitChain => crate::wait_chain::FACILITIES,
         Owner::FileActivity => crate::file_activity::FACILITIES,
+        Owner::GpuCounters => crate::sensors::gpu_counters::FACILITIES,
+        Owner::ProcessFacts => crate::proc_info::FACILITIES,
+        Owner::Signatures => crate::signature::FACILITIES,
+        Owner::VersionInfo => crate::version_info::FACILITIES,
         Owner::Services => crate::services::FACILITIES,
         Owner::StartupEntries => crate::startup_entries::FACILITIES,
         Owner::MachineFacts => crate::sensors::machine::FACILITIES,
@@ -269,86 +299,61 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
     }
 }
 
-/// The reason an owner states on this system for one of its facilities.
-fn declared_reason(owner: Owner, facility: SystemFacility) -> Option<&'static str> {
-    let reasons: &[(SystemFacility, &str)] = match owner {
+/// The reasons an owner names for its system facilities on this system.
+fn reasons(owner: Owner) -> &'static [(SystemFacility, &'static str)] {
+    match owner {
+        Owner::Platform => crate::platform::REASONS,
+        Owner::DiskSpaceTrash => crate::addons::disk_space::actions::REASONS,
         Owner::Cpu => crate::sensors::cpu::REASONS,
         Owner::RunOpen => crate::run_open::REASONS,
         _ => &[],
-    };
-    reasons.iter().find(|(f, _)| *f == facility).map(|(_, reason)| *reason)
+    }
+}
+
+/// The composite rules: the other system facilities a facility needs besides
+/// its owner's own part, defined once here for every system.
+fn needs(facility: SystemFacility) -> &'static [SystemFacility] {
+    match facility {
+        // Disk Space moves to the trash by starting the system's own tool.
+        SystemFacility::MoveToTrash => &[SystemFacility::ProgramLaunch],
+        _ => &[],
+    }
 }
 
 /// Whether this system has the facility at all: its owner's declaration, or
 /// the central list while the owner has not declared yet.
 pub(crate) fn system_has(facility: SystemFacility) -> bool {
-    match owner(facility) {
+    let own = match owner(facility) {
         Owner::CentralList => central_list_has(facility),
         owner => declared(owner).contains(&facility),
-    }
+    };
+    own && needs(facility).iter().all(|n| system_has(*n))
 }
 
 /// The central per-system lists, for the facilities whose owners have not
 /// declared yet (spec #202 moves them to their owners one by one).
 fn central_list_has(facility: SystemFacility) -> bool {
-    // Windows has the trash too, but through its own file manager: Disk Space does not offer it there.
-    // Homebrew is the package manager of macOS.
+    // Every facility still on these lists is present on Windows.
     #[cfg(windows)]
-    return !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew);
-    // Linux: the open-file count and the
-    // architecture are read from /proc (the program's ELF header); the owning
-    // package (in place of a signer) comes from the package database, so no program
-    // carries the Microsoft Windows signature (nothing for its switch to hide), and the
-    // description from the program's desktop entry; the open files and sockets are
-    // read from /proc/<pid>/fd (there are no registry keys); the graphics usage
-    // of each process comes from the DRM interface, and the trash is moved to with `gio trash`.
+    {
+        let _ = facility;
+        return true;
+    }
+    // Linux: none of the facilities still on these lists.
     #[cfg(target_os = "linux")]
-    return matches!(
-        facility,
-        SystemFacility::ProcessHandleCounts
-            | SystemFacility::ProcessArchitecture
-            | SystemFacility::FileSignatures
-            | SystemFacility::FileVersionInfo
-            | SystemFacility::OpenHandles
-            | SystemFacility::ProcessGpuUsage
-            | SystemFacility::MoveToTrash
-    );
-    // macOS: programs are started directly, the app restarts as administrator
-    // through the authorisation prompt, notifications go to Notification
-    // Center and the trash is the Finder's. The architecture is
-    // read from the program's Mach-O header and the open files and sockets
-    // from libproc's file descriptors. The publisher comes from the Security
-    // framework's static-code check and the description from the bundle's
-    // display name. The graphics usage of each
-    // process and handle counts are Windows facilities.
-    // Packages come from Homebrew (the Package Manager says when it is not
-    // installed).
-    // The installed programs are the application folders' bundles and
-    // Homebrew's casks.
-    // The Drivers add-on lists the devices, kernel and system extensions; it
-    // has no driver store nor minifilters. No program carries the Microsoft
-    // Windows signature.
+    {
+        let _ = facility;
+        return false;
+    }
+    // macOS: notifications go to Notification Center.
     #[cfg(target_os = "macos")]
-    return matches!(
-        facility,
-        SystemFacility::ProgramLaunch
-            | SystemFacility::Elevation
-            | SystemFacility::Notifications
-            | SystemFacility::MoveToTrash
-            | SystemFacility::ProcessArchitecture
-            | SystemFacility::OpenHandles
-            | SystemFacility::FileSignatures
-            | SystemFacility::FileVersionInfo
-            | SystemFacility::Homebrew
-            | SystemFacility::UninstallRegistry
-            | SystemFacility::DeviceSetupApi
-    );
+    return matches!(facility, SystemFacility::Notifications);
 }
 
 /// Is the facility available on this system.
 pub fn is_available(facility: SystemFacility) -> bool {
     #[cfg(test)]
-    return !test_override::hides(facility);
+    return !test_override::hides(facility) && needs(facility).iter().all(|n| is_available(*n));
     #[cfg(not(test))]
     system_has(facility)
 }
@@ -425,9 +430,11 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn every_current_system_facility_is_available_on_windows_but_the_trash_of_disk_space_and_homebrew() {
+    fn every_current_system_facility_is_available_on_windows_but_the_trash_of_disk_space() {
+        for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
+            assert_eq!(system_has(facility), facility != SystemFacility::MoveToTrash, "{facility:?}");
+        }
         for &facility in SystemFacility::ALL {
-            assert_eq!(system_has(facility), !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew), "{facility:?}");
             assert!(is_available(facility), "{facility:?}");
             assert_eq!(unavailable_text(facility), None);
         }
@@ -438,38 +445,34 @@ mod tests {
     #[test]
     fn on_macos_every_system_facility_with_a_macos_implementation_is_in_the_system_so_far() {
         let here = [
-            SystemFacility::ProgramLaunch,
-            SystemFacility::Elevation,
             SystemFacility::Notifications,
-            SystemFacility::MoveToTrash,
-            SystemFacility::ProcessArchitecture,
-            SystemFacility::OpenHandles,
-            SystemFacility::FileSignatures,
-            SystemFacility::FileVersionInfo,
-            SystemFacility::Homebrew,
-            SystemFacility::UninstallRegistry,
-            SystemFacility::DeviceSetupApi,
         ];
         for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
             assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
         }
-        assert!(!system_has(SystemFacility::DriverStore) && !system_has(SystemFacility::FilterDrivers), "Windows facilities");
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_every_system_facility_with_a_linux_reader_is_in_the_system_so_far() {
-        let here = [
-            SystemFacility::ProcessHandleCounts,
-            SystemFacility::ProcessArchitecture,
-            SystemFacility::FileSignatures,
-            SystemFacility::FileVersionInfo,
-            SystemFacility::OpenHandles,
-            SystemFacility::ProcessGpuUsage,
-            SystemFacility::MoveToTrash,
-        ];
+        let here: [SystemFacility; 0] = [];
         for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
             assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
+        }
+    }
+
+    #[test]
+    fn the_add_ons_adapters_answer_for_the_drivers_the_uninstall_registry_and_homebrew() {
+        let owned = [
+            (SystemFacility::DeviceSetupApi, Owner::Drivers),
+            (SystemFacility::DriverStore, Owner::Drivers),
+            (SystemFacility::FilterDrivers, Owner::Drivers),
+            (SystemFacility::UninstallRegistry, Owner::InstalledApps),
+            (SystemFacility::Homebrew, Owner::PackageManager),
+        ];
+        for (facility, by) in owned {
+            assert_eq!(owner(facility), by, "{facility:?}");
+            assert_eq!(system_has(facility), declared(by).contains(&facility), "{facility:?}");
         }
     }
 

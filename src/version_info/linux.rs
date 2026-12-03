@@ -6,6 +6,11 @@
 //! match wins over a name match.
 
 use crate::fs_root::FsRoot;
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the description from the
+/// program's desktop entry.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::FileVersionInfo];
 
 /// The description of the program at `path` from the desktop entries of
 /// this system.

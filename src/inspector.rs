@@ -611,6 +611,20 @@ mod tests {
         assert!(!texts.iter().any(|t| t == "Working folder"), "Windows shows none: {texts:?}");
     }
 
+    /// The open resources are listed on every system; only Windows lists the
+    /// registry keys a process holds.
+    #[test]
+    fn on_this_system_the_open_resources_are_listed_and_registry_keys_only_on_windows() {
+        use crate::availability::{system_has, SystemFacility};
+        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
+        let _as_here = unavailable_in_test(&lacking);
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
+        let texts: Vec<String> = frame(&ctx, &mut inspector, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
+        assert!(texts.iter().any(|t| t == "Open file") && !texts.iter().any(|t| t == "Not available on this system."), "{texts:?}");
+        assert_eq!(texts.iter().any(|t| t == "Registry key"), cfg!(windows), "{texts:?}");
+    }
+
     #[test]
     fn registry_keys_are_hidden_where_the_system_has_none_and_the_summary_does_not_count_them() {
         let _no_registry = unavailable_in_test(&[Feature::ProcessRegistryKeys]);

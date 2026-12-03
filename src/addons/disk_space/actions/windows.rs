@@ -1,6 +1,15 @@
 //! The item actions of this system: their wording and the trash command
 //! (none on Windows).
 
+use crate::availability::SystemFacility;
+
+/// The system facilities the trash action implements on Windows: none, the
+/// Recycle Bin belongs to File Explorer.
+pub const FACILITIES: &[SystemFacility] = &[];
+
+/// No reason to name.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
+
 /// The words of the action that shows an item in the system's file manager.
 pub fn reveal_label() -> &'static str {
     "Show in File Explorer"
