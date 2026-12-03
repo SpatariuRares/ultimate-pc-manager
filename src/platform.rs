@@ -736,12 +736,6 @@ impl AddonContext {
         self.runner.powershell(script, args, elevated)
     }
 
-    /// Runs a PowerShell script without elevation, ending it (and deleting
-    /// its temporary files) as soon as `stop` is set.
-    pub fn powershell_until(&self, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String> {
-        self.runner.powershell_until(script, args, stop)
-    }
-
     /// Runs winget without a window: (exit code, output).
     pub fn winget(&self, args: &[&str]) -> Result<(i32, String), String> {
         self.runner.winget(args)

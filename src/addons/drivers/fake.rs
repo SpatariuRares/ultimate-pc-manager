@@ -4,7 +4,7 @@
 //! acts through a [`FakeActions`]. A test fake with reads of its own gets the
 //! action methods from [`fake_actions!`].
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
@@ -38,6 +38,10 @@ pub struct FakeActions {
     device_action: Mutex<Option<Outcome<Told>>>,
     scan_hardware: Mutex<Option<Outcome<Told>>>,
     unload: Mutex<Option<Outcome<Told>>>,
+    /// A search waits while this is set (see [`FakeActions::hold_search`]).
+    search_held: AtomicBool,
+    /// How many searches a set `halt` ended.
+    searches_halted: AtomicUsize,
 }
 
 /// The value set in `slot`, or `unset` when none was.
@@ -84,9 +88,29 @@ impl FakeActions {
         set(&self.unload, outcome);
     }
 
+    /// From now on a search waits, like a slow one, until its `halt` is
+    /// set (it then fails) or [`FakeActions::release_search`] is called.
+    pub fn hold_search(&self) {
+        self.search_held.store(true, Ordering::SeqCst);
+    }
+    pub fn release_search(&self) {
+        self.search_held.store(false, Ordering::SeqCst);
+    }
+    /// How many held searches ended because their `halt` was set.
+    pub fn searches_halted(&self) -> usize {
+        self.searches_halted.load(Ordering::SeqCst)
+    }
+
     // The adapter's actions, recorded and answered.
-    pub fn search_updates(&self, _halt: &AtomicBool) -> Search {
+    pub fn search_updates(&self, halt: &AtomicBool) -> Search {
         self.note(Asked::SearchUpdates);
+        while self.search_held.load(Ordering::SeqCst) {
+            if halt.load(Ordering::SeqCst) {
+                self.searches_halted.fetch_add(1, Ordering::SeqCst);
+                return Search::Failed("halted".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         answer(&self.search, Search::Unsupported)
     }
     pub fn install_updates(&self, ids: &[String], restore_point: bool) -> Outcome<UpdatesInstalled> {
