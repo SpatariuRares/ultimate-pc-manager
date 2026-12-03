@@ -35,7 +35,7 @@ pub fn file_filter(kinds: &[FileType]) -> String {
 }
 
 #[cfg(test)]
-mod file_dialog_tests {
+mod tests {
     use super::*;
 
     #[test]

@@ -68,7 +68,7 @@ pub fn is_admin() -> bool {
 }
 
 #[cfg(test)]
-mod clock_tests {
+mod tests {
     use super::*;
 
     #[test]

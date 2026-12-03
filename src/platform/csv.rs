@@ -23,7 +23,7 @@ pub fn csv_text_field(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod csv_tests {
+mod tests {
     use super::*;
 
     #[test]

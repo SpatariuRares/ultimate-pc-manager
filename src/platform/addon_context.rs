@@ -195,7 +195,7 @@ impl AddonContext {
 }
 
 #[cfg(test)]
-mod addon_context_tests {
+mod tests {
     use super::*;
     use crate::platform::{ANY_FILE, CSV_FILE};
 

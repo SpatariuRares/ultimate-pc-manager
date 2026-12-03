@@ -63,12 +63,15 @@ pub use page_context::{Owner, PageContext};
 #[cfg(test)]
 pub use recording_runner::{RecordingRunner, When};
 pub use runner::{open_elevated, restart_elevated, ProcessRunner, Ran, SystemRunner, ELEVATION_CANCELLED};
-// Nothing outside page_context (Owners), only tests (Launch) or nothing yet
-// (WINGET_MISSING) read these; re-exported so their paths stay.
+// Nothing outside page_context (Owners) or nothing yet (WINGET_MISSING)
+// reads these; re-exported so their paths stay.
 #[allow(unused_imports)]
 pub use page_context::Owners;
 #[allow(unused_imports)]
-pub use runner::{Launch, WINGET_MISSING};
+pub use runner::WINGET_MISSING;
+// Only tests read Launch.
+#[cfg(test)]
+pub use runner::Launch;
 // What the per-system modules below take from the runner.
 #[cfg(any(windows, target_os = "macos"))]
 use runner::NewLines;

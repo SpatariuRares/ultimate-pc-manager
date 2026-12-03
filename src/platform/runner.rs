@@ -12,6 +12,7 @@ use super::windows;
 #[cfg(all(test, target_os = "macos"))]
 use super::local_secs;
 
+/// How a program started by [`ProcessRunner::run`] ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ran {
     /// It could not be started; why.
@@ -226,9 +227,9 @@ impl NewLines {
 }
 
 #[cfg(test)]
-mod runner_tests {
+mod tests {
     use super::*;
-    use super::super::*;
+    use crate::platform::{AddonContext, RecordingRunner, When};
     use crate::action_elevation::{Spawned, PERMISSION_DISMISSED, PERMISSION_REFUSED, PKEXEC_MISSING};
     use crate::system::System;
     use std::sync::atomic::{AtomicBool, Ordering};

@@ -244,7 +244,7 @@ impl ProcessRunner for RecordingRunner {
     }
 }
 
-mod recording_runner_tests {
+mod tests {
     use super::*;
     use crate::platform::AddonContext;
 
