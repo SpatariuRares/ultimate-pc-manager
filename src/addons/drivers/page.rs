@@ -2099,7 +2099,7 @@ impl DriversPage {
                     browse = true;
                 }
             });
-            let sub = dated.rsplit('\\').next().unwrap_or_default();
+            let sub = dated.rsplit(std::path::MAIN_SEPARATOR).next().unwrap_or_default();
             ui.label(RichText::new(format!("A dated subfolder is created ({sub}).")).size(12.0).color(th.label));
             ui.label(RichText::new(store::BACKUP_RESTORE_NOTE).size(12.0).color(th.label));
         });
@@ -3862,7 +3862,9 @@ mod store_tests {
 
     // ------------------------------------------------ removal and backup (#28, #29)
 
-    use crate::platform::{Launch, RecordingRunner, When};
+    use crate::addons::drivers::action::{Outcome, PackageRuns, Ran};
+    use crate::addons::drivers::fake::Asked;
+    use crate::platform::RecordingRunner;
 
     fn page_with_runner() -> (DriversPage, Arc<RecordingRunner>) {
         let (page, runner, _) = page_with_fake();
@@ -3881,6 +3883,12 @@ mod store_tests {
         page.drv_ui.started = true;
         page.drv_ui.scope = Scope::Store;
         (page, runner, fake)
+    }
+
+    /// The adapter's answer for a store job that did every package in `names`.
+    fn all_done(names: &[String], restore_note: Option<&str>) -> Outcome<PackageRuns> {
+        let runs = names.iter().map(|n| store::PackageRun { name: n.clone(), result: Ok(()) }).collect();
+        Outcome::Ran(Ran { restore_note: restore_note.map(str::to_string), restart: false, value: Ok(runs) })
     }
 
     /// One egui context kept over several frames, so clicks reach the page.
@@ -4056,8 +4064,8 @@ mod store_tests {
     }
 
     #[test]
-    fn remove_old_confirms_with_the_list_then_runs_one_elevated_launch_without_force() {
-        let (mut page, runner) = page_with_runner();
+    fn remove_old_confirms_with_the_list_then_asks_the_adapter_once_without_force() {
+        let (mut page, runner, fake) = page_with_fake();
         let old = store::old_removable(&page.drv.lock().store);
         assert_eq!(old.len(), 5);
         let mut screen = Screen::new();
@@ -4069,23 +4077,19 @@ mod store_tests {
             assert!(t.iter().any(|(_, x)| x.starts_with(name.as_str())), "{name} is listed");
         }
         assert!(drawn(&t, "Create a restore point first"));
-        let items: Vec<String> = old.iter().map(|n| format!(r#"{{"name":"{n}","code":0,"output":""}}"#)).collect();
-        runner.prepare(When::Nth(0), 0, &format!(r#"{{"ok":true,"items":[{}],"steps":{{"restore-point":{{"state":"created","drive":"C:"}}}}}}"#, items.join(",")));
+        fake.actions.answer_remove_packages(all_done(&old, Some("Restore point created.")));
         let at = last(&t, &admin(REMOVE_OLD_LABEL));
         screen.click(&mut page, at);
         wait_for_the_job(&page);
-        let launches = runner.launches();
-        let Launch::PowerShell { args, elevated, .. } = &launches[0] else { panic!("a PowerShell launch") };
-        assert!(*elevated);
-        let arg = |k: &str| args.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-        assert_eq!((arg("Mode"), arg("Names"), arg("Force"), arg("Steps")), (Some("delete"), Some(old.join(",").as_str()), Some("0"), Some("restore-point,delete")));
+        assert_eq!(fake.actions.asked(), [Asked::RemovePackages { names: old.clone(), force: false, restore_point: true }]);
+        assert!(runner.launches().is_empty());
         assert!(page.drv_ui.confirm_remove.is_none());
         assert_eq!(page.drv.lock().message.as_ref().map(|m| m.0.as_str()), Some("Restore point created. Removed 5 packages, freed 5.0 MB."));
     }
 
     #[test]
     fn cancel_in_the_removal_dialog_runs_nothing() {
-        let (mut page, runner) = page_with_runner();
+        let (mut page, _, fake) = page_with_fake();
         let mut screen = Screen::new();
         page.drv_ui.confirm_remove = Some(RemoveAsk { kind: RemoveKind::Selected, names: vec!["oem50.inf".into(), store::old_removable(&page.drv.lock().store).remove(0)], understood: false });
         let t = screen.settle(&mut page);
@@ -4094,7 +4098,7 @@ mod store_tests {
         let at = last(&t, "Cancel");
         screen.click(&mut page, at);
         assert!(page.drv_ui.confirm_remove.is_none());
-        assert!(runner.launches().is_empty());
+        assert!(fake.actions.asked().is_empty());
     }
 
     #[test]
@@ -4116,7 +4120,7 @@ mod store_tests {
 
     #[test]
     fn the_forced_removal_asks_twice_and_is_the_only_one_that_sends_force() {
-        let (mut page, runner) = page_with_runner();
+        let (mut page, _, fake) = page_with_fake();
         let mut screen = Screen::new();
         page.drv_ui.selected_store = Some("oem50.inf".into());
         let t = screen.settle(&mut page);
@@ -4130,46 +4134,45 @@ mod store_tests {
         // The button does nothing until the user says they understand.
         let button = last(&t, &admin("Remove even if in use"));
         screen.click(&mut page, button);
-        assert!(runner.launches().is_empty() && page.drv_ui.confirm_remove.is_some());
+        assert!(fake.actions.asked().is_empty() && page.drv_ui.confirm_remove.is_some());
         let check = last(&t, FORCE_UNDERSTOOD);
         screen.click(&mut page, check);
         assert!(page.drv_ui.confirm_remove.as_ref().is_some_and(|a| a.understood));
-        runner.prepare(When::Nth(0), 0, r#"{"ok":true,"items":[{"name":"oem50.inf","code":0,"output":""}],"steps":{"restore-point":{"state":"created","drive":"C:"}}}"#);
+        fake.actions.answer_remove_packages(all_done(&["oem50.inf".into()], Some("Restore point created.")));
         let t = screen.settle(&mut page);
         let button = last(&t, &admin("Remove even if in use"));
         screen.click(&mut page, button);
         wait_for_the_job(&page);
-        let Launch::PowerShell { args, .. } = &runner.launches()[0] else { panic!("a PowerShell launch") };
-        assert!(args.contains(&("Force".into(), "1".into())) && args.contains(&("Names".into(), "oem50.inf".into())), "{args:?}");
+        assert_eq!(fake.actions.asked(), [Asked::RemovePackages { names: vec!["oem50.inf".into()], force: true, restore_point: true }]);
     }
 
     #[test]
     fn a_plain_removal_of_a_package_in_use_is_refused_with_the_stated_words_and_runs_nothing() {
-        let (mut page, runner) = page_with_runner();
+        let (mut page, _, fake) = page_with_fake();
         let mut screen = Screen::new();
         page.drv_ui.confirm_remove = Some(RemoveAsk { kind: RemoveKind::Selected, names: vec!["oem50.inf".into()], understood: false });
         let t = screen.settle(&mut page);
         let at = last(&t, &admin("Remove"));
         screen.click(&mut page, at);
-        assert!(runner.launches().is_empty(), "no UAC prompt for a refusal");
+        assert!(fake.actions.asked().is_empty(), "nothing is asked for a refusal");
         assert_eq!(page.drv.lock().message.as_ref().map(|m| m.0.as_str()), Some("Not removed: oem50.inf (a device uses it)"));
     }
 
     #[test]
     fn the_header_button_and_back_up_selected_open_the_backup_dialog_with_the_note() {
-        let (mut page, runner) = page_with_runner();
+        let (mut page, _, fake) = page_with_fake();
         let mut screen = Screen::new();
         let t = screen.settle(&mut page);
         let at = last(&t, &admin("Back up drivers\u{2026}"));
         let t = screen.click(&mut page, at);
         assert_eq!(page.drv_ui.confirm_backup.as_ref().map(|a| a.names.clone()), Some(None), "every third-party package");
         assert!(drawn(&t, "Back up every third-party driver") && drawn(&t, store::BACKUP_RESTORE_NOTE), "{t:?}");
-        assert!(drawn(&t, &format!("A dated subfolder is created (Drivers {}).", store::backup_folder("", today()).trim_start_matches("\\Drivers "))));
+        assert!(drawn(&t, &format!("A dated subfolder is created (Drivers {}).", store::backup_folder("", today()).trim_start_matches(std::path::MAIN_SEPARATOR).trim_start_matches("Drivers "))));
         assert!(drawn(&t, &admin("Back up 12 packages")), "twelve third-party packages: {t:?}");
         // No folder yet: the button does nothing.
         let go = last(&t, &admin("Back up 12 packages"));
         screen.click(&mut page, go);
-        assert!(runner.launches().is_empty() && page.drv_ui.confirm_backup.is_some());
+        assert!(fake.actions.asked().is_empty() && page.drv_ui.confirm_backup.is_some());
         let cancel = last(&t, "Cancel");
         screen.click(&mut page, cancel);
         assert!(page.drv_ui.confirm_backup.is_none());
@@ -4186,24 +4189,19 @@ mod store_tests {
     }
 
     #[test]
-    fn confirming_the_backup_runs_one_elevated_export_into_the_dated_subfolder_without_a_restore_point() {
-        let (mut page, runner) = page_with_runner();
+    fn confirming_the_backup_asks_the_adapter_to_export_into_the_dated_subfolder() {
+        let (mut page, runner, fake) = page_with_fake();
         let mut screen = Screen::new();
         page.drv_ui.confirm_backup = Some(BackupAsk { names: None, folder: r"D:\Backups".into() });
         let t = screen.settle(&mut page);
         let all = store::third_party(&page.drv.lock().store);
-        let items: Vec<String> = all.iter().map(|n| format!(r#"{{"name":"{n}","code":0,"output":""}}"#)).collect();
-        runner.prepare(When::Nth(0), 0, &format!(r#"{{"ok":true,"items":[{}]}}"#, items.join(",")));
+        fake.actions.answer_export_packages(all_done(&all, None));
         let go = last(&t, &admin("Back up 12 packages"));
         screen.click(&mut page, go);
         wait_for_the_job(&page);
         let folder = store::backup_folder(r"D:\Backups", today());
-        let Launch::PowerShell { args, elevated, script } = &runner.launches()[0] else { panic!("a PowerShell launch") };
-        assert!(*elevated && script.as_str() == drivers::STORE_SCRIPT, "the store script, no restore point step");
-        assert_eq!(
-            args,
-            &[("Mode".to_string(), "export".to_string()), ("Names".into(), all.join(",")), ("Folder".into(), folder.clone()), ("Force".into(), "0".into())]
-        );
+        assert_eq!(fake.actions.asked(), [Asked::ExportPackages { names: all.clone(), folder: folder.clone() }]);
+        assert!(runner.launches().is_empty());
         assert_eq!(page.drv.lock().message.as_ref().map(|m| m.0.clone()), Some(format!("Backed up 12 driver packages to {folder}.")));
         assert_eq!(page.drv_ui.backup_folder, r"D:\Backups", "the folder is remembered for the next backup");
         assert!(page.drv_ui.confirm_backup.is_none());

@@ -23,7 +23,7 @@ use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::platform::{AddonContext, Generation};
 
-use super::action::{Outcome, Search, UpdatesInstalled};
+use super::action::{Outcome, PackageRuns, Search, UpdatesInstalled};
 use super::signature::{Signature, SignatureBook};
 use super::store::{self, StorePackage};
 use super::DriversAdapter;
@@ -883,10 +883,10 @@ impl Hub {
         self.pnputil("inf", path, true, "Installing the driver package \u{2014} confirm the Windows prompt\u{2026}", restore_point);
     }
 
-    /// Removes the driver store packages `names` with `pnputil /delete-driver`,
-    /// never forced; a package in use, an inbox one or an unknown one is
-    /// refused and told in the outcome. `restore_point` makes the same
-    /// elevated job create a restore point first.
+    /// Asks the adapter to remove the driver store packages `names`, never
+    /// forced; a package in use, one that ships with the system or an
+    /// unknown one is refused before asking and told in the outcome.
+    /// `restore_point` asks the adapter for a restore point first.
     pub fn remove_packages(&self, names: Vec<String>, restore_point: bool) {
         self.remove_with(names, false, restore_point);
     }
@@ -898,7 +898,7 @@ impl Hub {
         self.remove_with(names, false, restore_point);
     }
 
-    /// "Remove even if in use": one package, `/uninstall /force`.
+    /// "Remove even if in use": one package, forced.
     pub fn remove_forced(&self, name: String, restore_point: bool) {
         self.remove_with(vec![name], true, restore_point);
     }
@@ -912,7 +912,7 @@ impl Hub {
         };
         let force = force && names.len() == 1;
         if plan.run.is_empty() {
-            // Nothing to send to the tool: the refusals are the outcome.
+            // Nothing to hand to the adapter: the refusals are the outcome.
             if names.is_empty() {
                 return;
             }
@@ -922,30 +922,21 @@ impl Hub {
         }
         let busy = format!("Removing {} \u{2014} confirm the Windows prompt\u{2026}", plural(plan.run.len(), "driver package"));
         // The change is uninterruptible: it ends before the add-on turns off.
-        let job = ElevatedJob {
-            busy,
-            uninterruptible: true,
-            script: STORE_SCRIPT,
-            name: "delete",
-            args: vec![("Mode", "delete".into()), ("Names", plan.run.join(",")), ("Folder", String::new()), ("Force", if force { "1" } else { "0" }.into())],
-            steps: restore_steps(restore_point),
-            queue: None,
-            redo: Some(Redo::Remove { names, force }),
-        };
-        self.elevated(job, move |result| {
-            let outcome = match result.map(|v| store::parse_runs(&v)) {
-                Ok(Ok(runs)) => store::removal_outcome(&plan.refused, &runs, |n| sizes.get(n).copied().flatten()),
-                Ok(Err(e)) => store::RemovalOutcome { message: (format!("Removal failed: {e}"), true), removed: 0, reboot: false },
-                Err(e) => store::RemovalOutcome { message: not_run(e), removed: 0, reboot: false },
+        let job = ActionJob { busy, uninterruptible: true, queue: None, redo: Some(Redo::Remove { names, force }) };
+        let store::RemovalPlan { run, refused } = plan;
+        self.act(job, move |adapter| adapter.remove_packages(&run, force, restore_point), move |runs: PackageRuns| {
+            let outcome = match runs {
+                Ok(runs) => store::removal_outcome(&refused, &runs, |n| sizes.get(n).copied().flatten()),
+                Err(e) => store::RemovalOutcome { message: (format!("Removal failed: {e}"), true), removed: 0 },
             };
             // Only a removal that happened changes what the store holds.
-            Finish { message: outcome.message, reboot: outcome.reboot, output: None, refresh: outcome.removed > 0, edit: None }
+            Finish { message: outcome.message, reboot: false, output: None, refresh: outcome.removed > 0, edit: None }
         });
     }
 
     /// Exports the driver store packages `names` (all the third-party ones
-    /// when `None`) with `pnputil /export-driver` into `folder`, which the
-    /// job creates. A backup changes nothing, so it makes no restore point.
+    /// when `None`) into `folder`, which the adapter creates. A backup
+    /// changes nothing, so it makes no restore point.
     pub fn back_up(&self, names: Option<Vec<String>>, folder: String) {
         let names = {
             let Some(st) = self.live() else { return };
@@ -962,21 +953,12 @@ impl Hub {
             return;
         }
         let busy = format!("Backing up {} \u{2014} confirm the Windows prompt\u{2026}", plural(names.len(), "driver package"));
-        let job = ElevatedJob {
-            busy,
-            uninterruptible: true,
-            script: STORE_SCRIPT,
-            name: "export",
-            args: vec![("Mode", "export".into()), ("Names", names.join(",")), ("Folder", folder.clone()), ("Force", "0".into())],
-            steps: Vec::new(),
-            queue: None,
-            redo: None,
-        };
-        self.elevated(job, move |result| {
-            let message = match result.map(|v| store::parse_runs(&v)) {
-                Ok(Ok(runs)) => store::backup_outcome(&folder, &runs),
-                Ok(Err(e)) => (format!("Backup failed: {e}"), true),
-                Err(e) => not_run(e),
+        let job = ActionJob { busy, uninterruptible: true, queue: None, redo: None };
+        let into = folder.clone();
+        self.act(job, move |adapter| adapter.export_packages(&names, &into), move |runs: PackageRuns| {
+            let message = match runs {
+                Ok(runs) => store::backup_outcome(&folder, &runs),
+                Err(e) => (format!("Backup failed: {e}"), true),
             };
             Finish { message, reboot: false, output: None, refresh: false, edit: None }
         });
@@ -1561,30 +1543,6 @@ try {
 ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
 "#;
 
-/// The driver store jobs: `Mode` is `delete` (`pnputil /delete-driver`, with
-/// `/uninstall /force` only when `Force` is `1`) or `export`
-/// (`pnputil /export-driver` into `Folder`, created first). `Names` are the
-/// packages' published names, comma separated. pnputil is called by its
-/// absolute System32 path; one entry per package comes back.
-pub const STORE_SCRIPT: &str = r#"param([string]$Out, [string]$Mode, [string]$Names, [string]$Folder, [string]$Force)
-$pnputil = Join-Path ([Environment]::SystemDirectory) 'pnputil.exe'
-$res = [ordered]@{ ok = $false; error = ''; items = @() }
-try {
-  if ($Mode -notin 'delete', 'export') { throw "Unknown mode $Mode" }
-  if ($Mode -eq 'export') { [void](New-Item -ItemType Directory -Path $Folder -Force) }
-  $items = @()
-  foreach ($name in ($Names -split ',')) {
-    if ($Mode -eq 'export') { $o = & $pnputil /export-driver $name $Folder 2>&1 }
-    elseif ($Force -eq '1') { $o = & $pnputil /delete-driver $name /uninstall /force 2>&1 }
-    else { $o = & $pnputil /delete-driver $name 2>&1 }
-    $items += [ordered]@{ name = $name; code = [int]$LASTEXITCODE; output = ($o | Out-String).Trim() }
-  }
-  $res.items = $items
-  $res.ok = $true
-} catch { $res.error = $_.Exception.Message }
-ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
-"#;
-
 /// One registry value of the security band, as read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reading {
@@ -1760,7 +1718,8 @@ fn publish_check(st: &mut State, found: Result<Vec<DriverUpdate>, String>, by_ha
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::addons::drivers::action::{Outcome, Ran, UpdatesInstalled};
+    use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, UpdatesInstalled};
+    use crate::addons::drivers::store::PackageRun;
     use crate::addons::drivers::fake::Asked;
     use crate::addons::drivers::SystemAdapter;
     use crate::platform::Launch;
@@ -2017,6 +1976,8 @@ mod tests {
             let before = reads(&reader);
             runner.answer(crate::platform::ELEVATION_CANCELLED);
             reader.actions.answer_install_updates(Outcome::Cancelled(CANCELLED_TEXT.into()));
+            reader.actions.answer_remove_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
+            reader.actions.answer_export_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
             start(&hub);
             wait_until_idle(&hub);
             assert!(elevated && started(&runner, &reader), "{name}: it asked for the prompt");
@@ -2458,47 +2419,53 @@ mod tests {
         (hub, runner, reader)
     }
 
-    fn store_launch(mode: &str, names: &str, folder: &str, force: &str, steps: &[&Step], change: &str) -> Launch {
-        let mut args: Vec<(String, String)> = [("Mode", mode), ("Names", names), ("Folder", folder), ("Force", force)].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        let script = if steps.is_empty() { STORE_SCRIPT.to_string() } else { with_steps(STORE_SCRIPT, steps) };
-        if !steps.is_empty() {
-            let names = steps.iter().map(|s| s.name).chain([change]).collect::<Vec<_>>().join(",");
-            args.push(("Steps".into(), names));
-        }
-        Launch::PowerShell { script, args, elevated: true }
+    fn asked_remove(names: &[&str], force: bool, restore_point: bool) -> Asked {
+        Asked::RemovePackages { names: names.iter().map(|n| n.to_string()).collect(), force, restore_point }
     }
 
-    const DONE_1: &str = r#"{"ok":true,"items":[{"name":"oem1.inf","code":0,"output":""}]}"#;
+    fn asked_export(names: &[&str], folder: &str) -> Asked {
+        Asked::ExportPackages { names: names.iter().map(|n| n.to_string()).collect(), folder: folder.into() }
+    }
+
+    /// What the adapter answers for a store job that ran: each package done
+    /// (`None`) or not, with the system's reason.
+    fn package_runs(runs: &[(&str, Option<&str>)], restart: bool, restore_note: Option<&str>) -> Outcome<PackageRuns> {
+        let value = runs.iter().map(|(name, why)| PackageRun { name: name.to_string(), result: why.map_or(Ok(()), |w| Err(w.to_string())) }).collect();
+        Outcome::Ran(Ran { restore_note: restore_note.map(str::to_string), restart, value: Ok(value) })
+    }
 
     #[test]
-    fn removing_runs_one_elevated_launch_without_force_and_reads_the_store_again() {
+    fn removing_asks_the_adapter_without_force_and_reads_the_store_again() {
         let (hub, runner, reader) = store_hub();
         let before = reads(&reader);
-        runner.prepare(crate::platform::When::Nth(0), 0, DONE_1);
+        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
         hub.remove_packages(vec!["oem1.inf".into()], false);
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![store_launch("delete", "oem1.inf", "", "0", &[], "delete")]);
+        assert_eq!(reader.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
+        assert!(runner.launches().is_empty(), "the engine runs no script of its own");
         assert_eq!(hub.lock().message, Some(("Removed 1 package, freed 1.0 MB.".to_string(), false)));
-        assert_eq!(reads(&reader), before + 1, "the store is read again");
+        assert!(!hub.lock().reboot_required);
+        crate::addons::until("the store is read again", || reads(&reader) == before + 1);
     }
 
     #[test]
-    fn removing_with_a_restore_point_is_one_launch_with_the_ordered_steps() {
-        let (hub, runner, _) = store_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"items":[{"name":"oem1.inf","code":0,"output":""}],"steps":{"restore-point":{"state":"created","drive":"C:"}}}"#);
+    fn removing_with_a_restore_point_hands_the_choice_over_and_tells_the_note_and_a_restart() {
+        let (hub, _, reader) = store_hub();
+        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], true, Some("Restore point created.")));
         hub.remove_packages(vec!["oem1.inf".into()], true);
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![store_launch("delete", "oem1.inf", "", "0", &[&RESTORE_POINT], "delete")]);
+        assert_eq!(reader.actions.asked(), [asked_remove(&["oem1.inf"], false, true)]);
         assert_eq!(hub.lock().message, Some(("Restore point created. Removed 1 package, freed 1.0 MB.".to_string(), false)));
+        assert!(hub.lock().reboot_required, "the restart the adapter asked for is shown");
     }
 
     #[test]
-    fn a_package_in_use_an_inbox_one_and_an_unknown_one_are_refused_without_a_launch() {
-        let (hub, runner, reader) = store_hub();
+    fn a_package_in_use_a_system_one_and_an_unknown_one_are_refused_without_asking_the_adapter() {
+        let (hub, _, reader) = store_hub();
         let before = reads(&reader);
         hub.remove_packages(vec!["oem3.inf".into(), "oem4.inf".into(), "oem9.inf".into()], true);
         wait_until_idle(&hub);
-        assert!(runner.launches().is_empty(), "nothing to remove, so no UAC prompt");
+        assert!(reader.actions.asked().is_empty(), "nothing to remove, so nothing is asked");
         let (text, error) = hub.lock().message.clone().unwrap();
         assert!(error);
         assert_eq!(text, "Not removed: oem3.inf (a device uses it)\nNot removed: oem4.inf (it ships with Windows)\nNot removed: oem9.inf (it is not in the driver store)");
@@ -2506,134 +2473,155 @@ mod tests {
     }
 
     #[test]
-    fn what_is_in_use_is_left_out_of_the_launch_and_named_in_the_outcome() {
-        let (hub, runner, _) = store_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, DONE_1);
-        hub.remove_packages(vec!["oem1.inf".into(), "oem3.inf".into()], false);
+    fn what_is_in_use_or_ships_with_the_system_is_left_out_and_named_in_the_outcome() {
+        let (hub, _, reader) = store_hub();
+        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
+        hub.remove_packages(vec!["oem1.inf".into(), "oem3.inf".into(), "oem4.inf".into()], false);
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![store_launch("delete", "oem1.inf", "", "0", &[], "delete")]);
-        assert_eq!(hub.lock().message, Some(("Removed 1 package, freed 1.0 MB.\nNot removed: oem3.inf (a device uses it)".to_string(), false)));
+        assert_eq!(reader.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
+        assert_eq!(hub.lock().message, Some(("Removed 1 package, freed 1.0 MB.\nNot removed: oem3.inf (a device uses it)\nNot removed: oem4.inf (it ships with Windows)".to_string(), false)));
     }
 
     #[test]
     fn only_the_explicit_single_package_option_uses_force() {
-        let (hub, runner, _) = store_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"items":[{"name":"oem3.inf","code":0,"output":""}]}"#);
+        let (hub, _, reader) = store_hub();
+        reader.actions.answer_remove_packages(package_runs(&[("oem3.inf", None)], false, None));
         hub.remove_forced("oem3.inf".into(), false);
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![store_launch("delete", "oem3.inf", "", "1", &[], "delete")]);
+        assert_eq!(reader.actions.asked(), [asked_remove(&["oem3.inf"], true, false)]);
 
-        let (hub, runner, _) = store_hub();
+        let (hub, _, reader) = store_hub();
         hub.remove_packages(vec!["oem3.inf".into()], false);
         wait_until_idle(&hub);
-        assert!(runner.launches().is_empty(), "a plain removal of a package in use never reaches the tool");
+        assert!(reader.actions.asked().is_empty(), "a plain removal of a package in use never reaches the adapter");
+
+        let (hub, _, reader) = store_hub();
+        hub.remove_forced("oem4.inf".into(), false);
+        wait_until_idle(&hub);
+        assert!(reader.actions.asked().is_empty(), "not even forced is a system package handed over");
     }
 
     #[test]
-    fn the_script_forces_only_when_asked_and_calls_pnputil_by_its_system_path() {
-        let plain = STORE_SCRIPT.find("/delete-driver $name 2>&1").expect("the plain removal");
-        let forced = STORE_SCRIPT.find("/delete-driver $name /uninstall /force").expect("the forced removal");
-        assert!(STORE_SCRIPT.find("$Force -eq '1'").unwrap() < forced && forced < plain, "force sits behind its own condition");
-        assert_eq!(STORE_SCRIPT.matches("/force").count(), 1);
-        assert!(STORE_SCRIPT.contains("[Environment]::SystemDirectory") && STORE_SCRIPT.contains("pnputil.exe"));
-        assert!(STORE_SCRIPT.contains("/export-driver $name $Folder"));
-    }
-
-    #[test]
-    fn remove_old_runs_only_the_old_packages_no_device_uses() {
-        let (hub, runner, _) = store_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, DONE_1);
+    fn remove_old_asks_only_for_the_old_packages_no_device_uses() {
+        let (hub, _, reader) = store_hub();
+        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
         hub.remove_old(false);
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![store_launch("delete", "oem1.inf", "", "0", &[], "delete")]);
+        assert_eq!(reader.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
 
-        let (hub, runner, _) = store_hub();
+        let (hub, _, reader) = store_hub();
         hub.lock().store = vec![store_pkg("oem2.inf", "a.inf", "2.0", 0)].into();
         hub.remove_old(false);
         wait_until_idle(&hub);
-        assert!(runner.launches().is_empty(), "nothing is old");
+        assert!(reader.actions.asked().is_empty(), "nothing is old");
     }
 
     #[test]
-    fn a_failed_package_is_named_with_the_tools_reason_and_a_dismissed_prompt_is_a_cancel() {
-        let (hub, runner, reader) = store_hub();
+    fn a_failed_package_is_named_with_the_systems_reason_and_nothing_is_read_again() {
+        let (hub, _, reader) = store_hub();
         let before = reads(&reader);
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"items":[{"name":"oem1.inf","code":1,"output":"Failed to delete driver package: Access is denied."}]}"#);
+        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", Some("Access is denied"))], false, None));
         hub.remove_packages(vec!["oem1.inf".into()], false);
         wait_until_idle(&hub);
         assert_eq!(hub.lock().message, Some(("Not removed: oem1.inf (Access is denied)".to_string(), true)));
         assert_eq!(reads(&reader), before, "nothing was removed, so no re-read");
-
-        let (hub, runner, reader) = store_hub();
-        let before = reads(&reader);
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
-        hub.remove_packages(vec!["oem1.inf".into()], true);
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)));
-        assert!(hub.lock().restore_prompt.is_none());
-        assert_eq!(reads(&reader), before);
     }
 
     #[test]
-    fn a_failed_restore_point_stops_the_removal_and_continuing_runs_it_without_one() {
-        let (hub, runner, _) = store_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, &refused("recent"));
-        runner.prepare(crate::platform::When::Nth(1), 0, DONE_1);
-        hub.remove_packages(vec!["oem1.inf".into()], true);
+    fn a_removal_whose_result_is_unreadable_a_cancelled_one_a_failed_one_and_an_unsupported_one_change_nothing() {
+        let cases = [
+            (Outcome::Ran(Ran { restore_note: None, restart: false, value: Err("Unknown mode".into()) }), ("Removal failed: Unknown mode", true)),
+            (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
+            (Outcome::Failed("Could not start PowerShell.".into()), ("Could not start PowerShell.", true)),
+            (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
+        ];
+        for (outcome, (text, error)) in cases {
+            let (hub, _, reader) = store_hub();
+            let before = reads(&reader);
+            reader.actions.answer_remove_packages(outcome.clone());
+            hub.remove_packages(vec!["oem1.inf".into()], true);
+            wait_until_idle(&hub);
+            assert_eq!(hub.lock().message, Some((text.to_string(), error)), "{outcome:?}");
+            assert!(hub.lock().restore_prompt.is_none());
+            assert_eq!(reads(&reader), before, "{outcome:?}: nothing is read again");
+        }
+    }
+
+    #[test]
+    fn a_refused_restore_point_stops_the_removal_and_continuing_asks_again_without_one() {
+        let (hub, _, reader) = store_hub();
+        reader.actions.answer_remove_packages(Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
+        hub.remove_forced("oem3.inf".into(), true);
         wait_until_idle(&hub);
         assert_eq!(hub.lock().restore_prompt.as_ref().map(|p| p.reason.as_str()), Some("Windows already created a restore point in the last 24 hours."));
+        assert_eq!(hub.lock().restore_prompt.as_ref().map(|p| p.redo.clone()), Some(Redo::Remove { names: vec!["oem3.inf".into()], force: true }));
+        reader.actions.answer_remove_packages(package_runs(&[("oem3.inf", None)], false, None));
         hub.continue_without_restore();
         wait_until_idle(&hub);
-        assert_eq!(runner.launches()[1], store_launch("delete", "oem1.inf", "", "0", &[], "delete"));
+        assert_eq!(reader.actions.asked(), [asked_remove(&["oem3.inf"], true, true), asked_remove(&["oem3.inf"], true, false)]);
         assert_eq!(hub.lock().message, Some(("Removed 1 package, freed 1.0 MB.".to_string(), false)));
     }
 
     #[test]
-    fn a_stopped_hub_starts_no_removal_and_no_backup() {
-        let (hub, runner, _) = store_hub();
+    fn a_stopped_hub_asks_for_no_removal_and_no_backup() {
+        let (hub, _, reader) = store_hub();
         hub.stop();
         hub.remove_packages(vec!["oem1.inf".into()], false);
         hub.back_up(None, r"D:\B\Drivers 2026-11-23".into());
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(runner.launches().is_empty());
+        assert!(reader.actions.asked().is_empty());
     }
 
     #[test]
-    fn backing_up_everything_exports_every_third_party_package_without_a_restore_point() {
+    fn backing_up_everything_exports_every_third_party_package_into_the_folder() {
         let (hub, runner, reader) = store_hub();
         let before = reads(&reader);
         let folder = r"D:\B\Drivers 2026-11-23";
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"items":[{"name":"oem1.inf","code":0,"output":""},{"name":"oem2.inf","code":0,"output":""},{"name":"oem3.inf","code":0,"output":""}]}"#);
+        reader.actions.answer_export_packages(package_runs(&[("oem1.inf", None), ("oem2.inf", None), ("oem3.inf", None)], false, None));
         hub.back_up(None, folder.into());
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![store_launch("export", "oem1.inf,oem2.inf,oem3.inf", folder, "0", &[], "export")], "the inbox package is not exported and there is no restore point step");
+        assert_eq!(reader.actions.asked(), [asked_export(&["oem1.inf", "oem2.inf", "oem3.inf"], folder)], "the system package is not exported");
+        assert!(runner.launches().is_empty());
         assert_eq!(hub.lock().message, Some((format!("Backed up 3 driver packages to {folder}."), false)));
         assert_eq!(reads(&reader), before, "a backup changes nothing, so no re-read");
     }
 
     #[test]
     fn backing_up_the_selected_exports_only_those_and_lists_failures() {
-        let (hub, runner, _) = store_hub();
+        let (hub, _, reader) = store_hub();
         let folder = r"D:\B\Drivers 2026-11-23";
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"items":[{"name":"oem2.inf","code":0,"output":""},{"name":"oem3.inf","code":2,"output":"Failed to export driver package: Not found."}]}"#);
+        reader.actions.answer_export_packages(package_runs(&[("oem2.inf", None), ("oem3.inf", Some("Not found"))], false, None));
         hub.back_up(Some(vec!["oem3.inf".into(), "oem2.inf".into(), "oem4.inf".into()]), folder.into());
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![store_launch("export", "oem2.inf,oem3.inf", folder, "0", &[], "export")], "the inbox package is dropped");
+        assert_eq!(reader.actions.asked(), [asked_export(&["oem2.inf", "oem3.inf"], folder)], "the system package is dropped");
         assert_eq!(hub.lock().message, Some((format!("Backed up 1 driver package to {folder}.\nNot backed up: oem3.inf (Not found)"), false)));
     }
 
     #[test]
+    fn a_backup_with_nothing_third_party_asks_nothing_and_says_so() {
+        let (hub, _, reader) = store_hub();
+        hub.back_up(Some(vec!["oem4.inf".into()]), r"D:\B".into());
+        wait_until_idle(&hub);
+        assert!(reader.actions.asked().is_empty());
+        assert_eq!(hub.lock().message, Some(("There is no third-party driver package to back up.".to_string(), true)));
+    }
+
+    #[test]
     fn a_backup_that_could_not_run_says_why_and_a_dismissed_prompt_is_a_cancel() {
-        let (hub, runner, _) = store_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":false,"error":"Access to the path is denied."}"#);
-        hub.back_up(None, r"D:\B".into());
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some(("Backup failed: Access to the path is denied.".to_string(), true)));
-        let (hub, runner, _) = store_hub();
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
-        hub.back_up(None, r"D:\B".into());
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)));
+        let cases = [
+            (Outcome::Ran(Ran { restore_note: None, restart: false, value: Err("Access to the path is denied.".into()) }), ("Backup failed: Access to the path is denied.", true)),
+            (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
+            (Outcome::Failed("Could not start PowerShell.".into()), ("Could not start PowerShell.", true)),
+            (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
+        ];
+        for (outcome, (text, error)) in cases {
+            let (hub, _, reader) = store_hub();
+            reader.actions.answer_export_packages(outcome.clone());
+            hub.back_up(None, r"D:\B".into());
+            wait_until_idle(&hub);
+            assert_eq!(reader.actions.asked(), [asked_export(&["oem1.inf", "oem2.inf", "oem3.inf"], r"D:\B")], "a backup makes no restore point");
+            assert_eq!(hub.lock().message, Some((text.to_string(), error)), "{outcome:?}");
+        }
     }
 
     /// Reads this PC's drivers: `cargo test -- --ignored --nocapture`.

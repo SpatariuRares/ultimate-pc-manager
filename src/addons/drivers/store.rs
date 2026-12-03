@@ -347,46 +347,12 @@ pub fn plan_removal(packages: &[StorePackage], names: &[String], force: bool) ->
     plan
 }
 
-/// What the tool did with one package.
+/// What the system did with one package: done, or why not, in the system
+/// tool's own words (the adapter reads them from its tool).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackageRun {
     pub name: String,
-    /// The tool's exit code: 0 done, 3010 done but restart needed.
-    pub code: i64,
-    pub output: String,
-}
-
-impl PackageRun {
-    fn done(&self) -> bool {
-        matches!(self.code, 0 | 3010)
-    }
-
-    /// The tool's own words for a failure: its "Failed …" line, else the last
-    /// line it wrote.
-    fn reason(&self) -> String {
-        let lines: Vec<&str> = self.output.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-        let line = lines.iter().find(|l| l.to_lowercase().starts_with("failed")).or(lines.last());
-        match line {
-            Some(l) => l.split_once(": ").filter(|(head, _)| head.to_lowercase().starts_with("failed")).map_or(*l, |(_, rest)| rest).trim_end_matches('.').to_string(),
-            None => format!("pnputil returned code {}", self.code),
-        }
-    }
-}
-
-/// Reads a store job's result: one entry per package, in the order run.
-pub fn parse_runs(v: &serde_json::Value) -> Result<Vec<PackageRun>, String> {
-    if v["ok"].as_bool() != Some(true) {
-        return Err(v["error"].as_str().filter(|e| !e.is_empty()).unwrap_or("unknown error").to_string());
-    }
-    Ok(v["items"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .map(|i| PackageRun { name: i["name"].as_str().unwrap_or_default().to_string(), code: i["code"].as_i64().unwrap_or(-1), output: i["output"].as_str().unwrap_or_default().to_string() })
-                .collect()
-        })
-        .unwrap_or_default())
+    pub result: Result<(), String>,
 }
 
 /// What a removal reported.
@@ -395,13 +361,12 @@ pub struct RemovalOutcome {
     /// The page's message; the flag marks an error.
     pub message: (String, bool),
     pub removed: usize,
-    pub reboot: bool,
 }
 
 /// "Removed N packages, freed X." and one "Not removed: <name> (<reason>)"
 /// per package left. `size_of` gives a package's measured size.
 pub fn removal_outcome(refused: &[(String, String)], runs: &[PackageRun], size_of: impl Fn(&str) -> Option<u64>) -> RemovalOutcome {
-    let removed: Vec<&PackageRun> = runs.iter().filter(|r| r.done()).collect();
+    let removed: Vec<&PackageRun> = runs.iter().filter(|r| r.result.is_ok()).collect();
     let mut lines = Vec::new();
     if !removed.is_empty() {
         let sizes: Vec<u64> = removed.iter().filter_map(|r| size_of(&r.name)).collect();
@@ -411,19 +376,19 @@ pub fn removal_outcome(refused: &[(String, String)], runs: &[PackageRun], size_o
         }
         lines.push(line + ".");
     }
-    let failures = refused.iter().cloned().chain(runs.iter().filter(|r| !r.done()).map(|r| (r.name.clone(), r.reason())));
+    let failures = refused.iter().cloned().chain(runs.iter().filter_map(|r| r.result.clone().err().map(|why| (r.name.clone(), why))));
     let mut any_left = false;
     for (name, why) in failures {
         any_left = true;
         lines.push(format!("Not removed: {name} ({why})"));
     }
-    RemovalOutcome { message: (lines.join("\n"), removed.is_empty() && any_left), removed: removed.len(), reboot: removed.iter().any(|r| r.code == 3010) }
+    RemovalOutcome { message: (lines.join("\n"), removed.is_empty() && any_left), removed: removed.len() }
 }
 
-/// The dated subfolder of the folder the user picked: "<folder>\Drivers
-/// 2026-11-23".
+/// The dated subfolder of the folder the user picked: "<folder>/Drivers
+/// 2026-11-23", with this system's path separator.
 pub fn backup_folder(picked: &str, (year, month, day): (i64, u32, u32)) -> String {
-    format!("{}\\Drivers {year:04}-{month:02}-{day:02}", picked.trim_end_matches(['\\', '/']))
+    format!("{}{}Drivers {year:04}-{month:02}-{day:02}", picked.trim_end_matches(['\\', '/']), std::path::MAIN_SEPARATOR)
 }
 
 /// The note on how a backup is used again.
@@ -432,12 +397,12 @@ pub const BACKUP_RESTORE_NOTE: &str = "Restore a backup with \u{201c}Install fro
 /// "Backed up N driver packages to <folder>." and one "Not backed up:
 /// <name> (<reason>)" per failure.
 pub fn backup_outcome(folder: &str, runs: &[PackageRun]) -> (String, bool) {
-    let done = runs.iter().filter(|r| r.done()).count();
+    let done = runs.iter().filter(|r| r.result.is_ok()).count();
     let mut lines = Vec::new();
     if done > 0 {
         lines.push(format!("Backed up {} to {folder}.", crate::addons::plural(done, "driver package")));
     }
-    lines.extend(runs.iter().filter(|r| !r.done()).map(|r| format!("Not backed up: {} ({})", r.name, r.reason())));
+    lines.extend(runs.iter().filter_map(|r| r.result.as_ref().err().map(|why| format!("Not backed up: {} ({why})", r.name))));
     (lines.join("\n"), done == 0)
 }
 
@@ -857,49 +822,47 @@ mod removal_tests {
         assert!(plan_removal(&store(), &names(&["oem4.inf"]), true).run.is_empty());
     }
 
-    fn run(name: &str, code: i64, output: &str) -> PackageRun {
-        PackageRun { name: name.into(), code, output: output.into() }
+    fn done(name: &str) -> PackageRun {
+        PackageRun { name: name.into(), result: Ok(()) }
+    }
+
+    fn failed(name: &str, why: &str) -> PackageRun {
+        PackageRun { name: name.into(), result: Err(why.into()) }
     }
 
     #[test]
     fn the_outcome_says_how_many_were_removed_how_much_was_freed_and_what_stayed() {
         let size = |n: &str| (n != "oem2.inf").then_some(3 * 1_048_576);
-        let out = removal_outcome(&[("oem3.inf".into(), IN_USE_REASON.into())], &[run("oem1.inf", 0, ""), run("oem2.inf", 0, "")], size);
+        let out = removal_outcome(&[("oem3.inf".into(), IN_USE_REASON.into())], &[done("oem1.inf"), done("oem2.inf")], size);
         assert_eq!(out.message, ("Removed 2 packages, freed 3.0 MB.\nNot removed: oem3.inf (a device uses it)".to_string(), false));
-        assert_eq!((out.removed, out.reboot), (2, false));
+        assert_eq!(out.removed, 2);
     }
 
     #[test]
-    fn nothing_removed_is_an_error_and_a_restart_is_reported() {
-        let out = removal_outcome(&[], &[run("oem1.inf", 1, "Microsoft PnP Utility\n\nDeleting driver package: oem1.inf\nFailed to delete driver package: The package is in use.\n")], |_| None);
+    fn nothing_removed_is_an_error_and_an_unknown_size_is_not_told() {
+        let out = removal_outcome(&[], &[failed("oem1.inf", "The package is in use")], |_| None);
         assert_eq!(out.message, ("Not removed: oem1.inf (The package is in use)".to_string(), true));
-        let out = removal_outcome(&[], &[run("oem1.inf", 3010, "")], |_| None);
-        assert_eq!((out.message.0.as_str(), out.reboot), ("Removed 1 package.", true), "no size known: nothing is said about it");
-        let out = removal_outcome(&[], &[run("oem1.inf", 5, "")], |_| None);
-        assert_eq!(out.message.0, "Not removed: oem1.inf (pnputil returned code 5)");
-    }
-
-    #[test]
-    fn a_job_result_is_read_into_one_run_per_package() {
-        let v = serde_json::json!({"ok": true, "items": [{"name": "oem1.inf", "code": 0, "output": "x"}, {"name": "oem2.inf", "code": 1, "output": "y"}]});
-        assert_eq!(parse_runs(&v).unwrap(), [run("oem1.inf", 0, "x"), run("oem2.inf", 1, "y")]);
-        assert_eq!(parse_runs(&serde_json::json!({"ok": false, "error": "no folder"})), Err("no folder".to_string()));
+        assert_eq!(out.removed, 0);
+        let out = removal_outcome(&[], &[done("oem1.inf")], |_| None);
+        assert_eq!(out.message.0, "Removed 1 package.", "no size known: nothing is said about it");
     }
 
     #[test]
     fn the_backup_goes_into_a_dated_subfolder_of_the_picked_folder() {
-        assert_eq!(backup_folder(r"D:\Backups", (2026, 11, 3)), r"D:\Backups\Drivers 2026-11-03");
-        assert_eq!(backup_folder(r"D:\Backups\", (2026, 11, 23)), r"D:\Backups\Drivers 2026-11-23");
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(backup_folder(r"D:\Backups", (2026, 11, 3)), format!(r"D:\Backups{sep}Drivers 2026-11-03"));
+        assert_eq!(backup_folder(r"D:\Backups\", (2026, 11, 23)), format!(r"D:\Backups{sep}Drivers 2026-11-23"));
+        assert_eq!(backup_folder("/Users/me/Backups/", (2026, 11, 23)), format!("/Users/me/Backups{sep}Drivers 2026-11-23"));
     }
 
     #[test]
     fn the_backup_outcome_counts_what_was_exported_and_lists_the_failures() {
         let folder = r"D:\B\Drivers 2026-11-23";
-        assert_eq!(backup_outcome(folder, &[run("oem1.inf", 0, ""), run("oem2.inf", 0, "")]), (format!("Backed up 2 driver packages to {folder}."), false));
-        assert_eq!(backup_outcome(folder, &[run("oem1.inf", 0, "")]).0, format!("Backed up 1 driver package to {folder}."));
-        let (text, error) = backup_outcome(folder, &[run("oem1.inf", 0, ""), run("oem2.inf", 2, "Failed to export driver package: The system cannot find the file specified.")]);
+        assert_eq!(backup_outcome(folder, &[done("oem1.inf"), done("oem2.inf")]), (format!("Backed up 2 driver packages to {folder}."), false));
+        assert_eq!(backup_outcome(folder, &[done("oem1.inf")]).0, format!("Backed up 1 driver package to {folder}."));
+        let (text, error) = backup_outcome(folder, &[done("oem1.inf"), failed("oem2.inf", "The system cannot find the file specified")]);
         assert_eq!(text, format!("Backed up 1 driver package to {folder}.\nNot backed up: oem2.inf (The system cannot find the file specified)"));
         assert!(!error);
-        assert!(backup_outcome(folder, &[run("oem2.inf", 2, "")]).1, "all failed: an error");
+        assert!(backup_outcome(folder, &[failed("oem2.inf", "x")]).1, "all failed: an error");
     }
 }

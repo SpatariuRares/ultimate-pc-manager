@@ -117,11 +117,9 @@ pub trait DriversAdapter: Send + Sync {
     fn install_package(&self, path: &str, restore_point: bool) -> action::Outcome<action::Told>;
     /// Removes the driver store packages `names`; `force` also uninstalls
     /// a package that is in use.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn remove_packages(&self, names: &[String], force: bool, restore_point: bool) -> action::Outcome<action::PackageRuns>;
     /// Copies the driver store packages `names` into `folder`, created
     /// first. A copy changes nothing, so it makes no restore point.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn export_packages(&self, names: &[String], folder: &str) -> action::Outcome<action::PackageRuns>;
     /// Disables, enables, restarts or rolls back the device `instance_id`.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -503,9 +501,6 @@ mod tests {
         use engine::DeviceAction;
         type Job = Box<dyn Fn(&Hub)>;
         let jobs: Vec<(&str, Job)> = vec![
-            ("removal", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], false))),
-            ("removal with a restore point", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], true))),
-            ("backup", Box::new(|h| h.back_up(None, r"D:\B\Drivers".into()))),
             ("disable", Box::new(|h| h.device_action_with(DeviceAction::Disable, "PCI\\X".into(), false))),
             ("restart with a restore point", Box::new(|h| h.device_action_with(DeviceAction::Restart, "PCI\\X".into(), true))),
             ("rollback", Box::new(|h| h.device_action_with(DeviceAction::Rollback, "PCI\\X".into(), true))),
@@ -525,6 +520,46 @@ mod tests {
             runner.release();
             until("the job ends", || !addon.uninterruptible());
             assert_eq!(runner.launches().len(), 1, "{name}: nothing else is started once off");
+        }
+    }
+
+    #[test]
+    fn turning_off_during_a_store_removal_or_backup_waits_for_it_and_asks_nothing_more() {
+        use action::{Outcome, Ran};
+        type Job = Box<dyn Fn(&Hub)>;
+        let jobs: Vec<(&str, Job)> = vec![
+            ("removal", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], false))),
+            ("removal with a restore point", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], true))),
+            ("forced removal", Box::new(|h| h.remove_forced("oem1.inf".into(), false))),
+            ("backup", Box::new(|h| h.back_up(None, r"D:\B\Drivers".into()))),
+        ];
+        for (name, start) in jobs {
+            let (ctx, runner) = AddonContext::recording();
+            let fake = Arc::new(fake::FakeAdapter::default());
+            let runs = Ok(vec![store::PackageRun { name: "oem1.inf".into(), result: Ok(()) }]);
+            fake.actions.answer_remove_packages(Outcome::Ran(Ran { restore_note: None, restart: false, value: runs.clone() }));
+            fake.actions.answer_export_packages(Outcome::Ran(Ran { restore_note: None, restart: false, value: runs }));
+            let mut addon = Drivers::with_reader(fake.clone());
+            addon.start(&ctx);
+            let h = hub(&mut addon);
+            until("the first read ends", || {
+                let st = h.lock();
+                !st.listing && !st.store_reading
+            });
+            let package = |name: &str| store::StorePackage { published: name.into(), original: "a.inf".into(), provider: "Acme".into(), third_party: true, ..Default::default() };
+            h.lock().store = vec![package("oem1.inf"), package("oem2.inf")].into();
+            fake.actions.hold();
+            start(&h);
+            fake.actions.wait_for(1);
+            addon.stop();
+            assert!(addon.uninterruptible(), "{name}: turning off does not cut the job short");
+            h.remove_packages(vec!["oem2.inf".into()], false);
+            h.back_up(None, r"D:\B\Drivers".into());
+            fake.actions.release();
+            until("the job ends", || !addon.uninterruptible());
+            assert!(h.lock().busy.is_none(), "{name}: the job ended");
+            assert_eq!(fake.actions.asked().len(), 1, "{name}: nothing else is asked once off: {:?}", fake.actions.asked());
+            assert!(runner.launches().is_empty(), "{name}: and nothing is launched");
         }
     }
 

@@ -11,7 +11,7 @@
 //! checked on every system; only the Windows adapter (`windows.rs`) uses them.
 
 use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
-use crate::addons::drivers::engine::{DeviceAction, DriverUpdate, RESTORE_STEP, STORE_SCRIPT, TOOL_SCRIPT};
+use crate::addons::drivers::engine::{DeviceAction, DriverUpdate, RESTORE_STEP, TOOL_SCRIPT};
 use crate::addons::drivers::store;
 use crate::addons::plural;
 use crate::platform::ProcessRunner;
@@ -218,14 +218,6 @@ fn install_outcome(v: &serde_json::Value) -> (bool, UpdatesInstalled) {
     (v["reboot"].as_bool() == Some(true), UpdatesInstalled { installed, message, error })
 }
 
-/// The store script's result: one run per package; a package pnputil
-/// finished with 3010 needs a restart.
-fn package_runs(v: &serde_json::Value) -> (bool, PackageRuns) {
-    let runs = store::parse_runs(v);
-    let restart = runs.as_ref().is_ok_and(|runs| runs.iter().any(|r| r.code == 3010));
-    (restart, runs)
-}
-
 /// Downloads and installs the Windows Update driver updates `$Ids` (their
 /// identities, comma-separated); per update its result code and HRESULT.
 const INSTALL_SCRIPT: &str = r#"param([string]$Out, [string]$Ids)
@@ -314,6 +306,72 @@ fn refusal_reason(output: &str, code: i64) -> String {
     match output.lines().map(str::trim).rev().find(|l| !l.is_empty()) {
         Some(line) => line.to_string(),
         None => format!("pnputil exited with code {code}."),
+    }
+}
+
+// ===================================================== driver store (#213)
+// The store script and the reading of its result: removing and backing up
+// driver store packages with pnputil.
+
+/// The driver store jobs: `Mode` is `delete` (`pnputil /delete-driver`, with
+/// `/uninstall /force` only when `Force` is `1`) or `export`
+/// (`pnputil /export-driver` into `Folder`, created first). `Names` are the
+/// packages' published names, comma separated. pnputil is called by its
+/// absolute System32 path; one entry per package comes back.
+const STORE_SCRIPT: &str = r#"param([string]$Out, [string]$Mode, [string]$Names, [string]$Folder, [string]$Force)
+$pnputil = Join-Path ([Environment]::SystemDirectory) 'pnputil.exe'
+$res = [ordered]@{ ok = $false; error = ''; items = @() }
+try {
+  if ($Mode -notin 'delete', 'export') { throw "Unknown mode $Mode" }
+  if ($Mode -eq 'export') { [void](New-Item -ItemType Directory -Path $Folder -Force) }
+  $items = @()
+  foreach ($name in ($Names -split ',')) {
+    if ($Mode -eq 'export') { $o = & $pnputil /export-driver $name $Folder 2>&1 }
+    elseif ($Force -eq '1') { $o = & $pnputil /delete-driver $name /uninstall /force 2>&1 }
+    else { $o = & $pnputil /delete-driver $name 2>&1 }
+    $items += [ordered]@{ name = $name; code = [int]$LASTEXITCODE; output = ($o | Out-String).Trim() }
+  }
+  $res.items = $items
+  $res.ok = $true
+} catch { $res.error = $_.Exception.Message }
+ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
+"#;
+
+/// pnputil's exit code for "done, a restart finishes it".
+const RESTART_CODE: i64 = 3010;
+
+/// Reads a store job's result: one run per package, in the order run, and
+/// whether one needs a restart. pnputil finished a package with 0 or 3010;
+/// any other code fails it with pnputil's own reason.
+fn package_runs(v: &serde_json::Value) -> (bool, PackageRuns) {
+    if v["ok"].as_bool() != Some(true) {
+        return (false, Err(v["error"].as_str().filter(|e| !e.is_empty()).unwrap_or("unknown error").to_string()));
+    }
+    let items = v["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut restart = false;
+    let runs = items
+        .iter()
+        .map(|i| {
+            let code = i["code"].as_i64().unwrap_or(-1);
+            restart |= code == RESTART_CODE;
+            let result = match code {
+                0 | RESTART_CODE => Ok(()),
+                _ => Err(store_reason(i["output"].as_str().unwrap_or_default(), code)),
+            };
+            store::PackageRun { name: i["name"].as_str().unwrap_or_default().to_string(), result }
+        })
+        .collect();
+    (restart, Ok(runs))
+}
+
+/// pnputil's own words for a failed package: its "Failed …" line without
+/// the head, else the last line it wrote, else its exit code.
+fn store_reason(output: &str, code: i64) -> String {
+    let lines: Vec<&str> = output.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let line = lines.iter().find(|l| l.to_lowercase().starts_with("failed")).or(lines.last());
+    match line {
+        Some(l) => l.split_once(": ").filter(|(head, _)| head.to_lowercase().starts_with("failed")).map_or(*l, |(_, rest)| rest).trim_end_matches('.').to_string(),
+        None => format!("pnputil returned code {code}"),
     }
 }
 
@@ -575,8 +633,8 @@ mod tests {
         let outcome = remove_packages(runner.as_ref(), &["oem1.inf".into(), "oem2.inf".into()], false, false);
         assert_eq!(runner.launches(), [launch(STORE_SCRIPT, &[("Mode", "delete"), ("Names", "oem1.inf,oem2.inf"), ("Folder", ""), ("Force", "0")], true)]);
         let runs = vec![
-            PackageRun { name: "oem1.inf".into(), code: 0, output: "Deleted.".into() },
-            PackageRun { name: "oem2.inf".into(), code: 3010, output: "Restart.".into() },
+            PackageRun { name: "oem1.inf".into(), result: Ok(()) },
+            PackageRun { name: "oem2.inf".into(), result: Ok(()) },
         ];
         assert_eq!(outcome, ran(Ok(runs), true));
     }
@@ -594,6 +652,59 @@ mod tests {
         let runner = answering(serde_json::json!({ "ok": true, "items": [{ "name": "oem1.inf", "code": 0, "output": "Exported." }] }));
         let outcome = export_packages(runner.as_ref(), &["oem1.inf".into()], r"D:\backup");
         assert_eq!(runner.launches(), [launch(STORE_SCRIPT, &[("Mode", "export"), ("Names", "oem1.inf"), ("Folder", r"D:\backup"), ("Force", "0")], true)]);
-        assert_eq!(outcome, ran(Ok(vec![PackageRun { name: "oem1.inf".into(), code: 0, output: "Exported.".into() }]), false));
+        assert_eq!(outcome, ran(Ok(vec![PackageRun { name: "oem1.inf".into(), result: Ok(()) }]), false));
+    }
+
+    // ================================================= driver store (#213)
+
+    fn store_item(name: &str, code: i64, output: &str) -> serde_json::Value {
+        serde_json::json!({ "name": name, "code": code, "output": output })
+    }
+
+    #[test]
+    fn the_store_script_forces_only_when_asked_and_calls_pnputil_by_its_system_path() {
+        let plain = STORE_SCRIPT.find("/delete-driver $name 2>&1").expect("the plain removal");
+        let forced = STORE_SCRIPT.find("/delete-driver $name /uninstall /force").expect("the forced removal");
+        assert!(STORE_SCRIPT.find("$Force -eq '1'").unwrap() < forced && forced < plain, "force sits behind its own condition");
+        assert_eq!(STORE_SCRIPT.matches("/force").count(), 1);
+        assert!(STORE_SCRIPT.contains("[Environment]::SystemDirectory") && STORE_SCRIPT.contains("pnputil.exe"));
+        assert!(STORE_SCRIPT.contains("/export-driver $name $Folder"));
+        assert!(STORE_SCRIPT.contains("New-Item -ItemType Directory -Path $Folder -Force"), "the backup folder is created first");
+    }
+
+    #[test]
+    fn a_failed_package_tells_pnputils_failed_line_else_its_last_line_else_its_code() {
+        let runner = answering(serde_json::json!({ "ok": true, "items": [
+            store_item("oem1.inf", 1, "Microsoft PnP Utility\n\nDeleting driver package: oem1.inf\nFailed to delete driver package: The package is in use.\n"),
+            store_item("oem2.inf", 2, "Something went wrong.\nAccess is denied."),
+            store_item("oem3.inf", 5, ""),
+            store_item("oem4.inf", 0, "Driver package deleted successfully."),
+        ] }));
+        let outcome = remove_packages(runner.as_ref(), &["oem1.inf".into(), "oem2.inf".into(), "oem3.inf".into(), "oem4.inf".into()], false, false);
+        let runs = vec![
+            PackageRun { name: "oem1.inf".into(), result: Err("The package is in use".into()) },
+            PackageRun { name: "oem2.inf".into(), result: Err("Access is denied".into()) },
+            PackageRun { name: "oem3.inf".into(), result: Err("pnputil returned code 5".into()) },
+            PackageRun { name: "oem4.inf".into(), result: Ok(()) },
+        ];
+        assert_eq!(outcome, ran(Ok(runs), false), "no package asked for a restart");
+    }
+
+    #[test]
+    fn a_store_job_that_could_not_run_says_why() {
+        let runner = answering(serde_json::json!({ "ok": false, "error": "Access to the path is denied." }));
+        assert_eq!(export_packages(runner.as_ref(), &["oem1.inf".into()], r"D:\B"), ran(Err("Access to the path is denied.".into()), false));
+        let runner = answering(serde_json::json!({ "ok": false, "error": "" }));
+        assert_eq!(export_packages(runner.as_ref(), &["oem1.inf".into()], r"D:\B"), ran(Err("unknown error".into()), false));
+    }
+
+    #[test]
+    fn a_dismissed_prompt_cancels_a_removal_and_a_backup() {
+        for job in [0, 1] {
+            let runner = runner();
+            runner.answer(crate::platform::ELEVATION_CANCELLED);
+            let outcome = if job == 0 { remove_packages(runner.as_ref(), &["oem1.inf".into()], false, true) } else { export_packages(runner.as_ref(), &["oem1.inf".into()], r"D:\B") };
+            assert_eq!(outcome, Outcome::Cancelled(CANCELLED_TEXT.into()), "job {job}");
+        }
     }
 }
