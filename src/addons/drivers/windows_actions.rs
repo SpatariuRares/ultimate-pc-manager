@@ -11,7 +11,7 @@
 //! checked on every system; only the Windows adapter (`windows.rs`) uses them.
 
 use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
-use crate::addons::drivers::engine::{version_from_title, DeviceAction, DriverUpdate, INSTALL_SCRIPT, RESTORE_STEP, SEARCH_SCRIPT, STORE_SCRIPT, TOOL_SCRIPT};
+use crate::addons::drivers::engine::{version_from_title, DeviceAction, DriverUpdate, RESTORE_STEP, SEARCH_SCRIPT, STORE_SCRIPT, TOOL_SCRIPT};
 use crate::addons::drivers::store;
 use crate::addons::plural;
 use crate::platform::ProcessRunner;
@@ -182,6 +182,51 @@ fn package_runs(v: &serde_json::Value) -> (bool, PackageRuns) {
     let restart = runs.as_ref().is_ok_and(|runs| runs.iter().any(|r| r.code == 3010));
     (restart, runs)
 }
+
+/// Downloads and installs the Windows Update driver updates `$Ids` (their
+/// identities, comma-separated); per update its result code and HRESULT.
+const INSTALL_SCRIPT: &str = r#"param([string]$Out, [string]$Ids)
+$ErrorActionPreference = 'Stop'
+$res = [ordered]@{ ok = $false; error = ''; reboot = $false; items = @() }
+try {
+  $want = $Ids -split ','
+  $s = New-Object -ComObject Microsoft.Update.Session
+  $s.ClientApplicationID = 'Ultimate PC Manager'
+  $searcher = $s.CreateUpdateSearcher()
+  $col = New-Object -ComObject Microsoft.Update.UpdateColl
+  $missing = @()
+  foreach ($id in $want) {
+    # The clicked offer's identity is looked up directly.
+    $r = $searcher.Search("UpdateID='$id' and IsInstalled=0")
+    if ($r.Updates.Count -eq 0) { $missing += $id; continue }
+    $u = $r.Updates.Item(0)
+    if (-not $u.EulaAccepted) { $u.AcceptEula() }
+    [void]$col.Add($u)
+  }
+  if ($missing.Count -gt 0) {
+    # Only an identity that is no longer valid searches all driver updates again.
+    $r = $searcher.Search("IsInstalled=0 and Type='Driver'")
+    foreach ($u in $r.Updates) {
+      if ($missing -contains $u.Identity.UpdateID) {
+        if (-not $u.EulaAccepted) { $u.AcceptEula() }
+        [void]$col.Add($u)
+      }
+    }
+  }
+  if ($col.Count -eq 0) { throw 'Windows Update no longer offers the selected updates.' }
+  $d = $s.CreateUpdateDownloader(); $d.Updates = $col; [void]$d.Download()
+  $i = $s.CreateUpdateInstaller(); $i.Updates = $col; $ir = $i.Install()
+  $items = @()
+  for ($k = 0; $k -lt $col.Count; $k++) {
+    $x = $ir.GetUpdateResult($k)
+    $items += [ordered]@{ Id = [string]$col.Item($k).Identity.UpdateID; Title = [string]$col.Item($k).Title; Code = [int]$x.ResultCode; HResult = [int]$x.HResult }
+  }
+  $res.items = $items
+  $res.reboot = [bool]$ir.RebootRequired
+  $res.ok = $true
+} catch { $res.error = $_.Exception.Message }
+ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
+"#;
 
 /// The tool script's mode for a driver rollback.
 const ROLLBACK_MODE: &str = "rollback-device";
@@ -370,6 +415,25 @@ mod tests {
         let runner = answering(serde_json::json!({ "ok": false, "error": "Windows Update no longer offers the selected updates." }));
         let value = UpdatesInstalled { installed: Vec::new(), message: "Install failed: Windows Update no longer offers the selected updates.".into(), error: true };
         assert_eq!(install_updates(runner.as_ref(), &["a".into()], false), ran(value, false));
+    }
+
+    #[test]
+    fn one_installed_update_is_singular_and_an_install_that_could_not_start_is_a_failure() {
+        let runner = answering(serde_json::json!({ "ok": true, "items": [{ "Id": "a", "Title": "A", "Code": 2, "HResult": 0 }] }));
+        let value = UpdatesInstalled { installed: vec!["a".into()], message: "Installed 1 driver update.".into(), error: false };
+        assert_eq!(install_updates(runner.as_ref(), &["a".into()], false), ran(value, false));
+        let runner = super::tests::runner();
+        runner.answer("PowerShell finished without a result.");
+        assert_eq!(install_updates(runner.as_ref(), &["a".into()], false), Outcome::Failed("PowerShell finished without a result.".into()));
+    }
+
+    #[test]
+    fn the_install_script_looks_the_identity_up_and_searches_all_again_only_for_one_no_longer_valid() {
+        let direct = INSTALL_SCRIPT.find("UpdateID='$id'").expect("a lookup by identity");
+        let all = INSTALL_SCRIPT.find("Type='Driver'").expect("the full search");
+        assert!(direct < all, "the identity comes first");
+        assert!(INSTALL_SCRIPT.contains("if ($missing.Count -gt 0)"), "the full search only runs for what was not found");
+        assert!(INSTALL_SCRIPT.contains("Windows Update no longer offers the selected updates."), "the failure message is unchanged");
     }
 
     #[test]

@@ -9,7 +9,9 @@
 //!   in a PowerShell child, matched to devices by hardware ID.
 //! - Installing (Windows Update or an INF file through pnputil), scanning
 //!   for hardware changes and stopping a driver need administrator rights:
-//!   they run in an elevated PowerShell, so Windows asks through UAC.
+//!   they run elevated, so Windows asks through UAC. Installing driver
+//!   updates is asked of the Drivers adapter ([`Hub::act`]); the other
+//!   jobs still run the engine's elevated PowerShell until they move too.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +23,7 @@ use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::platform::{AddonContext, Generation};
 
+use super::action::{Outcome, UpdatesInstalled};
 use super::signature::{Signature, SignatureBook};
 use super::store::{self, StorePackage};
 use super::DriversAdapter;
@@ -838,35 +841,26 @@ impl Hub {
         self.install_with(ids, false);
     }
 
-    /// Like [`Hub::install`]; `restore_point` makes the same elevated job
-    /// create a restore point first.
+    /// Like [`Hub::install`]; `restore_point` asks the adapter for a
+    /// restore point first. It waits for its install-queue turn.
     pub fn install_with(&self, ids: Vec<String>, restore_point: bool) {
         if ids.is_empty() {
             return;
         }
         let busy = format!("Installing {} \u{2014} confirm the Windows prompt\u{2026}", plural(ids.len(), "driver update"));
         let items = ids.iter().map(|id| ("windows-update".to_string(), id.clone())).collect();
-        let job = ElevatedJob {
-            busy,
-            uninterruptible: true,
-            script: INSTALL_SCRIPT,
-            name: "install-updates",
-            args: vec![("Ids", ids.join(","))],
-            steps: restore_steps(restore_point),
-            queue: Some(items),
-            redo: Some(Redo::Updates(ids)),
-        };
-        self.elevated(job, |result| {
-            let outcome = install_outcome(result);
-            let done = outcome.installed;
-            let refresh = !done.is_empty();
+        let job = ActionJob { busy, uninterruptible: true, queue: Some(items), redo: Some(Redo::Updates(ids.clone())) };
+        self.act(job, move |adapter| adapter.install_updates(&ids, restore_point), |done: UpdatesInstalled| {
+            let UpdatesInstalled { installed, message, error } = done;
+            // Only an install that happened changes the lists.
+            let refresh = !installed.is_empty();
             let edit = move |st: &mut State| {
                 if let Some(u) = &st.updates {
-                    let left: Vec<DriverUpdate> = u.iter().filter(|x| !done.contains(&x.id)).cloned().collect();
+                    let left: Vec<DriverUpdate> = u.iter().filter(|x| !installed.contains(&x.id)).cloned().collect();
                     st.updates = Some(left.into());
                 }
             };
-            Finish { message: outcome.message, reboot: outcome.reboot, output: None, refresh, edit: Some(Box::new(edit)) }
+            Finish { message: (message, error), reboot: false, output: None, refresh, edit: Some(Box::new(edit)) }
         });
     }
 
@@ -982,6 +976,42 @@ impl Hub {
         });
     }
 
+    /// The engine's path for an action the adapter performs: one job at a
+    /// time (a second one is refused with [`BUSY_TEXT`]), the optional
+    /// install-queue turn, then the adapter's typed outcome goes into the
+    /// state. A refused restore point asks whether to go on (`redo` asks
+    /// again without one); a dismissed prompt, an action that could not
+    /// start or one this system lacks changes nothing and reads nothing
+    /// again; one that ran shows its restore note and restart and what
+    /// `finish` makes of its value. `action` runs on the job's thread.
+    fn act<T: 'static>(&self, job: ActionJob, action: impl FnOnce(&dyn DriversAdapter) -> Outcome<T> + Send + 'static, finish: impl FnOnce(T) -> Finish + Send + 'static) {
+        let ActionJob { busy, uninterruptible, queue, redo } = job;
+        self.spawn(Some(busy), uninterruptible, move |hub, run| {
+            let turn = match queue {
+                Some(items) => match run.queue(hub.ctx.install_queue(), queue_request(items)) {
+                    Some(turn) => Some(turn),
+                    None => return,
+                },
+                None => None,
+            };
+            let outcome = action(hub.reader.as_ref());
+            drop(turn);
+            let done = match outcome {
+                Outcome::Ran(ran) => {
+                    let mut done = finish(ran.value);
+                    done.message.0 = with_note(ran.restore_note, done.message.0);
+                    done.reboot |= ran.restart;
+                    done
+                }
+                Outcome::RestoreRefused(reason) => return hub.restore_refused(run, uninterruptible, reason, redo),
+                Outcome::Failed(why) => Finish::unchanged((why, true)),
+                Outcome::Cancelled(text) => Finish::unchanged((text, false)),
+                Outcome::Unsupported => Finish::unchanged((UNSUPPORTED_TEXT.into(), true)),
+            };
+            hub.publish(run, uninterruptible, done);
+        });
+    }
+
     /// The one skeleton of every elevated job: one job at a time, the
     /// optional install queue, the launch with its steps, a restore point
     /// that was refused (the page asks what to do), then the outcome `finish`
@@ -1002,39 +1032,50 @@ impl Hub {
             drop(turn);
             let (result, restore_note) = match ran {
                 JobRun::Done { result, note } => (result, note),
-                JobRun::Refused(reason) => {
-                    match redo {
-                        Some(redo) => hub.refuse(run, reason, redo),
-                        None => {
-                            if let Some(mut st) = hub.outcome(uninterruptible) {
-                                run.release(&mut st);
-                            }
-                        }
-                    }
-                    return;
-                }
+                JobRun::Refused(reason) => return hub.restore_refused(run, uninterruptible, reason, redo),
             };
             let cancelled = matches!(&result, Err(e) if e == crate::platform::ELEVATION_CANCELLED);
             let mut done = finish(result);
             done.message.0 = with_note(restore_note, done.message.0);
-            {
-                let Some(mut st) = hub.outcome(uninterruptible) else { return };
-                run.release(&mut st);
-                if done.reboot {
-                    st.reboot_required = true;
-                }
-                if let Some(output) = done.output {
-                    st.output = output;
-                }
-                st.message = Some(done.message);
-                if let Some(edit) = done.edit {
-                    edit(&mut st);
-                }
-            }
-            if done.refresh && !cancelled {
-                hub.refresh_now();
-            }
+            done.refresh &= !cancelled;
+            hub.publish(run, uninterruptible, done);
         });
+    }
+
+    /// A finished job's outcome goes into the state (also after
+    /// [`Hub::stop`] for an uninterruptible one), then the lists are read
+    /// again when the change may have happened.
+    fn publish(&self, run: &Run<State>, uninterruptible: bool, done: Finish) {
+        {
+            let Some(mut st) = self.outcome(uninterruptible) else { return };
+            run.release(&mut st);
+            if done.reboot {
+                st.reboot_required = true;
+            }
+            if let Some(output) = done.output {
+                st.output = output;
+            }
+            st.message = Some(done.message);
+            if let Some(edit) = done.edit {
+                edit(&mut st);
+            }
+        }
+        if done.refresh {
+            self.refresh_now();
+        }
+    }
+
+    /// The restore point was refused, so the change did not run: with a
+    /// `redo` the page asks whether to go on without one.
+    fn restore_refused(&self, run: &Run<State>, uninterruptible: bool, reason: String, redo: Option<Redo>) {
+        match redo {
+            Some(redo) => self.refuse(run, reason, redo),
+            None => {
+                if let Some(mut st) = self.outcome(uninterruptible) {
+                    run.release(&mut st);
+                }
+            }
+        }
     }
 
     /// Runs `change` in one elevated job, the `steps` before it. A step that
@@ -1203,7 +1244,20 @@ struct ElevatedJob {
     redo: Option<Redo>,
 }
 
-/// What a finished elevated job puts into the state.
+/// One job asking the adapter for an action (see [`Hub::act`]).
+struct ActionJob {
+    /// What the page shows while it runs.
+    busy: String,
+    /// It ends before the add-on turns off (see [`Hub::spawn`]).
+    uninterruptible: bool,
+    /// Asks the app's install queue for a turn first (an install).
+    queue: Option<Vec<(String, String)>>,
+    /// What "Continue" runs again when the restore point was refused; none
+    /// for an action that makes no restore point.
+    redo: Option<Redo>,
+}
+
+/// What a finished job puts into the state.
 struct Finish {
     message: (String, bool),
     reboot: bool,
@@ -1214,6 +1268,13 @@ struct Finish {
     refresh: bool,
     /// Anything else the outcome changes in the state.
     edit: Option<Box<dyn FnOnce(&mut State) + Send>>,
+}
+
+impl Finish {
+    /// An outcome that changed nothing: only its message is shown.
+    fn unchanged(message: (String, bool)) -> Finish {
+        Finish { message, reboot: false, output: None, refresh: false, edit: None }
+    }
 }
 
 /// A step an elevated job runs before its change. Adding one to a job is one
@@ -1289,6 +1350,9 @@ fn queue_request(items: Vec<(String, String)>) -> Request {
     Request { addon: super::ID, name: super::NAME, work: Work::Install, items }
 }
 
+/// Said when this system's adapter has no such action.
+const UNSUPPORTED_TEXT: &str = "This system cannot do this.";
+
 /// Shown when the UAC prompt was dismissed: distinct from a failure.
 const CANCELLED_TEXT: &str = "Cancelled at the Windows prompt: nothing was changed.";
 
@@ -1300,56 +1364,6 @@ fn not_run(e: String) -> (String, bool) {
     } else {
         (e, true)
     }
-}
-
-/// What a Windows Update install reported.
-#[derive(Debug)]
-pub struct InstallOutcome {
-    /// The page's message; the flag marks an error.
-    pub message: (String, bool),
-    /// Ids of the updates now installed.
-    pub installed: Vec<String>,
-    pub reboot: bool,
-}
-
-/// Reads the install script's result. Per update, Windows Update's result
-/// code: 2 succeeded, 3 succeeded with errors, 4 failed, 5 aborted.
-pub fn install_outcome(result: Result<serde_json::Value, String>) -> InstallOutcome {
-    let mut out = InstallOutcome { message: (String::new(), false), installed: Vec::new(), reboot: false };
-    let v = match result {
-        Ok(v) => v,
-        Err(e) => {
-            out.message = not_run(e);
-            return out;
-        }
-    };
-    if v["ok"].as_bool() != Some(true) {
-        out.message = (format!("Install failed: {}", v["error"].as_str().unwrap_or("unknown error")), true);
-        return out;
-    }
-    let mut with_errors = 0;
-    let mut failed = Vec::new();
-    for it in v["items"].as_array().cloned().unwrap_or_default() {
-        let title = it["Title"].as_str().unwrap_or("?");
-        match it["Code"].as_i64().unwrap_or(0) {
-            code @ (2 | 3) => {
-                with_errors += usize::from(code == 3);
-                out.installed.push(it["Id"].as_str().unwrap_or_default().to_string());
-            }
-            5 => failed.push(format!("{title} (aborted)")),
-            _ => failed.push(format!("{title} (0x{:08x})", it["HResult"].as_i64().unwrap_or(0) as u32)),
-        }
-    }
-    out.reboot = v["reboot"].as_bool() == Some(true);
-    let ok = out.installed.len();
-    out.message = if !failed.is_empty() {
-        (format!("Installed {ok}; failed: {}", failed.join(", ")), true)
-    } else if with_errors > 0 {
-        (format!("Installed {} ({with_errors} with errors).", plural(ok, "driver update")), false)
-    } else {
-        (format!("Installed {}.", plural(ok, "driver update")), false)
-    };
-    out
 }
 
 /// What a pnputil / sc run reported.
@@ -1501,49 +1515,6 @@ try {
     }
   }
   $res.updates = $list
-  $res.ok = $true
-} catch { $res.error = $_.Exception.Message }
-ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
-"#;
-
-pub(crate) const INSTALL_SCRIPT: &str = r#"param([string]$Out, [string]$Ids)
-$ErrorActionPreference = 'Stop'
-$res = [ordered]@{ ok = $false; error = ''; reboot = $false; items = @() }
-try {
-  $want = $Ids -split ','
-  $s = New-Object -ComObject Microsoft.Update.Session
-  $s.ClientApplicationID = 'Ultimate PC Manager'
-  $searcher = $s.CreateUpdateSearcher()
-  $col = New-Object -ComObject Microsoft.Update.UpdateColl
-  $missing = @()
-  foreach ($id in $want) {
-    # The clicked offer's identity is looked up directly.
-    $r = $searcher.Search("UpdateID='$id' and IsInstalled=0")
-    if ($r.Updates.Count -eq 0) { $missing += $id; continue }
-    $u = $r.Updates.Item(0)
-    if (-not $u.EulaAccepted) { $u.AcceptEula() }
-    [void]$col.Add($u)
-  }
-  if ($missing.Count -gt 0) {
-    # Only an identity that is no longer valid searches all driver updates again.
-    $r = $searcher.Search("IsInstalled=0 and Type='Driver'")
-    foreach ($u in $r.Updates) {
-      if ($missing -contains $u.Identity.UpdateID) {
-        if (-not $u.EulaAccepted) { $u.AcceptEula() }
-        [void]$col.Add($u)
-      }
-    }
-  }
-  if ($col.Count -eq 0) { throw 'Windows Update no longer offers the selected updates.' }
-  $d = $s.CreateUpdateDownloader(); $d.Updates = $col; [void]$d.Download()
-  $i = $s.CreateUpdateInstaller(); $i.Updates = $col; $ir = $i.Install()
-  $items = @()
-  for ($k = 0; $k -lt $col.Count; $k++) {
-    $x = $ir.GetUpdateResult($k)
-    $items += [ordered]@{ Id = [string]$col.Item($k).Identity.UpdateID; Title = [string]$col.Item($k).Title; Code = [int]$x.ResultCode; HResult = [int]$x.HResult }
-  }
-  $res.items = $items
-  $res.reboot = [bool]$ir.RebootRequired
   $res.ok = $true
 } catch { $res.error = $_.Exception.Message }
 ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
@@ -1835,6 +1806,8 @@ fn publish_check(st: &mut State, found: Result<Vec<DriverUpdate>, String>, by_ha
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::addons::drivers::action::{Outcome, Ran, UpdatesInstalled};
+    use crate::addons::drivers::fake::Asked;
     use crate::addons::drivers::SystemAdapter;
     use crate::platform::Launch;
 
@@ -2107,9 +2080,10 @@ mod tests {
             let (hub, runner, reader) = store_hub();
             let before = reads(&reader);
             runner.answer(crate::platform::ELEVATION_CANCELLED);
+            reader.actions.answer_install_updates(Outcome::Cancelled(CANCELLED_TEXT.into()));
             start(&hub);
             wait_until_idle(&hub);
-            assert!(elevated && !runner.launches().is_empty(), "{name}: it asked for the prompt");
+            assert!(elevated && started(&runner, &reader), "{name}: it asked for the prompt");
             assert_eq!(reads(&reader), before, "{name}: the list is not read again");
             if name != "check" {
                 assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)), "{name}: told as cancelled, not as a failure");
@@ -2132,11 +2106,11 @@ mod tests {
     #[test]
     fn a_second_job_while_one_runs_starts_nothing_and_says_so() {
         for (name, start, _) in every_job().into_iter().filter(|j| j.2) {
-            let (hub, runner, _) = store_hub();
+            let (hub, runner, reader) = store_hub();
             hub.lock().busy = Some("Installing\u{2026}".into());
             start(&hub);
             std::thread::sleep(std::time::Duration::from_millis(30));
-            assert!(runner.launches().is_empty(), "{name}: nothing starts while another job holds the page");
+            assert!(!started(&runner, &reader), "{name}: nothing starts while another job holds the page");
             let st = hub.lock();
             assert!(st.busy_refused, "{name}: the user is told");
             assert_eq!(st.message, None, "{name}: the last outcome is kept");
@@ -2205,25 +2179,25 @@ mod tests {
 
     #[test]
     fn continuing_without_a_restore_point_is_a_job_too() {
-        let (hub, runner, _) = install_hub();
+        let (hub, runner, reader) = install_hub();
         hub.lock().restore_prompt = Some(RestorePrompt { reason: "x".into(), redo: Redo::Updates(vec!["id-1".into()]) });
         hub.lock().busy = Some("Installing\u{2026}".into());
         hub.continue_without_restore();
         std::thread::sleep(std::time::Duration::from_millis(30));
-        assert!(runner.launches().is_empty());
+        assert!(!started(&runner, &reader));
         assert!(hub.lock().busy_refused);
     }
 
     #[test]
     fn every_job_still_starts_when_nothing_runs_and_the_busy_notice_goes() {
         for (name, start, launches) in every_job() {
-            let (hub, runner, _) = store_hub();
+            let (hub, runner, reader) = store_hub();
             hub.lock().busy_refused = true;
             start(&hub);
             wait_until_idle(&hub);
             // Hashing is not a job: it leaves the refusal alone.
             assert_eq!(hub.lock().busy_refused, !launches, "{name}: an old refusal is not shown for a job that runs");
-            assert_eq!(!runner.launches().is_empty(), launches, "{name}");
+            assert_eq!(started(&runner, &reader), launches, "{name}");
         }
     }
 
@@ -2266,13 +2240,17 @@ mod tests {
         assert_eq!(DeviceAction::toggle_for(&DeviceDriver::default()), DeviceAction::Disable);
     }
 
-    /// A reader that only counts its reads.
+    /// A reader that only counts its reads, and records the actions asked
+    /// of it (answering the outcomes a test sets).
     #[derive(Default)]
-    struct Counting(std::sync::atomic::AtomicUsize);
+    struct Counting {
+        reads: std::sync::atomic::AtomicUsize,
+        actions: crate::addons::drivers::fake::FakeActions,
+    }
 
     impl crate::addons::drivers::DriversAdapter for Counting {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(Vec::new())
         }
         fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
@@ -2290,7 +2268,7 @@ mod tests {
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
             crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
-        crate::addons::drivers::fake::fake_actions!();
+        crate::addons::drivers::fake::fake_actions!(actions);
     }
 
     fn install_hub() -> (Hub, Arc<crate::platform::RecordingRunner>, Arc<Counting>) {
@@ -2301,73 +2279,137 @@ mod tests {
         (hub, runner, reader)
     }
 
+    /// A job started: it launched a script or asked the adapter for an action.
+    fn started(runner: &crate::platform::RecordingRunner, reader: &Counting) -> bool {
+        !runner.launches().is_empty() || !reader.actions.asked().is_empty()
+    }
+
     fn reads(reader: &Counting) -> usize {
-        reader.0.load(std::sync::atomic::Ordering::SeqCst)
+        reader.reads.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn offers(ids: &[&str]) -> Option<Arc<[DriverUpdate]>> {
+        Some(ids.iter().map(|id| DriverUpdate { id: id.to_string(), ..Default::default() }).collect())
+    }
+
+    fn offer_ids(hub: &Hub) -> Vec<String> {
+        hub.lock().updates.as_ref().map(|u| u.iter().map(|x| x.id.clone()).collect()).unwrap_or_default()
+    }
+
+    /// What the adapter answers for an install that ran.
+    fn installed(ids: &[&str], message: &str, error: bool, restart: bool, restore_note: Option<&str>) -> Outcome<UpdatesInstalled> {
+        let value = UpdatesInstalled { installed: ids.iter().map(|id| id.to_string()).collect(), message: message.into(), error };
+        Outcome::Ran(Ran { restore_note: restore_note.map(str::to_string), restart, value })
+    }
+
+    fn asked_install(ids: &[&str], restore_point: bool) -> Asked {
+        Asked::InstallUpdates { ids: ids.iter().map(|id| id.to_string()).collect(), restore_point }
     }
 
     #[test]
-    fn installing_launches_the_elevated_script_with_the_identity_of_every_clicked_offer() {
-        let (hub, runner, _) = install_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"reboot":false,"items":[{"Id":"id-1","Title":"A","Code":2,"HResult":0},{"Id":"id-2","Title":"B","Code":2,"HResult":0}]}"#);
+    fn installing_asks_the_adapter_for_every_clicked_offer_and_drops_the_installed_ones() {
+        let (hub, runner, reader) = install_hub();
+        hub.lock().updates = offers(&["id-1", "id-2", "id-3"]);
+        let before = reads(&reader);
+        reader.actions.answer_install_updates(installed(&["id-1", "id-2"], "Installed 2 driver updates.", false, false, None));
         hub.install(vec!["id-1".into(), "id-2".into()]);
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![Launch::PowerShell { script: INSTALL_SCRIPT.into(), args: vec![("Ids".into(), "id-1,id-2".into())], elevated: true }]);
-        assert_eq!(hub.lock().message, Some(("Installed 2 driver updates.".to_string(), false)), "the outcome message is unchanged");
+        assert_eq!(reader.actions.asked(), [asked_install(&["id-1", "id-2"], false)]);
+        assert!(runner.launches().is_empty(), "the engine runs no script of its own");
+        assert_eq!(hub.lock().message, Some(("Installed 2 driver updates.".to_string(), false)));
+        assert_eq!(offer_ids(&hub), ["id-3"], "the installed offers leave the list");
+        assert!(!hub.lock().reboot_required);
+        crate::addons::until("the list is read again", || reads(&reader) == before + 1);
     }
 
     #[test]
-    fn the_install_script_looks_the_identity_up_and_searches_all_again_only_for_one_no_longer_valid() {
-        let direct = INSTALL_SCRIPT.find("UpdateID='$id'").expect("a lookup by identity");
-        let all = INSTALL_SCRIPT.find("Type='Driver'").expect("the full search");
-        assert!(direct < all, "the identity comes first");
-        assert!(INSTALL_SCRIPT.contains("if ($missing.Count -gt 0)"), "the full search only runs for what was not found");
-        assert!(INSTALL_SCRIPT.contains("Windows Update no longer offers the selected updates."), "the failure message is unchanged");
+    fn an_install_with_a_restore_point_tells_its_note_and_a_needed_restart() {
+        let (hub, _, reader) = install_hub();
+        reader.actions.answer_install_updates(installed(&["id-1"], "Installed 1 driver update.", false, true, Some("Restore point created.")));
+        hub.install_with(vec!["id-1".into()], true);
+        wait_until_idle(&hub);
+        assert_eq!(reader.actions.asked(), [asked_install(&["id-1"], true)]);
+        let st = hub.lock();
+        assert_eq!(st.message, Some(("Restore point created. Installed 1 driver update.".to_string(), false)));
+        assert!(st.reboot_required, "the restart the adapter asked for is shown");
+        assert!(st.restore_prompt.is_none());
     }
 
     #[test]
-    fn a_cancelled_uac_prompt_installs_nothing_and_reads_nothing_again() {
-        let (hub, runner, reader) = install_hub();
+    fn an_install_that_installed_nothing_says_why_and_reads_nothing_again() {
+        let (hub, _, reader) = install_hub();
+        hub.lock().updates = offers(&["id-1"]);
         let before = reads(&reader);
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        reader.actions.answer_install_updates(installed(&[], "Install failed: Windows Update no longer offers the selected updates.", true, false, None));
         hub.install(vec!["id-1".into()]);
         wait_until_idle(&hub);
-        assert_eq!(runner.launches().len(), 1, "one elevated launch and no search");
-        assert_eq!(reads(&reader), before, "the list is not read again");
-        assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)));
+        assert_eq!(hub.lock().message, Some(("Install failed: Windows Update no longer offers the selected updates.".to_string(), true)));
+        assert_eq!(offer_ids(&hub), ["id-1"]);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(reads(&reader), before, "nothing changed, so no re-read");
     }
 
     #[test]
-    fn a_finished_install_still_reads_the_list_again() {
-        let (hub, runner, reader) = install_hub();
-        let before = reads(&reader);
-        runner.prepare(crate::platform::When::Nth(0), 0, r#"{"ok":true,"reboot":false,"items":[{"Id":"id-1","Title":"A","Code":2,"HResult":0}]}"#);
-        hub.install(vec!["id-1".into()]);
-        wait_until_idle(&hub);
-        assert_eq!(reads(&reader), before + 1);
+    fn an_install_that_could_not_start_a_dismissed_prompt_or_no_such_action_changes_nothing() {
+        for (outcome, message) in [
+            (Outcome::Failed("PowerShell finished without a result.".into()), ("PowerShell finished without a result.", true)),
+            (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
+            (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
+        ] {
+            let (hub, _, reader) = install_hub();
+            hub.lock().updates = offers(&["id-1"]);
+            let before = reads(&reader);
+            reader.actions.answer_install_updates(outcome.clone());
+            hub.install(vec!["id-1".into()]);
+            wait_until_idle(&hub);
+            let st = hub.lock();
+            assert_eq!(st.message, Some((message.0.to_string(), message.1)), "{outcome:?}");
+            assert!(!st.reboot_required && st.restore_prompt.is_none(), "{outcome:?}");
+            drop(st);
+            assert_eq!(offer_ids(&hub), ["id-1"], "{outcome:?}");
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            assert_eq!(reads(&reader), before, "{outcome:?}: nothing changed, so no re-read");
+        }
     }
 
-    const RP_CREATED: &str = r#"{"ok":true,"reboot":false,"items":[{"Id":"id-1","Title":"A","Code":2,"HResult":0}],"steps":{"restore-point":{"state":"created","drive":"C:","error":""}}}"#;
+    #[test]
+    fn a_refused_restore_point_asks_and_continuing_asks_the_adapter_again_without_one() {
+        let (hub, _, reader) = install_hub();
+        let before = reads(&reader);
+        reader.actions.answer_install_updates(Outcome::RestoreRefused("System Restore is off on drive C:.".into()));
+        hub.install_with(vec!["id-1".into()], true);
+        wait_until_idle(&hub);
+        {
+            let st = hub.lock();
+            assert_eq!(st.restore_prompt, Some(RestorePrompt { reason: "System Restore is off on drive C:.".into(), redo: Redo::Updates(vec!["id-1".into()]) }));
+            assert_eq!(st.message, None, "the change did not run, so no outcome");
+        }
+        assert_eq!(reads(&reader), before, "nothing changed, so no re-read");
+
+        reader.actions.answer_install_updates(installed(&["id-1"], "Installed 1 driver update.", false, false, None));
+        hub.continue_without_restore();
+        wait_until_idle(&hub);
+        assert_eq!(reader.actions.asked(), [asked_install(&["id-1"], true), asked_install(&["id-1"], false)]);
+        assert!(hub.lock().restore_prompt.is_none());
+        assert_eq!(hub.lock().message, Some(("Installed 1 driver update.".to_string(), false)));
+    }
+
+    #[test]
+    fn cancelling_after_a_refused_restore_point_asks_nothing_more() {
+        let (hub, _, reader) = install_hub();
+        reader.actions.answer_install_updates(Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
+        hub.install_with(vec!["id-1".into()], true);
+        wait_until_idle(&hub);
+        hub.cancel_restore();
+        wait_until_idle(&hub);
+        assert_eq!(reader.actions.asked(), [asked_install(&["id-1"], true)], "no second ask");
+        let st = hub.lock();
+        assert!(st.restore_prompt.is_none());
+        assert_eq!(st.message, Some(("Cancelled: nothing was changed.".to_string(), false)));
+    }
 
     fn refused(state: &str) -> String {
         format!(r#"{{"ok":true,"ran":false,"steps":{{"restore-point":{{"state":"{state}","drive":"C:","error":"boom"}}}}}}"#)
-    }
-
-    #[test]
-    fn installing_with_a_restore_point_is_one_elevated_launch_with_the_ordered_steps() {
-        let (hub, runner, _) = install_hub();
-        runner.prepare(crate::platform::When::Nth(0), 0, RP_CREATED);
-        hub.install_with(vec!["id-1".into()], true);
-        wait_until_idle(&hub);
-        assert_eq!(
-            runner.launches(),
-            vec![Launch::PowerShell {
-                script: with_steps(INSTALL_SCRIPT, &[&RESTORE_POINT]),
-                args: vec![("Ids".into(), "id-1".into()), ("Steps".into(), "restore-point,install-updates".into())],
-                elevated: true
-            }]
-        );
-        assert_eq!(hub.lock().message, Some(("Restore point created. Installed 1 driver update.".to_string(), false)));
-        assert!(hub.lock().restore_prompt.is_none());
     }
 
     #[test]
@@ -2405,7 +2447,7 @@ mod tests {
             let (hub, runner, reader) = install_hub();
             let before = reads(&reader);
             runner.prepare(crate::platform::When::Nth(0), 0, &refused(state));
-            hub.install_with(vec!["id-1".into()], true);
+            hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
             wait_until_idle(&hub);
             let st = hub.lock();
             assert_eq!(st.restore_prompt.as_ref().map(|p| p.reason.as_str()), Some(text));
@@ -2420,16 +2462,16 @@ mod tests {
     fn continuing_after_a_failed_restore_point_runs_the_change_without_one() {
         let (hub, runner, _) = install_hub();
         runner.prepare(crate::platform::When::Nth(0), 0, &refused("recent"));
-        runner.prepare(crate::platform::When::Nth(1), 0, r#"{"ok":true,"reboot":false,"items":[{"Id":"id-1","Title":"A","Code":2,"HResult":0}]}"#);
-        hub.install_with(vec!["id-1".into()], true);
+        runner.prepare(crate::platform::When::Nth(1), 0, r#"{"ok":true,"code":0,"output":""}"#);
+        hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
         wait_until_idle(&hub);
         hub.continue_without_restore();
         wait_until_idle(&hub);
         let launches = runner.launches();
         assert_eq!(launches.len(), 2);
-        assert_eq!(launches[1], Launch::PowerShell { script: INSTALL_SCRIPT.into(), args: vec![("Ids".into(), "id-1".into())], elevated: true });
+        assert_eq!(launches[1], Launch::PowerShell { script: TOOL_SCRIPT.into(), args: vec![("Mode".into(), "inf".into()), ("Arg".into(), r"C:\pkg\a.inf".into())], elevated: true });
         assert!(hub.lock().restore_prompt.is_none());
-        assert_eq!(hub.lock().message, Some(("Installed 1 driver update.".to_string(), false)));
+        assert_eq!(hub.lock().message, Some(("Driver package installed.".to_string(), false)));
     }
 
     #[test]
@@ -2451,7 +2493,7 @@ mod tests {
     fn a_dismissed_prompt_with_a_restore_point_is_a_cancel_not_a_restore_failure() {
         let (hub, runner, _) = install_hub();
         runner.answer(crate::platform::ELEVATION_CANCELLED);
-        hub.install_with(vec!["id-1".into()], true);
+        hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
         wait_until_idle(&hub);
         let st = hub.lock();
         assert!(st.restore_prompt.is_none());
@@ -2460,11 +2502,11 @@ mod tests {
 
     #[test]
     fn a_step_goes_in_front_of_the_change_and_its_result_joins_the_job_result() {
-        let script = with_steps(INSTALL_SCRIPT, &[&RESTORE_POINT]);
-        assert!(script.starts_with("param([string]$Out, [string]$Steps, [string]$Ids)"));
+        let script = with_steps(TOOL_SCRIPT, &[&RESTORE_POINT]);
+        assert!(script.starts_with("param([string]$Out, [string]$Steps, [string]$Mode, [string]$Arg)"));
         let step = script.find("Checkpoint-Computer").expect("the restore point step");
         assert!(script.contains("-RestorePointType DEVICE_DRIVER_INSTALL"));
-        assert!(step < script.find("CreateUpdateSearcher").expect("the change"), "the step runs first");
+        assert!(step < script.find("$pnputil /add-driver").expect("the change"), "the step runs first");
         assert!(script.contains("$res['steps'] = $stepResults; ConvertTo-Json -InputObject $res"));
     }
 
@@ -3144,10 +3186,6 @@ mod outcome_tests {
 
     const CANCELLED: &str = "Cancelled at the Windows prompt: nothing was changed.";
 
-    fn item(id: &str, title: &str, code: i64, hresult: i64) -> serde_json::Value {
-        json!({ "Id": id, "Title": title, "Code": code, "HResult": hresult })
-    }
-
     #[test]
     fn a_search_reads_the_offered_updates_with_their_versions() {
         let v = json!({ "ok": true, "error": "", "updates": [{ "Id": "a", "Title": "ASIX Net Driver Update (4.20.2.0)", "HardwareId": "USB\\VID_0B95", "BrowseOnly": true }] });
@@ -3164,68 +3202,6 @@ mod outcome_tests {
     #[test]
     fn a_failed_search_reports_the_script_error() {
         assert_eq!(parse_search(&json!({ "ok": false, "error": "0x8024402c" })).map(|l| l.len()), Err("0x8024402c".into()));
-    }
-
-    #[test]
-    fn installed_updates_are_counted_and_listed() {
-        let v = json!({ "ok": true, "reboot": false, "items": [item("a", "A", 2, 0), item("b", "B", 2, 0)] });
-        let o = install_outcome(Ok(v));
-        assert_eq!(o.message, ("Installed 2 driver updates.".to_string(), false));
-        assert_eq!(o.installed, vec!["a".to_string(), "b".to_string()]);
-        assert!(!o.reboot);
-    }
-
-    #[test]
-    fn one_installed_update_is_singular() {
-        let o = install_outcome(Ok(json!({ "ok": true, "items": [item("a", "A", 2, 0)] })));
-        assert_eq!(o.message, ("Installed 1 driver update.".to_string(), false));
-    }
-
-    #[test]
-    fn an_update_installed_with_errors_counts_as_installed_and_says_so() {
-        let o = install_outcome(Ok(json!({ "ok": true, "items": [item("a", "A", 2, 0), item("b", "B", 3, 0)] })));
-        assert_eq!(o.message, ("Installed 2 driver updates (1 with errors).".to_string(), false));
-        assert_eq!(o.installed, vec!["a".to_string(), "b".to_string()]);
-    }
-
-    #[test]
-    fn a_failed_update_is_named_with_its_error_code() {
-        let o = install_outcome(Ok(json!({ "ok": true, "items": [item("a", "A", 2, 0), item("b", "Intel - System", 4, -2145124329)] })));
-        assert_eq!(o.message, ("Installed 1; failed: Intel - System (0x80240017)".to_string(), true));
-        assert_eq!(o.installed, vec!["a".to_string()]);
-    }
-
-    #[test]
-    fn an_aborted_update_is_named_as_aborted() {
-        let o = install_outcome(Ok(json!({ "ok": true, "items": [item("a", "Realtek Audio", 5, 0)] })));
-        assert_eq!(o.message, ("Installed 0; failed: Realtek Audio (aborted)".to_string(), true));
-        assert!(o.installed.is_empty());
-    }
-
-    #[test]
-    fn an_install_that_needs_a_restart_says_so() {
-        let o = install_outcome(Ok(json!({ "ok": true, "reboot": true, "items": [item("a", "A", 2, 0)] })));
-        assert!(o.reboot);
-    }
-
-    #[test]
-    fn a_script_error_is_an_install_failure() {
-        let o = install_outcome(Ok(json!({ "ok": false, "error": "Windows Update no longer offers the selected updates." })));
-        assert_eq!(o.message, ("Install failed: Windows Update no longer offers the selected updates.".to_string(), true));
-        assert!(o.installed.is_empty() && !o.reboot);
-    }
-
-    #[test]
-    fn a_script_that_could_not_run_is_an_error() {
-        let o = install_outcome(Err("PowerShell finished without a result.".into()));
-        assert_eq!(o.message, ("PowerShell finished without a result.".to_string(), true));
-    }
-
-    #[test]
-    fn a_dismissed_uac_prompt_installs_nothing_and_is_not_a_failure() {
-        let o = install_outcome(Err(ELEVATION_CANCELLED.into()));
-        assert_eq!(o.message, (CANCELLED.to_string(), false));
-        assert!(o.installed.is_empty() && !o.reboot);
     }
 
     fn tool(mode: &str, code: i64) -> ToolOutcome {
@@ -3298,14 +3274,11 @@ mod outcome_tests {
     }
 
     #[test]
-    fn the_page_tells_a_dismissed_prompt_apart_from_a_failed_install() {
+    fn the_page_tells_a_dismissed_prompt_apart_from_a_failed_package_install() {
         let (ctx, runner) = AddonContext::recording();
         runner.answer(ELEVATION_CANCELLED);
         let hub = Hub::new(ctx.clone(), Arc::new(SystemAdapter::from_context(&ctx)));
         hub.install_inf(r"C:\drivers\x.inf".into());
-        wait_until_idle(&hub);
-        assert_eq!(hub.lock().message, Some((CANCELLED.to_string(), false)));
-        hub.install(vec!["a".into()]);
         wait_until_idle(&hub);
         assert_eq!(hub.lock().message, Some((CANCELLED.to_string(), false)));
     }

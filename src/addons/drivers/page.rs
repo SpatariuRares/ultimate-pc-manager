@@ -3864,15 +3864,22 @@ mod store_tests {
     use crate::platform::{Launch, RecordingRunner, When};
 
     fn page_with_runner() -> (DriversPage, Arc<RecordingRunner>) {
+        let (page, runner, _) = page_with_fake();
+        (page, runner)
+    }
+
+    /// [`page_with_runner`], with the adapter fake its actions are asked of.
+    fn page_with_fake() -> (DriversPage, Arc<RecordingRunner>, Arc<FakeAdapter>) {
         let mut packages = parse_store(FIXTURE).expect("the recording parses");
         packages.iter_mut().for_each(|p| p.size = Some(1_048_576));
         let (ctx, runner) = AddonContext::recording();
-        let hub = Hub::new(ctx.clone(), Arc::new(FakeAdapter::default()));
+        let fake = Arc::new(FakeAdapter::default());
+        let hub = Hub::new(ctx.clone(), fake.clone());
         hub.lock().store = packages.into();
         let mut page = DriversPage::new(hub, ctx);
         page.drv_ui.started = true;
         page.drv_ui.scope = Scope::Store;
-        (page, runner)
+        (page, runner, fake)
     }
 
     /// One egui context kept over several frames, so clicks reach the page.
@@ -4020,7 +4027,9 @@ mod store_tests {
             }),
         ];
         for (name, button, show) in open {
-            let (mut page, runner) = page_with_runner();
+            let (mut page, runner, fake) = page_with_fake();
+            // A job starts by launching a script or by asking the adapter.
+            let started = || !runner.launches().is_empty() || !fake.actions.asked().is_empty();
             page.drv.lock().busy = Some("Installing\u{2026}".into());
             show(&mut page, &off);
             let mut screen = Screen::new();
@@ -4028,7 +4037,7 @@ mod store_tests {
             assert!(drawn(&t, BUSY_TEXT), "{name}: the dialog says another job runs");
             screen.click(&mut page, last(&t, &button));
             std::thread::sleep(std::time::Duration::from_millis(30));
-            assert!(runner.launches().is_empty(), "{name}: the confirm button is off while a job runs");
+            assert!(!started(), "{name}: the confirm button is off while a job runs");
             assert_eq!(page.drv.lock().busy.as_deref(), Some("Installing\u{2026}"), "{name}: the running job is not affected");
 
             page.drv.lock().busy = None;
@@ -4036,12 +4045,12 @@ mod store_tests {
             assert!(!drawn(&t, BUSY_TEXT), "{name}: nothing to say once idle");
             screen.click(&mut page, last(&t, &button));
             for _ in 0..100 {
-                if !runner.launches().is_empty() {
+                if started() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            assert!(!runner.launches().is_empty(), "{name}: the same click starts the job when idle");
+            assert!(started(), "{name}: the same click starts the job when idle");
         }
     }
 

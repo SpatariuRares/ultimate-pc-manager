@@ -4,10 +4,12 @@
 //! driver store and the filter drivers until a test sets what it offers (so
 //! a page test sees today's Windows page); [`FakeAdapter`] reads empty lists
 //! and acts through a [`FakeActions`]. A test fake with reads of its own gets
-//! the action methods from [`fake_actions!`].
+//! the action methods from [`fake_actions!`]. [`FakeActions::hold`] keeps every
+//! action running (after it was recorded) until [`FakeActions::release`],
+//! so a test can act while one runs.
 
 use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex, MutexGuard};
 
 use super::action::{Offered, Outcome, PackageRuns, Search, Told, UpdatesInstalled};
 use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
@@ -31,7 +33,9 @@ pub enum Asked {
 /// Records the actions asked for and answers the outcomes a test set.
 #[derive(Default)]
 pub struct FakeActions {
-    asked: Mutex<Vec<Asked>>,
+    log: Mutex<Log>,
+    /// Signalled when an action is recorded or the hold is released.
+    changed: Condvar,
     offered: Mutex<Option<Offered>>,
     search: Mutex<Option<Search>>,
     install_updates: Mutex<Option<Outcome<UpdatesInstalled>>>,
@@ -41,6 +45,13 @@ pub struct FakeActions {
     device_action: Mutex<Option<Outcome<Told>>>,
     scan_hardware: Mutex<Option<Outcome<Told>>>,
     unload: Mutex<Option<Outcome<Told>>>,
+}
+
+/// The actions asked for, and whether they are held.
+#[derive(Default)]
+struct Log {
+    asked: Vec<Asked>,
+    held: bool,
 }
 
 /// The value set in `slot`, or `unset` when none was.
@@ -55,10 +66,39 @@ fn set<T>(slot: &Mutex<Option<T>>, value: T) {
 impl FakeActions {
     /// The actions asked for so far, in order.
     pub fn asked(&self) -> Vec<Asked> {
-        self.asked.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.log().asked.clone()
     }
+    fn log(&self) -> MutexGuard<'_, Log> {
+        self.log.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Records `asked`, then waits while the actions are held.
     fn note(&self, asked: Asked) {
-        self.asked.lock().unwrap_or_else(|e| e.into_inner()).push(asked);
+        let mut log = self.log();
+        log.asked.push(asked);
+        self.changed.notify_all();
+        while log.held {
+            log = self.changed.wait(log).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Every action asked from now on runs (is recorded) but does not
+    /// answer until [`FakeActions::release`].
+    pub fn hold(&self) {
+        self.log().held = true;
+    }
+    /// The held actions answer.
+    pub fn release(&self) {
+        self.log().held = false;
+        self.changed.notify_all();
+    }
+    /// Waits until `n` actions were asked for (a few seconds at most).
+    pub fn wait_for(&self, n: usize) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut log = self.log();
+        while log.asked.len() < n {
+            let left = end.checked_duration_since(std::time::Instant::now()).unwrap_or_else(|| panic!("{n} actions were not asked for: {:?}", log.asked));
+            log = self.changed.wait_timeout(log, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
     }
 
     /// What the adapter offers from now on (every family until set).
@@ -287,5 +327,21 @@ mod tests {
                 Asked::SearchUpdates,
             ]
         );
+    }
+
+    #[test]
+    fn a_held_action_is_recorded_at_once_and_answers_only_once_released() {
+        let fake = std::sync::Arc::new(FakeAdapter::default());
+        fake.actions.hold();
+        let running = {
+            let fake = fake.clone();
+            std::thread::spawn(move || fake.scan_hardware())
+        };
+        fake.actions.wait_for(1);
+        assert_eq!(fake.actions.asked(), [Asked::ScanHardware]);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(!running.is_finished(), "a held action does not answer");
+        fake.actions.release();
+        assert_eq!(running.join().unwrap(), Outcome::Unsupported);
     }
 }

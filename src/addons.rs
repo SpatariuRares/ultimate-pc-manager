@@ -3413,7 +3413,8 @@ mod install_queue_tests {
         hub.update(vec!["tool".into()]);
         runner.wait_for(1);
 
-        let mut drivers = Drivers::with_no_drivers();
+        let fake = std::sync::Arc::new(crate::addons::drivers::fake::FakeAdapter::default());
+        let mut drivers = Drivers::with_reader(fake.clone());
         drivers.start(&ctx);
         let drv = drivers.page().unwrap().drv.clone();
         drv.install(vec!["update-1".into()]);
@@ -3422,15 +3423,14 @@ mod install_queue_tests {
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(runner.launches().len(), 1, "only the update runs: {:?}", runner.launches());
+        assert_eq!(fake.actions.asked(), [], "the driver install is not asked for yet");
         assert_eq!(ctx.install_queue().holder().map(|h| h.addon), Some("installed-apps"));
         assert_eq!(ctx.install_queue().waiting(), 1, "the driver update waits");
 
         runner.release();
-        until("the driver install runs once the update ended", || elevated(&runner.launches()) == 1);
-        let launches = runner.launches();
-        let upgrade = launches.iter().position(|l| matches!(l, Launch::Winget(a) if a[0] == "upgrade")).unwrap();
-        let install = launches.iter().position(|l| matches!(l, Launch::PowerShell { elevated: true, .. })).unwrap();
-        assert!(upgrade < install, "{launches:?}");
+        until("the driver install runs once the update ended", || !fake.actions.asked().is_empty());
+        let asked = crate::addons::drivers::fake::Asked::InstallUpdates { ids: vec!["update-1".into()], restore_point: false };
+        assert_eq!(fake.actions.asked(), [asked]);
         until("the install ends", || !drivers.uninterruptible());
     }
 
