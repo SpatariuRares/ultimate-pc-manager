@@ -11,7 +11,7 @@
 //! checked on every system; only the Windows adapter (`windows.rs`) uses them.
 
 use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
-use crate::addons::drivers::engine::{version_from_title, DeviceAction, DriverUpdate, RESTORE_STEP, SEARCH_SCRIPT, STORE_SCRIPT, TOOL_SCRIPT};
+use crate::addons::drivers::engine::{DeviceAction, DriverUpdate, RESTORE_STEP, STORE_SCRIPT, TOOL_SCRIPT};
 use crate::addons::drivers::store;
 use crate::addons::plural;
 use crate::platform::ProcessRunner;
@@ -22,6 +22,31 @@ pub const CANCELLED_TEXT: &str = "Cancelled at the Windows prompt: nothing was c
 
 /// The restore point step's name in a job's `Steps` argument and result.
 const RESTORE_POINT: &str = "restore-point";
+
+/// Searches Windows Update for driver updates through its COM API and
+/// writes what it found (or why it failed) as JSON to `$Out`.
+const SEARCH_SCRIPT: &str = r#"param([string]$Out)
+$ErrorActionPreference = 'Stop'
+$res = [ordered]@{ ok = $false; error = ''; updates = @() }
+try {
+  $s = New-Object -ComObject Microsoft.Update.Session
+  $s.ClientApplicationID = 'Ultimate PC Manager'
+  $r = $s.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Driver'")
+  $list = @()
+  foreach ($u in $r.Updates) {
+    $date = ''
+    if ($u.DriverVerDate) { $date = ([datetime]$u.DriverVerDate).ToString('yyyy-MM-dd') }
+    $list += [ordered]@{
+      Id = [string]$u.Identity.UpdateID; Title = [string]$u.Title; HardwareId = [string]$u.DriverHardwareID
+      Model = [string]$u.DriverModel; Provider = [string]$u.DriverProvider; Class = [string]$u.DriverClass
+      Date = $date; Size = [double]$u.MaxDownloadSize; BrowseOnly = [bool]$u.BrowseOnly; Downloaded = [bool]$u.IsDownloaded
+    }
+  }
+  $res.updates = $list
+  $res.ok = $true
+} catch { $res.error = $_.Exception.Message }
+ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
+"#;
 
 /// Searches Windows Update for driver updates (10–60 s), with normal
 /// rights; a set `halt` ends the search's PowerShell at once.
@@ -141,6 +166,24 @@ fn parse_search(v: &serde_json::Value) -> Result<Vec<DriverUpdate>, String> {
         u.version = version_from_title(&u.title);
     }
     Ok(list)
+}
+
+/// "ASIX Net Driver Update (4.20.2.0)" → "4.20.2.0";
+/// "Intel - System - 10.1.1.42" → "10.1.1.42".
+fn version_from_title(t: &str) -> String {
+    let t = t.trim();
+    if let (Some(a), true) = (t.rfind('('), t.ends_with(')')) {
+        let v = &t[a + 1..t.len() - 1];
+        if v.chars().all(|c| c.is_ascii_digit() || c == '.') && v.contains('.') {
+            return v.to_string();
+        }
+    }
+    let last = t.rsplit([' ', '-']).next().unwrap_or("");
+    if last.chars().all(|c| c.is_ascii_digit() || c == '.') && last.contains('.') {
+        last.to_string()
+    } else {
+        String::new()
+    }
 }
 
 /// The install script's result. Per update, Windows Update's result code:
@@ -320,6 +363,25 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].id.as_str(), found[0].version.as_str(), found[0].hardware_id.as_str()), ("u1", "4.20.2.0", "USB\\VID_0B95"));
         assert!(found[0].browse_only);
+    }
+
+    #[test]
+    fn version_in_title() {
+        assert_eq!(version_from_title("ASIX Net Driver Update (4.20.2.0)"), "4.20.2.0");
+        assert_eq!(version_from_title("Intel - System - 10.1.1.42"), "10.1.1.42");
+        assert_eq!(version_from_title("Realtek Semiconductor Corp. - Extension"), "");
+    }
+
+    #[test]
+    fn a_search_with_no_updates_finds_an_empty_list() {
+        let runner = answering(serde_json::json!({ "ok": true, "error": "", "updates": [] }));
+        assert!(matches!(search_updates(runner.as_ref(), &AtomicBool::new(false)), Search::Found(found) if found.is_empty()));
+    }
+
+    #[test]
+    fn the_search_script_asks_windows_update_for_driver_updates_not_installed() {
+        assert!(SEARCH_SCRIPT.starts_with("param([string]$Out)"));
+        assert!(SEARCH_SCRIPT.contains("CreateUpdateSearcher().Search(\"IsInstalled=0 and Type='Driver'\")"));
     }
 
     #[test]

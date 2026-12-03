@@ -3593,16 +3593,17 @@ use crate::addons::drivers::fake::FakeAdapter;
     #[test]
     fn opening_the_page_searches_for_updates_only_when_the_family_is_offered() {
         for (offered, searches) in [(Offered::ALL, 1), (Offered { search_updates: false, ..Offered::ALL }, 0)] {
-            let (ctx, runner) = AddonContext::recording();
-            let mut page = DriversPage::new(Hub::new(ctx.clone(), Arc::new(FakeAdapter::offering(offered))), ctx);
+            let (ctx, _) = AddonContext::recording();
+            let fake = Arc::new(FakeAdapter::offering(offered));
+            let mut page = DriversPage::new(Hub::new(ctx.clone(), fake.clone()), ctx);
             page.check_on_open = true;
             page.opened();
             if searches > 0 {
-                wait_for_launches(&runner, searches);
+                fake.actions.wait_for(searches);
             } else {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            let searched = runner.launches().iter().filter(|l| matches!(l, crate::platform::Launch::PowerShell { .. })).count();
+            let searched = fake.actions.asked().iter().filter(|a| **a == crate::addons::drivers::fake::Asked::SearchUpdates).count();
             assert_eq!(searched, searches, "{offered:?}");
         }
     }

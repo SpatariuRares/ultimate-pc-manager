@@ -5,8 +5,8 @@
 //! - Kernel drivers: the kernel driver services,
 //!   with file version and vendor, and the size and load order of the loaded
 //!   image from the kernel's module list.
-//! - Updates: Windows Update's driver catalogue, searched through its COM API
-//!   in a PowerShell child, matched to devices by hardware ID.
+//! - Updates: the driver updates the system's adapter finds (on Windows,
+//!   Windows Update's driver catalogue), matched to devices by hardware ID.
 //! - Installing (Windows Update or an INF file through pnputil), scanning
 //!   for hardware changes and stopping a driver need administrator rights:
 //!   they run elevated, so Windows asks through UAC. Installing driver
@@ -23,7 +23,7 @@ use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::platform::{AddonContext, Generation};
 
-use super::action::{Outcome, UpdatesInstalled};
+use super::action::{Outcome, Search, UpdatesInstalled};
 use super::signature::{Signature, SignatureBook};
 use super::store::{self, StorePackage};
 use super::DriversAdapter;
@@ -561,7 +561,7 @@ pub struct Hub {
     /// Stopped once by [`Hub::stop`]: from then on its work publishes
     /// nothing and no new work starts; driver installs are not cut short.
     series: Series<State>,
-    /// Set by [`Hub::stop`]: ends a running Windows Update search's PowerShell.
+    /// Set by [`Hub::stop`]: ends a running update search at once.
     halt: Arc<AtomicBool>,
     /// The signature checks: their cache and whether a pass is running.
     signing: Arc<Signing>,
@@ -827,11 +827,17 @@ impl Hub {
     fn check(&self, by_hand: bool) {
         // A search the page starts by itself never tells the user it was refused.
         self.start_job(Some("Checking Windows Update for driver updates\u{2026}".into()), false, by_hand, move |hub, run| {
-            // Turning the add-on off ends the search's PowerShell at once.
-            let result = hub.ctx.powershell_until(SEARCH_SCRIPT, &[], &hub.halt);
+            // Turning the add-on off sets `halt`, which ends the search at once.
+            let found = match hub.reader.search_updates(&hub.halt) {
+                Search::Found(list) => Some(Ok(list)),
+                Search::Failed(e) => Some(Err(e)),
+                Search::Unsupported => None,
+            };
             let Some(mut st) = hub.live() else { return };
             run.release(&mut st);
-            publish_check(&mut st, result.and_then(|v| parse_search(&v)), by_hand, &crate::platform::clock_now());
+            if let Some(found) = found {
+                publish_check(&mut st, found, by_hand, &crate::platform::clock_now());
+            }
         });
     }
 
@@ -1430,35 +1436,6 @@ fn refusal_reason(output: &str, code: i64) -> String {
     }
 }
 
-fn parse_search(v: &serde_json::Value) -> Result<Vec<DriverUpdate>, String> {
-    if v["ok"].as_bool() != Some(true) {
-        return Err(v["error"].as_str().unwrap_or("unknown error").to_string());
-    }
-    let mut list: Vec<DriverUpdate> = serde_json::from_value(v["updates"].clone()).unwrap_or_default();
-    for u in &mut list {
-        u.version = version_from_title(&u.title);
-    }
-    Ok(list)
-}
-
-/// "ASIX Net Driver Update (4.20.2.0)" → "4.20.2.0";
-/// "Intel - System - 10.1.1.42" → "10.1.1.42".
-pub fn version_from_title(t: &str) -> String {
-    let t = t.trim();
-    if let (Some(a), true) = (t.rfind('('), t.ends_with(')')) {
-        let v = &t[a + 1..t.len() - 1];
-        if v.chars().all(|c| c.is_ascii_digit() || c == '.') && v.contains('.') {
-            return v.to_string();
-        }
-    }
-    let last = t.rsplit([' ', '-']).next().unwrap_or("");
-    if last.chars().all(|c| c.is_ascii_digit() || c == '.') && last.contains('.') {
-        last.to_string()
-    } else {
-        String::new()
-    }
-}
-
 fn match_updates(devices: &[DeviceDriver], updates: &mut [DriverUpdate]) {
     for u in updates {
         let dev = devices
@@ -1496,29 +1473,6 @@ pub fn compare_driver(new_ver: &str, new_date: &str, old_ver: &str, old_date: &s
 pub const INF_FILE: crate::platform::FileType = crate::platform::FileType { name: "Driver package", extension: "inf" };
 
 // --------------------------------------------------------------- scripts
-
-pub(crate) const SEARCH_SCRIPT: &str =r#"param([string]$Out)
-$ErrorActionPreference = 'Stop'
-$res = [ordered]@{ ok = $false; error = ''; updates = @() }
-try {
-  $s = New-Object -ComObject Microsoft.Update.Session
-  $s.ClientApplicationID = 'Ultimate PC Manager'
-  $r = $s.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Driver'")
-  $list = @()
-  foreach ($u in $r.Updates) {
-    $date = ''
-    if ($u.DriverVerDate) { $date = ([datetime]$u.DriverVerDate).ToString('yyyy-MM-dd') }
-    $list += [ordered]@{
-      Id = [string]$u.Identity.UpdateID; Title = [string]$u.Title; HardwareId = [string]$u.DriverHardwareID
-      Model = [string]$u.DriverModel; Provider = [string]$u.DriverProvider; Class = [string]$u.DriverClass
-      Date = $date; Size = [double]$u.MaxDownloadSize; BrowseOnly = [bool]$u.BrowseOnly; Downloaded = [bool]$u.IsDownloaded
-    }
-  }
-  $res.updates = $list
-  $res.ok = $true
-} catch { $res.error = $_.Exception.Message }
-ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
-"#;
 
 pub(crate) const RESTORE_STEP: &str = r#"if (($Steps -split ',') -contains 'restore-point') {
   $rp = [ordered]@{ state = 'failed'; drive = $env:SystemDrive; error = '' }
@@ -1812,13 +1766,6 @@ mod tests {
     use crate::platform::Launch;
 
     #[test]
-    fn version_in_title() {
-        assert_eq!(version_from_title("ASIX Net Driver Update (4.20.2.0)"), "4.20.2.0");
-        assert_eq!(version_from_title("Intel - System - 10.1.1.42"), "10.1.1.42");
-        assert_eq!(version_from_title("Realtek Semiconductor Corp. - Extension"), "");
-    }
-
-    #[test]
     fn hardware_id_match_ignores_case() {
         let d = DeviceDriver { hardware_ids: vec![r"USB\VID_0B95&PID_1790&REV_0200".into()], ..Default::default() };
         assert!(d.matches(r"usb\vid_0b95&pid_1790&rev_0200"));
@@ -1844,16 +1791,6 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("the job did not finish");
-    }
-
-    #[test]
-    fn checking_windows_update_runs_powershell_through_the_context() {
-        let (ctx, runner) = AddonContext::recording();
-        let hub = Hub::new(ctx, Arc::new(Counting::default()));
-        hub.check_updates();
-        wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![Launch::PowerShell { script: SEARCH_SCRIPT.into(), args: vec![], elevated: false }]);
-        assert!(hub.lock().message.as_ref().is_some_and(|(_, error)| *error), "the failure is shown");
     }
 
     #[test]
@@ -1974,7 +1911,6 @@ mod tests {
     /// tells whether it launches the elevated runner.
     fn every_job() -> Vec<(&'static str, fn(&Hub), bool)> {
         vec![
-            ("check", |h| h.check_updates(), true),
             ("install", |h| h.install(vec!["id-1".into()]), true),
             ("install from an INF file", |h| h.install_inf(r"C:\d\a.inf".into()), true),
             ("scan", |h| h.scan(), true),
@@ -2085,9 +2021,7 @@ mod tests {
             wait_until_idle(&hub);
             assert!(elevated && started(&runner, &reader), "{name}: it asked for the prompt");
             assert_eq!(reads(&reader), before, "{name}: the list is not read again");
-            if name != "check" {
-                assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)), "{name}: told as cancelled, not as a failure");
-            }
+            assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)), "{name}: told as cancelled, not as a failure");
         }
     }
 
@@ -2199,16 +2133,6 @@ mod tests {
             assert_eq!(hub.lock().busy_refused, !launches, "{name}: an old refusal is not shown for a job that runs");
             assert_eq!(started(&runner, &reader), launches, "{name}");
         }
-    }
-
-    #[test]
-    fn a_search_the_page_starts_by_itself_is_refused_silently() {
-        let (hub, runner, _) = install_hub();
-        hub.lock().busy = Some("Installing\u{2026}".into());
-        hub.check_updates_on_open();
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        assert!(runner.launches().is_empty());
-        assert_eq!(hub.lock().message, None);
     }
 
     #[test]
@@ -2765,13 +2689,14 @@ mod tests {
         assert!(loaded > 10);
     }
 
-    /// Asks Windows Update (takes 10–60 s): `cargo test -- --ignored --nocapture`.
+    /// Asks this system's adapter for updates (Windows Update: 10–60 s):
+    /// `cargo test -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn checks_windows_update() {
         let devices = SystemAdapter::from_context(&AddonContext::system()).devices().expect("devices listed");
-        let v = AddonContext::system().powershell(SEARCH_SCRIPT, &[], false).expect("script ran");
-        let mut list = parse_search(&v).expect("search ok");
+        let adapter = SystemAdapter::from_context(&AddonContext::system());
+        let crate::addons::drivers::action::Search::Found(mut list) = adapter.search_updates(&AtomicBool::new(false)) else { panic!("search ok") };
         match_updates(&devices, &mut list);
         println!("updates: {}", list.len());
         for u in &list {
@@ -3099,6 +3024,152 @@ mod signature_tests {
     }
 }
 
+/// Searching for driver updates, by hand and when the page opens, through
+/// the adapter fake.
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    use crate::addons::drivers::action::Search;
+    use crate::addons::drivers::fake::{Asked, FakeAdapter};
+
+    /// A hub over the fake, its listing done, with one device at driver
+    /// version 2.0.0.0 for hardware PCI\X.
+    fn hub() -> (Hub, Arc<FakeAdapter>, Arc<crate::platform::RecordingRunner>) {
+        let (ctx, runner) = AddonContext::recording();
+        let fake = Arc::new(FakeAdapter::default());
+        let hub = Hub::new(ctx, fake.clone());
+        idle(&hub);
+        let dev = DeviceDriver { instance_id: "dev".into(), hardware_ids: vec!["PCI\\X".into()], version: "2.0.0.0".into(), present: true, ..Default::default() };
+        hub.lock().devices = vec![dev].into();
+        (hub, fake, runner)
+    }
+
+    fn idle(hub: &Hub) {
+        crate::addons::until("the hub is idle", || {
+            let st = hub.lock();
+            st.busy.is_none() && !st.listing
+        });
+    }
+
+    /// An update for PCI\X at `version`.
+    fn offer(id: &str, version: &str) -> DriverUpdate {
+        DriverUpdate { id: id.into(), title: format!("Acme ({version})"), hardware_id: "PCI\\X".into(), version: version.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_search_by_hand_asks_the_adapter_and_shows_the_updates_matched_to_the_listed_drivers() {
+        let (hub, fake, runner) = hub();
+        fake.actions.answer_search(Search::Found(vec![offer("u1", "3.0.0.0"), offer("u2", "1.0.0.0")]));
+        hub.check_updates();
+        idle(&hub);
+        assert_eq!(fake.actions.asked(), [Asked::SearchUpdates]);
+        assert!(runner.launches().is_empty(), "the engine runs no program of its own");
+        let st = hub.lock();
+        let updates = st.updates.as_ref().expect("the updates are shown");
+        let seen: Vec<_> = updates.iter().map(|u| (u.id.as_str(), u.device.as_deref(), u.newer)).collect();
+        assert_eq!(seen, [("u1", Some("dev"), Some(true)), ("u2", Some("dev"), Some(false))]);
+        assert!(!st.checked_at.is_empty(), "the page says when it checked");
+        assert_eq!(st.hand_check.as_ref().map(|c| c.newer), Some(1), "Summary counts the one newer driver");
+        assert_eq!(st.message, None);
+    }
+
+    #[test]
+    fn a_search_when_the_page_opens_shows_its_updates_but_is_not_kept_for_summary() {
+        let (hub, fake, _) = hub();
+        fake.actions.answer_search(Search::Found(vec![offer("u1", "3.0.0.0")]));
+        hub.check_updates_on_open();
+        idle(&hub);
+        assert_eq!(fake.actions.asked(), [Asked::SearchUpdates]);
+        let st = hub.lock();
+        assert_eq!(st.updates.as_ref().map(|u| u.len()), Some(1));
+        assert_eq!(st.hand_check, None);
+    }
+
+    #[test]
+    fn a_search_that_finds_nothing_shows_an_empty_list_and_no_newer_driver() {
+        let (hub, fake, _) = hub();
+        fake.actions.answer_search(Search::Found(Vec::new()));
+        hub.check_updates();
+        idle(&hub);
+        let st = hub.lock();
+        assert_eq!(st.updates.as_ref().map(|u| u.len()), Some(0));
+        assert_eq!(st.hand_check.as_ref().map(|c| c.newer), Some(0));
+        assert_eq!(st.message, None);
+    }
+
+    #[test]
+    fn a_failed_search_says_why_and_keeps_the_last_updates_and_summary() {
+        let (hub, fake, _) = hub();
+        fake.actions.answer_search(Search::Found(vec![offer("u1", "3.0.0.0")]));
+        hub.check_updates();
+        idle(&hub);
+        fake.actions.answer_search(Search::Failed("0x8024402c".into()));
+        hub.check_updates();
+        idle(&hub);
+        let st = hub.lock();
+        assert_eq!(st.message, Some(("Could not check Windows Update: 0x8024402c".into(), true)));
+        assert_eq!(st.updates.as_ref().map(|u| u.len()), Some(1), "the last updates stay");
+        assert_eq!(st.hand_check.as_ref().map(|c| c.newer), Some(1), "Summary keeps the last check");
+    }
+
+    #[test]
+    fn a_system_without_an_update_search_changes_nothing_on_the_page() {
+        let (hub, fake, _) = hub();
+        hub.check_updates();
+        idle(&hub);
+        assert_eq!(fake.actions.asked(), [Asked::SearchUpdates]);
+        let st = hub.lock();
+        assert!(st.updates.is_none() && st.hand_check.is_none() && st.message.is_none() && st.checked_at.is_empty());
+    }
+
+    #[test]
+    fn a_search_by_hand_while_another_job_runs_is_refused_and_says_so() {
+        let (hub, fake, _) = hub();
+        hub.lock().busy = Some("Installing\u{2026}".into());
+        hub.check_updates();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(fake.actions.asked().is_empty(), "no search starts");
+        let st = hub.lock();
+        assert!(st.busy_refused, "the user is told");
+        assert_eq!(st.busy.as_deref(), Some("Installing\u{2026}"), "the running job is not affected");
+    }
+
+    #[test]
+    fn a_search_the_page_starts_by_itself_is_refused_silently() {
+        let (hub, fake, _) = hub();
+        hub.lock().busy = Some("Installing\u{2026}".into());
+        hub.check_updates_on_open();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(fake.actions.asked().is_empty());
+        let st = hub.lock();
+        assert!(!st.busy_refused);
+        assert_eq!(st.message, None);
+    }
+
+    #[test]
+    fn a_search_that_runs_clears_an_old_refusal() {
+        let (hub, fake, _) = hub();
+        hub.lock().busy_refused = true;
+        fake.actions.answer_search(Search::Found(Vec::new()));
+        hub.check_updates();
+        idle(&hub);
+        assert!(!hub.lock().busy_refused);
+    }
+
+    #[test]
+    fn stopping_the_hub_halts_a_slow_search_at_once_and_drops_its_outcome() {
+        let (hub, fake, _) = hub();
+        fake.actions.hold_search();
+        hub.check_updates();
+        crate::addons::until("the search is asked", || fake.actions.asked() == [Asked::SearchUpdates]);
+        hub.stop();
+        crate::addons::until("the search is halted", || fake.actions.searches_halted() == 1);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let st = hub.lock();
+        assert!(st.updates.is_none() && st.message.is_none(), "its outcome is dropped");
+    }
+}
+
 #[cfg(test)]
 mod check_tests {
     use super::*;
@@ -3185,24 +3256,6 @@ mod outcome_tests {
     use serde_json::json;
 
     const CANCELLED: &str = "Cancelled at the Windows prompt: nothing was changed.";
-
-    #[test]
-    fn a_search_reads_the_offered_updates_with_their_versions() {
-        let v = json!({ "ok": true, "error": "", "updates": [{ "Id": "a", "Title": "ASIX Net Driver Update (4.20.2.0)", "HardwareId": "USB\\VID_0B95", "BrowseOnly": true }] });
-        let list = parse_search(&v).expect("search ok");
-        assert_eq!(list.len(), 1);
-        assert_eq!((list[0].id.as_str(), list[0].version.as_str(), list[0].browse_only), ("a", "4.20.2.0", true));
-    }
-
-    #[test]
-    fn a_search_with_no_updates_is_an_empty_list() {
-        assert_eq!(parse_search(&json!({ "ok": true, "error": "", "updates": [] })).map(|l| l.len()), Ok(0));
-    }
-
-    #[test]
-    fn a_failed_search_reports_the_script_error() {
-        assert_eq!(parse_search(&json!({ "ok": false, "error": "0x8024402c" })).map(|l| l.len()), Err("0x8024402c".into()));
-    }
 
     fn tool(mode: &str, code: i64) -> ToolOutcome {
         tool_outcome(mode, Ok(json!({ "ok": true, "code": code, "output": "out" })))
