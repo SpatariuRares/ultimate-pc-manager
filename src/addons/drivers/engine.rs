@@ -606,6 +606,12 @@ impl Hub {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// What the adapter offers: the page shows exactly these actions,
+    /// tabs, settings and columns.
+    pub fn offers(&self) -> super::action::Offered {
+        self.reader.offers()
+    }
+
     /// The state to publish into, unless the hub was stopped (checked under
     /// the lock, so nothing lands after `stop`).
     fn live(&self) -> Option<MutexGuard<'_, State>> {

@@ -2,7 +2,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::action::{Offered, Outcome, PackageRuns, Search, Told, UpdatesInstalled};
 use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
 use super::store::StorePackage;
@@ -15,6 +15,9 @@ use crate::availability::{unavailable_error, Feature};
 pub struct SystemAdapter;
 
 impl SystemAdapter {
+    /// No driver action, driver store nor filter drivers on Linux yet.
+    pub const OFFERED: Offered = Offered::NONE;
+
     /// The adapter for the add-on context (whose runner it does not need yet).
     pub fn from_context(_ctx: &crate::platform::AddonContext) -> Self {
         SystemAdapter
@@ -22,6 +25,9 @@ impl SystemAdapter {
 }
 
 impl DriversAdapter for SystemAdapter {
+    fn offers(&self) -> Offered {
+        Self::OFFERED
+    }
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
         Err(unavailable_error(Feature::DeviceSetupApi))
     }

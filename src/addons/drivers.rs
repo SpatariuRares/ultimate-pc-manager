@@ -97,6 +97,10 @@ pub trait DriversAdapter: Send + Sync {
     /// Called on a background thread, one file at a time.
     fn signature(&self, path: &str) -> signature::Signature;
 
+    /// The action families this system offers, and whether it reads the
+    /// driver store and the filter drivers: the page shows exactly these.
+    fn offers(&self) -> action::Offered;
+
     // The actions, one per family. Each answers a typed outcome (never a
     // script's output), "unsupported" where the system has no such action;
     // an elevated one says when its administrator prompt was dismissed and,
@@ -260,6 +264,15 @@ impl Drivers {
         Some(checked_tile_lines(plural(check.newer, "newer driver"), &check.at))
     }
 
+    /// What this system's adapter (or the one a test handed in) offers.
+    fn offered(&self) -> action::Offered {
+        match (&self.page, &self.reader) {
+            (Some(page), _) => page.drv.offers(),
+            (None, Some(reader)) => reader.offers(),
+            (None, None) => SystemAdapter::OFFERED,
+        }
+    }
+
     /// The tab and kernel scope shown now, while there is a page.
     fn view(&self) -> Option<(Scope, KernelScope)> {
         self.page.as_ref().map(|p| (p.drv_ui.scope, p.drv_ui.kernel_filter))
@@ -331,8 +344,8 @@ impl Addon for Drivers {
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_number, setting_switch};
         group_heading(ui, "Updates");
-        let mut changed = crate::availability::is_available(crate::availability::Feature::PowerShell)
-            && setting_switch(ui, "Check Windows Update when the page opens", None, &mut self.prefs.check_on_open);
+        let search = self.offered().search_updates;
+        let mut changed = search && setting_switch(ui, "Check Windows Update when the page opens", None, &mut self.prefs.check_on_open);
         changed |= setting_number(ui, "Suggest checking the maker's site for drivers older than", None, &mut self.prefs.maker_years, 1..=20, "years");
         if let (true, Some(page)) = (changed, &mut self.page) {
             self.prefs.apply_options_to(page);
@@ -347,8 +360,11 @@ impl Addon for Drivers {
         if let (true, Some(page)) = (looked, &mut self.page) {
             self.prefs.apply_options_to(page);
         }
-        group_heading(ui, "Summary");
-        setting_switch(ui, "Show a tile on Summary", Some("Newer drivers, after you check"), &mut self.prefs.summary_tile);
+        // The tile counts what an update search found: none without one.
+        if search {
+            group_heading(ui, "Summary");
+            setting_switch(ui, "Show a tile on Summary", Some("Newer drivers, after you check"), &mut self.prefs.summary_tile);
+        }
     }
 
     /// How many newer drivers Windows Update offers, once the user checked.
@@ -624,16 +640,64 @@ mod settings_tests {
         runner.launches().iter().filter(|l| matches!(l, Launch::PowerShell { script, .. } if script == engine::SEARCH_SCRIPT)).count()
     }
 
+    /// The add-on over an adapter fake offering only `offered`.
+    fn offering(offered: action::Offered) -> Drivers {
+        Drivers::with_reader(Arc::new(fake::FakeAdapter::offering(offered)))
+    }
+
     #[test]
-    fn without_windows_tools_opening_the_page_never_searches_windows_update() {
-        let _off = crate::availability::unavailable_in_test(&[crate::availability::Feature::PowerShell]);
+    fn without_the_update_search_opening_the_page_never_searches() {
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = Drivers::default();
+        let mut addon = offering(action::Offered { search_updates: false, ..action::Offered::ALL });
         addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
         addon.start(&ctx);
         addon.page().unwrap().opened();
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(searches(&runner), 0);
+    }
+
+    /// Every text the add-on's Settings section draws.
+    fn settings_texts(addon: &mut Drivers) -> String {
+        fn texts(shape: &egui::Shape, out: &mut String) {
+            match shape {
+                egui::Shape::Text(t) => {
+                    out.push_str(t.galley.text());
+                    out.push('\n');
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+                _ => {}
+            }
+        }
+        let (settings, sample) = (crate::settings::Settings::default(), crate::sampler::Snapshot::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| addon.settings_section(ui, &mut PageContext::new(&settings, &sample)));
+        });
+        let mut text = String::new();
+        output.shapes.iter().for_each(|s| texts(&s.shape, &mut text));
+        text
+    }
+
+    #[test]
+    fn the_update_settings_show_only_when_the_update_search_is_offered() {
+        let (on_open, tile) = ("Check Windows Update when the page opens", "Show a tile on Summary");
+        let (ctx, _) = AddonContext::recording();
+        let mut offered = offering(action::Offered::ALL);
+        let shown = settings_texts(&mut offered);
+        assert!(shown.contains(on_open) && shown.contains(tile), "{shown}");
+        offered.start(&ctx);
+        let shown = settings_texts(&mut offered);
+        assert!(shown.contains(on_open) && shown.contains(tile), "with the page too: {shown}");
+
+        for mut addon in [offering(action::Offered { search_updates: false, ..action::Offered::ALL }), offering(action::Offered::NONE)] {
+            let shown = settings_texts(&mut addon);
+            assert!(!shown.contains(on_open) && !shown.contains(tile), "{shown}");
+            assert!(shown.contains("Suggest checking the maker's site"), "the other settings stay: {shown}");
+            addon.start(&ctx);
+            let shown = settings_texts(&mut addon);
+            assert!(!shown.contains(on_open) && !shown.contains(tile), "with the page too: {shown}");
+        }
     }
 
     #[test]
@@ -748,14 +812,14 @@ mod settings_tests {
     #[test]
     fn checking_windows_update_when_the_page_opens_is_off_by_default() {
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = Drivers::default();
+        let mut addon = offering(action::Offered::ALL);
         addon.start(&ctx);
         addon.page().unwrap().opened();
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(searches(&runner), 0, "only the list is read");
 
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = Drivers::default();
+        let mut addon = offering(action::Offered::ALL);
         addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
         addon.start(&ctx);
         addon.page().unwrap().opened();

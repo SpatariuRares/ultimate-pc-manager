@@ -1,13 +1,15 @@
 //! The tests' Drivers adapter fake: [`FakeActions`] records every action
 //! asked for, with its arguments, and answers the outcome a test set
-//! ("unsupported" until one is set); [`FakeAdapter`] reads empty lists and
-//! acts through a [`FakeActions`]. A test fake with reads of its own gets the
-//! action methods from [`fake_actions!`].
+//! ("unsupported" until one is set) and offers every action family, the
+//! driver store and the filter drivers until a test sets what it offers (so
+//! a page test sees today's Windows page); [`FakeAdapter`] reads empty lists
+//! and acts through a [`FakeActions`]. A test fake with reads of its own gets
+//! the action methods from [`fake_actions!`].
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
-use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::action::{Offered, Outcome, PackageRuns, Search, Told, UpdatesInstalled};
 use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
 use super::signature::Signature;
@@ -30,6 +32,7 @@ pub enum Asked {
 #[derive(Default)]
 pub struct FakeActions {
     asked: Mutex<Vec<Asked>>,
+    offered: Mutex<Option<Offered>>,
     search: Mutex<Option<Search>>,
     install_updates: Mutex<Option<Outcome<UpdatesInstalled>>>,
     install_package: Mutex<Option<Outcome<Told>>>,
@@ -58,6 +61,11 @@ impl FakeActions {
         self.asked.lock().unwrap_or_else(|e| e.into_inner()).push(asked);
     }
 
+    /// What the adapter offers from now on (every family until set).
+    pub fn offer(&self, offered: Offered) {
+        set(&self.offered, offered);
+    }
+
     // What each action answers from now on.
     pub fn answer_search(&self, search: Search) {
         set(&self.search, search);
@@ -82,6 +90,10 @@ impl FakeActions {
     }
     pub fn answer_unload(&self, outcome: Outcome<Told>) {
         set(&self.unload, outcome);
+    }
+
+    pub fn offers(&self) -> Offered {
+        answer(&self.offered, Offered::ALL)
     }
 
     // The adapter's actions, recorded and answered.
@@ -121,9 +133,13 @@ impl FakeActions {
 
 /// The action methods of a test fake's `impl DriversAdapter`:
 /// `fake_actions!(field)` hands them to its [`FakeActions`] `field`;
-/// `fake_actions!()` answers every action as unsupported.
+/// `fake_actions!()` offers every family (as Windows does, so a page test
+/// sees today's page) and answers every action as unsupported.
 macro_rules! fake_actions {
     () => {
+        fn offers(&self) -> $crate::addons::drivers::action::Offered {
+            $crate::addons::drivers::action::Offered::ALL
+        }
         fn search_updates(&self, _halt: &std::sync::atomic::AtomicBool) -> $crate::addons::drivers::action::Search {
             $crate::addons::drivers::action::Search::Unsupported
         }
@@ -150,6 +166,9 @@ macro_rules! fake_actions {
         }
     };
     ($field:ident) => {
+        fn offers(&self) -> $crate::addons::drivers::action::Offered {
+            self.$field.offers()
+        }
         fn search_updates(&self, halt: &std::sync::atomic::AtomicBool) -> $crate::addons::drivers::action::Search {
             self.$field.search_updates(halt)
         }
@@ -185,6 +204,15 @@ pub struct FakeAdapter {
     pub actions: FakeActions,
 }
 
+impl FakeAdapter {
+    /// The fake offering only `offered`.
+    pub fn offering(offered: Offered) -> Self {
+        let fake = FakeAdapter::default();
+        fake.actions.offer(offered);
+        fake
+    }
+}
+
 impl super::DriversAdapter for FakeAdapter {
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
         Ok(Vec::new())
@@ -211,6 +239,13 @@ impl super::DriversAdapter for FakeAdapter {
 mod tests {
     use super::*;
     use crate::addons::drivers::DriversAdapter;
+
+    #[test]
+    fn it_offers_every_family_until_a_test_sets_what_it_offers() {
+        assert_eq!(FakeAdapter::default().offers(), Offered::ALL);
+        let store_only = Offered { reads_store: true, ..Offered::NONE };
+        assert_eq!(FakeAdapter::offering(store_only).offers(), store_only);
+    }
 
     #[test]
     fn it_records_each_action_with_its_arguments_and_answers_what_the_test_set() {

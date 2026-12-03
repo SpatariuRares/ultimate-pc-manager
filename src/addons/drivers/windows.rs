@@ -4,7 +4,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::action::{Offered, Outcome, PackageRuns, Search, Told, UpdatesInstalled};
 use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::store::StorePackage;
 use super::filters::FilterRead;
@@ -21,6 +21,10 @@ pub struct SystemAdapter {
 }
 
 impl SystemAdapter {
+    /// Windows offers every driver action family and reads the driver
+    /// store and the filter drivers.
+    pub const OFFERED: Offered = Offered::ALL;
+
     /// The adapter over the add-on context's program runner.
     pub fn from_context(ctx: &crate::platform::AddonContext) -> Self {
         SystemAdapter { runner: ctx.runner() }
@@ -28,6 +32,9 @@ impl SystemAdapter {
 }
 
 impl DriversAdapter for SystemAdapter {
+    fn offers(&self) -> Offered {
+        Self::OFFERED
+    }
     fn search_updates(&self, halt: &AtomicBool) -> Search {
         actions::search_updates(self.runner.as_ref(), halt)
     }
@@ -85,6 +92,12 @@ mod adapter_tests {
         runner.answer(crate::platform::ELEVATION_CANCELLED);
         assert_eq!(adapter.unload("acme"), Outcome::Cancelled(actions::CANCELLED_TEXT.into()));
         assert!(matches!(&runner.launches()[..], [Launch::PowerShell { elevated: true, .. }]));
+    }
+
+    #[test]
+    fn windows_offers_every_action_family_the_driver_store_and_the_filter_drivers() {
+        let (ctx, _) = AddonContext::recording();
+        assert_eq!(SystemAdapter::from_context(&ctx).offers(), Offered::ALL);
     }
 }
 

@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::action::{Offered, Outcome, PackageRuns, Search, Told, UpdatesInstalled};
 use super::engine::{DeviceAction, DeviceDriver, KernelDriver, KernelKind, Reading, SecurityReading};
 use super::filters::FilterRead;
 use super::signature::Signature;
@@ -39,6 +39,10 @@ pub struct SystemAdapter {
 }
 
 impl SystemAdapter {
+    /// A Mac offers no driver action and has no driver store nor
+    /// file-system minifilters.
+    pub const OFFERED: Offered = Offered::NONE;
+
     /// The adapter over the add-on context's program runner.
     pub fn from_context(ctx: &AddonContext) -> Self {
         SystemAdapter { runner: ctx.runner() }
@@ -46,6 +50,9 @@ impl SystemAdapter {
 }
 
 impl DriversAdapter for SystemAdapter {
+    fn offers(&self) -> Offered {
+        Self::OFFERED
+    }
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
         read_devices(self.runner.as_ref())
     }

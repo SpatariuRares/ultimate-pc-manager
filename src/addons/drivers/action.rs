@@ -9,6 +9,66 @@
 use super::engine::DriverUpdate;
 use super::store::PackageRun;
 
+/// What the system's Drivers adapter offers: one switch per action family,
+/// and whether it reads the driver store and the filter drivers. The page
+/// shows a menu entry, button, tab, setting or export column exactly when
+/// what it needs is offered; anything else is hidden, never greyed
+/// (ADR-0001).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Offered {
+    /// Searching for driver updates (with the update-check settings and the
+    /// update column of the list and the export).
+    pub search_updates: bool,
+    /// Installing the driver updates found.
+    pub install_updates: bool,
+    /// Installing a driver package the user picks.
+    pub install_package: bool,
+    /// Removing driver store packages.
+    pub remove_packages: bool,
+    /// Backing up (exporting) driver store packages.
+    pub back_up_packages: bool,
+    /// Disabling, enabling, restarting and rolling back a device, and
+    /// opening the system's device manager.
+    pub device_actions: bool,
+    /// Scanning for hardware changes.
+    pub scan_hardware: bool,
+    /// Unloading a kernel driver.
+    pub unload: bool,
+    /// Reading the driver store (its tab, and a driver's package folder).
+    pub reads_store: bool,
+    /// Reading the file-system filter drivers (their tab).
+    pub reads_filters: bool,
+}
+
+impl Offered {
+    /// Nothing: no driver action, no driver store and no filter drivers.
+    pub const NONE: Offered = Offered {
+        search_updates: false,
+        install_updates: false,
+        install_package: false,
+        remove_packages: false,
+        back_up_packages: false,
+        device_actions: false,
+        scan_hardware: false,
+        unload: false,
+        reads_store: false,
+        reads_filters: false,
+    };
+    /// Every action family, the driver store and the filter drivers.
+    pub const ALL: Offered = Offered {
+        search_updates: true,
+        install_updates: true,
+        install_package: true,
+        remove_packages: true,
+        back_up_packages: true,
+        device_actions: true,
+        scan_hardware: true,
+        unload: true,
+        reads_store: true,
+        reads_filters: true,
+    };
+}
+
 /// What a search for driver updates found.
 #[derive(Clone, Debug)]
 pub enum Search {
@@ -72,10 +132,12 @@ pub struct UpdatesInstalled {
 pub type PackageRuns = Result<Vec<PackageRun>, String>;
 
 /// Asks `adapter` for every action and checks each one answers
-/// "unsupported" (a system without driver actions: macOS and Linux).
+/// "unsupported" and that none is offered (a system without driver actions:
+/// macOS and Linux).
 #[cfg(all(test, not(windows)))]
 pub fn assert_every_action_unsupported(adapter: &dyn super::DriversAdapter) {
     use super::engine::DeviceAction;
+    assert_eq!(adapter.offers(), Offered::NONE, "no family, no store and no filters are offered");
     let names = vec!["x".to_string()];
     assert!(matches!(adapter.search_updates(&std::sync::atomic::AtomicBool::new(false)), Search::Unsupported));
     assert_eq!(adapter.install_updates(&names, true), Outcome::Unsupported);
