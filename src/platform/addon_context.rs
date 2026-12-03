@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::PageContext;
 #[cfg(test)]
 use super::RecordingRunner;
-use super::{file_filter, install_queue, is_admin, system, FileType, ProcessRunner, Ran, SystemRunner, Waited};
+use super::{install_queue, is_admin, system, FileType, ProcessRunner, Ran, SystemRunner, Waited};
 use crate::addons::leases::Leases;
 use crate::availability::Availability;
 use crate::sensors::SensorService;
@@ -150,18 +150,12 @@ impl AddonContext {
 
     /// A save dialog for a file of type `kind`; `default` is the suggested
     /// name, or a whole path to start in its folder (None when cancelled).
+    /// A name typed without an extension gets `kind`'s.
     pub fn pick_save_as(&self, kind: &FileType, default: &str) -> Option<String> {
-        self.pick_save(&file_filter(std::slice::from_ref(kind)), kind.extension, default)
-    }
-
-    /// A save dialog with a Win32 filter, opened on `default_path` (a full
-    /// path picks the starting folder too); `ext` is added to a name typed
-    /// without one. None when cancelled.
-    pub fn pick_save(&self, filter: &str, ext: &str, default_path: &str) -> Option<String> {
         if !self.dialogs {
             return None;
         }
-        system::file_dialog(true, filter, ext, default_path, "")
+        system::file_dialog(true, std::slice::from_ref(kind), kind.extension, default, "")
     }
 
     /// An open dialog listing files of the types `kinds` (the first one
@@ -171,7 +165,7 @@ impl AddonContext {
             return None;
         }
         let folder = folder.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        system::file_dialog(false, &file_filter(kinds), "", "", &folder)
+        system::file_dialog(false, kinds, "", "", &folder)
     }
 
     /// A folder picker with a title and the text of its OK button (None
@@ -183,14 +177,14 @@ impl AddonContext {
         system::folder_dialog(title, ok)
     }
 
-    /// An Open dialog titled `title` with a Win32 filter, opened in the
-    /// folder `initial_dir` (Windows' choice when empty): Ok(None) when
-    /// cancelled, Err when the dialog could not be shown.
-    pub fn pick_open(&self, title: &str, filter: &str, initial_dir: &str) -> Result<Option<String>, ()> {
+    /// An Open dialog titled `title` listing files of the types `kinds`,
+    /// opened in the folder `initial_dir` (the system's choice when empty):
+    /// Ok(None) when cancelled, Err when the dialog could not be shown.
+    pub fn pick_open(&self, title: &str, kinds: &[FileType], initial_dir: &str) -> Result<Option<String>, ()> {
         if !self.dialogs {
             return Ok(None);
         }
-        system::open_dialog(title, filter, initial_dir)
+        system::open_dialog(title, kinds, initial_dir)
     }
 }
 

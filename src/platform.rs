@@ -56,7 +56,7 @@ mod runner;
 pub use addon_context::AddonContext;
 pub use clock::{clock_now, is_admin, iso_secs, iso_text, local_secs};
 pub use csv::{csv_field, csv_text_field};
-pub use dialogs::{file_filter, pick_csv, FileType, ANY_FILE, CSV_FILE, JSON_FILE};
+pub use dialogs::{pick_csv, FileType, ANY_FILE, CSV_FILE, JSON_FILE};
 pub use jobs::{lock_state, Generation, Job, Waited, STOPPED};
 pub use page_actions::{Action, EXPLORER_NOT_ENDED, EXPLORER_NOT_RESTARTED, REVEAL_FAILED};
 pub use page_context::{Owner, PageContext};

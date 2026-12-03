@@ -327,13 +327,21 @@ pub fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waite
 
 // ------------------------------------------------------ dialogs
 
-/// A Save (or Open) dialog with a Win32 filter, the extension a saved
-/// name gets when it has none, a suggested name (or path) and the
+/// The Win32 filter listing `kinds` ("CSV (*.csv)\0*.csv\0\0"); "All
+/// files" ("*") lists as `*.*`.
+fn win32_filter(kinds: &[FileType]) -> String {
+    let mut filter: String = kinds.iter().map(|k| format!("{} (*.{1})\0*.{1}\0", k.name, k.extension)).collect();
+    filter.push('\0');
+    filter
+}
+
+/// A Save (or Open) dialog listing the file types `kinds`, the extension
+/// a saved name gets when it has none, a suggested name (or path) and the
 /// folder it starts in ("" for Windows' choice); the chosen path, or
 /// None when cancelled.
-pub fn file_dialog(save: bool, filter: &str, extension: &str, default_name: &str, folder: &str) -> Option<String> {
+pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name: &str, folder: &str) -> Option<String> {
     unsafe {
-        let filter: Vec<u16> = filter.encode_utf16().collect();
+        let filter: Vec<u16> = win32_filter(kinds).encode_utf16().collect();
         let mut file = vec![0u16; 1024];
         for (i, c) in default_name.encode_utf16().take(1000).enumerate() {
             file[i] = c;
@@ -402,12 +410,12 @@ pub fn folder_dialog(title: &str, ok: &str) -> Option<String> {
     }
 }
 
-/// An Open dialog titled `title` with a Win32 filter, opened in
-/// `initial_dir` (Windows' choice when empty): the chosen file, None
+/// An Open dialog titled `title` listing the file types `kinds`, opened
+/// in `initial_dir` (Windows' choice when empty): the chosen file, None
 /// when cancelled, Err when the dialog itself failed.
-pub fn open_dialog(title: &str, filter: &str, initial_dir: &str) -> Result<Option<String>, ()> {
+pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Result<Option<String>, ()> {
     use windows_sys::Win32::UI::Controls::Dialogs::CommDlgExtendedError;
-    let filter: Vec<u16> = filter.encode_utf16().collect();
+    let filter: Vec<u16> = win32_filter(kinds).encode_utf16().collect();
     let title = wide(title);
     let dir = wide(initial_dir);
     let mut file = vec![0u16; 1024];
@@ -459,4 +467,19 @@ pub fn is_admin() -> bool {
     // SAFETY: IsUserAnAdmin takes no argument and only reads this
     // process's token.
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::*;
+
+    #[test]
+    fn the_win32_filter_lists_one_file_type_by_extension() {
+        assert_eq!(win32_filter(&[CSV_FILE]), "CSV (*.csv)\0*.csv\0\0");
+    }
+
+    #[test]
+    fn the_win32_filter_lists_several_file_types_and_all_files() {
+        assert_eq!(win32_filter(&[JSON_FILE, ANY_FILE]), "JSON (*.json)\0*.json\0All files (*.*)\0*.*\0\0");
+    }
 }
