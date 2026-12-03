@@ -10,12 +10,12 @@ use super::store::StorePackage;
 use super::filters::FilterRead;
 use super::DriversAdapter;
 use super::windows_actions as actions;
-use crate::availability::SystemFacility;
+use crate::availability::{declares, SystemFacility};
 use crate::platform::ProcessRunner;
 
 /// The system facilities the Drivers adapter implements on Windows: the
-/// device setup interface (SetupDi), the driver store and the filter drivers.
-pub const FACILITIES: &[SystemFacility] = &[SystemFacility::DeviceSetupApi, SystemFacility::DriverStore, SystemFacility::FilterDrivers];
+/// driver store and the filter drivers (their tabs are shown from this).
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::DriverStore, SystemFacility::FilterDrivers];
 
 /// The Drivers adapter on Windows: it reads through the system's own
 /// interfaces (SetupDi, the service manager, the filter manager) and
@@ -26,9 +26,13 @@ pub struct SystemAdapter {
 }
 
 impl SystemAdapter {
-    /// Windows offers every driver action family and reads the driver
-    /// store and the filter drivers.
-    pub const OFFERED: Offered = Offered::ALL;
+    /// Windows offers every driver action family, and reads the driver
+    /// store and the filter drivers where [`FACILITIES`] declares them.
+    pub const OFFERED: Offered = Offered {
+        reads_store: declares(FACILITIES, SystemFacility::DriverStore),
+        reads_filters: declares(FACILITIES, SystemFacility::FilterDrivers),
+        ..Offered::ALL
+    };
 
     /// The adapter over the add-on context's program runner.
     pub fn from_context(ctx: &crate::platform::AddonContext) -> Self {
@@ -97,11 +101,6 @@ mod adapter_tests {
         runner.answer(crate::platform::ELEVATION_CANCELLED);
         assert_eq!(adapter.unload("acme"), Outcome::Cancelled(actions::CANCELLED_TEXT.into()));
         assert!(matches!(&runner.launches()[..], [Launch::PowerShell { elevated: true, .. }]));
-    }
-
-    #[test]
-    fn the_adapter_declares_the_device_setup_api_the_driver_store_and_the_filter_drivers() {
-        assert_eq!(FACILITIES, &[SystemFacility::DeviceSetupApi, SystemFacility::DriverStore, SystemFacility::FilterDrivers]);
     }
 
     #[test]

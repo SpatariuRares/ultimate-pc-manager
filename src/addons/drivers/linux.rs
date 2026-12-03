@@ -7,10 +7,10 @@ use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
 use super::store::StorePackage;
 use super::DriversAdapter;
-use crate::availability::{unavailable_error, SystemFacility};
+use crate::availability::{declares, not_read_on_this_system, SystemFacility};
 
 /// The system facilities the Drivers adapter implements on Linux: none yet
-/// (no device setup interface, driver store nor filter drivers).
+/// (no driver store nor filter drivers).
 pub const FACILITIES: &[SystemFacility] = &[];
 
 /// The Drivers adapter on Linux: every read answers "not available yet"
@@ -19,8 +19,13 @@ pub const FACILITIES: &[SystemFacility] = &[];
 pub struct SystemAdapter;
 
 impl SystemAdapter {
-    /// No driver action, driver store nor filter drivers on Linux yet.
-    pub const OFFERED: Offered = Offered::NONE;
+    /// No driver action on Linux yet; the driver store and the filter
+    /// drivers are read only where [`FACILITIES`] declares them.
+    pub const OFFERED: Offered = Offered {
+        reads_store: declares(FACILITIES, SystemFacility::DriverStore),
+        reads_filters: declares(FACILITIES, SystemFacility::FilterDrivers),
+        ..Offered::NONE
+    };
 
     /// The adapter for the add-on context (whose runner it does not need yet).
     pub fn from_context(_ctx: &crate::platform::AddonContext) -> Self {
@@ -33,19 +38,19 @@ impl DriversAdapter for SystemAdapter {
         Self::OFFERED
     }
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-        Err(unavailable_error(SystemFacility::DeviceSetupApi))
+        Err(not_read_on_this_system())
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-        Err(unavailable_error(SystemFacility::DeviceSetupApi))
+        Err(not_read_on_this_system())
     }
     fn security(&self) -> SecurityReading {
-        SecurityReading::unreadable(&unavailable_error(SystemFacility::DeviceSetupApi))
+        SecurityReading::unreadable(&not_read_on_this_system())
     }
     fn store(&self) -> Result<Vec<StorePackage>, String> {
-        Err(unavailable_error(SystemFacility::DeviceSetupApi))
+        Err(not_read_on_this_system())
     }
     fn filters(&self) -> FilterRead {
-        FilterRead::Failed(unavailable_error(SystemFacility::DeviceSetupApi))
+        FilterRead::Failed(not_read_on_this_system())
     }
     fn signature(&self, path: &str) -> super::signature::Signature {
         super::signature::check(path)
@@ -164,18 +169,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_adapter_declares_no_system_facility_yet() {
-        assert!(FACILITIES.is_empty());
-        for facility in [SystemFacility::DeviceSetupApi, SystemFacility::DriverStore, SystemFacility::FilterDrivers] {
-            assert!(!crate::availability::system_has(facility), "{facility:?}");
-        }
-    }
-
-    #[test]
     fn every_list_says_not_available_yet_and_nothing_is_run() {
         let (ctx, runner) = crate::platform::AddonContext::recording();
         let adapter = SystemAdapter::from_context(&ctx);
-        let not_yet = unavailable_error(SystemFacility::DeviceSetupApi);
+        let not_yet = not_read_on_this_system();
         assert_eq!(adapter.devices().unwrap_err(), not_yet);
         assert_eq!(adapter.kernel().unwrap_err(), not_yet);
         assert_eq!(adapter.store().unwrap_err(), not_yet);

@@ -64,8 +64,12 @@ pub struct ServicesPage {
 impl ServicesPage {
     /// The one place the services list is read: every reader (first draw,
     /// Refresh, F5, the sidebar, Go to services, a control) comes here.
-    pub fn reload(&mut self, system: &dyn SystemLists) {
-        let read = system.list_services();
+    pub fn reload(&mut self, system: &dyn SystemLists, availability: Availability) {
+        // A system that cannot list its services has nothing to read; the page says so.
+        let read = match availability.unavailable_text(SystemFacility::ServiceListing) {
+            Some(why) => Err(why),
+            None => system.list_services(),
+        };
         self.notices = read.as_ref().map(|r| r.notices.clone()).unwrap_or_default();
         self.list = Some(read.map(|r| r.rows));
     }
@@ -85,18 +89,18 @@ impl ServicesPage {
 
 impl CorePage for ServicesPage {
     fn refresh(&mut self, ctx: &PageCtx) {
-        self.reload(ctx.system);
+        self.reload(ctx.system, ctx.availability);
     }
 
     fn draw(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
         if self.list.is_none() {
-            self.reload(ctx.system);
+            self.reload(ctx.system, ctx.availability);
         }
         ui.horizontal(|ui| {
             page_title(ui, Core::Services.id(), "Services");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if refresh_button(ui).clicked() {
-                    self.reload(ctx.system);
+                    self.reload(ctx.system, ctx.availability);
                 }
                 // The chosen row's own key, so a system and a user service of
                 // one name are told apart.
@@ -365,6 +369,18 @@ mod tests {
     fn words(draw: impl FnMut(&mut Ui)) -> Vec<String> {
         let ctx = crate::test_ui::context(theme::Mode::Dark);
         crate::test_ui::texts(&crate::test_ui::run(&ctx, (1300.0, 800.0), vec![], draw))
+    }
+
+    #[test]
+    fn without_the_service_listing_the_page_says_so_and_reads_nothing() {
+        let mut env = Env::new();
+        env.availability = Availability::everything_without(&[SystemFacility::ServiceListing]);
+        env.system.script_services(vec![running("Spooler")]);
+        let shown = texts(&ui_ctx(), &mut ServicesPage::default(), &env.ctx());
+        assert!(has(&shown, "Services"), "the page stays: {shown:?}");
+        assert!(has(&shown, "Not available on this system."), "{shown:?}");
+        assert!(!has(&shown, "Spooler") && !has(&shown, "Start"), "no list and no control: {shown:?}");
+        assert_eq!(env.system.service_reads(), 0, "nothing is read");
     }
 
     fn ui_ctx() -> egui::Context {

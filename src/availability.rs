@@ -46,8 +46,6 @@ macro_rules! system_facilities {
 }
 
 system_facilities! {
-    /// Running PowerShell scripts.
-    PowerShell,
     /// The winget package manager.
     Winget,
     /// The Homebrew package manager.
@@ -93,9 +91,6 @@ system_facilities! {
     StartupEntries,
     /// The system's power options panel.
     PowerOptionsPanel,
-    /// The device setup API the driver listing is read from (on macOS the
-    /// hardware profile and the extension tools).
-    DeviceSetupApi,
     /// The driver store: the driver packages Windows keeps.
     DriverStore,
     /// The loaded file-system minifilters (Filter Manager).
@@ -151,7 +146,7 @@ enum Owner {
     /// The hardware makers' libraries (NVML is the one read on every system
     /// that reads any).
     VendorLibraries,
-    /// The platform: program launch, elevation, PowerShell and winget.
+    /// The platform: program launch, elevation and winget.
     Platform,
     /// The notifications (shown by the alerts of Power & Freq).
     Notifications,
@@ -200,10 +195,10 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
-        SystemFacility::ProgramLaunch | SystemFacility::Elevation | SystemFacility::PowerShell | SystemFacility::Winget => Owner::Platform,
+        SystemFacility::ProgramLaunch | SystemFacility::Elevation | SystemFacility::Winget => Owner::Platform,
         SystemFacility::MoveToTrash => Owner::DiskSpaceTrash,
         SystemFacility::Notifications => Owner::Notifications,
-        SystemFacility::DeviceSetupApi | SystemFacility::DriverStore | SystemFacility::FilterDrivers => Owner::Drivers,
+        SystemFacility::DriverStore | SystemFacility::FilterDrivers => Owner::Drivers,
         SystemFacility::UninstallRegistry => Owner::InstalledApps,
         SystemFacility::Homebrew => Owner::PackageManager,
         SystemFacility::ProcessControl
@@ -278,8 +273,23 @@ fn needs(facility: SystemFacility) -> &'static [SystemFacility] {
     match facility {
         // Disk Space moves to the trash by starting the system's own tool.
         SystemFacility::MoveToTrash => &[SystemFacility::ProgramLaunch],
+        // A service is started or stopped from the list the system gives.
+        SystemFacility::ServiceControl => &[SystemFacility::ServiceListing],
         _ => &[],
     }
+}
+
+/// Whether a declaration lists the facility, usable in a `const`: an owner
+/// derives what it offers from what it declares, so the two cannot differ.
+pub const fn declares(declaration: &[SystemFacility], facility: SystemFacility) -> bool {
+    let mut i = 0;
+    while i < declaration.len() {
+        if declaration[i] as u32 == facility as u32 {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// Whether this system has the facility at all: its owner declares it, and
@@ -474,13 +484,13 @@ mod tests {
 
     #[test]
     fn everything_without_these_lacks_only_the_named_ones_with_todays_wording() {
-        let value = Availability::everything_without(&[SystemFacility::DeviceSetupApi, SystemFacility::Homebrew]);
-        assert!(!value.is_available(SystemFacility::DeviceSetupApi));
+        let value = Availability::everything_without(&[SystemFacility::DriverStore, SystemFacility::Homebrew]);
+        assert!(!value.is_available(SystemFacility::DriverStore));
         assert!(!value.is_available(SystemFacility::Homebrew));
-        assert_eq!(value.unavailable_text(SystemFacility::DeviceSetupApi).as_deref(), Some("Not available on this system."));
+        assert_eq!(value.unavailable_text(SystemFacility::DriverStore).as_deref(), Some("Not available on this system."));
         assert_eq!(value.unavailable_text(SystemFacility::Homebrew).as_deref(), Some("Not available on this system: needs Homebrew."));
         assert!(value.is_available(SystemFacility::Winget), "the others stay available");
-        assert_eq!(value.unavailable_facilities(), vec![SystemFacility::Homebrew, SystemFacility::DeviceSetupApi]);
+        assert_eq!(value.unavailable_facilities(), vec![SystemFacility::Homebrew, SystemFacility::DriverStore]);
     }
 
     #[test]

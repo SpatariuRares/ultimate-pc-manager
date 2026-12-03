@@ -5,7 +5,7 @@
 //! this system has its own.
 
 use super::*;
-use crate::availability::{unavailable_error, SystemFacility};
+use crate::availability::{not_read_on_this_system, unavailable_error, SystemFacility};
 
 /// The system facilities the platform implements on macOS: programs are
 /// started directly and the app restarts as administrator through the
@@ -18,11 +18,11 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 /// PowerShell is not available on this system yet.
 pub fn run_script(_: &str, _: &[(&str, &str)], _: bool) -> Result<serde_json::Value, String> {
-    Err(unavailable_error(SystemFacility::PowerShell))
+    Err(not_read_on_this_system())
 }
 /// PowerShell is not available on this system yet.
 pub fn run_script_until(_: &str, _: &[(&str, &str)], _: &AtomicBool) -> Result<serde_json::Value, String> {
-    Err(unavailable_error(SystemFacility::PowerShell))
+    Err(not_read_on_this_system())
 }
 /// winget is not available on this system yet.
 pub fn winget(_: &[&str]) -> Result<(i32, String), String> {

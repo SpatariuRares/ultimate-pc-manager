@@ -730,6 +730,14 @@ mod tests {
     }
 
     #[test]
+    fn the_store_and_filters_tabs_are_shown_exactly_where_the_adapter_declares_them() {
+        use crate::availability::SystemFacility;
+        let offered = SystemAdapter::OFFERED;
+        assert_eq!(Scope::Store.shown(offered), FACILITIES.contains(&SystemFacility::DriverStore));
+        assert_eq!(Scope::Filters.shown(offered), FACILITIES.contains(&SystemFacility::FilterDrivers));
+    }
+
+    #[test]
     fn opening_device_manager_goes_through_the_context() {
         let (ctx, runner) = AddonContext::recording();
         let mut addon = on(&ctx);
