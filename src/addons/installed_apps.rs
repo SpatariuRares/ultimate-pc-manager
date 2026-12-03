@@ -291,6 +291,21 @@ mod tests {
     }
 
     #[test]
+    fn on_this_system_the_listing_says_not_available_exactly_where_the_list_is_not_declared() {
+        use crate::availability::{Availability, SystemFacility};
+        let (ctx, _) = AddonContext::recording();
+        let mut addon = InstalledApps::default();
+        addon.start(&ctx.on(Availability::this_system()));
+        let hub = addon.page().unwrap().apps.clone().with_registry(|| vec![tool("a")]);
+        addon.page().unwrap().apps = hub.clone();
+        addon.refresh();
+        until("the listing ends", || !hub.lock().listing);
+        let declared = apps::FACILITIES.contains(&SystemFacility::UninstallRegistry);
+        let said_unavailable = hub.lock().message.as_ref().is_some_and(|(m, _)| m == "Not available on this system.");
+        assert_eq!(said_unavailable, !declared);
+    }
+
+    #[test]
     fn a_list_never_read_is_not_read_when_packages_change() {
         let (ctx, runner) = AddonContext::recording();
         let mut addon = InstalledApps::default();

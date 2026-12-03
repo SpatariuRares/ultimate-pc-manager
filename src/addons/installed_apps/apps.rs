@@ -1109,20 +1109,6 @@ mod tests {
     use crate::platform::uninstaller::split_command;
     use crate::platform::Launch;
 
-    #[cfg(not(target_os = "linux"))]
-    #[test]
-    fn the_installed_programs_list_declares_the_uninstall_registry_here() {
-        assert_eq!(FACILITIES, &[crate::availability::SystemFacility::UninstallRegistry]);
-        assert!(crate::availability::system_has(crate::availability::SystemFacility::UninstallRegistry));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn on_linux_the_uninstall_registry_is_not_declared_yet() {
-        assert!(FACILITIES.is_empty());
-        assert!(!crate::availability::system_has(crate::availability::SystemFacility::UninstallRegistry));
-    }
-
     fn entry(key: &str, source: Source, user_scope: bool, bits32: bool) -> App {
         App { key: key.into(), source, user_scope, bits32, ..Default::default() }
     }

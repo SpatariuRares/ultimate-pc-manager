@@ -1281,6 +1281,14 @@ mod tests {
         assert!(runner.launches().is_empty(), "launched {:?}", runner.launches());
     }
 
+    #[test]
+    fn on_this_system_the_page_says_it_is_not_available_exactly_where_its_source_is_not_declared() {
+        let (mut host, _, _) = host_on(Availability::this_system());
+        let text = crate::test_ui::page_text(|ui, pc| host.ui(ID, ui, pc));
+        let declared = words::FACILITIES.contains(&words::SOURCE);
+        assert_eq!(text.trim() == crate::availability::unavailable_error(words::SOURCE), !declared, "{text}");
+    }
+
     #[cfg(windows)]
     #[test]
     fn on_windows_its_requirements_name_the_internet_winget_and_admin_only_through_uac() {

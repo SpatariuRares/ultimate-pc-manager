@@ -294,7 +294,7 @@ pub const fn declares(declaration: &[SystemFacility], facility: SystemFacility) 
 
 /// Whether this system has the facility at all: its owner declares it, and
 /// this system has every facility it needs.
-pub(crate) fn system_has(facility: SystemFacility) -> bool {
+fn system_has(facility: SystemFacility) -> bool {
     declared(owner(facility)).contains(&facility) && needs(facility).iter().all(|n| system_has(*n))
 }
 

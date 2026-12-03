@@ -97,21 +97,7 @@ with your own rights; an app's installer may ask for your password itself.";
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::availability::{system_has, unavailable_error, SystemFacility};
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn on_macos_its_source_homebrew_is_declared_here() {
-        assert_eq!(FACILITIES, &[SystemFacility::Homebrew]);
-        assert!(system_has(SystemFacility::Homebrew));
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn off_macos_homebrew_is_not_declared() {
-        assert!(FACILITIES.is_empty());
-        assert!(!system_has(SystemFacility::Homebrew));
-    }
+    use crate::availability::{unavailable_error, SystemFacility};
 
     #[test]
     fn without_homebrew_the_reason_reads_as_before() {
