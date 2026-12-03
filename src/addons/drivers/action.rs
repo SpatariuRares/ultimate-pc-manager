@@ -39,7 +39,7 @@ pub struct Offered {
 
 impl Offered {
     /// Nothing: no driver action, no driver store and no filter drivers.
-    #[cfg_attr(windows, allow(dead_code))] // the Windows adapter offers every action
+    #[cfg_attr(windows, allow(dead_code))] // see "Answers by system" below
     pub const NONE: Offered = Offered {
         search_updates: false,
         install_updates: false,
@@ -54,7 +54,7 @@ impl Offered {
         reads_filters: false,
     };
     /// Every action family, the driver store and the filter drivers.
-    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
+    #[cfg_attr(not(windows), allow(dead_code))] // see "Answers by system" below
     pub const ALL: Offered = Offered {
         search_updates: true,
         install_updates: true,
@@ -70,38 +70,43 @@ impl Offered {
     };
 }
 
+// Answers by system. Each system's adapter builds only the answers it gives,
+// so outside tests some are never built on a given system: macOS and Linux
+// answer every action `Unsupported` and offer `Offered::NONE`, so the other
+// answers and `Offered::ALL` are Windows-only today; the Windows adapter
+// offers every action, so `Unsupported` and `Offered::NONE` are never built
+// there. The allows below are tied to those systems, so a Windows build
+// still warns about any other answer nobody builds, and the other systems
+// warn about an unused `Unsupported`.
+
 /// What a search for driver updates found.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(windows), allow(dead_code))] // see "Answers by system" above
 pub enum Search {
     /// The updates the system offers (none is an empty list).
-    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Found(Vec<DriverUpdate>),
     /// The search failed or was stopped: why.
-    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Failed(String),
     /// This system has no update search.
-    #[cfg_attr(windows, allow(dead_code))] // the Windows adapter offers every action
+    #[cfg_attr(windows, allow(dead_code))] // see "Answers by system" above
     Unsupported,
 }
 
 /// How an action that changes the system ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))] // see "Answers by system" above
 pub enum Outcome<T> {
     /// The action ran; what it reported (which may be its own failure).
-    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Ran(Ran<T>),
     /// The action could not be started: why.
-    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Failed(String),
     /// The administrator prompt was dismissed, so nothing ran: what to tell.
-    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Cancelled(String),
     /// The restore point asked for could not be made, so the change did not
     /// run: why (the page asks whether to go on without one).
-    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     RestoreRefused(String),
     /// This system has no such action.
-    #[cfg_attr(windows, allow(dead_code))] // the Windows adapter offers every action
+    #[cfg_attr(windows, allow(dead_code))] // see "Answers by system" above
     Unsupported,
 }
 
