@@ -260,6 +260,15 @@ mod tests {
         assert!(view.tiles.iter().any(|t| t.kind == TileKind::Gpus), "the others stay");
     }
 
+    #[test]
+    fn on_this_system_the_cpu_power_tile_is_drawn_only_where_something_reads_cpu_power() {
+        use crate::availability::{system_has, unavailable_in_test, SystemFacility};
+        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
+        let _as_here = unavailable_in_test(&lacking);
+        let view = view_of(sample(None), None);
+        assert_eq!(view.tiles.iter().any(|t| t.kind == TileKind::CpuPower), cfg!(windows), "only the Windows energy meter reads CPU power");
+    }
+
     fn disk_tile(view: &SummaryView, n: u32) -> &Tile {
         view.tiles.iter().find(|t| t.kind == TileKind::Disk(n)).expect("a disk tile")
     }

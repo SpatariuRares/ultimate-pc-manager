@@ -2,9 +2,13 @@
 
 use std::time::Instant;
 
-use crate::availability::{unavailable_error, Feature};
+use crate::availability::{unavailable_error, Feature, SystemFacility};
 use crate::sensors::disk::{DiskSample, DiskSmart};
 use crate::sensors::model::CounterSet;
+
+/// The system facilities this reader implements on Linux: none, the disks'
+/// counters are not read yet, so no disk counters section is shown.
+pub const FACILITIES: &[SystemFacility] = &[];
 
 /// The disk counters query: none, not available yet.
 pub struct Counters;

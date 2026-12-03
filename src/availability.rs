@@ -192,8 +192,58 @@ mod macos {
     }
 }
 
-/// Whether this system has the facility at all.
+/// The concern that owns a system facility: the code that implements it on
+/// each system and declares, next to that code, whether it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owner {
+    /// Not declared by its owner yet: answered from [`central_list_has`].
+    CentralList,
+    /// The CPU power reader (the Energy Meter, built only on Windows).
+    EnergyMeter,
+    /// The disk counters reader.
+    DiskCounters,
+    /// The graphics adapters' interface (DXCore, built only on Windows).
+    GraphicsAdapters,
+    /// The hardware makers' libraries (NVML is the one read on every system
+    /// that reads any).
+    VendorLibraries,
+}
+
+/// The one system-independent table from each system facility to the concern
+/// that owns it.
+fn owner(facility: SystemFacility) -> Owner {
+    match facility {
+        SystemFacility::CpuPower => Owner::EnergyMeter,
+        SystemFacility::DiskCounters => Owner::DiskCounters,
+        SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
+        SystemFacility::VendorLibraries => Owner::VendorLibraries,
+        _ => Owner::CentralList,
+    }
+}
+
+/// The system facilities an owner declares it implements on this system.
+fn declared(owner: Owner) -> &'static [SystemFacility] {
+    match owner {
+        Owner::CentralList => &[],
+        Owner::EnergyMeter => crate::sensors::energy::FACILITIES,
+        Owner::DiskCounters => crate::sensors::disk::FACILITIES,
+        Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
+        Owner::VendorLibraries => crate::sensors::nvml::FACILITIES,
+    }
+}
+
+/// Whether this system has the facility at all: its owner's declaration, or
+/// the central list while the owner has not declared yet.
 pub(crate) fn system_has(facility: SystemFacility) -> bool {
+    match owner(facility) {
+        Owner::CentralList => central_list_has(facility),
+        owner => declared(owner).contains(&facility),
+    }
+}
+
+/// The central per-system lists, for the facilities whose owners have not
+/// declared yet (spec #202 moves them to their owners one by one).
+fn central_list_has(facility: SystemFacility) -> bool {
     // Windows has the trash too, but through its own file manager: Disk Space does not offer it there.
     // Homebrew is the package manager of macOS.
     #[cfg(windows)]
@@ -229,11 +279,6 @@ pub(crate) fn system_has(facility: SystemFacility) -> bool {
             | SystemFacility::ProcessFileActivity
             | SystemFacility::CommitCharge
             | SystemFacility::FirmwareDetails
-            | SystemFacility::CpuPower
-            // NVML's provider; the other makers' libraries are Windows-only.
-            | SystemFacility::VendorLibraries
-            | SystemFacility::DiskCounters
-            | SystemFacility::GraphicsAdapters
     );
     // macOS: processes are signalled and reniced (through the authorisation
     // prompt for another user's process or a raised priority), programs are
@@ -256,7 +301,7 @@ pub(crate) fn system_has(facility: SystemFacility) -> bool {
     // Homebrew's casks.
     // The Drivers add-on lists the devices, kernel and system extensions; it
     // has no driver store nor minifilters. No program carries the Microsoft
-    // Windows signature. The CPU's power needs root (`powermetrics`).
+    // Windows signature.
     #[cfg(target_os = "macos")]
     return matches!(
         facility,
@@ -384,7 +429,7 @@ mod tests {
             SystemFacility::UninstallRegistry,
             SystemFacility::DeviceSetupApi,
         ];
-        for &facility in SystemFacility::ALL {
+        for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
             assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
         }
         assert!(!system_has(SystemFacility::DriverStore) && !system_has(SystemFacility::FilterDrivers), "Windows facilities");
@@ -412,12 +457,8 @@ mod tests {
             SystemFacility::ProcessFileActivity,
             SystemFacility::CommitCharge,
             SystemFacility::FirmwareDetails,
-            SystemFacility::CpuPower,
-            SystemFacility::VendorLibraries,
-            SystemFacility::DiskCounters,
-            SystemFacility::GraphicsAdapters,
         ];
-        for &facility in SystemFacility::ALL {
+        for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
             assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
         }
     }

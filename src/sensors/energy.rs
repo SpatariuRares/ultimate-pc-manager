@@ -126,6 +126,10 @@ impl Provider for EnergyMeter {
 mod windows;
 use windows as imp;
 
+/// The system facilities the Energy Meter implements, declared by its
+/// Windows code (the only system that builds it).
+pub use imp::FACILITIES;
+
 #[cfg(test)]
 mod tests {
     use super::*;

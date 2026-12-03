@@ -16,6 +16,12 @@ pub mod cpu;
 /// Package, core and system power (Windows Energy Meter).
 #[cfg(windows)]
 pub mod energy;
+/// Off Windows no Energy Meter is built, so nothing reads CPU power through it.
+#[cfg(not(windows))]
+pub mod energy {
+    /// The system facilities the Energy Meter implements here: none.
+    pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+}
 /// AMD's add-on as the app names it: source, link and reasons (every system).
 pub mod amd_addon;
 /// AMD Ryzen Master Monitoring SDK: Ryzen power, temperature, voltages, FCLK.
@@ -43,6 +49,12 @@ pub mod nvml;
 /// The list of video cards (DXCore).
 #[cfg(windows)]
 pub mod dxcore;
+/// Off Windows DXCore is not built, so no graphics adapters' interface is read.
+#[cfg(not(windows))]
+pub mod dxcore {
+    /// The system facilities DXCore implements here: none.
+    pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+}
 /// A video-card provider over a vendor library (ADLX, IGCL).
 #[cfg(windows)]
 pub mod vendor_gpu;

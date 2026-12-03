@@ -1,5 +1,6 @@
 //! Windows: NVIDIA cards read through `nvml.dll`.
 
+use crate::availability::SystemFacility;
 use std::ffi::c_void;
 use std::mem::transmute_copy;
 
@@ -10,6 +11,10 @@ use crate::sensors::gpu::{self, Adapter, GpuSample};
 use crate::sensors::model::{Device, Reading};
 use crate::sensors::nvml::{NOT_REPORTED, SOURCE};
 use std::time::Instant;
+
+/// The system facilities this reader implements on Windows: the hardware
+/// makers' libraries (NVML, with the other makers' Windows libraries).
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::VendorLibraries];
 
 type Dev = *mut c_void;
 type Plain = unsafe extern "C" fn() -> u32;

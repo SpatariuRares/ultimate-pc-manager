@@ -1,12 +1,16 @@
 //! Windows: the `\PhysicalDisk(*)` counters through a PDH query, and the
 //! disks' direct S.M.A.R.T. queries.
 
+use crate::availability::SystemFacility;
 use std::time::{Duration, Instant};
 
 use crate::perfdata::counter;
 use crate::sensors::disk::{DiskSample, DiskSmart};
 use crate::sensors::model::{CounterSet, Instance};
 use crate::sensors::pdh::Query;
+
+/// The system facilities this reader implements on Windows: the disks' counters.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::DiskCounters];
 
 /// Rate counters need this much time between two collections.
 const MIN_SPAN: Duration = Duration::from_millis(200);
