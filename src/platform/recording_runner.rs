@@ -72,7 +72,8 @@ impl RecordingRunner {
     }
     /// Prepares the reply (exit code and output) of one later winget,
     /// PowerShell (the output is the script's JSON result),
-    /// [`ProcessRunner::run`] or [`ProcessRunner::run_and_wait`] request
+    /// [`ProcessRunner::run`], [`ProcessRunner::run_elevated`] (only the
+    /// exit code is used) or [`ProcessRunner::run_and_wait`] request
     /// (its parameters split at spaces are its arguments): the first one
     /// `when` matches gets it, once. Requests nothing matches get the usual
     /// error.
@@ -98,7 +99,7 @@ impl RecordingRunner {
     /// (counted in [`RecordingRunner::stopped`]), and a winget or run
     /// request may get a prepared reply.
     fn record_until(&self, launch: Launch, stop: &AtomicBool) -> Answer {
-        let answerable = matches!(launch, Launch::Winget(_) | Launch::Run { .. } | Launch::Program { .. } | Launch::PowerShell { .. });
+        let answerable = matches!(launch, Launch::Winget(_) | Launch::Run { .. } | Launch::Program { .. } | Launch::PowerShell { .. } | Launch::RunElevated { .. });
         let index = {
             let mut launches = self.launches.lock().unwrap_or_else(|e| e.into_inner());
             launches.push(launch.clone());
@@ -124,7 +125,7 @@ impl RecordingRunner {
     /// request `launch`, the `index`-th one made.
     fn take_prepared(&self, index: usize, launch: &Launch) -> Option<Prepared> {
         let args: Vec<String> = match launch {
-            Launch::Winget(args) | Launch::Run { args, .. } => args.clone(),
+            Launch::Winget(args) | Launch::Run { args, .. } | Launch::RunElevated { args, .. } => args.clone(),
             Launch::Program { params, .. } => params.split_whitespace().map(String::from).collect(),
             _ => Vec::new(),
         };
@@ -229,6 +230,13 @@ impl ProcessRunner for RecordingRunner {
     fn notify(&self, title: &str, body: &str) -> Result<(), String> {
         Err(self.record(Launch::Notify { title: title.into(), body: body.into() }))
     }
+    fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String> {
+        match self.record_until(Launch::RunElevated { program: program.into(), args: args.iter().map(|a| a.to_string()).collect() }, &AtomicBool::new(false)) {
+            Answer::Prepared(p) => Ok(p.code),
+            Answer::Stopped => unreachable!("nothing stops an elevated run"),
+            Answer::Error(e) => Err(e),
+        }
+    }
     fn run_elevated_launcher(&self, argv: &[String]) -> crate::action_elevation::Spawned {
         self.launches.lock().unwrap_or_else(|e| e.into_inner()).push(Launch::ElevatedProgram(argv.to_vec()));
         match &*self.elevation.lock().unwrap_or_else(|e| e.into_inner()) {
@@ -271,6 +279,16 @@ mod tests {
         assert_eq!(ctx.winget(&["list"]), Err("Not launched: test executor.".into()));
         assert_eq!(ctx.winget(&["upgrade", "--id", "Git.Git"]), Ok((0, "Successfully installed".into())));
         assert_eq!(ctx.winget(&["upgrade", "--id", "Git.Git"]), Err("Not launched: test executor.".into()), "a reply answers once");
+    }
+
+    #[test]
+    fn an_elevated_run_is_recorded_as_its_program_and_arguments_and_answered_with_the_prepared_code() {
+        let runner = RecordingRunner::default();
+        assert_eq!(runner.run_elevated("tool.exe", &["--fix", "a b"]), Err("Not launched: test executor.".into()));
+        runner.prepare(When::Arg("--fix".into()), 3, "");
+        assert_eq!(runner.run_elevated("tool.exe", &["--fix", "a b"]), Ok(3));
+        let expected = Launch::RunElevated { program: "tool.exe".into(), args: vec!["--fix".into(), "a b".into()] };
+        assert_eq!(runner.launches(), vec![expected.clone(), expected]);
     }
 
     #[test]

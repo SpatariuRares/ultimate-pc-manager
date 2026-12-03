@@ -31,6 +31,11 @@
 
 #[cfg(windows)]
 mod elevated;
+/// The Windows adapter's PowerShell helper over the neutral run requests
+/// (also built for tests, which check the program and arguments it asks for).
+#[cfg(any(windows, test))]
+#[cfg_attr(not(test), allow(dead_code))] // no caller moves to it yet (spec #204)
+pub mod powershell;
 mod sha256;
 #[cfg(any(windows, test))]
 pub use sha256::sha256_hex;
@@ -75,7 +80,7 @@ pub use runner::Launch;
 // What the per-system modules below take from the runner.
 #[cfg(any(windows, target_os = "macos"))]
 use runner::NewLines;
-#[cfg(any(windows, all(test, target_os = "macos")))]
+#[cfg(any(windows, test))]
 use runner::unique_stamp;
 #[cfg(windows)]
 use runner::winget_via_run;
