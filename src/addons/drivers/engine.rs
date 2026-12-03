@@ -1579,7 +1579,7 @@ try {
 ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
 "#;
 
-const INSTALL_SCRIPT: &str = r#"param([string]$Out, [string]$Ids)
+pub(crate) const INSTALL_SCRIPT: &str = r#"param([string]$Out, [string]$Ids)
 $ErrorActionPreference = 'Stop'
 $res = [ordered]@{ ok = $false; error = ''; reboot = $false; items = @() }
 try {
@@ -1622,7 +1622,7 @@ try {
 ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
 "#;
 
-const RESTORE_STEP: &str = r#"if (($Steps -split ',') -contains 'restore-point') {
+pub(crate) const RESTORE_STEP: &str = r#"if (($Steps -split ',') -contains 'restore-point') {
   $rp = [ordered]@{ state = 'failed'; drive = $env:SystemDrive; error = '' }
   try {
     $since = (Get-Date).AddMinutes(-1)
@@ -1642,7 +1642,7 @@ const RESTORE_STEP: &str = r#"if (($Steps -split ',') -contains 'restore-point')
   }
 }"#;
 
-const TOOL_SCRIPT: &str = r#"param([string]$Out, [string]$Mode, [string]$Arg)
+pub(crate) const TOOL_SCRIPT: &str = r#"param([string]$Out, [string]$Mode, [string]$Arg)
 $pnputil = Join-Path ([Environment]::SystemDirectory) 'pnputil.exe'
 $sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
 $res = [ordered]@{ ok = $false; error = ''; code = 0; output = '' }
@@ -2399,6 +2399,7 @@ mod tests {
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
             crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn install_hub() -> (Hub, Arc<crate::platform::RecordingRunner>, Arc<Counting>) {
@@ -3059,6 +3060,7 @@ mod signature_tests {
         fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
             crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
         }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn driver(service: &str, path: &str) -> KernelDriver {
@@ -3689,6 +3691,7 @@ mod security_tests {
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
             crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn minifilter(name: &str) -> FilterDriver {
@@ -3858,6 +3861,7 @@ mod store_tests {
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
             crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn package(name: &str) -> StorePackage {

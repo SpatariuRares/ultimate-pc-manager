@@ -1,6 +1,9 @@
 //! The Linux Drivers adapter and words: not available yet, so every list says so.
 
-use super::engine::{DeviceDriver, KernelDriver, SecurityReading};
+use std::sync::atomic::AtomicBool;
+
+use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
 use super::store::StorePackage;
 use super::DriversAdapter;
@@ -36,6 +39,32 @@ impl DriversAdapter for SystemAdapter {
     }
     fn signature(&self, path: &str) -> super::signature::Signature {
         super::signature::check(path)
+    }
+    // No driver action exists on Linux yet: each is answered as
+    // unsupported, and nothing is run.
+    fn search_updates(&self, _halt: &AtomicBool) -> Search {
+        Search::Unsupported
+    }
+    fn install_updates(&self, _ids: &[String], _restore_point: bool) -> Outcome<UpdatesInstalled> {
+        Outcome::Unsupported
+    }
+    fn install_package(&self, _path: &str, _restore_point: bool) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn remove_packages(&self, _names: &[String], _force: bool, _restore_point: bool) -> Outcome<PackageRuns> {
+        Outcome::Unsupported
+    }
+    fn export_packages(&self, _names: &[String], _folder: &str) -> Outcome<PackageRuns> {
+        Outcome::Unsupported
+    }
+    fn device_action(&self, _action: DeviceAction, _instance_id: &str, _restore_point: bool) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn scan_hardware(&self) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn unload(&self, _service: &str) -> Outcome<Told> {
+        Outcome::Unsupported
     }
 }
 
@@ -84,5 +113,12 @@ mod tests {
         let s = adapter.security();
         assert!(matches!(s.memory_integrity, super::super::engine::Reading::Failed(_)), "never guessed");
         assert!(runner.launches().is_empty());
+    }
+
+    #[test]
+    fn every_driver_action_is_unsupported_on_linux_and_nothing_is_run() {
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        crate::addons::drivers::action::assert_every_action_unsupported(&SystemAdapter::from_context(&ctx));
+        assert!(runner.launches().is_empty(), "nothing is run for them");
     }
 }

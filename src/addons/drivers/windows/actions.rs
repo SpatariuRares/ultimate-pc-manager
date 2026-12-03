@@ -1,0 +1,473 @@
+//! The Windows Drivers adapter's actions: each runs its PowerShell job
+//! through the program runner it is handed (the add-on context's), elevated
+//! through UAC when it changes something, and turns the job's result into
+//! the action's typed outcome in Windows' words.
+//!
+//! An elevated job asked for a restore point runs the restore-point step in
+//! front of its change, in the same job (one UAC prompt); a restore point
+//! that could not be made stops the job before anything is changed.
+//!
+//! It runs only through the runner, so it is built (and tested) on every
+//! system for tests, and only on Windows in the app.
+
+use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
+use crate::addons::drivers::engine::{version_from_title, DeviceAction, DriverUpdate, INSTALL_SCRIPT, RESTORE_STEP, SEARCH_SCRIPT, STORE_SCRIPT, TOOL_SCRIPT};
+use crate::addons::drivers::store;
+use crate::addons::plural;
+use crate::platform::ProcessRunner;
+use std::sync::atomic::AtomicBool;
+
+/// Shown when the UAC prompt was dismissed: distinct from a failure.
+pub const CANCELLED_TEXT: &str = "Cancelled at the Windows prompt: nothing was changed.";
+
+/// The restore point step's name in a job's `Steps` argument and result.
+const RESTORE_POINT: &str = "restore-point";
+
+/// Searches Windows Update for driver updates (10–60 s), with normal
+/// rights; a set `halt` ends the search's PowerShell at once.
+pub fn search_updates(runner: &dyn ProcessRunner, halt: &AtomicBool) -> Search {
+    match runner.powershell_until(SEARCH_SCRIPT, &[], halt) {
+        Ok(v) => match parse_search(&v) {
+            Ok(found) => Search::Found(found),
+            Err(e) => Search::Failed(e),
+        },
+        Err(e) => Search::Failed(e),
+    }
+}
+
+/// Downloads and installs the Windows Update driver updates `ids`.
+pub fn install_updates(runner: &dyn ProcessRunner, ids: &[String], restore_point: bool) -> Outcome<UpdatesInstalled> {
+    elevated(runner, INSTALL_SCRIPT, "install-updates", &[("Ids", &ids.join(","))], restore_point, install_outcome)
+}
+
+/// `pnputil /add-driver … /install`; a folder installs every INF in it.
+pub fn install_package(runner: &dyn ProcessRunner, path: &str, restore_point: bool) -> Outcome<Told> {
+    tool(runner, "inf", path, restore_point)
+}
+
+/// `pnputil /delete-driver` for each package; `/uninstall /force` with `force`.
+pub fn remove_packages(runner: &dyn ProcessRunner, names: &[String], force: bool, restore_point: bool) -> Outcome<PackageRuns> {
+    let args = [("Mode", "delete"), ("Names", &names.join(",")), ("Folder", ""), ("Force", if force { "1" } else { "0" })];
+    elevated(runner, STORE_SCRIPT, "delete", &args, restore_point, package_runs)
+}
+
+/// `pnputil /export-driver` of each package into `folder`, created first.
+pub fn export_packages(runner: &dyn ProcessRunner, names: &[String], folder: &str) -> Outcome<PackageRuns> {
+    let args = [("Mode", "export"), ("Names", &names.join(",")), ("Folder", folder), ("Force", "0")];
+    elevated(runner, STORE_SCRIPT, "export", &args, false, package_runs)
+}
+
+/// pnputil's disable, enable or restart of the device, or Device Manager's
+/// rollback to the previous driver.
+pub fn device_action(runner: &dyn ProcessRunner, action: DeviceAction, instance_id: &str, restore_point: bool) -> Outcome<Told> {
+    tool(runner, action.mode(), instance_id, restore_point)
+}
+
+/// `pnputil /scan-devices`.
+pub fn scan_hardware(runner: &dyn ProcessRunner) -> Outcome<Told> {
+    tool(runner, "scan", "", false)
+}
+
+/// `sc stop` of the kernel driver service.
+pub fn unload(runner: &dyn ProcessRunner, service: &str) -> Outcome<Told> {
+    tool(runner, "stop", service, false)
+}
+
+/// One run of the tool script in `mode` on `arg`.
+fn tool(runner: &dyn ProcessRunner, mode: &'static str, arg: &str, restore_point: bool) -> Outcome<Told> {
+    elevated(runner, TOOL_SCRIPT, mode, &[("Mode", mode), ("Arg", arg)], restore_point, |v| tool_outcome(mode, v))
+}
+
+/// Runs `change` elevated, the restore point step in front of it when
+/// `restore_point` is asked; `read` turns the job's result into whether a
+/// restart is needed and the action's value.
+fn elevated<T>(runner: &dyn ProcessRunner, change: &str, name: &str, args: &[(&str, &str)], restore_point: bool, read: impl FnOnce(&serde_json::Value) -> (bool, T)) -> Outcome<T> {
+    let result = if restore_point {
+        let steps = format!("{RESTORE_POINT},{name}");
+        let mut all = args.to_vec();
+        all.push(("Steps", steps.as_str()));
+        match runner.powershell(&with_restore_point(change), &all, true) {
+            Ok(v) if v["ran"].as_bool() == Some(false) => return Outcome::RestoreRefused(restore_text(&v["steps"][RESTORE_POINT])),
+            Ok(v) => {
+                let note = v["steps"].get(RESTORE_POINT).map(restore_text);
+                Ok((v, note))
+            }
+            Err(e) => Err(e),
+        }
+    } else {
+        runner.powershell(change, args, true).map(|v| (v, None))
+    };
+    match result {
+        Ok((v, restore_note)) => {
+            let (restart, value) = read(&v);
+            Outcome::Ran(Ran { restore_note, restart, value })
+        }
+        Err(e) if e == crate::platform::ELEVATION_CANCELLED => Outcome::Cancelled(CANCELLED_TEXT.into()),
+        Err(e) => Outcome::Failed(e),
+    }
+}
+
+/// `change` with the restore point step in front: the `Steps` parameter is
+/// added and the step's result lands in the result's `steps`.
+pub fn with_restore_point(change: &str) -> String {
+    let (param, rest) = change.split_once('\n').unwrap_or((change, ""));
+    let param = param.replacen("param([string]$Out,", "param([string]$Out, [string]$Steps,", 1);
+    let rest = rest.replacen("ConvertTo-Json -InputObject $res", "$res['steps'] = $stepResults; ConvertTo-Json -InputObject $res", 1);
+    format!("{param}\n$stepResults = [ordered]@{{}}\n{RESTORE_STEP}\n{rest}")
+}
+
+/// The honest message for the restore point step's result.
+fn restore_text(step: &serde_json::Value) -> String {
+    let drive = step["drive"].as_str().filter(|d| !d.is_empty()).unwrap_or("C:");
+    match step["state"].as_str() {
+        Some("created") => "Restore point created.".into(),
+        Some("off") => format!("System Restore is off on drive {drive}."),
+        Some("recent") => "Windows already created a restore point in the last 24 hours.".into(),
+        _ => match step["error"].as_str().filter(|e| !e.is_empty()) {
+            Some(e) => format!("The restore point could not be created: {e}"),
+            None => "The restore point could not be created.".into(),
+        },
+    }
+}
+
+/// The search script's result: the updates, each with its version read
+/// from its title.
+fn parse_search(v: &serde_json::Value) -> Result<Vec<DriverUpdate>, String> {
+    if v["ok"].as_bool() != Some(true) {
+        return Err(v["error"].as_str().unwrap_or("unknown error").to_string());
+    }
+    let mut list: Vec<DriverUpdate> = serde_json::from_value(v["updates"].clone()).unwrap_or_default();
+    for u in &mut list {
+        u.version = version_from_title(&u.title);
+    }
+    Ok(list)
+}
+
+/// The install script's result. Per update, Windows Update's result code:
+/// 2 succeeded, 3 succeeded with errors, 4 failed, 5 aborted.
+fn install_outcome(v: &serde_json::Value) -> (bool, UpdatesInstalled) {
+    if v["ok"].as_bool() != Some(true) {
+        let message = format!("Install failed: {}", v["error"].as_str().unwrap_or("unknown error"));
+        return (false, UpdatesInstalled { installed: Vec::new(), message, error: true });
+    }
+    let mut installed = Vec::new();
+    let mut with_errors = 0;
+    let mut failed = Vec::new();
+    for it in v["items"].as_array().cloned().unwrap_or_default() {
+        let title = it["Title"].as_str().unwrap_or("?");
+        match it["Code"].as_i64().unwrap_or(0) {
+            code @ (2 | 3) => {
+                with_errors += usize::from(code == 3);
+                installed.push(it["Id"].as_str().unwrap_or_default().to_string());
+            }
+            5 => failed.push(format!("{title} (aborted)")),
+            _ => failed.push(format!("{title} (0x{:08x})", it["HResult"].as_i64().unwrap_or(0) as u32)),
+        }
+    }
+    let ok = installed.len();
+    let (message, error) = if !failed.is_empty() {
+        (format!("Installed {ok}; failed: {}", failed.join(", ")), true)
+    } else if with_errors > 0 {
+        (format!("Installed {} ({with_errors} with errors).", plural(ok, "driver update")), false)
+    } else {
+        (format!("Installed {}.", plural(ok, "driver update")), false)
+    };
+    (v["reboot"].as_bool() == Some(true), UpdatesInstalled { installed, message, error })
+}
+
+/// The store script's result: one run per package; a package pnputil
+/// finished with 3010 needs a restart.
+fn package_runs(v: &serde_json::Value) -> (bool, PackageRuns) {
+    let runs = store::parse_runs(v);
+    let restart = runs.as_ref().is_ok_and(|runs| runs.iter().any(|r| r.code == 3010));
+    (restart, runs)
+}
+
+/// The tool script's mode for a driver rollback.
+const ROLLBACK_MODE: &str = "rollback-device";
+/// Win32 `ERROR_NO_MORE_ITEMS`: what `DiRollbackDriver` reports for a device
+/// without a backup driver.
+const ERROR_NO_MORE_ITEMS: i64 = 259;
+/// What a rollback says when Windows keeps no previous driver for the device.
+pub const NO_PREVIOUS_DRIVER: &str = "No previous driver is kept for this device.";
+
+/// The tool script's result for `mode`. pnputil: 0 done, 3010 done but
+/// restart needed, 259 nothing newer to install. sc: 0 asked, 1062 not
+/// started, 1052 refused, 1051 has dependents.
+fn tool_outcome(mode: &str, v: &serde_json::Value) -> (bool, Told) {
+    if v["ok"].as_bool() != Some(true) {
+        let message = v["error"].as_str().unwrap_or("unknown error").to_string();
+        return (false, Told { message, error: true, output: String::new() });
+    }
+    let code = v["code"].as_i64().unwrap_or(0);
+    let output = v["output"].as_str().unwrap_or_default();
+    let device = matches!(mode, "disable-device" | "enable-device" | "restart-device" | ROLLBACK_MODE);
+    let (message, error): (String, bool) = match (mode, code) {
+        (ROLLBACK_MODE, ERROR_NO_MORE_ITEMS) => (NO_PREVIOUS_DRIVER.into(), true),
+        _ if device && code == 0 => ("Done.".into(), false),
+        _ if device && code == 3010 => ("Restart Windows to finish.".into(), false),
+        _ if device => (format!("Windows refused: {}", refusal_reason(output, code)), true),
+        (_, 3010) => ("Done. Restart Windows to finish.".into(), false),
+        ("inf", 0) => ("Driver package installed.".into(), false),
+        ("inf", 259) => ("The package was added, but no device needed it (its driver is not newer or does not match).".into(), false),
+        ("scan", 0) => ("Hardware scan finished.".into(), false),
+        ("stop", 0) => ("The driver was asked to unload.".into(), false),
+        ("stop", 1062) => ("The driver is not loaded.".into(), false),
+        ("stop", 1052) => ("The driver refused to unload; it stays loaded until Windows restarts.".into(), true),
+        ("stop", 1051) => ("Not unloaded: other drivers depend on it.".into(), true),
+        (_, c) => (format!("Finished with code {c}. See the output below."), true),
+    };
+    (code == 3010, Told { message, error, output: output.to_string() })
+}
+
+/// Why pnputil refused: the last line it printed (it ends with the
+/// reason, for example "Access is denied."), or its exit code.
+fn refusal_reason(output: &str, code: i64) -> String {
+    match output.lines().map(str::trim).rev().find(|l| !l.is_empty()) {
+        Some(line) => line.to_string(),
+        None => format!("pnputil exited with code {code}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::addons::drivers::store::PackageRun;
+    use crate::platform::{AddonContext, Launch, RecordingRunner, When};
+    use std::sync::Arc;
+
+    fn runner() -> Arc<RecordingRunner> {
+        AddonContext::recording().1
+    }
+
+    /// The runner answers the first launch with this JSON result.
+    fn answering(result: serde_json::Value) -> Arc<RecordingRunner> {
+        let runner = runner();
+        runner.prepare(When::Nth(0), 0, &result.to_string());
+        runner
+    }
+
+    fn launch(script: &str, args: &[(&str, &str)], elevated: bool) -> Launch {
+        Launch::PowerShell { script: script.into(), args: args.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), elevated }
+    }
+
+    fn ran<T>(value: T, restart: bool) -> Outcome<T> {
+        Outcome::Ran(Ran { restore_note: None, restart, value })
+    }
+
+    fn told(message: &str, error: bool, output: &str) -> Told {
+        Told { message: message.into(), error, output: output.into() }
+    }
+
+    fn tool_done(code: i64, output: &str) -> serde_json::Value {
+        serde_json::json!({ "ok": true, "error": "", "code": code, "output": output })
+    }
+
+    // ------------------------------------------------------------ search
+
+    #[test]
+    fn a_search_runs_the_search_script_with_normal_rights_and_reads_each_update_with_its_version() {
+        let runner = answering(serde_json::json!({ "ok": true, "error": "", "updates": [
+            { "Id": "u1", "Title": "ASIX Net Driver Update (4.20.2.0)", "HardwareId": "USB\\VID_0B95", "Provider": "ASIX", "BrowseOnly": true }
+        ] }));
+        let Search::Found(found) = search_updates(runner.as_ref(), &AtomicBool::new(false)) else { panic!("found") };
+        assert_eq!(runner.launches(), [launch(SEARCH_SCRIPT, &[], false)]);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].id.as_str(), found[0].version.as_str(), found[0].hardware_id.as_str()), ("u1", "4.20.2.0", "USB\\VID_0B95"));
+        assert!(found[0].browse_only);
+    }
+
+    #[test]
+    fn a_search_windows_update_refuses_or_that_cannot_start_is_a_failure() {
+        let runner = answering(serde_json::json!({ "ok": false, "error": "0x8024402c", "updates": [] }));
+        assert!(matches!(search_updates(runner.as_ref(), &AtomicBool::new(false)), Search::Failed(e) if e == "0x8024402c"));
+        let runner = super::tests::runner();
+        runner.answer("PowerShell is missing");
+        assert!(matches!(search_updates(runner.as_ref(), &AtomicBool::new(false)), Search::Failed(e) if e == "PowerShell is missing"));
+    }
+
+    #[test]
+    fn a_running_search_ends_when_the_add_on_halts() {
+        let runner = runner();
+        runner.hold();
+        let halt = Arc::new(AtomicBool::new(false));
+        let search = {
+            let (runner, halt) = (runner.clone(), halt.clone());
+            std::thread::spawn(move || search_updates(runner.as_ref(), &halt))
+        };
+        runner.wait_for(1);
+        halt.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(matches!(search.join().unwrap(), Search::Failed(_)));
+        assert_eq!(runner.stopped(), 1, "the search's PowerShell was ended");
+    }
+
+    // -------------------------------------------- the elevated skeleton
+
+    #[test]
+    fn a_dismissed_administrator_prompt_is_cancelled_and_a_launch_failure_is_a_failure() {
+        let runner = runner();
+        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        assert_eq!(scan_hardware(runner.as_ref()), Outcome::Cancelled("Cancelled at the Windows prompt: nothing was changed.".into()));
+        assert_eq!(install_updates(runner.as_ref(), &["u1".into()], true), Outcome::Cancelled(CANCELLED_TEXT.into()));
+        let runner = super::tests::runner();
+        runner.answer("The system cannot find the file specified.");
+        assert_eq!(unload(runner.as_ref(), "acme"), Outcome::Failed("The system cannot find the file specified.".into()));
+    }
+
+    #[test]
+    fn a_restore_point_runs_in_front_of_the_change_in_the_same_elevated_job() {
+        let runner = answering(serde_json::json!({ "ok": true, "ran": true, "code": 0, "output": "Added.", "steps": { "restore-point": { "state": "created", "drive": "C:" } } }));
+        let outcome = install_package(runner.as_ref(), r"C:\drv\x.inf", true);
+        assert_eq!(runner.launches(), [launch(&with_restore_point(TOOL_SCRIPT), &[("Mode", "inf"), ("Arg", r"C:\drv\x.inf"), ("Steps", "restore-point,inf")], true)]);
+        assert_eq!(outcome, Outcome::Ran(Ran { restore_note: Some("Restore point created.".into()), restart: false, value: told("Driver package installed.", false, "Added.") }));
+    }
+
+    #[test]
+    fn a_restore_point_that_could_not_be_made_refuses_the_change_and_says_why() {
+        for (step, why) in [
+            (serde_json::json!({ "state": "off", "drive": "D:" }), "System Restore is off on drive D:."),
+            (serde_json::json!({ "state": "recent" }), "Windows already created a restore point in the last 24 hours."),
+            (serde_json::json!({ "state": "failed", "error": "Access denied" }), "The restore point could not be created: Access denied"),
+            (serde_json::json!({ "state": "failed" }), "The restore point could not be created."),
+        ] {
+            let runner = answering(serde_json::json!({ "ok": true, "ran": false, "steps": { "restore-point": step } }));
+            let outcome = device_action(runner.as_ref(), DeviceAction::Disable, "PCI\\X", true);
+            assert_eq!(outcome, Outcome::RestoreRefused(why.into()));
+        }
+    }
+
+    #[test]
+    fn the_restore_point_step_is_spliced_after_the_param_line_and_its_result_is_kept() {
+        let script = with_restore_point(TOOL_SCRIPT);
+        let mut lines = script.lines();
+        assert_eq!(lines.next(), Some("param([string]$Out, [string]$Steps, [string]$Mode, [string]$Arg)"));
+        assert_eq!(lines.next(), Some("$stepResults = [ordered]@{}"));
+        assert!(script.contains("Checkpoint-Computer") && script.contains("-RestorePointType DEVICE_DRIVER_INSTALL"));
+        assert!(script.contains("$res['steps'] = $stepResults; ConvertTo-Json -InputObject $res"));
+        assert!(script.find("Checkpoint-Computer") < script.find("$pnputil /add-driver"), "the restore point comes first");
+    }
+
+    // --------------------------------------------------- install updates
+
+    #[test]
+    fn installing_updates_runs_the_install_script_elevated_with_the_ids_and_reads_each_result() {
+        let runner = answering(serde_json::json!({ "ok": true, "error": "", "reboot": true, "items": [
+            { "Id": "a", "Title": "A", "Code": 2, "HResult": 0 },
+            { "Id": "b", "Title": "B", "Code": 4, "HResult": -2145124318 },
+            { "Id": "c", "Title": "C", "Code": 5, "HResult": 0 }
+        ] }));
+        let outcome = install_updates(runner.as_ref(), &["a".into(), "b".into(), "c".into()], false);
+        assert_eq!(runner.launches(), [launch(INSTALL_SCRIPT, &[("Ids", "a,b,c")], true)]);
+        let value = UpdatesInstalled { installed: vec!["a".into()], message: "Installed 1; failed: B (0x80240022), C (aborted)".into(), error: true };
+        assert_eq!(outcome, ran(value, true));
+    }
+
+    #[test]
+    fn installed_updates_say_how_many_and_how_many_had_errors() {
+        let runner = answering(serde_json::json!({ "ok": true, "reboot": false, "items": [{ "Id": "a", "Code": 2 }, { "Id": "b", "Code": 3 }] }));
+        let value = UpdatesInstalled { installed: vec!["a".into(), "b".into()], message: "Installed 2 driver updates (1 with errors).".into(), error: false };
+        assert_eq!(install_updates(runner.as_ref(), &["a".into(), "b".into()], false), ran(value, false));
+        let runner = answering(serde_json::json!({ "ok": false, "error": "Windows Update no longer offers the selected updates." }));
+        let value = UpdatesInstalled { installed: Vec::new(), message: "Install failed: Windows Update no longer offers the selected updates.".into(), error: true };
+        assert_eq!(install_updates(runner.as_ref(), &["a".into()], false), ran(value, false));
+    }
+
+    #[test]
+    fn installing_updates_with_a_restore_point_names_both_steps() {
+        let runner = answering(serde_json::json!({ "ok": true, "ran": true, "reboot": false, "items": [], "steps": { "restore-point": { "state": "created" } } }));
+        install_updates(runner.as_ref(), &["a".into()], true);
+        assert_eq!(runner.launches(), [launch(&with_restore_point(INSTALL_SCRIPT), &[("Ids", "a"), ("Steps", "restore-point,install-updates")], true)]);
+    }
+
+    // ------------------------------------------------- tool script jobs
+
+    #[test]
+    fn a_driver_package_is_added_with_the_tool_script_and_its_codes_are_told() {
+        let runner = answering(tool_done(259, "No newer"));
+        let outcome = install_package(runner.as_ref(), r"C:\drv", false);
+        assert_eq!(runner.launches(), [launch(TOOL_SCRIPT, &[("Mode", "inf"), ("Arg", r"C:\drv")], true)]);
+        assert_eq!(outcome, ran(told("The package was added, but no device needed it (its driver is not newer or does not match).", false, "No newer"), false));
+        let runner = answering(tool_done(3010, ""));
+        assert_eq!(install_package(runner.as_ref(), "x.inf", false), ran(told("Done. Restart Windows to finish.", false, ""), true));
+        let runner = answering(serde_json::json!({ "ok": false, "error": "Unknown mode inf" }));
+        assert_eq!(install_package(runner.as_ref(), "x.inf", false), ran(told("Unknown mode inf", true, ""), false));
+    }
+
+    #[test]
+    fn each_device_action_runs_its_pnputil_mode_on_the_device() {
+        for (action, mode) in [(DeviceAction::Disable, "disable-device"), (DeviceAction::Enable, "enable-device"), (DeviceAction::Restart, "restart-device"), (DeviceAction::Rollback, "rollback-device")] {
+            let runner = answering(tool_done(0, "ok"));
+            let outcome = device_action(runner.as_ref(), action, r"PCI\VEN_10DE", false);
+            assert_eq!(runner.launches(), [launch(TOOL_SCRIPT, &[("Mode", mode), ("Arg", r"PCI\VEN_10DE")], true)]);
+            assert_eq!(outcome, ran(told("Done.", false, "ok"), false), "{action:?}");
+        }
+    }
+
+    #[test]
+    fn a_device_action_tells_a_restart_a_refusal_and_a_rollback_without_a_previous_driver() {
+        let runner = answering(tool_done(3010, ""));
+        assert_eq!(device_action(runner.as_ref(), DeviceAction::Restart, "X", false), ran(told("Restart Windows to finish.", false, ""), true));
+        let runner = answering(tool_done(5, "Disabling device failed.\nAccess is denied.\n"));
+        assert_eq!(device_action(runner.as_ref(), DeviceAction::Disable, "X", false), ran(told("Windows refused: Access is denied.", true, "Disabling device failed.\nAccess is denied.\n"), false));
+        let runner = answering(tool_done(5, ""));
+        assert_eq!(device_action(runner.as_ref(), DeviceAction::Enable, "X", false), ran(told("Windows refused: pnputil exited with code 5.", true, ""), false));
+        let runner = answering(tool_done(259, ""));
+        assert_eq!(device_action(runner.as_ref(), DeviceAction::Rollback, "X", false), ran(told(NO_PREVIOUS_DRIVER, true, ""), false));
+    }
+
+    #[test]
+    fn a_scan_asks_pnputil_elevated_and_never_makes_a_restore_point() {
+        let runner = answering(tool_done(0, "Scanning"));
+        assert_eq!(scan_hardware(runner.as_ref()), ran(told("Hardware scan finished.", false, "Scanning"), false));
+        assert_eq!(runner.launches(), [launch(TOOL_SCRIPT, &[("Mode", "scan"), ("Arg", "")], true)]);
+    }
+
+    #[test]
+    fn an_unload_stops_the_service_and_tells_each_sc_answer() {
+        let runner = answering(tool_done(0, ""));
+        assert_eq!(unload(runner.as_ref(), "acme"), ran(told("The driver was asked to unload.", false, ""), false));
+        assert_eq!(runner.launches(), [launch(TOOL_SCRIPT, &[("Mode", "stop"), ("Arg", "acme")], true)]);
+        for (code, message, error) in [
+            (1062, "The driver is not loaded.", false),
+            (1052, "The driver refused to unload; it stays loaded until Windows restarts.", true),
+            (1051, "Not unloaded: other drivers depend on it.", true),
+            (87, "Finished with code 87. See the output below.", true),
+        ] {
+            let runner = answering(tool_done(code, ""));
+            assert_eq!(unload(runner.as_ref(), "acme"), ran(told(message, error, ""), false), "{code}");
+        }
+    }
+
+    // ------------------------------------------------- driver store jobs
+
+    #[test]
+    fn removing_packages_runs_the_store_script_elevated_and_reads_one_run_per_package() {
+        let runner = answering(serde_json::json!({ "ok": true, "error": "", "items": [
+            { "name": "oem1.inf", "code": 0, "output": "Deleted." },
+            { "name": "oem2.inf", "code": 3010, "output": "Restart." }
+        ] }));
+        let outcome = remove_packages(runner.as_ref(), &["oem1.inf".into(), "oem2.inf".into()], false, false);
+        assert_eq!(runner.launches(), [launch(STORE_SCRIPT, &[("Mode", "delete"), ("Names", "oem1.inf,oem2.inf"), ("Folder", ""), ("Force", "0")], true)]);
+        let runs = vec![
+            PackageRun { name: "oem1.inf".into(), code: 0, output: "Deleted.".into() },
+            PackageRun { name: "oem2.inf".into(), code: 3010, output: "Restart.".into() },
+        ];
+        assert_eq!(outcome, ran(Ok(runs), true));
+    }
+
+    #[test]
+    fn a_forced_removal_with_a_restore_point_and_an_unreadable_result() {
+        let runner = answering(serde_json::json!({ "ok": false, "error": "Unknown mode", "ran": true, "steps": { "restore-point": { "state": "created" } } }));
+        let outcome = remove_packages(runner.as_ref(), &["oem1.inf".into()], true, true);
+        assert_eq!(runner.launches(), [launch(&with_restore_point(STORE_SCRIPT), &[("Mode", "delete"), ("Names", "oem1.inf"), ("Folder", ""), ("Force", "1"), ("Steps", "restore-point,delete")], true)]);
+        assert_eq!(outcome, Outcome::Ran(Ran { restore_note: Some("Restore point created.".into()), restart: false, value: Err("Unknown mode".into()) }));
+    }
+
+    #[test]
+    fn exporting_packages_copies_them_into_the_folder_elevated_without_a_restore_point() {
+        let runner = answering(serde_json::json!({ "ok": true, "items": [{ "name": "oem1.inf", "code": 0, "output": "Exported." }] }));
+        let outcome = export_packages(runner.as_ref(), &["oem1.inf".into()], r"D:\backup");
+        assert_eq!(runner.launches(), [launch(STORE_SCRIPT, &[("Mode", "export"), ("Names", "oem1.inf"), ("Folder", r"D:\backup"), ("Force", "0")], true)]);
+        assert_eq!(outcome, ran(Ok(vec![PackageRun { name: "oem1.inf".into(), code: 0, output: "Exported.".into() }]), false));
+    }
+}

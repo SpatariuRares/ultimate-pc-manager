@@ -19,9 +19,11 @@
 //! on captured output.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use super::engine::{DeviceDriver, KernelDriver, KernelKind, Reading, SecurityReading};
+use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::engine::{DeviceAction, DeviceDriver, KernelDriver, KernelKind, Reading, SecurityReading};
 use super::filters::FilterRead;
 use super::signature::Signature;
 use super::store::StorePackage;
@@ -63,6 +65,32 @@ impl DriversAdapter for SystemAdapter {
     }
     fn signature(&self, path: &str) -> Signature {
         super::signature::check(path)
+    }
+    // A Mac offers no driver updates and this add-on changes nothing on it:
+    // every action is answered as unsupported, and nothing is run.
+    fn search_updates(&self, _halt: &AtomicBool) -> Search {
+        Search::Unsupported
+    }
+    fn install_updates(&self, _ids: &[String], _restore_point: bool) -> Outcome<UpdatesInstalled> {
+        Outcome::Unsupported
+    }
+    fn install_package(&self, _path: &str, _restore_point: bool) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn remove_packages(&self, _names: &[String], _force: bool, _restore_point: bool) -> Outcome<PackageRuns> {
+        Outcome::Unsupported
+    }
+    fn export_packages(&self, _names: &[String], _folder: &str) -> Outcome<PackageRuns> {
+        Outcome::Unsupported
+    }
+    fn device_action(&self, _action: DeviceAction, _instance_id: &str, _restore_point: bool) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn scan_hardware(&self) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn unload(&self, _service: &str) -> Outcome<Told> {
+        Outcome::Unsupported
     }
 }
 
@@ -629,6 +657,13 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         let adapter = SystemAdapter::from_context(&ctx);
         assert_eq!(adapter.store().unwrap_err(), unavailable_error(Feature::DriverStore));
         assert!(matches!(adapter.filters(), FilterRead::Failed(e) if e == unavailable_error(Feature::FilterDrivers)));
+        assert!(runner.launches().is_empty(), "nothing is run for them");
+    }
+
+    #[test]
+    fn every_driver_action_is_unsupported_on_a_mac_and_nothing_is_run() {
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        crate::addons::drivers::action::assert_every_action_unsupported(&SystemAdapter::from_context(&ctx));
         assert!(runner.launches().is_empty(), "nothing is run for them");
     }
 

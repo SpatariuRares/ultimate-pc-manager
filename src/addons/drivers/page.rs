@@ -2417,27 +2417,7 @@ mod tests {
     }
 
     /// A reader that has nothing: the tests fill the hub's lists by hand.
-    struct NoReader;
-    impl crate::addons::drivers::DriversAdapter for NoReader {
-        fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-            Ok(Vec::new())
-        }
-        fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-            Ok(Vec::new())
-        }
-        fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
-            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
-        }
-        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-            Err("this reader does not read the driver store".into())
-        }
-        fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
-            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
-        }
-        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
-        }
-    }
+    use crate::addons::drivers::fake::FakeAdapter;
 
     pub(super) fn page_with(devices: Vec<DeviceDriver>, kernel: Vec<KernelDriver>) -> DriversPage {
         page_and_runner(devices, kernel).0
@@ -2445,7 +2425,7 @@ mod tests {
 
     pub(super) fn page_and_runner(devices: Vec<DeviceDriver>, kernel: Vec<KernelDriver>) -> (DriversPage, Arc<crate::platform::RecordingRunner>) {
         let (ctx, runner) = AddonContext::recording();
-        let hub = Hub::new(ctx.clone(), Arc::new(NoReader));
+        let hub = Hub::new(ctx.clone(), Arc::new(FakeAdapter::default()));
         {
             let mut st = hub.lock();
             st.devices = devices.into();
@@ -3540,27 +3520,7 @@ mod store_tests {
     /// The recorded `pnputil /enum-drivers /devices /format xml`.
     const FIXTURE: &str = include_str!("fixtures/pnputil-enum-drivers.xml");
 
-    struct NoReader;
-    impl crate::addons::drivers::DriversAdapter for NoReader {
-        fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-            Ok(Vec::new())
-        }
-        fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-            Ok(Vec::new())
-        }
-        fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
-            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
-        }
-        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-            Err("this reader does not read the driver store".into())
-        }
-        fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
-            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
-        }
-        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
-        }
-    }
+    use crate::addons::drivers::fake::FakeAdapter;
 
     /// A page on the Driver store tab with the recorded packages, each
     /// measured at 1 MB.
@@ -3568,7 +3528,7 @@ mod store_tests {
         let mut packages = parse_store(FIXTURE).expect("the recording parses");
         packages.iter_mut().for_each(|p| p.size = Some(1_048_576));
         let (ctx, _) = AddonContext::recording();
-        let hub = Hub::new(ctx.clone(), Arc::new(NoReader));
+        let hub = Hub::new(ctx.clone(), Arc::new(FakeAdapter::default()));
         hub.lock().store = packages.into();
         let mut page = DriversPage::new(hub, ctx);
         page.drv_ui.started = true;
@@ -3766,7 +3726,7 @@ mod store_tests {
         let mut packages = parse_store(FIXTURE).expect("the recording parses");
         packages.iter_mut().for_each(|p| p.size = Some(1_048_576));
         let (ctx, runner) = AddonContext::recording();
-        let hub = Hub::new(ctx.clone(), Arc::new(NoReader));
+        let hub = Hub::new(ctx.clone(), Arc::new(FakeAdapter::default()));
         hub.lock().store = packages.into();
         let mut page = DriversPage::new(hub, ctx);
         page.drv_ui.started = true;

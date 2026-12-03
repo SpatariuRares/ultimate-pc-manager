@@ -1,25 +1,60 @@
 //! The Windows Drivers adapter: today's SetupDi, service-manager and file-version
-//! code, moved unchanged.
+//! code, moved unchanged, and the driver actions (in [`actions`]).
 
-use super::engine::{DeviceDriver, KernelDriver, SecurityReading};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use super::action::{Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::store::StorePackage;
 use super::filters::FilterRead;
 use super::DriversAdapter;
+use crate::platform::ProcessRunner;
+
+/// The Windows Update search, installs, pnputil and sc jobs.
+pub mod actions;
 
 /// The Drivers adapter on Windows: it reads through the system's own
 /// interfaces (SetupDi, the service manager, the filter manager) and
-/// `pnputil`, so it needs no program runner from the add-on context.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SystemAdapter;
+/// `pnputil`, and runs its actions' PowerShell jobs through the program
+/// runner of the add-on context.
+pub struct SystemAdapter {
+    runner: Arc<dyn ProcessRunner>,
+}
 
 impl SystemAdapter {
-    /// The adapter for the add-on context (whose runner it does not need).
-    pub fn from_context(_ctx: &crate::platform::AddonContext) -> Self {
-        SystemAdapter
+    /// The adapter over the add-on context's program runner.
+    pub fn from_context(ctx: &crate::platform::AddonContext) -> Self {
+        SystemAdapter { runner: ctx.runner() }
     }
 }
 
 impl DriversAdapter for SystemAdapter {
+    fn search_updates(&self, halt: &AtomicBool) -> Search {
+        actions::search_updates(self.runner.as_ref(), halt)
+    }
+    fn install_updates(&self, ids: &[String], restore_point: bool) -> Outcome<UpdatesInstalled> {
+        actions::install_updates(self.runner.as_ref(), ids, restore_point)
+    }
+    fn install_package(&self, path: &str, restore_point: bool) -> Outcome<Told> {
+        actions::install_package(self.runner.as_ref(), path, restore_point)
+    }
+    fn remove_packages(&self, names: &[String], force: bool, restore_point: bool) -> Outcome<PackageRuns> {
+        actions::remove_packages(self.runner.as_ref(), names, force, restore_point)
+    }
+    fn export_packages(&self, names: &[String], folder: &str) -> Outcome<PackageRuns> {
+        actions::export_packages(self.runner.as_ref(), names, folder)
+    }
+    fn device_action(&self, action: DeviceAction, instance_id: &str, restore_point: bool) -> Outcome<Told> {
+        actions::device_action(self.runner.as_ref(), action, instance_id, restore_point)
+    }
+    fn scan_hardware(&self) -> Outcome<Told> {
+        actions::scan_hardware(self.runner.as_ref())
+    }
+    fn unload(&self, service: &str) -> Outcome<Told> {
+        actions::unload(self.runner.as_ref(), service)
+    }
+
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
         imp::list_devices()
     }
@@ -37,6 +72,21 @@ impl DriversAdapter for SystemAdapter {
     }
     fn signature(&self, path: &str) -> super::signature::Signature {
         super::signature::check(path)
+    }
+}
+
+#[cfg(test)]
+mod adapter_tests {
+    use super::*;
+    use crate::platform::{AddonContext, Launch};
+
+    #[test]
+    fn the_adapter_runs_its_actions_through_the_add_on_contexts_runner() {
+        let (ctx, runner) = AddonContext::recording();
+        let adapter = SystemAdapter::from_context(&ctx);
+        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        assert_eq!(adapter.unload("acme"), Outcome::Cancelled(actions::CANCELLED_TEXT.into()));
+        assert!(matches!(&runner.launches()[..], [Launch::PowerShell { elevated: true, .. }]));
     }
 }
 
@@ -578,7 +628,7 @@ mod pc_tests {
     #[test]
     #[ignore = "reads this PC's service control manager"]
     fn this_pc_reports_states_kinds_groups_and_dependencies() {
-        let list = SystemAdapter.kernel().expect("kernel drivers");
+        let list = SystemAdapter::from_context(&crate::platform::AddonContext::system()).kernel().expect("kernel drivers");
         assert!(list.iter().all(|d| d.state_code.is_some()), "every state was read");
         assert!(list.iter().any(|d| d.state_label() == "Running"));
         assert!(list.iter().any(|d| d.kind.label() == "File system"));

@@ -1,17 +1,23 @@
 //! The Drivers add-on: installed device and kernel drivers, Windows
 //! Update's driver updates and installing them. Each system's Drivers
 //! adapter ([`DriversAdapter`], in its `windows`, `macos` or `linux`
-//! submodule) reads the lists, handed the program runner it needs from the
+//! submodule) reads the lists and answers each driver action with a typed
+//! outcome ([`action`]), handed the program runner it needs from the
 //! add-on context. Reading the list, checking
 //! Windows Update, scanning for hardware and unloading a driver are dropped
 //! at once when the add-on is turned off; a driver install (Windows Update
 //! or an INF package) that is running is not cut short: the add-on turns
 //! off when it ends.
 
+/// The typed outcomes of the Drivers adapter's actions.
+pub mod action;
 /// The add-on's command-line flags (`--drivers-scope`).
 pub mod cli;
 /// Reading drivers and Windows Update, and installing.
 pub mod engine;
+/// The tests' recording Drivers adapter fake.
+#[cfg(test)]
+pub mod fake;
 /// The read-only list of loaded file-system minifilters.
 pub mod filters;
 /// The Drivers page.
@@ -29,6 +35,11 @@ mod linux;
 mod macos;
 #[cfg(windows)]
 mod windows;
+// The Windows adapter's actions run only through the program runner, so
+// their tests run on every system.
+#[cfg(all(test, not(windows)))]
+#[path = "drivers/windows/actions.rs"]
+mod windows_actions;
 
 #[cfg(target_os = "linux")]
 use linux as system;
@@ -45,6 +56,7 @@ pub use system::{requirements, BUILTIN_TAB, DESCRIPTION};
 use crate::addons::{checked_tile_lines, is_default, plural, read_settings, summary_tile, write_settings, Addon, Consumption, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use engine::{DeviceDriver, Hub, KernelDriver, KernelScope};
@@ -77,6 +89,33 @@ pub trait DriversAdapter: Send + Sync {
     /// The signature of the driver file at `path`, read with normal rights.
     /// Called on a background thread, one file at a time.
     fn signature(&self, path: &str) -> signature::Signature;
+
+    // The actions, one per family. Each answers a typed outcome (never a
+    // script's output), "unsupported" where the system has no such action;
+    // an elevated one says when its administrator prompt was dismissed and,
+    // with `restore_point`, when the restore point could not be made (then
+    // nothing was changed). Each runs on a background thread and waits.
+
+    /// Searches for driver updates for this PC; a set `halt` (the add-on
+    /// turned off) ends the search at once.
+    fn search_updates(&self, halt: &AtomicBool) -> action::Search;
+    /// Downloads and installs the driver updates with these ids.
+    fn install_updates(&self, ids: &[String], restore_point: bool) -> action::Outcome<action::UpdatesInstalled>;
+    /// Adds the driver package at `path` (a file, or a folder of them) and
+    /// installs it on the devices it matches.
+    fn install_package(&self, path: &str, restore_point: bool) -> action::Outcome<action::Told>;
+    /// Removes the driver store packages `names`; `force` also uninstalls
+    /// a package that is in use.
+    fn remove_packages(&self, names: &[String], force: bool, restore_point: bool) -> action::Outcome<action::PackageRuns>;
+    /// Copies the driver store packages `names` into `folder`, created
+    /// first. A copy changes nothing, so it makes no restore point.
+    fn export_packages(&self, names: &[String], folder: &str) -> action::Outcome<action::PackageRuns>;
+    /// Disables, enables, restarts or rolls back the device `instance_id`.
+    fn device_action(&self, action: engine::DeviceAction, instance_id: &str, restore_point: bool) -> action::Outcome<action::Told>;
+    /// Asks the system to look for new or removed hardware.
+    fn scan_hardware(&self) -> action::Outcome<action::Told>;
+    /// Asks the kernel driver `service` to unload.
+    fn unload(&self, service: &str) -> action::Outcome<action::Told>;
 }
 
 /// The add-on: its page while it is on, and while it waits to turn off.
@@ -193,28 +232,7 @@ impl Drivers {
     /// something else: it never reads the real PC, which can take seconds.
     #[cfg(test)]
     pub fn with_no_drivers() -> Self {
-        struct Nothing;
-        impl DriversAdapter for Nothing {
-            fn devices(&self) -> Result<Vec<engine::DeviceDriver>, String> {
-                Ok(Vec::new())
-            }
-            fn kernel(&self) -> Result<Vec<engine::KernelDriver>, String> {
-                Ok(Vec::new())
-            }
-            fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
-                crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
-            }
-            fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-                Err("this reader does not read the driver store".into())
-            }
-            fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
-                crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
-            }
-            fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-                crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
-            }
-        }
-        Drivers::with_reader(Arc::new(Nothing))
+        Drivers::with_reader(Arc::new(fake::FakeAdapter::default()))
     }
 
     /// The page while the add-on is on (or waits to turn off).
@@ -1083,6 +1101,7 @@ mod reader_tests {
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
             crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn device(name: &str) -> DeviceDriver {
@@ -1250,6 +1269,7 @@ mod reader_tests {
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
             crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn secure_host(memory: engine::Reading, blocklist: engine::Reading) -> AddonHost {
@@ -1334,6 +1354,7 @@ mod reader_tests {
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
             crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn filters_host(read: filters::FilterRead) -> AddonHost {
