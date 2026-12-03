@@ -7,6 +7,18 @@
 
 use super::engine::{KernelKind, Reading};
 
+/// Shipped with Windows: the maker is Microsoft, in any case. Driver store
+/// packages from any other maker, an unnamed one included, are third party.
+pub fn shipped_with_windows(maker: &str) -> bool {
+    maker.trim().to_lowercase().starts_with("microsoft")
+}
+
+/// A device or kernel driver of a named maker other than Microsoft: third
+/// party. One without a maker is not counted as third party.
+pub fn third_party_on_windows(maker: &str) -> bool {
+    !maker.is_empty() && !shipped_with_windows(maker)
+}
+
 /// One image of the loaded-module list: its full path, size and load order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadedModule {
@@ -115,6 +127,14 @@ pub fn blocklist_reading(raw: Option<Reading>, build: impl FnOnce() -> Result<u3
 mod tests {
     use super::*;
     use crate::addons::drivers::engine::{setting_of, Setting};
+
+    #[test]
+    fn microsoft_in_any_case_is_shipped_with_windows_and_every_other_maker_is_third_party() {
+        assert!(shipped_with_windows("Microsoft") && shipped_with_windows("MICROSOFT WINDOWS") && shipped_with_windows("microsoft corporation"));
+        assert!(!shipped_with_windows("Realtek") && !shipped_with_windows(""), "an unnamed store package is not Microsoft's");
+        assert!(!third_party_on_windows("") && !third_party_on_windows("Microsoft Corporation"));
+        assert!(third_party_on_windows("Oracle Corporation") && third_party_on_windows("Apple Inc."));
+    }
 
     #[test]
     fn same_file_name_in_two_folders_gets_its_own_module() {
