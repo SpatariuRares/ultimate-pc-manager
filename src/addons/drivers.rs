@@ -1,14 +1,42 @@
-//! The Drivers add-on: installed device and kernel drivers, Windows
-//! Update's driver updates and installing them. Reading the list, checking
-//! Windows Update, scanning for hardware and unloading a driver are dropped
-//! at once when the add-on is turned off; a driver install (Windows Update
-//! or an INF package) that is running is not cut short: the add-on turns
-//! off when it ends.
+//! The Drivers add-on: the devices and their drivers, the kernel drivers,
+//! the driver store, the filter drivers, the driver security settings and
+//! signatures, driver updates and the changes made to drivers.
+//!
+//! The concern is shared; each supported system answers it through its
+//! Drivers adapter ([`DriversAdapter`], in its `windows`, `macos` or
+//! `linux` submodule, ADR-0001), handed the program runner it needs from
+//! the add-on context:
+//!
+//! - Reads: devices, kernel drivers, security settings, driver store,
+//!   filter drivers and signatures. Windows reads them all (configuration
+//!   manager, service control manager, registry, `pnputil`, Filter
+//!   Manager, WinVerifyTrust); macOS reads the devices (hardware profile),
+//!   the kernel and system extensions, System Integrity Protection and
+//!   Gatekeeper, and answers the driver store and filter drivers as
+//!   unavailable; Linux answers every list as unavailable for now.
+//! - Action families ([`action::Offered`]): searching for and installing
+//!   driver updates, installing a driver package, removing and backing up
+//!   store packages, the device actions, scanning for hardware changes and
+//!   unloading a driver. Windows offers them all (Windows Update, `pnputil`,
+//!   `sc`, elevated through UAC, with an optional restore point); macOS and
+//!   Linux offer none, and the page hides what is not offered.
+//!
+//! Each action answers a typed outcome ([`action`]); the shared engine
+//! ([`engine`]) runs no program of its own. Reading the lists, searching
+//! for updates, scanning for hardware and unloading a driver are dropped at
+//! once when the add-on is turned off; a driver install (updates or a
+//! package) that is running is not cut short: the add-on turns off when it
+//! ends.
 
+/// The typed outcomes of the Drivers adapter's actions.
+pub mod action;
 /// The add-on's command-line flags (`--drivers-scope`).
 pub mod cli;
-/// Reading drivers and Windows Update, and installing.
+/// The shared engine: the page's state, filled through the adapter.
 pub mod engine;
+/// The tests' recording Drivers adapter fake.
+#[cfg(test)]
+pub mod fake;
 /// The read-only list of loaded file-system minifilters.
 pub mod filters;
 /// The Drivers page.
@@ -19,13 +47,21 @@ pub mod problems;
 pub mod signature;
 /// The driver store: reading and classifying the packages.
 pub mod store;
-// The reader of the listing: one module per system.
+// The Drivers adapter: one module per system.
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
+// The Windows adapter's pure listing helpers: also built for tests, so
+// every system runs their tests.
+#[cfg(any(windows, test))]
+mod windows_listing;
+// The Windows adapter's actions: they run only through the program runner,
+// so they are also built for tests and every system runs their tests.
+#[cfg(any(windows, test))]
+mod windows_actions;
 
 #[cfg(target_os = "linux")]
 use linux as system;
@@ -33,7 +69,7 @@ use linux as system;
 use macos as system;
 #[cfg(windows)]
 use windows as system;
-pub use system::SystemListing;
+pub use system::SystemAdapter;
 // What the add-on says on this system: its line, its needs and the tab of
 // the drivers that come with the system (the Security band's words are
 // read by `engine::security_words`).
@@ -42,6 +78,7 @@ pub use system::{requirements, BUILTIN_TAB, DESCRIPTION};
 use crate::addons::{checked_tile_lines, is_default, plural, read_settings, summary_tile, write_settings, Addon, Consumption, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use engine::{DeviceDriver, Hub, KernelDriver, KernelScope};
@@ -51,40 +88,70 @@ use page::{DriversPage, Scope, DEFAULT_OLD_YEARS};
 const ID: &str = "drivers";
 const NAME: &str = "Drivers";
 
-/// Where the add-on reads the installed devices and kernel drivers from:
-/// the Windows reader in the app, a fake in tests. Owned by the add-on, not
-/// by the shared add-on context.
-pub trait ListingReader: Send + Sync {
+/// The Drivers adapter: how this system reads its devices, kernel drivers,
+/// security settings, driver store, filter drivers and signatures, and how
+/// it performs each driver action. Each system's submodule answers every
+/// read and action explicitly (ADR-0001), so one a system forgets is a
+/// compile error there; tests use a fake (`fake`). Owned by the add-on,
+/// not by the shared add-on context.
+pub trait DriversAdapter: Send + Sync {
     /// The devices with a driver, or why they could not be read.
     fn devices(&self) -> Result<Vec<DeviceDriver>, String>;
     /// The kernel driver services, or why they could not be read.
     fn kernel(&self) -> Result<Vec<KernelDriver>, String>;
-    /// Memory integrity and the vulnerable-driver blocklist, read-only and
-    /// with normal rights. A reader that cannot read them says so.
-    fn security(&self) -> engine::SecurityReading {
-        engine::SecurityReading::unreadable("this reader does not read the security settings")
-    }
-    /// The driver packages Windows keeps, read with normal rights, or why
-    /// they could not be read.
-    fn store(&self) -> Result<Vec<store::StorePackage>, String> {
-        Err("this reader does not read the driver store".into())
-    }
-    /// The loaded file-system minifilters, read-only and with normal
-    /// rights; Windows may refuse without administrator rights.
-    fn filters(&self) -> filters::FilterRead {
-        filters::FilterRead::Failed("this reader does not list filters".into())
-    }
+    /// The system's two driver security settings (memory integrity and the
+    /// vulnerable-driver blocklist on Windows, System Integrity Protection
+    /// and Gatekeeper on macOS), read-only and with normal rights. A system
+    /// that cannot read them says so.
+    fn security(&self) -> engine::SecurityReading;
+    /// The driver packages the system keeps, read with normal rights, or
+    /// why they could not be read (unavailable where there is no store).
+    fn store(&self) -> Result<Vec<store::StorePackage>, String>;
+    /// The loaded file-system filter drivers, read-only and with normal
+    /// rights; a system may refuse without administrator rights.
+    fn filters(&self) -> filters::FilterRead;
     /// The signature of the driver file at `path`, read with normal rights.
     /// Called on a background thread, one file at a time.
-    fn signature(&self, _path: &str) -> signature::Signature {
-        signature::Signature::CouldNotCheck("this reader does not check signatures".into())
-    }
+    fn signature(&self, path: &str) -> signature::Signature;
+
+    /// The action families this system offers, and whether it reads the
+    /// driver store and the filter drivers: the page shows exactly these.
+    fn offers(&self) -> action::Offered;
+
+    // The actions, one per family. Each answers a typed outcome (never a
+    // script's output), "unsupported" where the system has no such action;
+    // an elevated one says when its administrator prompt was dismissed and,
+    // with `restore_point`, when the restore point could not be made (then
+    // nothing was changed). Each runs on a background thread and waits.
+
+    /// Searches for driver updates for this PC; a set `halt` (the add-on
+    /// turned off) ends the search at once.
+    fn search_updates(&self, halt: &AtomicBool) -> action::Search;
+    /// Downloads and installs the driver updates with these ids.
+    fn install_updates(&self, ids: &[String], restore_point: bool) -> action::Outcome<action::UpdatesInstalled>;
+    /// Adds the driver package at `path` (a file, or a folder of them) and
+    /// installs it on the devices it matches.
+    fn install_package(&self, path: &str, restore_point: bool) -> action::Outcome<action::Told>;
+    /// Removes the driver store packages `names`; `force` also uninstalls
+    /// a package that is in use.
+    fn remove_packages(&self, names: &[String], force: bool, restore_point: bool) -> action::Outcome<action::PackageRuns>;
+    /// Copies the driver store packages `names` into `folder`, created
+    /// first. A copy changes nothing, so it makes no restore point.
+    fn export_packages(&self, names: &[String], folder: &str) -> action::Outcome<action::PackageRuns>;
+    /// Disables, enables, restarts or rolls back the device `instance_id`.
+    fn device_action(&self, action: engine::DeviceAction, instance_id: &str, restore_point: bool) -> action::Outcome<action::Told>;
+    /// Asks the system to look for new or removed hardware.
+    fn scan_hardware(&self) -> action::Outcome<action::Told>;
+    /// Asks the kernel driver `service` to unload.
+    fn unload(&self, service: &str) -> action::Outcome<action::Told>;
 }
 
 /// The add-on: its page while it is on, and while it waits to turn off.
+#[derive(Default)]
 pub struct Drivers {
-    /// Asked for the listing each time the page reads it.
-    reader: Arc<dyn ListingReader>,
+    /// The adapter a test hands in; none means this system's adapter,
+    /// built over the add-on context's runner when the add-on starts.
+    adapter: Option<Arc<dyn DriversAdapter>>,
     /// The page and its background work, while the add-on is on. Turned
     /// off during a driver install, the page stays (its hub stopped) to
     /// follow that install until it ends.
@@ -98,7 +165,16 @@ pub struct Drivers {
     /// What an invalid `--drivers-scope` value is told as, until the host
     /// takes it for the status line.
     scope_error: Option<String>,
+    /// The view changes a test asked for, put on the page before its next
+    /// frame (a tab, a selected row).
+    #[cfg(test)]
+    steer: Option<Steer>,
 }
+
+/// A test's hand on the page's view: each change pushed here is put on the
+/// page before its next frame, as if the user had clicked.
+#[cfg(test)]
+pub type Steer = Arc<std::sync::Mutex<Vec<Box<dyn FnOnce(&mut page::DriversUi) + Send>>>>;
 
 /// Drivers' own settings, as saved: a default value is left out, and the
 /// fields it does not know are kept as they were.
@@ -182,33 +258,25 @@ impl Prefs {
     }
 }
 
-impl Default for Drivers {
-    fn default() -> Self {
-        Drivers { reader: Arc::new(SystemListing), page: None, prefs: Prefs::default(), from_command_line: None, scope_error: None }
-    }
-}
-
 impl Drivers {
-    /// The add-on reading its listing from `reader`.
+    /// The add-on reading its listing from `adapter`.
     #[cfg(test)]
-    pub fn with_reader(reader: Arc<dyn ListingReader>) -> Self {
-        Drivers { reader, ..Drivers::default() }
+    pub fn with_adapter(adapter: Arc<dyn DriversAdapter>) -> Self {
+        Drivers { adapter: Some(adapter), ..Drivers::default() }
     }
 
-    /// The add-on with a reader that finds no drivers, for tests about
+    /// The add-on reading its listing from `adapter`, whose page takes the
+    /// view changes pushed on `steer`.
+    #[cfg(test)]
+    pub fn steered(adapter: Arc<dyn DriversAdapter>, steer: Steer) -> Self {
+        Drivers { steer: Some(steer), ..Drivers::with_adapter(adapter) }
+    }
+
+    /// The add-on with an adapter that finds no drivers, for tests about
     /// something else: it never reads the real PC, which can take seconds.
     #[cfg(test)]
     pub fn with_no_drivers() -> Self {
-        struct Nothing;
-        impl ListingReader for Nothing {
-            fn devices(&self) -> Result<Vec<engine::DeviceDriver>, String> {
-                Ok(Vec::new())
-            }
-            fn kernel(&self) -> Result<Vec<engine::KernelDriver>, String> {
-                Ok(Vec::new())
-            }
-        }
-        Drivers::with_reader(Arc::new(Nothing))
+        Drivers::with_adapter(Arc::new(fake::FakeAdapter::default()))
     }
 
     /// The page while the add-on is on (or waits to turn off).
@@ -227,6 +295,15 @@ impl Drivers {
         }
         let check = self.page.as_ref()?.drv.lock().hand_check.clone()?;
         Some(checked_tile_lines(plural(check.newer, "newer driver"), &check.at))
+    }
+
+    /// What this system's adapter (or the one a test handed in) offers.
+    fn offered(&self) -> action::Offered {
+        match (&self.page, &self.adapter) {
+            (Some(page), _) => page.drv.offers(),
+            (None, Some(adapter)) => adapter.offers(),
+            (None, None) => SystemAdapter::OFFERED,
+        }
     }
 
     /// The tab and kernel scope shown now, while there is a page.
@@ -277,7 +354,8 @@ impl Addon for Drivers {
     fn start(&mut self, context: &AddonContext) {
         self.prefs = self.current();
         self.from_command_line = None;
-        let mut page = DriversPage::new(Hub::new(context.clone(), Arc::clone(&self.reader)), context.clone());
+        let adapter = self.adapter.clone().unwrap_or_else(|| Arc::new(SystemAdapter::from_context(context)));
+        let mut page = DriversPage::new(Hub::new(context.clone(), adapter), context.clone());
         self.prefs.apply_to(&mut page);
         self.page = Some(page);
     }
@@ -294,13 +372,14 @@ impl Addon for Drivers {
         }
     }
 
-    /// "Check Windows Update when the page opens", the years after which
-    /// a driver gets "check the maker", and the Summary tile.
+    /// The update check when the page opens (in this system's words), the
+    /// years after which a driver gets "check the maker", and the Summary
+    /// tile.
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_number, setting_switch};
         group_heading(ui, "Updates");
-        let mut changed = crate::availability::is_available(crate::availability::Feature::PowerShell)
-            && setting_switch(ui, "Check Windows Update when the page opens", None, &mut self.prefs.check_on_open);
+        let search = self.offered().search_updates;
+        let mut changed = search && setting_switch(ui, system::WORDS.updates.check_on_open, None, &mut self.prefs.check_on_open);
         changed |= setting_number(ui, "Suggest checking the maker's site for drivers older than", None, &mut self.prefs.maker_years, 1..=20, "years");
         if let (true, Some(page)) = (changed, &mut self.page) {
             self.prefs.apply_options_to(page);
@@ -315,8 +394,11 @@ impl Addon for Drivers {
         if let (true, Some(page)) = (looked, &mut self.page) {
             self.prefs.apply_options_to(page);
         }
-        group_heading(ui, "Summary");
-        setting_switch(ui, "Show a tile on Summary", Some("Newer drivers, after you check"), &mut self.prefs.summary_tile);
+        // The tile counts what an update search found: none without one.
+        if search {
+            group_heading(ui, "Summary");
+            setting_switch(ui, "Show a tile on Summary", Some("Newer drivers, after you check"), &mut self.prefs.summary_tile);
+        }
     }
 
     /// How many newer drivers Windows Update offers, once the user checked.
@@ -344,6 +426,10 @@ impl Addon for Drivers {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, ctx: &mut PageContext) {
+        #[cfg(test)]
+        if let (Some(page), Some(steer)) = (&mut self.page, &self.steer) {
+            steer.lock().unwrap_or_else(|e| e.into_inner()).drain(..).for_each(|change| change(&mut page.drv_ui));
+        }
         if let Some(page) = &mut self.page {
             page.ui(ui, &mut ctx.actions);
             ctx.actions.extend(page.said.drain(..).map(Action::Say));
@@ -402,23 +488,30 @@ mod tests {
 
     #[test]
     fn turning_off_during_a_windows_update_install_keeps_its_page_to_follow_it_and_shows_nothing_of_it_later() {
+        use action::{Outcome, Ran, UpdatesInstalled};
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
+        let fake = Arc::new(fake::FakeAdapter::default());
+        let done = UpdatesInstalled { installed: vec!["update-1".into()], message: "Installed 1 driver update.".into(), error: false };
+        fake.actions.answer_install_updates(Outcome::Ran(Ran { restore_note: None, restart: false, value: done }));
+        let mut addon = Drivers::with_adapter(fake.clone());
+        addon.start(&ctx);
+        fake.actions.hold();
         hub(&mut addon).install(vec!["update-1".into()]);
-        runner.wait_for(1);
+        fake.actions.wait_for(1);
         assert!(addon.uninterruptible(), "a driver install is running");
 
         addon.stop();
         assert!(addon.uninterruptible(), "turning off does not cut the install short");
         let old = hub(&mut addon);
         assert!(old.lock().busy.as_deref().is_some_and(|b| b.starts_with("Installing")), "its page shows the running install");
-        runner.release();
+        fake.actions.release();
         until("the install ends", || !addon.uninterruptible());
         let st = old.lock();
-        assert!(st.busy.is_none() && st.message.is_some(), "the page shows how the install ended");
+        assert!(st.busy.is_none(), "the install ended");
+        assert_eq!(st.message, Some(("Installed 1 driver update.".to_string(), false)), "the page shows how the install ended");
         drop(st);
-        assert_eq!(runner.launches().len(), 1, "nothing else is started");
+        assert_eq!(fake.actions.asked(), [fake::Asked::InstallUpdates { ids: vec!["update-1".into()], restore_point: false }], "nothing else is asked");
+        assert!(runner.launches().is_empty(), "and nothing is launched");
 
         addon.start(&ctx);
         let st = hub(&mut addon).lock().message.clone();
@@ -426,107 +519,126 @@ mod tests {
     }
 
     #[test]
-    fn turning_off_during_an_inf_install_waits_for_it() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
-        hub(&mut addon).install_inf(r"C:\pkg\driver.inf".into());
-        runner.wait_for(1);
-        addon.stop();
-        assert!(addon.uninterruptible(), "the package install goes on");
-        runner.release();
-        until("the install ends", || !addon.uninterruptible());
-    }
-
-    #[test]
-    fn turning_off_during_a_removal_a_backup_or_a_device_action_waits_for_it_and_starts_nothing_more() {
+    fn turning_off_during_a_package_install_or_a_device_action_waits_for_it_and_starts_nothing_more() {
         use engine::DeviceAction;
         type Job = Box<dyn Fn(&Hub)>;
         let jobs: Vec<(&str, Job)> = vec![
-            ("removal", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], false))),
-            ("removal with a restore point", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], true))),
-            ("backup", Box::new(|h| h.back_up(None, r"D:\B\Drivers".into()))),
+            ("package install", Box::new(|h| h.install_inf(r"C:\pkg\driver.inf".into()))),
             ("disable", Box::new(|h| h.device_action_with(DeviceAction::Disable, "PCI\\X".into(), false))),
             ("restart with a restore point", Box::new(|h| h.device_action_with(DeviceAction::Restart, "PCI\\X".into(), true))),
             ("rollback", Box::new(|h| h.device_action_with(DeviceAction::Rollback, "PCI\\X".into(), true))),
         ];
         for (name, start) in jobs {
             let (ctx, runner) = AddonContext::recording();
-            let mut addon = on(&ctx);
-            runner.hold();
+            let fake = Arc::new(fake::FakeAdapter::default());
+            let mut addon = Drivers::with_adapter(fake.clone());
+            addon.start(&ctx);
+            fake.actions.hold();
             let h = hub(&mut addon);
-            let package = |name: &str| store::StorePackage { published: name.into(), original: "a.inf".into(), provider: "Acme".into(), ..Default::default() };
-            h.lock().store = vec![package("oem1.inf"), package("oem2.inf")].into();
             start(&h);
-            runner.wait_for(1);
+            fake.actions.wait_for(1);
             addon.stop();
-            assert!(addon.uninterruptible(), "{name}: turning off does not cut the elevated job short");
-            h.remove_packages(vec!["oem2.inf".into()], false);
-            runner.release();
-            until("the job ends", || !addon.uninterruptible());
-            assert_eq!(runner.launches().len(), 1, "{name}: nothing else is started once off");
+            assert!(addon.uninterruptible(), "{name}: turning off does not cut the action short");
+            h.scan();
+            fake.actions.release();
+            until("the action ends", || !addon.uninterruptible());
+            assert_eq!(fake.actions.asked().len(), 1, "{name}: nothing else is asked once off");
+            assert!(runner.launches().is_empty(), "{name}: the engine runs no program of its own");
         }
     }
 
     #[test]
-    fn turning_off_stops_checking_windows_update_at_once() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
-        hub(&mut addon).check_updates();
-        runner.wait_for(1);
-        assert!(!addon.uninterruptible(), "a check can be dropped");
+    fn turning_off_during_a_store_removal_or_backup_waits_for_it_and_asks_nothing_more() {
+        use action::{Outcome, Ran};
+        type Job = Box<dyn Fn(&Hub)>;
+        let jobs: Vec<(&str, Job)> = vec![
+            ("removal", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], false))),
+            ("removal with a restore point", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], true))),
+            ("forced removal", Box::new(|h| h.remove_forced("oem1.inf".into(), false))),
+            ("backup", Box::new(|h| h.back_up(None, r"D:\B\Drivers".into()))),
+        ];
+        for (name, start) in jobs {
+            let (ctx, runner) = AddonContext::recording();
+            let fake = Arc::new(fake::FakeAdapter::default());
+            let runs = Ok(vec![store::PackageRun { name: "oem1.inf".into(), result: Ok(()) }]);
+            fake.actions.answer_remove_packages(Outcome::Ran(Ran { restore_note: None, restart: false, value: runs.clone() }));
+            fake.actions.answer_export_packages(Outcome::Ran(Ran { restore_note: None, restart: false, value: runs }));
+            let mut addon = Drivers::with_adapter(fake.clone());
+            addon.start(&ctx);
+            let h = hub(&mut addon);
+            until("the first read ends", || {
+                let st = h.lock();
+                !st.listing && !st.store_reading
+            });
+            let package = |name: &str| store::StorePackage { published: name.into(), original: "a.inf".into(), provider: "Acme".into(), third_party: true, ..Default::default() };
+            h.lock().store = vec![package("oem1.inf"), package("oem2.inf")].into();
+            fake.actions.hold();
+            start(&h);
+            fake.actions.wait_for(1);
+            addon.stop();
+            assert!(addon.uninterruptible(), "{name}: turning off does not cut the job short");
+            h.remove_packages(vec!["oem2.inf".into()], false);
+            h.back_up(None, r"D:\B\Drivers".into());
+            fake.actions.release();
+            until("the job ends", || !addon.uninterruptible());
+            assert!(h.lock().busy.is_none(), "{name}: the job ended");
+            assert_eq!(fake.actions.asked().len(), 1, "{name}: nothing else is asked once off: {:?}", fake.actions.asked());
+            assert!(runner.launches().is_empty(), "{name}: and nothing is launched");
+        }
+    }
 
+    #[test]
+    fn turning_off_ends_a_slow_update_search_without_waiting_for_it() {
+        let (ctx, runner) = AddonContext::recording();
+        let fake = Arc::new(fake::FakeAdapter::default());
+        let mut addon = Drivers::with_adapter(fake.clone());
+        addon.start(&ctx);
+        fake.actions.answer_search(action::Search::Found(vec![engine::DriverUpdate { id: "late".into(), ..Default::default() }]));
+        fake.actions.hold_search();
         let old = hub(&mut addon);
+        old.check_updates();
+        until("the search is asked", || fake.actions.asked() == [fake::Asked::SearchUpdates]);
+        assert!(!addon.uninterruptible(), "a search can be dropped");
+
         addon.stop();
         assert!(!addon.uninterruptible());
         assert!(addon.page().is_none(), "with nothing to wait for, the page goes at once");
-        runner.release();
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        let st = old.lock();
-        assert!(st.message.is_none() && st.updates.is_none(), "the late answer of Windows Update is dropped");
-        drop(st);
+        until("the search is ended without being let go", || fake.actions.searches_halted() == 1);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(old.lock().updates.is_none() && old.lock().message.is_none(), "its result is dropped");
+
+        fake.actions.release_search();
         addon.start(&ctx);
-        let h = hub(&mut addon);
-        let st = h.lock();
-        assert!(st.message.is_none() && st.busy.is_none() && st.updates.is_none());
+        let fresh = hub(&mut addon);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let st = fresh.lock();
+        assert!(st.updates.is_none() && st.message.is_none() && st.busy.is_none(), "nothing old once on again");
+        assert_eq!(fake.actions.asked(), [fake::Asked::SearchUpdates], "nothing else is asked");
+        assert!(runner.launches().is_empty(), "the engine runs no program of its own");
     }
 
     #[test]
     fn scanning_and_unloading_are_dropped_at_once() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        let h = hub(&mut addon);
-        runner.hold();
-        h.scan();
-        runner.wait_for(1);
-        addon.stop();
-        assert!(!addon.uninterruptible(), "a hardware scan does not hold the add-on on");
-        runner.release();
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(h.lock().message.is_none(), "the late scan outcome is dropped");
-    }
-
-    #[test]
-    fn turning_off_ends_a_slow_windows_update_search_without_waiting_for_it() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
-        let old = hub(&mut addon);
-        old.check_updates();
-        runner.wait_for(1);
-        assert!(matches!(&runner.launches()[0], Launch::PowerShell { elevated: false, .. }), "the search runs without elevation");
-
-        addon.stop();
-        until("the search's PowerShell is ended", || runner.stopped() == 1);
-        assert!(old.lock().updates.is_none() && old.lock().message.is_none(), "its result is dropped");
-        runner.release();
-
-        addon.start(&ctx);
-        let fresh = hub(&mut addon);
-        let st = fresh.lock();
-        assert!(st.updates.is_none() && st.message.is_none() && st.busy.is_none(), "nothing old once on again");
-        assert_eq!(runner.launches().len(), 1, "nothing else is started");
+        type Job = fn(&Hub);
+        let jobs: [(&str, Job); 2] = [("scan", |h| h.scan()), ("unload", |h| h.unload("beep".into()))];
+        for (name, start) in jobs {
+            let (ctx, _) = AddonContext::recording();
+            let fake = Arc::new(fake::FakeAdapter::default());
+            let mut addon = Drivers::with_adapter(fake.clone());
+            addon.start(&ctx);
+            let h = hub(&mut addon);
+            fake.actions.answer_scan_hardware(action::Outcome::Failed("late".into()));
+            fake.actions.answer_unload(action::Outcome::Failed("late".into()));
+            fake.actions.hold();
+            start(&h);
+            fake.actions.wait_for(1);
+            addon.stop();
+            assert!(!addon.uninterruptible(), "{name}: it does not hold the add-on on");
+            assert!(addon.page().is_none(), "{name}: with nothing to wait for, the page goes at once");
+            fake.actions.release();
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(h.lock().message.is_none(), "{name}: the late outcome is dropped");
+        }
     }
 
     #[test]
@@ -538,7 +650,9 @@ mod tests {
 
         // A page's buttons still pressed after turning it off launch nothing.
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
+        let fake = Arc::new(fake::FakeAdapter::default());
+        let mut addon = Drivers::with_adapter(fake.clone());
+        addon.start(&ctx);
         let h = hub(&mut addon);
         addon.stop();
         h.check_updates();
@@ -549,6 +663,7 @@ mod tests {
         h.refresh();
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert_eq!(runner.launches(), Vec::<Launch>::new(), "Check, install, INF install, scan and unload launch nothing");
+        assert_eq!(fake.actions.asked(), [], "and ask the adapter for nothing");
         assert!(!h.lock().listing && h.lock().busy.is_none() && !addon.uninterruptible());
     }
 
@@ -564,6 +679,49 @@ mod tests {
         for (file, src) in sources {
             for word in [concat!("drivers", "::"), concat!("page_", "drivers"), concat!("drv", "_ui"), concat!("self.", "drv")] {
                 assert!(!src.contains(word), "{file} still has Drivers code ({word})");
+            }
+        }
+    }
+
+    /// The shipped code of a source file: before its tests, without comments.
+    fn shipped_code(src: &str) -> String {
+        // A Windows checkout may have CRLF line endings.
+        let src = src.replace("\r\n", "\n");
+        let shipped = src.split(concat!("#[cfg(test)]\n", "mod tests")).next().unwrap_or(&src);
+        shipped.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn the_shared_engine_runs_no_script_and_says_no_windows_word() {
+        let engine = shipped_code(include_str!("drivers/engine.rs"));
+        let words = [
+            concat!("Power", "Shell"),
+            concat!("power", "shell("),
+            concat!("pnp", "util"),
+            concat!("Win", "dows"),
+            concat!("Micro", "soft"),
+            concat!("U", "AC"),
+            concat!("param([", "string]"),
+            concat!("$", "Out"),
+            concat!("ELEVATION_", "CANCELLED"),
+        ];
+        for word in words {
+            assert!(!engine.contains(word), "the shared engine still has {word:?}");
+        }
+    }
+
+    #[test]
+    fn the_add_on_asks_the_availability_module_about_neither_powershell_nor_the_device_setup_api() {
+        let sources = [
+            ("drivers.rs", shipped_code(include_str!("drivers.rs"))),
+            ("engine.rs", shipped_code(include_str!("drivers/engine.rs"))),
+            ("page.rs", shipped_code(include_str!("drivers/page.rs"))),
+            ("store.rs", shipped_code(include_str!("drivers/store.rs"))),
+            ("action.rs", shipped_code(include_str!("drivers/action.rs"))),
+        ];
+        for (file, src) in &sources {
+            for word in [concat!("Feature::", "PowerShell"), concat!("Feature::", "DeviceSetupApi"), concat!("avail", "ability::")] {
+                assert!(!src.contains(word), "{file} asks the availability module ({word})");
             }
         }
     }
@@ -585,23 +743,78 @@ mod settings_tests {
     use super::page::Scope;
     use super::*;
     use crate::addons::until;
-    use crate::platform::{Launch, RecordingRunner};
+    use crate::platform::Launch;
 
-    /// How many times Windows Update was searched.
-    fn searches(runner: &RecordingRunner) -> usize {
-        runner.launches().iter().filter(|l| matches!(l, Launch::PowerShell { script, .. } if script == engine::SEARCH_SCRIPT)).count()
+    /// The add-on over a fake adapter, and the fake.
+    fn faked() -> (Drivers, Arc<fake::FakeAdapter>) {
+        let fake = Arc::new(fake::FakeAdapter::default());
+        (Drivers::with_adapter(fake.clone()), fake)
+    }
+
+    /// How many update searches the adapter was asked for.
+    fn searches(fake: &fake::FakeAdapter) -> usize {
+        fake.actions.asked().iter().filter(|a| **a == fake::Asked::SearchUpdates).count()
+    }
+
+    /// The add-on over an adapter fake offering only `offered`.
+    fn offering(offered: action::Offered) -> Drivers {
+        Drivers::with_adapter(Arc::new(fake::FakeAdapter::offering(offered)))
     }
 
     #[test]
-    fn without_windows_tools_opening_the_page_never_searches_windows_update() {
-        let _off = crate::availability::unavailable_in_test(&[crate::availability::Feature::PowerShell]);
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = Drivers::default();
+    fn without_the_update_search_opening_the_page_never_searches() {
+        let (ctx, _) = AddonContext::recording();
+        let fake = Arc::new(fake::FakeAdapter::offering(action::Offered { search_updates: false, ..action::Offered::ALL }));
+        let mut addon = Drivers::with_adapter(fake.clone());
         addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
         addon.start(&ctx);
         addon.page().unwrap().opened();
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert_eq!(searches(&runner), 0);
+        assert_eq!(searches(&fake), 0);
+    }
+
+    /// Every text the add-on's Settings section draws.
+    fn settings_texts(addon: &mut Drivers) -> String {
+        fn texts(shape: &egui::Shape, out: &mut String) {
+            match shape {
+                egui::Shape::Text(t) => {
+                    out.push_str(t.galley.text());
+                    out.push('\n');
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+                _ => {}
+            }
+        }
+        let (settings, sample) = (crate::settings::Settings::default(), crate::sampler::Snapshot::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| addon.settings_section(ui, &mut PageContext::new(&settings, &sample)));
+        });
+        let mut text = String::new();
+        output.shapes.iter().for_each(|s| texts(&s.shape, &mut text));
+        text
+    }
+
+    #[test]
+    fn the_update_settings_show_only_when_the_update_search_is_offered() {
+        let (on_open, tile) = (system::WORDS.updates.check_on_open, "Show a tile on Summary");
+        let (ctx, _) = AddonContext::recording();
+        let mut offered = offering(action::Offered::ALL);
+        let shown = settings_texts(&mut offered);
+        assert!(shown.contains(on_open) && shown.contains(tile), "{shown}");
+        offered.start(&ctx);
+        let shown = settings_texts(&mut offered);
+        assert!(shown.contains(on_open) && shown.contains(tile), "with the page too: {shown}");
+
+        for mut addon in [offering(action::Offered { search_updates: false, ..action::Offered::ALL }), offering(action::Offered::NONE)] {
+            let shown = settings_texts(&mut addon);
+            assert!(!shown.contains(on_open) && !shown.contains(tile), "{shown}");
+            assert!(shown.contains("Suggest checking the maker's site"), "the other settings stay: {shown}");
+            addon.start(&ctx);
+            let shown = settings_texts(&mut addon);
+            assert!(!shown.contains(on_open) && !shown.contains(tile), "with the page too: {shown}");
+        }
     }
 
     #[test]
@@ -715,22 +928,21 @@ mod settings_tests {
 
     #[test]
     fn checking_windows_update_when_the_page_opens_is_off_by_default() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = Drivers::default();
+        let (ctx, _) = AddonContext::recording();
+        let (mut addon, fake) = faked();
         addon.start(&ctx);
         addon.page().unwrap().opened();
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert_eq!(searches(&runner), 0, "only the list is read");
+        assert_eq!(searches(&fake), 0, "only the list is read");
 
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = Drivers::default();
+        let (mut addon, fake) = faked();
         addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
         addon.start(&ctx);
         addon.page().unwrap().opened();
         addon.page().unwrap().opened();
-        until("Windows Update is asked", || searches(&runner) == 1);
+        until("a search is asked", || searches(&fake) == 1);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!(searches(&runner), 1, "once, the first time the page opens");
+        assert_eq!(searches(&fake), 1, "once, the first time the page opens");
         assert_eq!(addon.settings(), serde_json::json!({ "checkOnOpen": true }));
     }
 
@@ -784,6 +996,35 @@ mod settings_tests {
 
         addon.load_settings(&serde_json::Value::Null);
         assert_eq!(addon.summary_lines(), None, "the tile is off by default");
+    }
+
+    #[test]
+    fn the_summary_tile_counts_the_newer_drivers_a_search_by_hand_found() {
+        let (ctx, _) = AddonContext::recording();
+        let (mut addon, fake) = faked();
+        addon.load_settings(&serde_json::json!({ "summaryTile": true }));
+        addon.start(&ctx);
+        let h = addon.page().unwrap().drv.clone();
+        until("the list is read", || !h.lock().listing);
+        let found = |id: &str| engine::DriverUpdate { id: id.into(), ..Default::default() };
+        fake.actions.answer_search(action::Search::Found(vec![found("u1"), found("u2")]));
+        h.check_updates_on_open();
+        until("the search ends", || h.lock().updates.is_some() && h.lock().busy.is_none());
+        assert_eq!(addon.summary_lines(), None, "a search the page started does not count");
+
+        h.check_updates();
+        until("the search by hand ends", || h.lock().hand_check.is_some());
+        assert_eq!(addon.summary_lines().unwrap()[0], "2 newer drivers");
+
+        fake.actions.answer_search(action::Search::Failed("offline".into()));
+        h.check_updates();
+        until("the failure is told", || h.lock().message.is_some());
+        assert_eq!(addon.summary_lines().unwrap()[0], "2 newer drivers", "a failed search keeps the last count");
+
+        fake.actions.answer_search(action::Search::Found(Vec::new()));
+        h.check_updates();
+        until("the empty search ends", || h.lock().hand_check.as_ref().is_some_and(|c| c.newer == 0));
+        assert_eq!(addon.summary_lines().unwrap()[0], "0 newer drivers");
     }
 
     fn on(ctx: &AddonContext) -> Drivers {
@@ -1001,12 +1242,11 @@ mod command_line_tests {
     }
 }
 
-/// The listing reader, through the add-on host with a fake reader (#103).
+/// The listing adapter, through the add-on host with a fake adapter (#103).
 #[cfg(test)]
-mod reader_tests {
+mod adapter_tests {
     use super::*;
     use crate::addons::{until, AddonHost, Entry};
-    use crate::platform::When;
     use crate::sampler::Snapshot;
     use crate::settings::Settings;
     use serde_json::json;
@@ -1017,12 +1257,13 @@ mod reader_tests {
     /// What a read answers, in order (the last answer repeats).
     type Script<T> = Mutex<VecDeque<Result<Vec<T>, String>>>;
 
-    /// A reader that answers from scripts and counts its calls.
+    /// An adapter that answers from scripts and counts its calls.
     struct Fake {
         devices: Script<DeviceDriver>,
         kernel: Script<KernelDriver>,
         devices_asked: AtomicUsize,
         kernel_asked: AtomicUsize,
+        actions: fake::FakeActions,
     }
 
     fn next<T: Clone>(script: &Script<T>) -> Result<Vec<T>, String> {
@@ -1041,9 +1282,10 @@ mod reader_tests {
                 kernel: Mutex::new(kernel.into()),
                 devices_asked: AtomicUsize::new(0),
                 kernel_asked: AtomicUsize::new(0),
+                actions: fake::FakeActions::default(),
             })
         }
-        /// A reader whose kernel list is empty.
+        /// An adapter whose kernel list is empty.
         fn devices(devices: Vec<Result<Vec<DeviceDriver>, String>>) -> Arc<Fake> {
             Fake::answering(devices, vec![Ok(Vec::new())])
         }
@@ -1055,7 +1297,7 @@ mod reader_tests {
         }
     }
 
-    impl ListingReader for Fake {
+    impl DriversAdapter for Fake {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             self.devices_asked.fetch_add(1, Ordering::SeqCst);
             next(&self.devices)
@@ -1064,20 +1306,33 @@ mod reader_tests {
             self.kernel_asked.fetch_add(1, Ordering::SeqCst);
             next(&self.kernel)
         }
+        fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
+            crate::addons::drivers::engine::SecurityReading::unreadable("this adapter does not read the security settings")
+        }
+        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+            Err("this adapter does not read the driver store".into())
+        }
+        fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
+            crate::addons::drivers::filters::FilterRead::Failed("this adapter does not list filters".into())
+        }
+        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
+        }
+        crate::addons::drivers::fake::fake_actions!(actions);
     }
 
     fn device(name: &str) -> DeviceDriver {
-        DeviceDriver { instance_id: name.into(), name: name.into(), class: "Display".into(), provider: "Acme".into(), present: true, ..Default::default() }
+        DeviceDriver { instance_id: name.into(), name: name.into(), class: "Display".into(), provider: "Acme".into(), present: true, third_party: true, ..Default::default() }
     }
 
-    fn host_with(reader: &Arc<Fake>, section: serde_json::Value) -> (AddonHost, Arc<crate::platform::RecordingRunner>) {
-        let reader: Arc<dyn ListingReader> = reader.clone();
-        let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
+    fn host_with(adapter: &Arc<Fake>, section: serde_json::Value) -> (AddonHost, Arc<crate::platform::RecordingRunner>) {
+        let adapter: Arc<dyn DriversAdapter> = adapter.clone();
+        let entries = vec![Entry::Addon(Box::new(Drivers::with_adapter(adapter)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": section }))
     }
 
-    fn on(reader: &Arc<Fake>) -> AddonHost {
-        host_with(reader, json!({ "enabled": true })).0
+    fn on(adapter: &Arc<Fake>) -> AddonHost {
+        host_with(adapter, json!({ "enabled": true })).0
     }
 
     /// Every text of one frame of the page, as the user sees it.
@@ -1111,26 +1366,39 @@ mod reader_tests {
 
     #[test]
     fn opening_the_page_reads_devices_and_kernel_drivers_once() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let mut host = on(&reader);
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+        let mut host = on(&adapter);
         until("the row is shown", || shown(&mut host).contains("Alpha GPU"));
         shown(&mut host);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!((reader.devices_asked(), reader.kernel_asked()), (1, 1), "drawing the page again reads nothing more");
+        assert_eq!((adapter.devices_asked(), adapter.kernel_asked()), (1, 1), "drawing the page again reads nothing more");
+    }
+
+    #[test]
+    fn the_tabs_follow_the_adapters_third_party_answer_not_the_makers_name() {
+        // Apple's own on a Mac, Microsoft's dock a third-party one there.
+        let rows = || vec![DeviceDriver { provider: "Apple".into(), third_party: false, ..device("Own Bus") }, DeviceDriver { provider: "Microsoft Corporation".into(), ..device("Surface Dock") }];
+        let (mut hardware, _) = host_with(&Fake::devices(vec![Ok(rows())]), json!({ "enabled": true, "settings": { "scope": "hardware" } }));
+        until("the third-party row is shown", || shown(&mut hardware).contains("Surface Dock"));
+        assert!(!shown(&mut hardware).contains("Own Bus"), "the system's own device is not third party");
+        let (mut builtin, _) = host_with(&Fake::devices(vec![Ok(rows())]), json!({ "enabled": true, "settings": { "scope": "builtin" } }));
+        until("the built-in row is shown with its maker", || shown(&mut builtin).contains("Own Bus"));
+        assert!(shown(&mut builtin).contains("Apple"), "its maker is shown");
+        assert!(!shown(&mut builtin).contains("Surface Dock"));
     }
 
     #[test]
     fn a_failed_device_read_shows_its_reason() {
-        let reader = Fake::devices(vec![Err("the listing broke".into())]);
-        let mut host = on(&reader);
+        let adapter = Fake::devices(vec![Err("the listing broke".into())]);
+        let mut host = on(&adapter);
         until("the failure is shown", || shown(&mut host).contains("the listing broke"));
         assert!(shown(&mut host).contains("Drivers could not be enumerated"));
     }
 
     #[test]
     fn a_failed_device_read_drops_the_old_rows() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")]), Err("the listing broke".into())]);
-        let mut host = on(&reader);
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")]), Err("the listing broke".into())]);
+        let mut host = on(&adapter);
         until("the first read is shown", || shown(&mut host).contains("Alpha GPU"));
         assert!(host.refresh("drivers"));
         until("the failure is shown", || shown(&mut host).contains("the listing broke"));
@@ -1139,8 +1407,8 @@ mod reader_tests {
 
     #[test]
     fn a_successful_read_clears_the_error() {
-        let reader = Fake::devices(vec![Err("the listing broke".into()), Ok(vec![device("Beta NIC")])]);
-        let mut host = on(&reader);
+        let adapter = Fake::devices(vec![Err("the listing broke".into()), Ok(vec![device("Beta NIC")])]);
+        let mut host = on(&adapter);
         until("the failure is shown", || shown(&mut host).contains("the listing broke"));
         assert!(host.refresh("drivers"));
         until("the new rows are shown", || shown(&mut host).contains("Beta NIC"));
@@ -1150,41 +1418,41 @@ mod reader_tests {
 
     #[test]
     fn a_failed_kernel_read_shows_its_reason_on_the_kernel_tab() {
-        let reader = Fake::answering(vec![Ok(vec![device("Alpha GPU")])], vec![Err("the service manager refused".into())]);
-        let (mut host, _) = host_with(&reader, json!({ "enabled": true, "settings": { "scope": "kernel" } }));
+        let adapter = Fake::answering(vec![Ok(vec![device("Alpha GPU")])], vec![Err("the service manager refused".into())]);
+        let (mut host, _) = host_with(&adapter, json!({ "enabled": true, "settings": { "scope": "kernel" } }));
         until("the failure is shown", || shown(&mut host).contains("the service manager refused"));
         assert!(shown(&mut host).contains("Drivers could not be enumerated"));
-        assert_eq!(reader.kernel_asked(), 1);
+        assert_eq!(adapter.kernel_asked(), 1);
     }
 
     #[test]
-    fn an_unavailable_listing_shows_as_unavailable_and_never_as_an_empty_list() {
-        use crate::availability::{unavailable_in_test, Feature};
-        let _unavailable = unavailable_in_test(&[Feature::DeviceSetupApi]);
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let mut host = on(&reader);
+    fn an_adapter_that_answers_unavailable_shows_as_unavailable_and_never_as_an_empty_list() {
+        // The add-on asks no availability facility: the adapter answers why.
+        let unavailable = "Not available on this system.".to_string();
+        let adapter = Fake::answering(vec![Err(unavailable.clone())], vec![Err(unavailable)]);
+        let mut host = on(&adapter);
         until("the unavailable state is shown", || shown(&mut host).contains("Not available on this system."));
         let page = shown(&mut host);
-        assert!(!page.contains("No drivers were reported") && !page.contains("Alpha GPU"), "not an empty list: {page}");
-        assert_eq!((reader.devices_asked(), reader.kernel_asked()), (0, 0), "nothing is read from a system without drivers");
+        assert!(!page.contains("No drivers were reported"), "not an empty list: {page}");
+        assert_eq!((adapter.devices_asked(), adapter.kernel_asked()), (1, 1), "the adapter is asked, and it answers");
     }
 
     #[test]
-    fn turned_off_refresh_asks_the_reader_nothing() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let (mut host, _) = host_with(&reader, json!({ "enabled": false }));
+    fn turned_off_refresh_asks_the_adapter_nothing() {
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+        let (mut host, _) = host_with(&adapter, json!({ "enabled": false }));
         assert!(!host.refresh("drivers"), "no page to refresh");
         assert_eq!(shown(&mut host), "", "nothing is drawn");
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!((reader.devices_asked(), reader.kernel_asked()), (0, 0));
+        assert_eq!((adapter.devices_asked(), adapter.kernel_asked()), (0, 0));
     }
 
     #[test]
     fn opening_every_tab_reads_with_normal_rights_and_launches_nothing() {
         let broken = DeviceDriver { problem: 28, ..device("Broken NIC") };
-        let reader = Fake::devices(vec![Ok(vec![broken, device("Alpha GPU")])]);
+        let adapter = Fake::devices(vec![Ok(vec![broken, device("Alpha GPU")])]);
         for scope in ["hardware", "builtin", "problems", "kernel", "store", "filters"] {
-            let (mut host, runner) = host_with(&reader, json!({ "enabled": true, "settings": { "scope": scope } }));
+            let (mut host, runner) = host_with(&adapter, json!({ "enabled": true, "settings": { "scope": scope } }));
             until("the page is drawn", || !shown(&mut host).is_empty());
             std::thread::sleep(std::time::Duration::from_millis(50));
             assert!(runner.launches().is_empty(), "{scope}: no PowerShell, no elevation prompt: {:?}", runner.launches());
@@ -1192,12 +1460,12 @@ mod reader_tests {
     }
 
     #[test]
-    fn windows_update_offers_are_matched_against_the_drivers_a_refresh_just_listed() {
+    fn update_offers_are_matched_against_the_drivers_a_refresh_just_listed() {
         let installed = |version: &str| DeviceDriver { hardware_ids: vec![r"PCI\VEN_1".into()], version: version.into(), date: "2020-01-01".into(), ..device("Alpha GPU") };
-        let reader = Fake::devices(vec![Ok(vec![installed("1.0.0.0")]), Ok(vec![installed("2.0.0.0")])]);
-        let (mut host, runner) = host_with(&reader, json!({ "enabled": true, "settings": { "checkOnOpen": true } }));
-        let offer = json!({ "ok": true, "updates": [{ "Id": "u1", "Title": "Acme GPU (2.0.0.0)", "HardwareId": r"PCI\VEN_1", "Date": "2024-01-01" }] });
-        runner.prepare(When::Nth(0), 0, &offer.to_string());
+        let adapter = Fake::devices(vec![Ok(vec![installed("1.0.0.0")]), Ok(vec![installed("2.0.0.0")])]);
+        let offer = engine::DriverUpdate { id: "u1".into(), title: "Acme GPU (2.0.0.0)".into(), hardware_id: r"PCI\VEN_1".into(), date: "2024-01-01".into(), version: "2.0.0.0".into(), ..Default::default() };
+        adapter.actions.answer_search(action::Search::Found(vec![offer]));
+        let (mut host, _) = host_with(&adapter, json!({ "enabled": true, "settings": { "checkOnOpen": true } }));
 
         until("the offer is newer than the installed driver", || shown(&mut host).contains("New: 2.0.0.0"));
 
@@ -1205,14 +1473,14 @@ mod reader_tests {
         until("the refresh lists the driver the offer now equals", || !shown(&mut host).contains("New: 2.0.0.0"));
         let page = shown(&mut host);
         assert!(page.contains("Up to date"), "{page}");
-        assert!(page.contains("Windows Update offers the older 2.0.0.0"), "{page}");
-        assert_eq!(reader.devices_asked(), 2);
+        assert!(page.contains(&page::fill(system::WORDS.updates.older_offer, &["2.0.0.0"])), "{page}");
+        assert_eq!(adapter.devices_asked(), 2);
     }
 
-    /// A reader whose security band answers `security`.
+    /// An adapter whose security band answers `security`.
     struct Secure(engine::SecurityReading);
 
-    impl ListingReader for Secure {
+    impl DriversAdapter for Secure {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             Ok(vec![device("Alpha GPU")])
         }
@@ -1222,11 +1490,21 @@ mod reader_tests {
         fn security(&self) -> engine::SecurityReading {
             self.0.clone()
         }
+        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+            Err("this adapter does not read the driver store".into())
+        }
+        fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
+            crate::addons::drivers::filters::FilterRead::Failed("this adapter does not list filters".into())
+        }
+        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
+        }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn secure_host(memory: engine::Reading, blocklist: engine::Reading) -> AddonHost {
-        let reader: Arc<dyn ListingReader> = Arc::new(Secure(engine::SecurityReading { memory_integrity: memory, blocklist }));
-        let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
+        let adapter: Arc<dyn DriversAdapter> = Arc::new(Secure(engine::SecurityReading { kernel_isolation: memory, signing_policy: blocklist }));
+        let entries = vec![Entry::Addon(Box::new(Drivers::with_adapter(adapter)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true } })).0
     }
 
@@ -1249,8 +1527,8 @@ mod reader_tests {
         until("the strip is read", || shown(&mut host).contains("Kernel protection is off"));
         let page = shown(&mut host);
         assert!(page.contains("Driver signature checks:") && page.contains("Read-only: this page never changes them."), "{page}");
-        // The strip only: with a listing, the update check still names Windows
-        // Update (the Drivers actions are a separate change).
+        // The strip only: the rest of the page's words are proven by the
+        // headless check (src/app/system_words.rs).
         for other in ["Windows Security", "Memory integrity", "blocklist", "Open Privacy", "Gatekeeper"] {
             assert!(!page.contains(other), "no {other:?} on Linux: {page}");
         }
@@ -1259,7 +1537,7 @@ mod reader_tests {
     #[cfg(windows)]
     #[test]
     fn the_security_strip_shows_each_state_with_its_own_text() {
-        use engine::Reading::{Failed, NotSet, Value};
+        use engine::Reading::{Failed, Value};
         let mut host = secure_host(Value(1), Value(0));
         until("the strip is read", || shown(&mut host).contains("The blocklist is off"));
         let page = shown(&mut host);
@@ -1273,21 +1551,18 @@ mod reader_tests {
         assert!(page.contains("Windows did not let us read these settings, so we do not guess."), "{page}");
         assert!(!page.contains("Memory integrity is off") && !page.contains("The blocklist is off"), "an unreadable value is never shown as off: {page}");
 
-        let mut host = secure_host(NotSet, Value(1));
+        // A missing value is filled in by the adapter (`windows_listing`), so
+        // the band only ever shows a value or a failed read.
+        let mut host = secure_host(windows_listing::memory_integrity_reading(None), Value(1));
         until("the missing memory integrity value is shown as off", || shown(&mut host).contains("Memory integrity is off"));
         let page = shown(&mut host);
         assert!(!page.contains("Not set") && !page.contains("could not be read"), "a missing value is off, as Windows Security shows it: {page}");
-
-        // Nothing on the page says "Not set": a missing value is filled in by the reader.
-        let mut host = secure_host(Value(1), NotSet);
-        until("the strip is read", || shown(&mut host).contains("Memory integrity:"));
-        assert!(!shown(&mut host).contains("Not set"));
     }
 
-    /// A reader whose Filter Manager read answers `filters`.
+    /// An adapter whose Filter Manager read answers `filters`.
     struct Filtered(filters::FilterRead);
 
-    impl ListingReader for Filtered {
+    impl DriversAdapter for Filtered {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             Ok(vec![device("Alpha GPU")])
         }
@@ -1297,11 +1572,21 @@ mod reader_tests {
         fn filters(&self) -> filters::FilterRead {
             self.0.clone()
         }
+        fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
+            crate::addons::drivers::engine::SecurityReading::unreadable("this adapter does not read the security settings")
+        }
+        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+            Err("this adapter does not read the driver store".into())
+        }
+        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
+        }
+        crate::addons::drivers::fake::fake_actions!();
     }
 
     fn filters_host(read: filters::FilterRead) -> AddonHost {
-        let reader: Arc<dyn ListingReader> = Arc::new(Filtered(read));
-        let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
+        let adapter: Arc<dyn DriversAdapter> = Arc::new(Filtered(read));
+        let entries = vec![Entry::Addon(Box::new(Drivers::with_adapter(adapter)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true, "settings": { "scope": "filters" } } })).0
     }
 
@@ -1328,17 +1613,17 @@ mod reader_tests {
     }
 
     #[test]
-    fn a_reader_without_a_filter_read_says_the_filters_could_not_be_listed() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let (mut host, _) = host_with(&reader, json!({ "enabled": true, "settings": { "scope": "filters" } }));
+    fn an_adapter_without_a_filter_read_says_the_filters_could_not_be_listed() {
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+        let (mut host, _) = host_with(&adapter, json!({ "enabled": true, "settings": { "scope": "filters" } }));
         until("the failure is shown", || shown(&mut host).contains("Filters could not be listed"));
-        assert!(shown(&mut host).contains("this reader does not list filters"));
+        assert!(shown(&mut host).contains("this adapter does not list filters"));
     }
 
     #[test]
-    fn a_reader_without_a_security_read_shows_it_as_unreadable() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let mut host = on(&reader);
+    fn an_adapter_without_a_security_read_shows_it_as_unreadable() {
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+        let mut host = on(&adapter);
         let unreadable = engine::security_words().both_unreadable;
         until("the strip is shown", || shown(&mut host).contains(unreadable));
     }

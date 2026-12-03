@@ -17,6 +17,8 @@ pub use imp::{IDLE_SOURCE, LIMITS_SOURCE, SOURCE};
 pub const CORE_AVERAGE: &str = "cpu.package.frequency.average_effective_hz";
 /// The metric of the base (nominal) clock, CPU › General.
 pub const BASE_HZ: &str = "cpu.package.frequency.base_hz";
+/// The CPU package power (Windows: Energy Meter fills it).
+pub const PACKAGE_POWER: &str = "cpu.package.power_w";
 /// The CPU package temperature (a vendor SDK fills it; none does yet).
 pub const PACKAGE_TEMPERATURE: &str = "cpu.package.temperature_c";
 /// The package's worst `% Performance Limit` (the lowest of every core).

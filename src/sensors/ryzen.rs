@@ -65,26 +65,16 @@
 //! ([`MIN_SDK`]). AMD asks for at most one `GetCPUParameters` a second.
 
 use std::path::PathBuf;
-#[cfg(any(windows, test))]
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use super::model::{Device, Group, Reading, Unit};
 use super::provider::Provider;
 
-/// The provider's name in "Sources on this PC" / "Read from".
-pub const SOURCE: &str = "AMD Ryzen Master SDK";
-/// Where AMD offers the SDK ("Get AMD's add-on").
-pub const AMD_URL: &str = "https://www.amd.com/en/developer/ryzen-master-monitoring-sdk.html";
+pub use super::amd_addon::{AMD_URL, NEEDS_ADMIN, NEEDS_SDK, SDK_TOO_OLD, SOURCE};
 
 /// Not an AMD processor: no Ryzen rows at all.
 pub const NOT_AMD: &str = "AMD processors only";
-/// The SDK is not installed.
-pub const NEEDS_SDK: &str = "needs AMD's add-on";
-/// The SDK is installed, but older than the interface this app calls.
-pub const SDK_TOO_OLD: &str = "AMD's add-on is too old; install the latest";
-/// The SDK is installed but this app runs without administrator rights.
-pub const NEEDS_ADMIN: &str = "needs administrator";
 /// The SDK's driver is not running.
 pub const DRIVER_STOPPED: &str = "AMD's driver is not running";
 /// The SDK refuses to work in a virtual machine.
@@ -93,13 +83,10 @@ pub const VIRTUAL_MACHINE: &str = "not available in a virtual machine";
 pub const ZEROS: &str = "AMD's SDK reports zero";
 /// `Platform.dll` could not be loaded, or its `Init` refused.
 pub const SDK_DID_NOT_START: &str = "AMD's SDK did not start";
-#[cfg(any(windows, test))]
 /// The SDK started but gave no usable CPU device.
 pub const SDK_NO_CPU: &str = "AMD's SDK found no processor";
-#[cfg(any(windows, test))]
 /// `GetCPUParameters` answered `bUnsupportedFunction`.
 pub const SDK_UNSUPPORTED: &str = "AMD's SDK does not support this processor";
-#[cfg(any(windows, test))]
 /// `GetCPUParameters` answered another failure.
 pub const SDK_READ_FAILED: &str = "AMD's SDK could not read the processor";
 
@@ -148,16 +135,12 @@ pub enum Failure {
     /// `Platform.dll` (or a DLL it needs) did not load.
     NotLoaded,
     /// No `extern "C"` `GetPlatform` export (an SDK older than 3.x).
-    #[cfg(any(windows, test))]
     NoEntryPoint,
     /// `IPlatform::Init` returned false.
-    #[cfg(any(windows, test))]
     InitRefused,
     /// No device, not a CPU, or no plausible core count.
-    #[cfg(any(windows, test))]
     NoCpu,
     /// `GetCPUParameters` returned this `AOD_STATUS_CODE` (not `bSuccess`).
-    #[cfg(any(windows, test))]
     Status(i32),
 }
 
@@ -165,15 +148,10 @@ pub enum Failure {
 pub fn failure_reason(f: Failure) -> &'static str {
     match f {
         Failure::NotLoaded => SDK_DID_NOT_START,
-        #[cfg(any(windows, test))]
         Failure::InitRefused => SDK_DID_NOT_START,
-        #[cfg(any(windows, test))]
         Failure::NoEntryPoint => SDK_TOO_OLD,
-        #[cfg(any(windows, test))]
         Failure::NoCpu => SDK_NO_CPU,
-        #[cfg(any(windows, test))]
         Failure::Status(4) => SDK_UNSUPPORTED,
-        #[cfg(any(windows, test))]
         Failure::Status(_) => SDK_READ_FAILED,
     }
 }
@@ -199,7 +177,6 @@ pub struct CpuParameters {
     pub fclk_mhz: f64,
 }
 
-#[cfg(any(windows, test))]
 /// `EffectiveFreqData` of `IDevice.h` (SDK 3.1). The arrays are optional:
 /// with `uLength` 0 and null pointers the SDK fills only the scalars.
 #[repr(C)]
@@ -212,7 +189,6 @@ pub struct RawFreqData {
     pub current_temp: *mut f64,
 }
 
-#[cfg(any(windows, test))]
 /// `CPUParameters` of `IDevice.h` (SDK 3.1), field for field. `repr(C)`
 /// pads like MSVC: 4 bytes after `eMode` (the next field is 8-aligned).
 #[repr(C)]
@@ -250,7 +226,6 @@ pub struct RawCpuParameters {
     pub edc_value_ccd: f32,
 }
 
-#[cfg(any(windows, test))]
 impl Default for RawCpuParameters {
     fn default() -> Self {
         // SAFETY: plain numbers and raw pointers; all zero bits is valid
@@ -259,7 +234,6 @@ impl Default for RawCpuParameters {
     }
 }
 
-#[cfg(any(windows, test))]
 /// The SDK's answer in plain units. A value that is not a finite positive
 /// number stays 0 (shown as [`ZEROS`]).
 pub fn parameters(raw: &RawCpuParameters) -> CpuParameters {
@@ -276,7 +250,6 @@ pub fn parameters(raw: &RawCpuParameters) -> CpuParameters {
     }
 }
 
-#[cfg(any(windows, test))]
 /// What one `GetCPUParameters` call answered: the status code and the
 /// filled struct.
 pub fn answer(status: i32, raw: &RawCpuParameters) -> Result<CpuParameters, &'static str> {
@@ -321,11 +294,9 @@ pub trait Sdk {
     fn cpu_parameters(&mut self) -> Result<CpuParameters, String>;
 }
 
-#[cfg(any(windows, test))]
 /// The SDK, started, as every user shares it.
 type Started = Arc<Mutex<Box<dyn Sdk + Send>>>;
 
-#[cfg(any(windows, test))]
 /// The SDK's one session in this process. `GetPlatform` returns the same
 /// `IPlatform` to every caller, so the SDK cannot be started per provider:
 /// a new run of the sensor service starts while the old worker may still
@@ -337,13 +308,11 @@ pub struct Session {
     users: Mutex<Users>,
 }
 
-#[cfg(any(windows, test))]
 struct Users {
     count: usize,
     sdk: Option<Started>,
 }
 
-#[cfg(any(windows, test))]
 impl Session {
     pub const fn new() -> Self {
         Session { users: Mutex::new(Users { count: 0, sdk: None }) }
@@ -370,14 +339,12 @@ impl Session {
     }
 }
 
-#[cfg(any(windows, test))]
 /// One provider's use of the [`Session`]; reads go one at a time.
 pub struct Lease {
     session: &'static Session,
     sdk: Option<Started>,
 }
 
-#[cfg(any(windows, test))]
 impl Sdk for Lease {
     fn cpu_parameters(&mut self) -> Result<CpuParameters, String> {
         let sdk = self.sdk.as_ref().expect("held until dropped");
@@ -385,7 +352,6 @@ impl Sdk for Lease {
     }
 }
 
-#[cfg(any(windows, test))]
 impl Drop for Lease {
     fn drop(&mut self) {
         let mut users = self.session.lock();
@@ -399,20 +365,15 @@ impl Drop for Lease {
     }
 }
 
-#[cfg(any(windows, test))]
 /// `AOD_DEVICE_TYPE::dtCPU`.
 const DT_CPU: i32 = 0;
-#[cfg(any(windows, test))]
 /// `AOD_STATUS_CODE::bSuccess`.
 const B_SUCCESS: i32 = 0;
-#[cfg(any(windows, test))]
 /// The two `IDeviceManager::GetDevice` overloads' vtable slots, in either order.
 const MANAGER_GET_DEVICE: [usize; 2] = [2, 3];
-#[cfg(any(windows, test))]
 /// The most cores a plausible `GetCoreCount` answers.
 const MAX_CORES: u32 = 256;
 
-#[cfg(any(windows, test))]
 /// The SDK's device calls once it started (a seam: `load` calls the C++
 /// vtable slots, tests fake them).
 pub trait Devices {
@@ -431,7 +392,6 @@ pub trait Devices {
     fn unload(&mut self);
 }
 
-#[cfg(any(windows, test))]
 /// The SDK's CPU device: the first `GetDevice` slot giving a device that
 /// says it is a CPU, with a plausible core count. Without one the SDK is
 /// closed (`UnInit`, then `FreeLibrary`, once each): [`Failure::NoCpu`].
@@ -518,7 +478,6 @@ impl Provider for RyzenMaster {
     }
 }
 
-#[cfg(any(windows, test))]
 /// Whether the BIOS names a virtual machine ("VMware, Inc.", "QEMU",
 /// "VirtualBox", Hyper-V's "Virtual Machine").
 pub fn looks_virtual(bios: &str) -> bool {
@@ -526,7 +485,6 @@ pub fn looks_virtual(bios: &str) -> bool {
     ["vmware", "virtualbox", "qemu", "kvm", "virtual machine", "xen", "parallels"].iter().any(|v| b.contains(v))
 }
 
-#[cfg(any(windows, test))]
 /// Where `Platform.dll` is in the SDK's folder.
 fn platform_dll(folder: &std::path::Path) -> PathBuf {
     folder.join("bin").join("Platform.dll")
@@ -537,19 +495,8 @@ fn probe(cpu_name: &str) -> Probe {
     imp::probe(cpu_name.to_ascii_uppercase().contains("AMD"))
 }
 
-#[cfg(windows)]
 mod windows;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(windows)]
 use windows as imp;
-#[cfg(target_os = "linux")]
-use linux as imp;
-#[cfg(target_os = "macos")]
-use macos as imp;
 
 #[cfg(test)]
 mod tests {

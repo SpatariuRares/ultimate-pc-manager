@@ -62,6 +62,9 @@ struct Native {
     program: fn(&str) -> String,
     disk: (&'static str, &'static str, &'static str),
     facts: fn() -> Vec<(&'static str, String)>,
+    /// The system's own maker, and where a driver file lives.
+    maker: &'static str,
+    driver_file: &'static str,
 }
 
 /// The facts System Info reads from the machine itself on every system;
@@ -82,6 +85,8 @@ const NATIVE: Native = Native {
     program: |name| format!("C:\\Program Files\\Mozilla Firefox\\{name}"),
     disk: ("Local Disk", "C:\\", "NTFS"),
     facts: || machine("DESKTOP-4F2K9QH", "Windows 11 Pro", "24H2", "26100", "x86_64", PROCESSOR),
+    maker: "Microsoft",
+    driver_file: r"C:\Windows\System32\drivers\acmegfx.sys",
 };
 
 #[cfg(target_os = "linux")]
@@ -97,6 +102,8 @@ const NATIVE: Native = Native {
         let own = crate::linux_facts::LinuxFacts::read(&crate::fs_root::fixture("desktop"), &env).fields();
         [machine("workstation", "Ubuntu 24.04.1 LTS", "24.04", "6.8.0-45-generic", "x86_64", PROCESSOR), own].concat()
     },
+    maker: "The Linux Foundation",
+    driver_file: "/lib/modules/6.8.0-45-generic/updates/acmegfx.ko",
 };
 
 #[cfg(target_os = "macos")]
@@ -114,6 +121,8 @@ const NATIVE: Native = Native {
         let own = MacFacts::read(&sysctl, NOW, parse_hardware(PROFILE), Security { sip: Some(true), gatekeeper: Some(true) }, disks).fields();
         [machine("studio.local", "macOS Tahoe", "26.6.1", "Darwin 25.6.0", "arm64", PROCESSOR), own].concat()
     },
+    maker: "Apple",
+    driver_file: "/Library/Extensions/AcmeGraphics.kext",
 };
 
 /// A connection inventory of this system: the browser listening on every
@@ -125,21 +134,85 @@ fn native_connections() -> crate::addons::connections::inventory::Inventory {
     assemble([Ok(vec![listening, out]), Ok(Vec::new()), Ok(Vec::new()), Ok(Vec::new())])
 }
 
+/// The Drivers adapter of this system as the page sees it: what this
+/// system offers, a maker's graphics driver and the system's own keyboard
+/// driver (dated as the system's own drivers are on Windows), and a
+/// kernel driver of each.
+fn native_drivers() -> crate::addons::drivers::fake::FakeAdapter {
+    use crate::addons::drivers::engine::{DeviceDriver, KernelDriver};
+    use crate::addons::drivers::SystemAdapter;
+    let device = |name: &str, class: &str, provider: &str, date: &str, third_party: bool| DeviceDriver {
+        instance_id: name.into(),
+        name: name.into(),
+        class: class.into(),
+        provider: provider.into(),
+        version: "31.0.15.5222".into(),
+        date: date.into(),
+        present: true,
+        third_party,
+        ..Default::default()
+    };
+    let kernel = |service: &str, vendor: &str, path: &str, third_party: bool| KernelDriver {
+        service: service.into(),
+        display: service.into(),
+        vendor: vendor.into(),
+        running: true,
+        path: path.into(),
+        image_size: Some(1 << 20),
+        third_party,
+        ..Default::default()
+    };
+    let devices = vec![device(DRIVERS_DEVICE, "Display", "Acme", "2024-03-01", true), device(DRIVERS_OWN_DEVICE, "Keyboard", NATIVE.maker, "2006-06-21", false)];
+    let kernel = vec![kernel(DRIVERS_KERNEL, "Acme", NATIVE.driver_file, true), kernel(DRIVERS_OWN_KERNEL, NATIVE.maker, "", false)];
+    crate::addons::drivers::fake::FakeAdapter::listing(SystemAdapter::OFFERED, devices, kernel)
+}
+
+/// The drivers [`native_drivers`] lists.
+const DRIVERS_DEVICE: &str = "Acme Graphics";
+const DRIVERS_OWN_DEVICE: &str = "Standard keyboard";
+const DRIVERS_KERNEL: &str = "acmegfx";
+const DRIVERS_OWN_KERNEL: &str = "kbdclass";
+
 /// The app as on this system, over fixed data where a page would read the
-/// machine: the hand-built snapshot, System Info's facts and Connections'
-/// inventory. The sensors are this system's own providers: their names
-/// and problems are the app's words (see [`texts_once`]).
-fn native_app() -> TaskApp {
-    use crate::addons::{connections, Entry};
+/// machine: the hand-built snapshot, System Info's facts, Connections'
+/// inventory and the Drivers listing, whose page view `steer` changes. The
+/// sensors are this system's own providers: their names and problems are
+/// the app's words (see [`texts_once`]).
+fn native_app(steer: &crate::addons::drivers::Steer) -> TaskApp {
+    use crate::addons::{connections, drivers, Entry};
     let entries = crate::addons::registry()
         .into_iter()
-        .map(|entry| if entry.id() == connections::ID { Entry::Addon(Box::new(connections::Connections::with_reader(native_connections))) } else { entry })
+        .map(|entry| match entry.id() {
+            connections::ID => Entry::Addon(Box::new(connections::Connections::with_reader(native_connections))),
+            "drivers" => Entry::Addon(Box::new(drivers::Drivers::steered(std::sync::Arc::new(native_drivers()), steer.clone()))),
+            _ => entry,
+        })
         .collect();
     let (_, rx) = std::sync::mpsc::channel();
     let mut app = TaskApp::recording_build(Settings::default(), crate::sampler::Sampler::detached(rx), crate::addons::AddonHost::system_with(entries));
     app.snap = native_snapshot();
     app.pages.system_info = crate::page_system::SystemInfoPage::over((NATIVE.facts)());
     app
+}
+
+/// The texts of the Drivers page in each view a user reaches: the
+/// hardware tab, then with its driver selected, the system's own drivers
+/// with one selected, and the kernel drivers with each kind selected.
+fn drivers_texts(app: &mut TaskApp, steer: &crate::addons::drivers::Steer) -> Vec<String> {
+    use crate::addons::drivers::page::{DriversUi, Scope};
+    let views: [(&str, Box<dyn FnOnce(&mut DriversUi) + Send>); 5] = [
+        (DRIVERS_DEVICE, Box::new(|_| {})),
+        (DRIVERS_DEVICE, Box::new(|ui| ui.selected_device = Some(DRIVERS_DEVICE.into()))),
+        (DRIVERS_OWN_DEVICE, Box::new(|ui| (ui.scope, ui.selected_device) = (Scope::Builtin, Some(DRIVERS_OWN_DEVICE.into())))),
+        (DRIVERS_KERNEL, Box::new(|ui| (ui.scope, ui.selected_kernel) = (Scope::Kernel, Some(DRIVERS_KERNEL.into())))),
+        (DRIVERS_OWN_KERNEL, Box::new(|ui| ui.selected_kernel = Some(DRIVERS_OWN_KERNEL.into()))),
+    ];
+    let mut all = Vec::new();
+    for (listed, change) in views {
+        steer.lock().unwrap().push(change);
+        all.extend(texts_once(app, listed, |t| t.iter().any(|t| t.contains(listed))));
+    }
+    all
 }
 
 /// The texts of the app's page once `ready` holds for them: a page whose
@@ -198,13 +271,15 @@ fn native_snapshot() -> Snapshot {
 }
 
 /// Every text that names another system's facility, on every core page,
-/// every add-on page, the add-on list in Settings › Add-ons (each add-on's
+/// every add-on page, the Drivers add-on's settings card and CSV export
+/// header, the add-on list in Settings › Add-ons (each add-on's
 /// description), and its side panel with each add-on selected (what it
 /// needs; the list's own texts are counted once, under the list).
 fn violations_on_this_system() -> Vec<Violation> {
     let _system = as_on_this_system();
     let forbidden = other_systems_words();
-    let mut app = native_app();
+    let steer = crate::addons::drivers::Steer::default();
+    let mut app = native_app(&steer);
     // Every sensor provider of this system answers once before any page is
     // drawn, so each page lists all of them, however fast the machine is.
     let sensors = app.addons.context().sensors().interest();
@@ -232,6 +307,7 @@ fn violations_on_this_system() -> Vec<Violation> {
         let texts = match page.id() {
             crate::addons::connections::ID => texts_once(&mut app, "the inventory's scopes", |t| t.iter().any(|t| t.contains(crate::addons::connections::scope::LOCAL_IPC))),
             "power-freq" => texts_once(&mut app, "the sensors", |t| !t.iter().any(|t| t == crate::addons::power_freq::WAITING)),
+            "drivers" => drivers_texts(&mut app, &steer),
             _ => page_texts(&mut app),
         };
         match page {
@@ -251,6 +327,14 @@ fn violations_on_this_system() -> Vec<Violation> {
         check(page.id(), texts);
     }
     app.page = Page::Core(Core::Settings);
+    // The Drivers add-on's own settings card, and the header its CSV export
+    // writes on this system.
+    app.pages.settings.open_addon_settings("drivers");
+    let card = page_texts(&mut app);
+    assert!(card.iter().any(|t| t.contains("Suggest checking the maker's site")), "the Drivers settings card is drawn: {card:?}");
+    check("settings › drivers", card);
+    let offered = crate::addons::drivers::SystemAdapter::OFFERED;
+    check("drivers › export", vec![crate::addons::drivers::page::csv_header(offered.search_updates)]);
     app.pages.settings.open_addons(None);
     let list = page_texts(&mut app);
     check("settings › add-ons", list.clone());

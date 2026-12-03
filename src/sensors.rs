@@ -14,8 +14,12 @@ pub mod service;
 /// The CPU provider (Windows counters).
 pub mod cpu;
 /// Package, core and system power (Windows Energy Meter).
+#[cfg(windows)]
 pub mod energy;
+/// AMD's add-on as the app names it: source, link and reasons (every system).
+pub mod amd_addon;
 /// AMD Ryzen Master Monitoring SDK: Ryzen power, temperature, voltages, FCLK.
+#[cfg(windows)]
 pub mod ryzen;
 /// The power plan provider (Windows power plan).
 pub mod power_plan;
@@ -37,12 +41,16 @@ pub mod gpu;
 /// NVIDIA cards (NVML, `nvml.dll` loaded only while the service runs).
 pub mod nvml;
 /// The list of video cards (DXCore).
+#[cfg(windows)]
 pub mod dxcore;
 /// A video-card provider over a vendor library (ADLX, IGCL).
+#[cfg(windows)]
 pub mod vendor_gpu;
 /// AMD cards (ADLX, `amdadlx64.dll` loaded only while the service runs).
+#[cfg(windows)]
 pub mod adlx;
 /// Intel cards (IGCL, `ControlLib.dll` loaded only while the service runs).
+#[cfg(windows)]
 pub mod igcl;
 /// NPUs (pure): readings, "No NPU in this PC".
 pub mod npu;
@@ -59,6 +67,7 @@ pub mod board;
 /// The machine's fixed facts (processor, memory, disks, video cards).
 pub mod machine;
 /// Intel Dynamic Tuning: its row, grey until reading DTT is supported.
+#[cfg(windows)]
 pub mod intel_dtt;
 
 pub use model::Frame;

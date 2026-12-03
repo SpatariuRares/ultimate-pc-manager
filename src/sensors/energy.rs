@@ -15,7 +15,7 @@ use super::provider::Provider;
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "Energy Meter";
 /// The metric of the CPU package power.
-pub const PACKAGE: &str = "cpu.package.power_w";
+pub use super::cpu::PACKAGE_POWER as PACKAGE;
 /// Why a This PC power is missing when Energy Meter has no such channel.
 pub const NO_CHANNEL: &str = "no provider on this PC";
 /// Why every This PC power is missing when there is no Energy Meter.
@@ -123,19 +123,8 @@ impl Provider for EnergyMeter {
     }
 }
 
-#[cfg(windows)]
 mod windows;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(windows)]
 use windows as imp;
-#[cfg(target_os = "linux")]
-use linux as imp;
-#[cfg(target_os = "macos")]
-use macos as imp;
 
 #[cfg(test)]
 mod tests {

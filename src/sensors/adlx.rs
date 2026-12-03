@@ -22,12 +22,9 @@
 //!   `IADLXGPUMetrics::GPUFanSpeed` (RPM): Fan Speed, and Fan % as the
 //!   current speed over the top of the range.
 
-#[cfg(any(windows, test))]
 use std::time::Instant;
 
-#[cfg(any(windows, test))]
 use super::gpu::{self, GpuSample};
-#[cfg(any(windows, test))]
 use super::model::{Device, Group, Reading, Unit};
 use super::vendor_gpu::{Vendor, VendorGpu};
 
@@ -37,15 +34,12 @@ pub const SOURCE: &str = "ADLX";
 /// The reason of a current metric ADLX did not give.
 pub const NOT_REPORTED: &str = "ADLX does not report it";
 
-#[cfg(any(windows, test))]
 /// The reason of a field the installed driver does not support.
 pub const UNSUPPORTED: &str = "not supported by the installed AMD driver";
 
-#[cfg(any(windows, test))]
 /// `ADLX_NOT_SUPPORTED` (`ADLX_RESULT` in `ADLXDefines.h`).
 pub const NOT_SUPPORTED: i32 = 12;
 
-#[cfg(any(windows, test))]
 /// The card's fan speed in RPM (`gpu.<key>.fan_rpm`), only AMD cards have it.
 pub const FAN_RPM: &str = "fan_rpm";
 
@@ -65,7 +59,6 @@ pub struct Field {
     pub range: Answer<(i32, i32)>,
 }
 
-#[cfg(any(windows, test))]
 /// The reason of a failed ADLX answer.
 fn failed(code: i32) -> String {
     if code == NOT_SUPPORTED {
@@ -76,7 +69,6 @@ fn failed(code: i32) -> String {
 }
 
 impl Field {
-    #[cfg(any(windows, test))]
     /// Whether the driver supports the field, or why not.
     pub fn supported(&self) -> Result<(), String> {
         match self.supported {
@@ -86,7 +78,6 @@ impl Field {
         }
     }
 
-    #[cfg(any(windows, test))]
     /// The top of the field's range, or why there is none.
     pub fn maximum(&self) -> Result<f64, String> {
         self.supported()?;
@@ -117,7 +108,6 @@ impl Support {
         Support { clock: f, vram_clock: f, board_power: f, gpu_power: f, fan_speed: f }
     }
 
-    #[cfg(any(windows, test))]
     /// The board power limit: the top of the Total Board Power range, else
     /// of the GPU power range; the Total Board Power reason when neither.
     fn power_limit(&self) -> Result<f64, String> {
@@ -125,7 +115,6 @@ impl Support {
     }
 }
 
-#[cfg(any(windows, test))]
 /// The readings of an AMD card: its current `metrics` and the optional
 /// fields its driver `support`s; what is missing says why.
 pub fn readings(metrics: &Metrics, support: &Support, device: &Device, at: Instant) -> Vec<Reading> {
@@ -159,7 +148,6 @@ pub fn readings(metrics: &Metrics, support: &Support, device: &Device, at: Insta
     rows
 }
 
-#[cfg(any(windows, test))]
 /// ADLX's current metrics of a card (`None` = not supported).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Metrics {
@@ -176,7 +164,6 @@ pub struct Metrics {
     pub fan_rpm: Option<f64>,
 }
 
-#[cfg(any(windows, test))]
 impl Metrics {
     /// The card's values: Board Power is the whole card's when its driver
     /// `support`s Total Board Power and ADLX gives it, else the GPU chip's
@@ -195,7 +182,6 @@ impl Metrics {
     }
 }
 
-#[cfg(any(windows, test))]
 /// A PCI id as ADLX writes it ("1002", "0x164E").
 pub fn pci_id(text: &str) -> Option<u32> {
     let t = text.trim();
@@ -210,19 +196,8 @@ pub fn provider() -> VendorGpu {
     VendorGpu::new(vendor(), library, &super::dxcore::adapters().unwrap_or_default())
 }
 
-#[cfg(windows)]
 mod windows;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
-
-#[cfg(windows)]
 use windows as imp;
-#[cfg(target_os = "linux")]
-use linux as imp;
-#[cfg(target_os = "macos")]
-use macos as imp;
 
 #[cfg(test)]
 mod tests {

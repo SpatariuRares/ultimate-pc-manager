@@ -1,16 +1,65 @@
-//! The Windows reader: today's SetupDi, service-manager and file-version
-//! code, moved unchanged.
+//! The Windows Drivers adapter: today's SetupDi, service-manager and file-version
+//! code, moved unchanged, and the driver actions (in `windows_actions`).
 
-use super::engine::{DeviceDriver, KernelDriver, SecurityReading};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use super::action::{Offered, Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::store::StorePackage;
 use super::filters::FilterRead;
-use super::ListingReader;
+use super::DriversAdapter;
+use super::windows_actions as actions;
+use crate::platform::ProcessRunner;
 
-/// The Drivers add-on's reader on a real PC.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SystemListing;
+/// The Drivers adapter on Windows: it reads through the system's own
+/// interfaces (SetupDi, the service manager, the filter manager) and
+/// `pnputil`, and runs its actions' PowerShell jobs through the program
+/// runner of the add-on context.
+pub struct SystemAdapter {
+    runner: Arc<dyn ProcessRunner>,
+}
 
-impl ListingReader for SystemListing {
+impl SystemAdapter {
+    /// Windows offers every driver action family and reads the driver
+    /// store and the filter drivers.
+    pub const OFFERED: Offered = Offered::ALL;
+
+    /// The adapter over the add-on context's program runner.
+    pub fn from_context(ctx: &crate::platform::AddonContext) -> Self {
+        SystemAdapter { runner: ctx.runner() }
+    }
+}
+
+impl DriversAdapter for SystemAdapter {
+    fn offers(&self) -> Offered {
+        Self::OFFERED
+    }
+    fn search_updates(&self, halt: &AtomicBool) -> Search {
+        actions::search_updates(self.runner.as_ref(), halt)
+    }
+    fn install_updates(&self, ids: &[String], restore_point: bool) -> Outcome<UpdatesInstalled> {
+        actions::install_updates(self.runner.as_ref(), ids, restore_point)
+    }
+    fn install_package(&self, path: &str, restore_point: bool) -> Outcome<Told> {
+        actions::install_package(self.runner.as_ref(), path, restore_point)
+    }
+    fn remove_packages(&self, names: &[String], force: bool, restore_point: bool) -> Outcome<PackageRuns> {
+        actions::remove_packages(self.runner.as_ref(), names, force, restore_point)
+    }
+    fn export_packages(&self, names: &[String], folder: &str) -> Outcome<PackageRuns> {
+        actions::export_packages(self.runner.as_ref(), names, folder)
+    }
+    fn device_action(&self, action: DeviceAction, instance_id: &str, restore_point: bool) -> Outcome<Told> {
+        actions::device_action(self.runner.as_ref(), action, instance_id, restore_point)
+    }
+    fn scan_hardware(&self) -> Outcome<Told> {
+        actions::scan_hardware(self.runner.as_ref())
+    }
+    fn unload(&self, service: &str) -> Outcome<Told> {
+        actions::unload(self.runner.as_ref(), service)
+    }
+
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
         imp::list_devices()
     }
@@ -28,6 +77,27 @@ impl ListingReader for SystemListing {
     }
     fn signature(&self, path: &str) -> super::signature::Signature {
         super::signature::check(path)
+    }
+}
+
+#[cfg(test)]
+mod adapter_tests {
+    use super::*;
+    use crate::platform::{AddonContext, Launch};
+
+    #[test]
+    fn the_adapter_runs_its_actions_through_the_add_on_contexts_runner() {
+        let (ctx, runner) = AddonContext::recording();
+        let adapter = SystemAdapter::from_context(&ctx);
+        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        assert_eq!(adapter.unload("acme"), Outcome::Cancelled(actions::CANCELLED_TEXT.into()));
+        assert!(matches!(&runner.launches()[..], [Launch::PowerShell { elevated: true, .. }]));
+    }
+
+    #[test]
+    fn windows_offers_every_action_family_the_driver_store_and_the_filter_drivers() {
+        let (ctx, _) = AddonContext::recording();
+        assert_eq!(SystemAdapter::from_context(&ctx).offers(), Offered::ALL);
     }
 }
 
@@ -53,6 +123,55 @@ pub fn requirements() -> crate::addons::Requirements {
 /// The tab of the drivers that come with the system.
 pub const BUILTIN_TAB: &str = "Windows built-in";
 
+/// The Drivers page's words on Windows.
+pub const WORDS: super::page::PageWords = super::page::PageWords {
+    kernel_drivers_tile: "Registered with Windows",
+    kernel_third_party_tile: "Not shipped by Microsoft",
+    kernel_reading: "Asking the service control manager for every driver registered on this machine.",
+    nothing_reported: "Windows published no driver registrations.",
+    store_nothing_reported: "Windows reported no third-party driver packages.",
+    store_inbox_note: "Inbox (Microsoft) package: not offered for removal.",
+    store_strip_note: "Read without administrator rights. Microsoft inbox packages are never offered for removal.",
+    shipped_with_system: Some("With Windows"),
+    update_column: "Windows Update",
+    restart_to_finish: "Restart Windows to finish installing drivers.",
+    admin_prompt: "Windows asks for administrator permission",
+    unload_asked: "Windows will be asked to stop \"{0}\".",
+    updates: super::page::UpdateWords {
+        check_on_open: "Check Windows Update when the page opens",
+        select_hint: "Select a driver to see its details and what Windows Update offers for it.",
+        all_up_to_date: "All drivers are up to date on Windows Update",
+        check_explained: "Checking compares every driver with Windows Update. It takes up to a minute and needs no administrator rights.",
+        searches: "Searches Windows Update",
+        download_from: "From {0}, released {1}. {2} download from Windows Update.",
+        also_offers: "Windows Update also offers {0} {1}, {2}",
+        older_offer: "Windows Update offers the older {0}",
+        not_compared: "Not compared with Windows Update yet.",
+        newer_available: "A newer driver is on Windows Update",
+        older_than_this: "Windows Update offers {0}, which is older than this one.",
+        nothing_newer: "Nothing newer on Windows Update",
+        offered_column: "On Windows Update",
+        maker_first: "Graphics drivers usually reach {0}'s site before Windows Update.",
+        maker_may: "This driver is from {0}. Windows Update has nothing newer; the maker's site may.",
+        older_confirm: "Windows Update offers {0} ({1}).",
+        install_confirm: "Windows Update will download and install {0}.",
+        details_line: "Windows Update offers: {0} ({1}, {2})",
+    },
+};
+
+/// The engine's words on Windows.
+pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
+    searching: "Checking Windows Update for driver updates\u{2026}",
+    search_failed: "Could not check Windows Update",
+    confirm_prompt: "confirm the Windows prompt",
+    started_at_boot: "Not offered: Windows loaded it at boot, and the kernel refuses to stop a driver it started itself.",
+    unload_asks_rights: "Needs administrator rights (Windows will ask); most drivers refuse the request while the system runs.",
+    enable_consequence: "Windows starts the device again.",
+    rollback_consequence: "Windows goes back to the previous driver it kept for this device.",
+    system_restarts: "Windows restarts",
+    ships_with_system: "it ships with Windows",
+};
+
 /// The name of the first setting.
 pub const MEMORY_INTEGRITY: &str = "Memory integrity";
 /// The name of the second setting.
@@ -75,6 +194,7 @@ pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords 
 
 mod imp {
     use super::super::engine::*;
+    use super::super::windows_listing::*;
     use super::StorePackage;
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
@@ -86,17 +206,18 @@ mod imp {
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows_sys::Win32::System::Services::*;
 
-    /// One DWORD of HKLM, opened with read rights only (no write path).
-    fn read_dword(subkey: &str, name: &str) -> Reading {
+    /// One DWORD of HKLM, opened with read rights only (no write path);
+    /// `None` when the key or the value does not exist (Windows was never told).
+    fn read_dword(subkey: &str, name: &str) -> Option<Reading> {
         use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ};
         let missing = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
         match winreg::RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(subkey, KEY_READ) {
-            Err(e) if missing(&e) => Reading::NotSet,
-            Err(e) => Reading::Failed(e.to_string()),
+            Err(e) if missing(&e) => None,
+            Err(e) => Some(Reading::Failed(e.to_string())),
             Ok(key) => match key.get_value::<u32, _>(name) {
-                Ok(v) => Reading::Value(v),
-                Err(e) if missing(&e) => Reading::NotSet,
-                Err(e) => Reading::Failed(e.to_string()),
+                Ok(v) => Some(Reading::Value(v)),
+                Err(e) if missing(&e) => None,
+                Err(e) => Some(Reading::Failed(e.to_string())),
             },
         }
     }
@@ -104,10 +225,10 @@ mod imp {
     /// Memory integrity and the vulnerable-driver blocklist.
     pub fn read_security() -> SecurityReading {
         SecurityReading {
-            memory_integrity: read_dword(r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled"),
+            kernel_isolation: memory_integrity_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled")),
             // Microsoft turns the blocklist on by default from build 22621,
             // so a missing value is read together with the build.
-            blocklist: blocklist_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\CI\Config", "VulnerableDriverBlocklistEnable"), read_build),
+            signing_policy: blocklist_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\CI\Config", "VulnerableDriverBlocklistEnable"), read_build),
         }
     }
 
@@ -173,7 +294,7 @@ mod imp {
             .output()
             .map_err(|e| format!("pnputil could not be started: {e}"))?;
         let text = String::from_utf8_lossy(&out.stdout);
-        let mut packages = super::super::store::parse_store(&text).map_err(|e| match out.status.code() {
+        let mut packages = super::super::windows_listing::parse_store(&text).map_err(|e| match out.status.code() {
             Some(0) | None => e,
             Some(code) => format!("{e}; pnputil exited with code {code}"),
         })?;
@@ -332,12 +453,12 @@ mod imp {
                 if name.is_empty() {
                     name = prop_str(dn, &DEVPKEY_Device_DeviceDesc);
                 }
+                let provider = prop_str(dn, &DEVPKEY_Device_DriverProvider);
                 out.push(DeviceDriver {
                     instance_id: String::from_utf16_lossy(id),
                     name,
                     class: prop_str(dn, &DEVPKEY_Device_Class),
                     manufacturer: prop_str(dn, &DEVPKEY_Device_Manufacturer),
-                    provider: prop_str(dn, &DEVPKEY_Device_DriverProvider),
                     version: prop_str(dn, &DEVPKEY_Device_DriverVersion),
                     date: prop_date(dn, &DEVPKEY_Device_DriverDate),
                     inf,
@@ -347,6 +468,8 @@ mod imp {
                     present,
                     started: present && status & DN_STARTED != 0,
                     problem: if present && status & DN_HAS_PROBLEM != 0 { problem } else { 0 },
+                    third_party: third_party_on_windows(&provider),
+                    provider,
                 });
             }
         }
@@ -540,6 +663,7 @@ mod imp {
                     d.version = v;
                     d.vendor = c;
                 }
+                d.third_party = third_party_on_windows(&d.vendor);
                 if d.is_loaded() {
                     match &modules {
                         Some(list) => {
@@ -569,7 +693,7 @@ mod pc_tests {
     #[test]
     #[ignore = "reads this PC's service control manager"]
     fn this_pc_reports_states_kinds_groups_and_dependencies() {
-        let list = SystemListing.kernel().expect("kernel drivers");
+        let list = SystemAdapter::from_context(&crate::platform::AddonContext::system()).kernel().expect("kernel drivers");
         assert!(list.iter().all(|d| d.state_code.is_some()), "every state was read");
         assert!(list.iter().any(|d| d.state_label() == "Running"));
         assert!(list.iter().any(|d| d.kind.label() == "File system"));
@@ -599,6 +723,61 @@ mod words_tests {
     }
 
     #[test]
+    fn the_page_reads_as_it_did_on_windows() {
+        let w = WORDS;
+        assert_eq!((w.kernel_drivers_tile, w.kernel_third_party_tile), ("Registered with Windows", "Not shipped by Microsoft"));
+        assert_eq!(w.kernel_reading, "Asking the service control manager for every driver registered on this machine.");
+        assert_eq!(w.nothing_reported, "Windows published no driver registrations.");
+        assert_eq!(w.store_nothing_reported, "Windows reported no third-party driver packages.");
+        assert_eq!(w.store_inbox_note, "Inbox (Microsoft) package: not offered for removal.");
+        assert_eq!(w.store_strip_note, "Read without administrator rights. Microsoft inbox packages are never offered for removal.");
+        assert_eq!(w.shipped_with_system, Some("With Windows"));
+        assert_eq!(w.update_column, "Windows Update");
+        assert_eq!(w.restart_to_finish, "Restart Windows to finish installing drivers.");
+        assert_eq!(w.admin_prompt, "Windows asks for administrator permission");
+        assert_eq!(w.unload_asked, "Windows will be asked to stop \"{0}\".");
+    }
+
+    #[test]
+    fn the_update_search_reads_as_it_did_on_windows() {
+        use super::super::page::fill;
+        let u = WORDS.updates;
+        assert_eq!(u.check_on_open, "Check Windows Update when the page opens");
+        assert_eq!(u.select_hint, "Select a driver to see its details and what Windows Update offers for it.");
+        assert_eq!(u.all_up_to_date, "All drivers are up to date on Windows Update");
+        assert_eq!(u.check_explained, "Checking compares every driver with Windows Update. It takes up to a minute and needs no administrator rights.");
+        assert_eq!(u.searches, "Searches Windows Update");
+        assert_eq!(fill(u.download_from, &["Acme", "12 March 2026", "3.1 MB"]), "From Acme, released 12 March 2026. 3.1 MB download from Windows Update.");
+        assert_eq!(fill(u.also_offers, &["Alpha NIC", "1.0", "which is older"]), "Windows Update also offers Alpha NIC 1.0, which is older");
+        assert_eq!(fill(u.older_offer, &["1.0"]), "Windows Update offers the older 1.0");
+        assert_eq!(u.not_compared, "Not compared with Windows Update yet.");
+        assert_eq!(u.newer_available, "A newer driver is on Windows Update");
+        assert_eq!(fill(u.older_than_this, &["1.0"]), "Windows Update offers 1.0, which is older than this one.");
+        assert_eq!(u.nothing_newer, "Nothing newer on Windows Update");
+        assert_eq!(u.offered_column, "On Windows Update");
+        assert_eq!(fill(u.maker_first, &["NVIDIA"]), "Graphics drivers usually reach NVIDIA's site before Windows Update.");
+        assert_eq!(fill(u.maker_may, &["12 March 2020"]), "This driver is from 12 March 2020. Windows Update has nothing newer; the maker's site may.");
+        assert_eq!(fill(u.older_confirm, &["Alpha", "1.0"]), "Windows Update offers Alpha (1.0).");
+        assert_eq!(fill(u.install_confirm, &["2 driver updates"]), "Windows Update will download and install 2 driver updates.");
+        assert_eq!(fill(u.details_line, &["Alpha 1.0", "1.0", "newer"]), "Windows Update offers: Alpha 1.0 (1.0, newer)");
+        assert_eq!(fill(WORDS.unload_asked, &["acme"]), "Windows will be asked to stop \"acme\".");
+    }
+
+    #[test]
+    fn the_engine_reads_as_it_did_on_windows() {
+        let e = ENGINE;
+        assert_eq!(e.searching, "Checking Windows Update for driver updates\u{2026}");
+        assert_eq!(e.search_failed, "Could not check Windows Update");
+        assert_eq!(e.confirm_prompt, "confirm the Windows prompt");
+        assert_eq!(e.started_at_boot, "Not offered: Windows loaded it at boot, and the kernel refuses to stop a driver it started itself.");
+        assert_eq!(e.unload_asks_rights, "Needs administrator rights (Windows will ask); most drivers refuse the request while the system runs.");
+        assert_eq!(e.enable_consequence, "Windows starts the device again.");
+        assert_eq!(e.rollback_consequence, "Windows goes back to the previous driver it kept for this device.");
+        assert_eq!(e.system_restarts, "Windows restarts");
+        assert_eq!(e.ships_with_system, "it ships with Windows");
+    }
+
+    #[test]
     fn the_requirements_list_the_new_needs_administrator_for_changes_and_the_network_for_virustotal() {
         let note = requirements().note.expect("a note");
         let (rights, internet) = note.split_once('\n').expect("the internet use of VirusTotal is on its own line");
@@ -614,7 +793,7 @@ mod words_tests {
     }
 
     fn view(memory: Reading, blocklist: Reading) -> super::super::engine::SecurityView {
-        security_view(Some(&SecurityReading { memory_integrity: memory, blocklist }))
+        security_view(Some(&SecurityReading { kernel_isolation: memory, signing_policy: blocklist }))
     }
 
     #[test]
@@ -622,7 +801,7 @@ mod words_tests {
         let denied = || Reading::Failed("access is denied".into());
         assert_eq!(view(Reading::Value(1), Reading::Value(1)).items, [(MEMORY_INTEGRITY, Some(Setting::On)), (BLOCKLIST, Some(Setting::On))]);
         assert_eq!(view(Reading::Value(1), Reading::Value(0)).note, "The blocklist is off: Windows does not block known vulnerable drivers.");
-        assert_eq!(view(Reading::NotSet, Reading::Value(1)).note, "Memory integrity is off: Windows does not isolate the kernel from unsafe code.");
+        assert_eq!(view(super::super::windows_listing::memory_integrity_reading(None), Reading::Value(1)).note, "Memory integrity is off: Windows does not isolate the kernel from unsafe code.");
         assert_eq!(view(denied(), denied()).note, "Windows did not let us read these settings, so we do not guess.");
         assert_eq!(view(Reading::Value(1), denied()).note, "Windows did not let us read the vulnerable driver blocklist, so we do not guess.");
         assert_eq!(view(denied(), Reading::Value(0)).note, "Windows did not let us read Memory integrity, so we do not guess. The blocklist is off: Windows does not block known vulnerable drivers.");
