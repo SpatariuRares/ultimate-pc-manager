@@ -27,6 +27,12 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
 use std::time::Duration;
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the open-file counts, the
+/// architecture (the program's ELF header) and the open files and sockets
+/// (`/proc/<pid>/fd`); there are no registry keys.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessHandleCounts, SystemFacility::ProcessArchitecture, SystemFacility::OpenHandles];
 
 /// The kernel's clock tick (`getconf CLK_TCK`): 100 on every mainstream
 /// build, and the unit of the CPU times and of the start time in `stat`.

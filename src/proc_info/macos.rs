@@ -13,6 +13,12 @@
 
 use super::Counts;
 use std::collections::HashMap;
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the architecture (the
+/// program's Mach-O header) and the open files and sockets (libproc's file
+/// descriptors); no handle counts nor registry keys.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessArchitecture, SystemFacility::OpenHandles];
 
 /// The Apps, the windows of a process and Bring to front.
 pub mod app_windows;

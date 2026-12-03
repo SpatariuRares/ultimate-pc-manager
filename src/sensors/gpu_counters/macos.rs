@@ -15,6 +15,11 @@
 use crate::mac_iokit::{self, Dict};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: none, the accelerators'
+/// statistics are not per process.
+pub const FACILITIES: &[SystemFacility] = &[];
 
 /// The I/O Kit class of the GPUs.
 const ACCELERATOR: &str = "IOAccelerator";

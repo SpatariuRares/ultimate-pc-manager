@@ -747,6 +747,15 @@ mod tests {
     }
 
     #[test]
+    fn on_this_system_the_hide_microsoft_switch_shows_only_on_windows() {
+        use crate::availability::{system_has, unavailable_in_test, SystemFacility};
+        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
+        let _as_here = unavailable_in_test(&lacking);
+        let words = Bench::new().words();
+        assert_eq!(words.iter().any(|x| x == "Hide Microsoft Services and Processes"), cfg!(windows), "{words:?}");
+    }
+
+    #[test]
     fn the_switches_of_a_missing_facility_are_hidden() {
         use crate::availability::{unavailable_in_test, Feature};
         let _hidden = unavailable_in_test(&[Feature::MicrosoftSignatures, Feature::ProcessEfficiency]);
