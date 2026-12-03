@@ -197,12 +197,41 @@ Each add-on's own settings sit under its `id`, so they do not mix with the globa
 
 ### Readers owned by an add-on
 
-What an add-on reads from the machine (Drivers: devices and kernel drivers)
-goes through a reader the add-on owns, not through the shared add-on context:
-the Windows reader in the app, a fake in tests (the `ListingReader` trait,
-`Drivers::with_reader`). The
-platform keeps no add-on code. Programs (PowerShell, pnputil, sc) still run
-through the context's runner.
+What an add-on reads from the machine and changes on it goes through an
+adapter the add-on owns, not through the shared add-on context: one per
+supported system in the app, a fake in tests. Drivers is the example: the
+`DriversAdapter` trait (`Drivers::with_adapter` hands a test one), with its
+`windows`, `macos` and `linux` submodules, each built over the context's
+program runner.
+
+- **Reads**: devices, kernel drivers, the two security settings, the
+  driver store, the filter drivers and file signatures. Windows reads them
+  all; macOS reads the devices (hardware profile), the kernel and system
+  extensions, System Integrity Protection and Gatekeeper, and answers the
+  driver store and the filter drivers as unavailable; Linux answers every
+  list as unavailable for now. An unavailable list says so on the page,
+  never as an empty list.
+- **Action families**: searching for and installing driver updates,
+  installing a driver package, removing and backing up store packages, the
+  device actions (disable, enable, restart, roll back), scanning for
+  hardware changes and unloading a driver. Each answers a typed outcome
+  (ran, with its restore note and restart; failed; cancelled at the prompt;
+  restore point refused; unsupported). Windows offers them all (Windows
+  Update, pnputil and sc, elevated through UAC, with an optional restore
+  point); macOS and Linux offer none.
+
+The adapter also says which action families it offers and whether it reads
+the driver store and the filter drivers (`DriversAdapter::offers`): the page
+shows exactly those menus, buttons, tabs, settings and export columns, and
+hides the rest. The shared engine runs no program and no script of its own,
+and asks the availability module about nothing: a system without a reader
+answers through its adapter. What the page and the engine say that depends
+on the system (the kernel tiles, the empty-list and store notes, the update
+column, the "With Windows" date, the busy and prompt texts, the unload and
+device-action notes) comes from each system's adapter module (`WORDS`, a
+`PageWords`; `ENGINE`, an `EngineWords`; `SECURITY`), so no macOS or Linux
+text names Windows; the headless page check draws the page with drivers
+listed and selected to prove it. The platform keeps no add-on code.
 
 ### The Add-ons page
 

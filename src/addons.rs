@@ -3385,8 +3385,10 @@ mod install_queue_tests {
     use super::installed_apps::InstalledApps;
     use super::{until, Addon};
     use crate::platform::install_queue::Work;
-    use crate::platform::{AddonContext, Launch};
+    use crate::addons::drivers::fake::{Asked, FakeAdapter, Step};
+    use crate::platform::{AddonContext, Launch, RecordingRunner};
     use crate::test_ui::page_text;
+    use std::sync::{Arc, Mutex};
 
     fn tool(key: &str) -> App {
         App { key: key.into(), name: key.into(), uninstall: format!("{key}.exe /S"), ..Default::default() }
@@ -3397,9 +3399,22 @@ mod install_queue_tests {
         App { winget_id: format!("Vendor.{key}"), available: "2.0".into(), ..tool(key) }
     }
 
-    /// The elevated PowerShell runs (driver installs) among `launches`.
-    fn elevated(launches: &[Launch]) -> usize {
-        launches.iter().filter(|l| matches!(l, Launch::PowerShell { elevated: true, .. })).count()
+    /// Drivers over a fake adapter, started on `ctx`, and the fake.
+    fn drivers_on(ctx: &AddonContext) -> (Drivers, Arc<FakeAdapter>) {
+        let fake = Arc::new(FakeAdapter::default());
+        let mut drivers = Drivers::with_adapter(fake.clone());
+        drivers.start(ctx);
+        (drivers, fake)
+    }
+
+    /// One sequence of the runner's launches and the fake adapter's
+    /// actions: the launches made so far each time a driver action started
+    /// or answered, in order.
+    fn sequence(fake: &FakeAdapter, runner: &Arc<RecordingRunner>) -> Arc<Mutex<Vec<(Step, Vec<Launch>)>>> {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (into, runner) = (seen.clone(), runner.clone());
+        fake.actions.witness(move |step, _| into.lock().unwrap().push((step, runner.launches())));
+        seen
     }
 
     #[test]
@@ -3413,8 +3428,8 @@ mod install_queue_tests {
         hub.update(vec!["tool".into()]);
         runner.wait_for(1);
 
-        let mut drivers = Drivers::with_no_drivers();
-        drivers.start(&ctx);
+        let (mut drivers, fake) = drivers_on(&ctx);
+        let seen = sequence(&fake, &runner);
         let drv = drivers.page().unwrap().drv.clone();
         drv.install(vec!["update-1".into()]);
         until("Drivers says who holds the queue", || {
@@ -3422,26 +3437,28 @@ mod install_queue_tests {
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(runner.launches().len(), 1, "only the update runs: {:?}", runner.launches());
+        assert_eq!(fake.actions.asked(), [], "the driver install is not asked for yet");
         assert_eq!(ctx.install_queue().holder().map(|h| h.addon), Some("installed-apps"));
         assert_eq!(ctx.install_queue().waiting(), 1, "the driver update waits");
 
         runner.release();
-        until("the driver install runs once the update ended", || elevated(&runner.launches()) == 1);
-        let launches = runner.launches();
-        let upgrade = launches.iter().position(|l| matches!(l, Launch::Winget(a) if a[0] == "upgrade")).unwrap();
-        let install = launches.iter().position(|l| matches!(l, Launch::PowerShell { elevated: true, .. })).unwrap();
-        assert!(upgrade < install, "{launches:?}");
+        until("the driver install runs once the update ended", || !fake.actions.asked().is_empty());
+        let asked = Asked::InstallUpdates { ids: vec!["update-1".into()], restore_point: false };
+        assert_eq!(fake.actions.asked(), [asked]);
         until("the install ends", || !drivers.uninterruptible());
+        let seen = seen.lock().unwrap().clone();
+        let (step, before) = &seen[0];
+        assert_eq!(*step, Step::Started);
+        assert!(before.iter().any(|l| matches!(l, Launch::Winget(a) if a[0] == "upgrade")), "the update ran before the driver install: {seen:?}");
     }
 
     #[test]
     fn an_uninstall_waiting_for_the_queue_never_runs_once_turned_off() {
         let (ctx, runner) = AddonContext::recording();
-        let mut drivers = Drivers::with_no_drivers();
-        drivers.start(&ctx);
-        runner.hold();
+        let (mut drivers, fake) = drivers_on(&ctx);
+        fake.actions.hold();
         drivers.page().unwrap().drv.install_inf(r"C:\pkg\driver.inf".into());
-        runner.wait_for(1);
+        fake.actions.wait_for(1);
 
         let mut addon = InstalledApps::default();
         addon.start(&ctx);
@@ -3452,7 +3469,7 @@ mod install_queue_tests {
         assert_eq!(ctx.install_queue().waiting(), 1);
 
         addon.stop();
-        runner.release();
+        fake.actions.release();
         until("the uninstall's job ended", || !addon.uninterruptible());
         until("the queue is free", || ctx.install_queue().holder().is_none());
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -3467,8 +3484,7 @@ mod install_queue_tests {
         apps.start(&ctx);
         let hub = apps.page().unwrap().apps.clone();
         hub.lock().apps = vec![newer("tool"), tool("other")];
-        let mut drivers = Drivers::with_no_drivers();
-        drivers.start(&ctx);
+        let (mut drivers, fake) = drivers_on(&ctx);
         let drv = drivers.page().unwrap().drv.clone();
 
         runner.hold();
@@ -3482,16 +3498,15 @@ mod install_queue_tests {
         until("both pages are idle", || hub.lock().busy.is_none() && drv.lock().busy.is_none());
         hub.lock().apps = vec![tool("other")];
 
-        runner.hold();
-        let before = runner.launches().len();
+        fake.actions.hold();
         drv.install_inf(r"C:\pkg\driver.inf".into());
-        runner.wait_for(before + 1);
+        fake.actions.wait_for(2);
         hub.uninstall(vec!["other".into()]);
         until("Installed Apps waits", || ctx.install_queue().waiting() == 1);
         until("the Installed Apps page says who holds the queue", || page_text(|ui, pc| apps.ui(ui, pc)).contains("Drivers is installing 1 item; this starts when it is done\u{2026}"));
         assert_eq!(ctx.install_queue().waiting(), 1);
         hub.stop_waiting();
-        runner.release();
+        fake.actions.release();
         until("both end", || !apps.uninterruptible() && !drivers.uninterruptible());
     }
 
@@ -3499,11 +3514,11 @@ mod install_queue_tests {
     fn change_and_repair_wait_for_the_install_queue_and_say_what_they_do() {
         for (repair, verb) in [(false, "changing"), (true, "repairing")] {
             let (ctx, runner) = AddonContext::recording();
-            let mut drivers = Drivers::with_no_drivers();
-            drivers.start(&ctx);
-            runner.hold();
+            let (mut drivers, fake) = drivers_on(&ctx);
+            let seen = sequence(&fake, &runner);
+            fake.actions.hold();
             drivers.page().unwrap().drv.install_inf(r"C:\pkg\driver.inf".into());
-            runner.wait_for(1);
+            fake.actions.wait_for(1);
 
             let mut addon = InstalledApps::default();
             addon.start(&ctx);
@@ -3514,11 +3529,15 @@ mod install_queue_tests {
             assert_eq!(ctx.install_queue().waiting(), 1);
             assert!(!runner.launches().iter().any(|l| matches!(l, Launch::Program { .. })), "no setup runs while Drivers installs");
 
-            runner.release();
+            fake.actions.release();
             until("it ends", || !addon.uninterruptible() && !drivers.uninterruptible());
             let launches = runner.launches();
-            let setup = launches.iter().position(|l| matches!(l, Launch::Program { .. })).expect("the setup ran once Drivers was done");
-            assert!(elevated(&launches[..setup]) == 1, "{repair}: after the driver install: {launches:?}");
+            assert!(launches.iter().any(|l| matches!(l, Launch::Program { .. })), "{repair}: the setup ran: {launches:?}");
+            assert_eq!(fake.actions.asked().len(), 1, "{repair}: the driver install ran once");
+            let seen = seen.lock().unwrap().clone();
+            let (step, before) = seen.last().expect("the driver install answered");
+            assert_eq!(*step, Step::Answered);
+            assert!(!before.iter().any(|l| matches!(l, Launch::Program { .. })), "{repair}: the setup ran only after the driver install: {seen:?}");
             assert_eq!(ctx.install_queue().take_finished(), ["drivers", "installed-apps"], "{repair}: it held the queue");
             assert_eq!(ctx.install_queue().holder(), None);
             let holder = crate::platform::install_queue::Holder { addon: "installed-apps", name: "Installed Apps", work: if repair { Work::Repair } else { Work::Change }, items: 1 };

@@ -1,4 +1,4 @@
-//! The macOS reader: what extends the system.
+//! The macOS Drivers adapter: what extends the system.
 //!
 //! - Devices: the hardware profile (`system_profiler -json`) of the USB,
 //!   Thunderbolt and PCI buses. The Mac's own buses and controllers are
@@ -12,36 +12,58 @@
 //! - Signatures: the Security framework's static-code check of the bundle.
 //!
 //! The driver store and the file-system minifilters are Windows facilities:
-//! they are hidden through availability, and asked anyway they say so.
+//! the adapter answers them explicitly as unavailable, which the page hides.
 //!
-//! Every tool runs through the process runner, read-only and with normal
-//! rights, so the conversions are tested on captured output.
+//! Every tool runs through the program runner taken from the add-on
+//! context, read-only and with normal rights, so the conversions are tested
+//! on captured output.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
-use super::engine::{DeviceDriver, KernelDriver, KernelKind, Reading, SecurityReading};
+use super::action::{Offered, Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::engine::{DeviceAction, DeviceDriver, KernelDriver, KernelKind, Reading, SecurityReading};
 use super::filters::FilterRead;
 use super::signature::Signature;
 use super::store::StorePackage;
-use super::ListingReader;
+use super::DriversAdapter;
 use crate::availability::{unavailable_error, Feature};
 use crate::mac_facts::run_text;
-use crate::platform::ProcessRunner;
+use crate::platform::{AddonContext, ProcessRunner};
 
-/// The Drivers add-on's reader on a real Mac.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SystemListing;
+/// The Drivers adapter on a Mac: it runs its tools through the runner it
+/// is handed, the add-on context's in the app.
+pub struct SystemAdapter {
+    runner: Arc<dyn ProcessRunner>,
+}
 
-impl ListingReader for SystemListing {
+impl SystemAdapter {
+    /// A Mac offers no driver action and has no driver store nor
+    /// file-system minifilters.
+    pub const OFFERED: Offered = Offered::NONE;
+
+    /// The adapter over the add-on context's program runner.
+    pub fn from_context(ctx: &AddonContext) -> Self {
+        SystemAdapter { runner: ctx.runner() }
+    }
+}
+
+impl DriversAdapter for SystemAdapter {
+    fn offers(&self) -> Offered {
+        Self::OFFERED
+    }
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-        read_devices(&crate::platform::SystemRunner)
+        read_devices(self.runner.as_ref())
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-        read_kernel(&crate::platform::SystemRunner, &Folders::system())
+        read_kernel(self.runner.as_ref(), &Folders::system())
     }
     fn security(&self) -> SecurityReading {
-        read_security(&crate::platform::SystemRunner)
+        read_security(self.runner.as_ref())
     }
+    // A Mac has no driver store and no file-system minifilters: both are
+    // answered as unavailable, which the page already hides.
     fn store(&self) -> Result<Vec<StorePackage>, String> {
         Err(unavailable_error(Feature::DriverStore))
     }
@@ -50,6 +72,32 @@ impl ListingReader for SystemListing {
     }
     fn signature(&self, path: &str) -> Signature {
         super::signature::check(path)
+    }
+    // A Mac offers no driver updates and this add-on changes nothing on it:
+    // every action is answered as unsupported, and nothing is run.
+    fn search_updates(&self, _halt: &AtomicBool) -> Search {
+        Search::Unsupported
+    }
+    fn install_updates(&self, _ids: &[String], _restore_point: bool) -> Outcome<UpdatesInstalled> {
+        Outcome::Unsupported
+    }
+    fn install_package(&self, _path: &str, _restore_point: bool) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn remove_packages(&self, _names: &[String], _force: bool, _restore_point: bool) -> Outcome<PackageRuns> {
+        Outcome::Unsupported
+    }
+    fn export_packages(&self, _names: &[String], _folder: &str) -> Outcome<PackageRuns> {
+        Outcome::Unsupported
+    }
+    fn device_action(&self, _action: DeviceAction, _instance_id: &str, _restore_point: bool) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn scan_hardware(&self) -> Outcome<Told> {
+        Outcome::Unsupported
+    }
+    fn unload(&self, _service: &str) -> Outcome<Told> {
+        Outcome::Unsupported
     }
 }
 
@@ -78,6 +126,57 @@ pub fn requirements() -> crate::addons::Requirements {
 
 /// The tab of the drivers that come with the system.
 pub const BUILTIN_TAB: &str = "Built into the Mac";
+
+/// The Drivers page's words on macOS. A Mac has no driver store, no driver
+/// updates and no placeholder date: those words are never drawn here.
+pub const WORDS: super::page::PageWords = super::page::PageWords {
+    kernel_drivers_tile: "Kernel and system extensions",
+    kernel_third_party_tile: "Not from Apple",
+    kernel_reading: "Reading the kernel and system extensions on this Mac\u{2026}",
+    nothing_reported: "macOS reported no devices or extensions.",
+    store_nothing_reported: "macOS reported no driver packages.",
+    store_inbox_note: "Package of macOS: not offered for removal.",
+    store_strip_note: "Read without administrator rights. Packages of macOS are never offered for removal.",
+    shipped_with_system: None,
+    update_column: "Updates",
+    restart_to_finish: "Restart the Mac to finish installing drivers.",
+    admin_prompt: "macOS asks for administrator permission",
+    unload_asked: "macOS will be asked to stop \"{0}\".",
+    updates: super::page::UpdateWords {
+        check_on_open: "Check for driver updates when the page opens",
+        select_hint: "Select a driver to see its details and the update offered for it.",
+        all_up_to_date: "All drivers are up to date",
+        check_explained: "Checking compares every driver with the updates offered. It takes up to a minute and needs no administrator rights.",
+        searches: "Searches for driver updates",
+        download_from: "From {0}, released {1}. {2} download.",
+        also_offers: "Also offered: {0} {1}, {2}",
+        older_offer: "An older {0} is offered",
+        not_compared: "Not checked for updates yet.",
+        newer_available: "A newer driver is offered",
+        older_than_this: "The update offered, {0}, is older than this one.",
+        nothing_newer: "Nothing newer is offered",
+        offered_column: "Offered",
+        maker_first: "Graphics drivers usually reach {0}'s site before the system's updates.",
+        maker_may: "This driver is from {0}. Nothing newer is offered; the maker's site may.",
+        older_confirm: "Offered: {0} ({1}).",
+        install_confirm: "{0} will be downloaded and installed.",
+        details_line: "Update offered: {0} ({1}, {2})",
+    },
+};
+
+/// The engine's words on macOS. A Mac offers no driver action here: only
+/// the unload note can be drawn, and none names another system.
+pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
+    searching: "Checking for driver updates\u{2026}",
+    search_failed: "Could not check for driver updates",
+    confirm_prompt: "confirm the administrator prompt",
+    started_at_boot: "Not offered: macOS loaded it at boot, and the kernel refuses to stop a driver it started itself.",
+    unload_asks_rights: "Needs administrator rights (macOS will ask); most drivers refuse the request while the system runs.",
+    enable_consequence: "macOS starts the device again.",
+    rollback_consequence: "macOS goes back to the previous driver it kept for this device.",
+    system_restarts: "the Mac restarts",
+    ships_with_system: "it ships with macOS",
+};
 
 /// The Security band: System Integrity Protection and Gatekeeper.
 pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
@@ -133,7 +232,7 @@ pub fn read_security(runner: &dyn ProcessRunner) -> SecurityReading {
         Some(false) => Reading::Value(0),
         None => Reading::Failed(format!("{tool} did not say whether it is on")),
     };
-    SecurityReading { memory_integrity: reading(status.sip, "csrutil"), blocklist: reading(status.gatekeeper, "spctl") }
+    SecurityReading { kernel_isolation: reading(status.sip, "csrutil"), signing_policy: reading(status.gatekeeper, "spctl") }
 }
 
 /// The hardware profile's devices: every entry under the USB, Thunderbolt
@@ -152,14 +251,14 @@ pub fn parse_devices(json: &str) -> Result<Vec<DeviceDriver>, String> {
 /// The maker named for the Mac's own buses and controllers.
 const APPLE: &str = "Apple";
 
-/// The provider of a device or extension: empty for Apple's own, which is
-/// built in, so it never counts as third-party (as Microsoft's on Windows).
-fn provider(maker: &str) -> String {
-    if maker.trim().to_lowercase().starts_with("apple") {
-        String::new()
-    } else {
-        maker.to_string()
-    }
+/// Shipped with the Mac: Apple's, named "Apple" or "Apple Inc.".
+fn apple(maker: &str) -> bool {
+    maker.trim().to_lowercase().starts_with("apple")
+}
+
+/// An extension of Apple's own: its bundle id is under `com.apple.`.
+fn apple_bundle(id: &str) -> bool {
+    id.starts_with("com.apple.")
 }
 
 fn collect_device(item: &serde_json::Value, class: &str, out: &mut Vec<DeviceDriver>) {
@@ -182,7 +281,9 @@ fn collect_device(item: &serde_json::Value, class: &str, out: &mut Vec<DeviceDri
         instance_id: format!("{class}\\{}", if location.is_empty() { &name } else { &location }),
         name,
         class: class.into(),
-        provider: provider(&maker),
+        // Another maker's device is third party; one without a maker is not counted.
+        third_party: !maker.is_empty() && !apple(&maker),
+        provider: maker.clone(),
         manufacturer: maker,
         version: first(&["USBDeviceKeyProductVersion", "device_revision_key", "sppci_revision-id"]),
         service: driver,
@@ -214,7 +315,8 @@ pub fn parse_kexts(text: &str) -> Vec<KernelDriver> {
                 kind: if id.contains(".filesystems.") { KernelKind::FileSystem } else { KernelKind::Kernel },
                 version,
                 // Apple's are built in; another maker is named by its signer.
-                vendor: String::new(),
+                vendor: if apple_bundle(&id) { APPLE.to_string() } else { String::new() },
+                third_party: !apple_bundle(&id),
                 group: "Kernel extension".into(),
                 image_size: size.filter(|s| *s > 0),
                 load_index: Some(index),
@@ -242,15 +344,17 @@ pub fn parse_system_extensions(text: &str) -> Vec<KernelDriver> {
             continue;
         }
         let Some((id, version)) = cols[3].split_once(" (") else { continue };
+        let id = id.trim();
         let state = cols[5].trim_start_matches('[').trim_end_matches(']').to_string();
         out.push(KernelDriver {
-            service: id.trim().to_string(),
+            service: id.to_string(),
             display: cols[4].to_string(),
             running: cols[0] == "*" && cols[1] == "*",
             start_type: "System extension",
             kind: KernelKind::Kernel,
             version: version.trim_end_matches(')').to_string(),
-            vendor: provider(if cols[2] == "-" { "" } else { cols[2] }),
+            vendor: if apple_bundle(id) { APPLE.to_string() } else if cols[2] == "-" { String::new() } else { cols[2].to_string() },
+            third_party: !apple_bundle(id),
             group: if category.is_empty() { state } else { format!("{category} · {state}") },
             ..Default::default()
         });
@@ -351,9 +455,34 @@ mod tests {
     }
 
     #[test]
+    fn the_kernel_tiles_say_from_apple_or_not_and_no_page_word_names_windows() {
+        assert_eq!((WORDS.kernel_drivers_tile, WORDS.kernel_third_party_tile), ("Kernel and system extensions", "Not from Apple"));
+        assert_eq!(WORDS.shipped_with_system, None, "a Mac's own drivers keep their date");
+        let w = WORDS;
+        let u = w.updates;
+        let update_words = [u.check_on_open, u.select_hint, u.all_up_to_date, u.check_explained, u.searches, u.download_from, u.also_offers, u.older_offer, u.not_compared, u.newer_available, u.older_than_this, u.nothing_newer, u.offered_column, u.maker_first, u.maker_may, u.older_confirm, u.install_confirm, u.details_line];
+        let page_words = [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish, w.admin_prompt, w.unload_asked];
+        for text in page_words.into_iter().chain(update_words) {
+            for windows in ["Windows", "Microsoft", "service control manager"] {
+                assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_engine_words_name_no_windows_facility() {
+        let e = ENGINE;
+        for text in [e.searching, e.search_failed, e.confirm_prompt, e.started_at_boot, e.unload_asks_rights, e.enable_consequence, e.rollback_consequence, e.system_restarts, e.ships_with_system] {
+            for windows in ["Windows", "Microsoft", "UAC", "PowerShell"] {
+                assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");
+            }
+        }
+    }
+
+    #[test]
     fn the_band_names_sip_and_gatekeeper_and_says_what_off_means() {
         use super::super::engine::{security_view, Reading, Setting};
-        let view = |sip: Reading, gatekeeper: Reading| security_view(Some(&SecurityReading { memory_integrity: sip, blocklist: gatekeeper }));
+        let view = |sip: Reading, gatekeeper: Reading| security_view(Some(&SecurityReading { kernel_isolation: sip, signing_policy: gatekeeper }));
         let v = view(Reading::Value(1), Reading::Value(1));
         assert_eq!(v.items, [("System Integrity Protection", Some(Setting::On)), ("Gatekeeper", Some(Setting::On))]);
         assert_eq!(v.note, "");
@@ -443,8 +572,10 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         assert_eq!(apfs.kind, KernelKind::FileSystem, "a file system extension");
         assert_eq!(rows[2].kind, KernelKind::Kernel, "a driver named after file systems is not one");
         assert!(rows.iter().all(|r| r.is_loaded() && r.state_label() == "Running"));
-        assert!(!apfs.third_party(), "Apple's own");
+        assert_eq!(apfs.vendor, "Apple", "Apple's own shows its maker");
+        assert!(!apfs.third_party(), "Apple's own is built in");
         assert!(rows[3].vendor.is_empty(), "a third-party maker is named by its signature, not guessed");
+        assert!(rows[3].third_party(), "another maker's kernel extension is third party");
     }
 
     #[test]
@@ -469,14 +600,16 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         let names: Vec<(&str, &str)> = rows.iter().map(|d| (d.class.as_str(), d.name.as_str())).collect();
         assert_eq!(names, [("USB", "USB 3.1 Bus"), ("USB", "Magic Keyboard"), ("Thunderbolt", "thunderboltusb4_bus_1"), ("Thunderbolt", "Windows USB4(TM) Connection Manager")]);
         let bus = &rows[0];
-        assert_eq!((bus.manufacturer.as_str(), bus.service.as_str()), ("Apple", "AppleT8132USBXHCI"));
+        assert_eq!((bus.manufacturer.as_str(), bus.provider.as_str(), bus.service.as_str()), ("Apple", "Apple", "AppleT8132USBXHCI"));
         assert!(!bus.third_party(), "the Mac's own bus is built in");
         let keyboard = &rows[1];
         assert_eq!((keyboard.version.as_str(), keyboard.hardware_ids.as_slice()), ("2.07", &["USB\\VID_0x05AC&PID_0x029C".to_string()][..]));
         assert_eq!(keyboard.instance_id, "USB\\0x00100000");
-        assert!(!keyboard.third_party(), "Apple's own keyboard");
+        assert_eq!(keyboard.provider, "Apple Inc.", "Apple's own keyboard shows its maker");
+        assert!(!keyboard.third_party(), "Apple's own keyboard is built in");
         assert!(!rows[2].third_party(), "the Mac's own Thunderbolt bus");
         assert_eq!((rows[3].provider.as_str(), rows[3].version.as_str()), ("Microsoft Corporation", ""), "another maker's device keeps its maker");
+        assert!(rows[3].third_party(), "another maker's device is third party, Microsoft's included");
         assert!(rows.iter().all(|d| d.present && d.started && d.status() == "Working"));
         assert!(parse_devices("not json").is_err(), "an unreadable profile is an error, not an empty list");
     }
@@ -530,10 +663,10 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         runner.prepare(When::Arg("status".into()), 0, "System Integrity Protection status: enabled.\n");
         runner.prepare(When::Arg("--status".into()), 1, "assessments disabled\n");
         let r = read_security(&runner);
-        assert_eq!((r.memory_integrity, r.blocklist), (Reading::Value(1), Reading::Value(0)));
+        assert_eq!((r.kernel_isolation, r.signing_policy), (Reading::Value(1), Reading::Value(0)));
         assert_eq!(command_lines(&runner), ["csrutil status", "spctl --status"]);
         let r = read_security(&RecordingRunner::default());
-        assert!(matches!(r.memory_integrity, Reading::Failed(_)) && matches!(r.blocklist, Reading::Failed(_)), "never guessed");
+        assert!(matches!(r.kernel_isolation, Reading::Failed(_)) && matches!(r.signing_policy, Reading::Failed(_)), "never guessed");
     }
 
     #[test]
@@ -586,17 +719,53 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
     }
 
     #[test]
+    fn the_adapter_runs_its_tools_through_the_add_on_contexts_runner() {
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        runner.prepare(When::Arg("SPUSBHostDataType".into()), 0, PROFILE);
+        runner.prepare(When::Arg("showloaded".into()), 0, KMUTIL);
+        runner.prepare(When::Arg("list".into()), 0, SYSEXT);
+        runner.prepare(When::Arg("status".into()), 0, "System Integrity Protection status: enabled.\n");
+        runner.prepare(When::Arg("--status".into()), 0, "assessments enabled\n");
+        let adapter = SystemAdapter::from_context(&ctx);
+        assert_eq!(adapter.devices().unwrap().len(), 4);
+        assert!(adapter.kernel().unwrap().len() >= 7, "kernel then system extensions");
+        let s = adapter.security();
+        assert_eq!((s.kernel_isolation, s.signing_policy), (Reading::Value(1), Reading::Value(1)));
+        assert_eq!(
+            command_lines(&runner),
+            [
+                "system_profiler -json SPUSBHostDataType SPThunderboltDataType SPPCIDataType",
+                "kmutil showloaded --list-only --no-kernel-components",
+                "systemextensionsctl list",
+                "csrutil status",
+                "spctl --status"
+            ]
+        );
+    }
+
+    #[test]
     fn the_store_and_the_filters_are_unavailable_on_a_mac() {
-        assert!(SystemListing.store().is_err());
-        assert!(matches!(SystemListing.filters(), FilterRead::Failed(_)));
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        let adapter = SystemAdapter::from_context(&ctx);
+        assert_eq!(adapter.store().unwrap_err(), unavailable_error(Feature::DriverStore));
+        assert!(matches!(adapter.filters(), FilterRead::Failed(e) if e == unavailable_error(Feature::FilterDrivers)));
+        assert!(runner.launches().is_empty(), "nothing is run for them");
+    }
+
+    #[test]
+    fn every_driver_action_is_unsupported_on_a_mac_and_nothing_is_run() {
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        crate::addons::drivers::action::assert_every_action_unsupported(&SystemAdapter::from_context(&ctx));
+        assert!(runner.launches().is_empty(), "nothing is run for them");
     }
 
     #[test]
     fn real_mac_lists_loaded_apple_kernel_extensions_devices_and_security() {
-        let kernel = SystemListing.kernel().expect("the extension tools run with normal rights");
+        let real = SystemAdapter { runner: Arc::new(crate::platform::SystemRunner) };
+        let kernel = real.kernel().expect("the extension tools run with normal rights");
         assert!(kernel.iter().any(|k| k.service.starts_with("com.apple.") && k.is_loaded()), "{kernel:?}");
-        SystemListing.devices().expect("the hardware profile is readable");
-        let s = SystemListing.security();
-        assert!(matches!(s.memory_integrity, Reading::Value(_)), "csrutil status is readable: {s:?}");
+        real.devices().expect("the hardware profile is readable");
+        let s = real.security();
+        assert!(matches!(s.kernel_isolation, Reading::Value(_)), "csrutil status is readable: {s:?}");
     }
 }
