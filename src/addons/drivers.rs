@@ -29,6 +29,10 @@ mod linux;
 mod macos;
 #[cfg(windows)]
 mod windows;
+// The Windows adapter's pure listing helpers: also built for tests, so
+// every system runs their tests.
+#[cfg(any(windows, test))]
+mod windows_listing;
 
 #[cfg(target_os = "linux")]
 use linux as system;
@@ -1287,7 +1291,7 @@ mod reader_tests {
     #[cfg(windows)]
     #[test]
     fn the_security_strip_shows_each_state_with_its_own_text() {
-        use engine::Reading::{Failed, NotSet, Value};
+        use engine::Reading::{Failed, Value};
         let mut host = secure_host(Value(1), Value(0));
         until("the strip is read", || shown(&mut host).contains("The blocklist is off"));
         let page = shown(&mut host);
@@ -1301,15 +1305,12 @@ mod reader_tests {
         assert!(page.contains("Windows did not let us read these settings, so we do not guess."), "{page}");
         assert!(!page.contains("Memory integrity is off") && !page.contains("The blocklist is off"), "an unreadable value is never shown as off: {page}");
 
-        let mut host = secure_host(NotSet, Value(1));
+        // A missing value is filled in by the adapter (`windows_listing`), so
+        // the band only ever shows a value or a failed read.
+        let mut host = secure_host(windows_listing::memory_integrity_reading(None), Value(1));
         until("the missing memory integrity value is shown as off", || shown(&mut host).contains("Memory integrity is off"));
         let page = shown(&mut host);
         assert!(!page.contains("Not set") && !page.contains("could not be read"), "a missing value is off, as Windows Security shows it: {page}");
-
-        // Nothing on the page says "Not set": a missing value is filled in by the reader.
-        let mut host = secure_host(Value(1), NotSet);
-        until("the strip is read", || shown(&mut host).contains("Memory integrity:"));
-        assert!(!shown(&mut host).contains("Not set"));
     }
 
     /// A reader whose Filter Manager read answers `filters`.
