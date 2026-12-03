@@ -10,7 +10,12 @@ use super::store::StorePackage;
 use super::filters::FilterRead;
 use super::DriversAdapter;
 use super::windows_actions as actions;
+use crate::availability::SystemFacility;
 use crate::platform::ProcessRunner;
+
+/// The system facilities the Drivers adapter implements on Windows: the
+/// device setup interface (SetupDi), the driver store and the filter drivers.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::DeviceSetupApi, SystemFacility::DriverStore, SystemFacility::FilterDrivers];
 
 /// The Drivers adapter on Windows: it reads through the system's own
 /// interfaces (SetupDi, the service manager, the filter manager) and
@@ -92,6 +97,11 @@ mod adapter_tests {
         runner.answer(crate::platform::ELEVATION_CANCELLED);
         assert_eq!(adapter.unload("acme"), Outcome::Cancelled(actions::CANCELLED_TEXT.into()));
         assert!(matches!(&runner.launches()[..], [Launch::PowerShell { elevated: true, .. }]));
+    }
+
+    #[test]
+    fn the_adapter_declares_the_device_setup_api_the_driver_store_and_the_filter_drivers() {
+        assert_eq!(FACILITIES, &[SystemFacility::DeviceSetupApi, SystemFacility::DriverStore, SystemFacility::FilterDrivers]);
     }
 
     #[test]

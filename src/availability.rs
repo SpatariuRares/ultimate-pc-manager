@@ -134,7 +134,7 @@ system_facilities! {
 /// specific one: a package source's own, or one the system states.
 fn reason(facility: SystemFacility) -> Option<&'static str> {
     match facility {
-        SystemFacility::Homebrew => Some("needs Homebrew"),
+        SystemFacility::Homebrew => Some(crate::addons::package_manager::words::HOMEBREW_MISSING),
         SystemFacility::CpuClocks => Some("needs root"),
         _ => system::reason(facility),
     }
@@ -205,6 +205,12 @@ enum Owner {
     /// The hardware makers' libraries (NVML is the one read on every system
     /// that reads any).
     VendorLibraries,
+    /// The Drivers adapter.
+    Drivers,
+    /// The installed programs' list of the Installed Apps add-on.
+    InstalledApps,
+    /// The Package Manager's package sources.
+    PackageManager,
 }
 
 /// The one system-independent table from each system facility to the concern
@@ -215,6 +221,9 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
+        SystemFacility::DeviceSetupApi | SystemFacility::DriverStore | SystemFacility::FilterDrivers => Owner::Drivers,
+        SystemFacility::UninstallRegistry => Owner::InstalledApps,
+        SystemFacility::Homebrew => Owner::PackageManager,
         _ => Owner::CentralList,
     }
 }
@@ -227,6 +236,9 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
         Owner::DiskCounters => crate::sensors::disk::FACILITIES,
         Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
         Owner::VendorLibraries => crate::sensors::nvml::FACILITIES,
+        Owner::Drivers => crate::addons::drivers::FACILITIES,
+        Owner::InstalledApps => crate::addons::installed_apps::apps::FACILITIES,
+        Owner::PackageManager => crate::addons::package_manager::words::FACILITIES,
     }
 }
 
@@ -243,9 +255,8 @@ pub(crate) fn system_has(facility: SystemFacility) -> bool {
 /// declared yet (spec #202 moves them to their owners one by one).
 fn central_list_has(facility: SystemFacility) -> bool {
     // Windows has the trash too, but through its own file manager: Disk Space does not offer it there.
-    // Homebrew is the package manager of macOS.
     #[cfg(windows)]
-    return !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew);
+    return !matches!(facility, SystemFacility::MoveToTrash);
     // Linux: signals, nice values and affinity work through kill, renice and taskset;
     // the startup entries are read from the XDG autostart folders and the user's
     // systemd units; the service list and its control come from its sources (they
@@ -293,13 +304,8 @@ fn central_list_has(facility: SystemFacility) -> bool {
     // process and handle counts are Windows facilities. There is no commit
     // charge. The services are launchd's jobs; the startup entries are the
     // LaunchAgents and LaunchDaemons that run at load or are kept alive.
-    // Packages come from Homebrew (the Package Manager says when it is not
-    // installed). A Mac has no SMBIOS memory details and no Fast Startup.
-    // The installed programs are the application folders' bundles and
-    // Homebrew's casks.
-    // The Drivers add-on lists the devices, kernel and system extensions; it
-    // has no driver store nor minifilters. No program carries the Microsoft
-    // Windows signature.
+    // A Mac has no SMBIOS memory details and no Fast Startup. No program
+    // carries the Microsoft Windows signature.
     #[cfg(target_os = "macos")]
     return matches!(
         facility,
@@ -317,9 +323,6 @@ fn central_list_has(facility: SystemFacility) -> bool {
             | SystemFacility::ServiceListing
             | SystemFacility::ServiceControl
             | SystemFacility::StartupEntries
-            | SystemFacility::Homebrew
-            | SystemFacility::UninstallRegistry
-            | SystemFacility::DeviceSetupApi
     );
 }
 
@@ -403,9 +406,11 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn every_current_system_facility_is_available_on_windows_but_the_trash_of_disk_space_and_homebrew() {
+    fn every_current_system_facility_is_available_on_windows_but_the_trash_of_disk_space() {
+        for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
+            assert_eq!(system_has(facility), facility != SystemFacility::MoveToTrash, "{facility:?}");
+        }
         for &facility in SystemFacility::ALL {
-            assert_eq!(system_has(facility), !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew), "{facility:?}");
             assert!(is_available(facility), "{facility:?}");
             assert_eq!(unavailable_text(facility), None);
         }
@@ -430,14 +435,10 @@ mod tests {
             SystemFacility::ServiceListing,
             SystemFacility::ServiceControl,
             SystemFacility::StartupEntries,
-            SystemFacility::Homebrew,
-            SystemFacility::UninstallRegistry,
-            SystemFacility::DeviceSetupApi,
         ];
         for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
             assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
         }
-        assert!(!system_has(SystemFacility::DriverStore) && !system_has(SystemFacility::FilterDrivers), "Windows facilities");
         assert_eq!(unavailable_error(SystemFacility::CpuClocks), "Not available on this system: needs root.");
     }
 
@@ -465,6 +466,21 @@ mod tests {
         ];
         for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
             assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
+        }
+    }
+
+    #[test]
+    fn the_add_ons_adapters_answer_for_the_drivers_the_uninstall_registry_and_homebrew() {
+        let owned = [
+            (SystemFacility::DeviceSetupApi, Owner::Drivers),
+            (SystemFacility::DriverStore, Owner::Drivers),
+            (SystemFacility::FilterDrivers, Owner::Drivers),
+            (SystemFacility::UninstallRegistry, Owner::InstalledApps),
+            (SystemFacility::Homebrew, Owner::PackageManager),
+        ];
+        for (facility, by) in owned {
+            assert_eq!(owner(facility), by, "{facility:?}");
+            assert_eq!(system_has(facility), declared(by).contains(&facility), "{facility:?}");
         }
     }
 
