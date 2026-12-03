@@ -125,6 +125,15 @@ impl AddonContext {
         self.runner.run_and_wait(file, params, stop)
     }
 
+    /// Starts `program` with `args` (each passed as one argument; Windows
+    /// asks for permission when it needs it) and waits for it and every
+    /// process it starts, until `stop` is set.
+    // Callers move to it from `run_and_wait` in later changes.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        self.runner.start_and_wait(program, args, stop)
+    }
+
     /// Opens a program, document or console (e.g. `devmgmt.msc`) without waiting.
     pub fn open(&self, target: &str) -> Result<(), String> {
         self.runner.open(target)

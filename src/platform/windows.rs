@@ -325,6 +325,49 @@ pub fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waite
     }
 }
 
+/// Starts `program` with `args` through the shell (Windows asks for
+/// permission when it needs it) and waits for it and every process it
+/// starts, like [`run_and_wait`]: each argument reaches the program as one.
+pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+    run_and_wait(program, &shell_execute_params(args), stop)
+}
+
+/// The ShellExecute parameter string that hands `args` to a program as
+/// they are: an argument that is empty or holds a space, tab, line break
+/// or quote is quoted, with its quotes and the backslashes before them
+/// escaped as the C runtime splits a command line.
+fn shell_execute_params(args: &[&str]) -> String {
+    args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ")
+}
+
+/// One argument of [`shell_execute_params`].
+fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\x0B', '"']) {
+        return arg.to_string();
+    }
+    let mut quoted = String::from('"');
+    let mut backslashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
+                quoted.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                quoted.push_str(&"\\".repeat(backslashes));
+                quoted.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    // Backslashes before the closing quote are doubled so they do not escape it.
+    quoted.push_str(&"\\".repeat(backslashes * 2));
+    quoted.push('"');
+    quoted
+}
+
 // ------------------------------------------------------ dialogs
 
 /// A Save (or Open) dialog with a Win32 filter, the extension a saved
@@ -459,4 +502,28 @@ pub fn is_admin() -> bool {
     // SAFETY: IsUserAnAdmin takes no argument and only reads this
     // process's token.
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shell_execute_params;
+
+    #[test]
+    fn plain_arguments_are_passed_as_they_are() {
+        assert_eq!(shell_execute_params(&["/S", "/norestart", r"C:\Tools\x.log"]), r"/S /norestart C:\Tools\x.log");
+        assert_eq!(shell_execute_params(&[]), "");
+    }
+
+    #[test]
+    fn an_argument_with_a_space_is_quoted_as_one() {
+        assert_eq!(shell_execute_params(&["/D", r"C:\Program Files\Foo"]), r#"/D "C:\Program Files\Foo""#);
+        assert_eq!(shell_execute_params(&[r"C:\Program Files\"]), r#""C:\Program Files\\""#, "a trailing backslash does not escape the closing quote");
+        assert_eq!(shell_execute_params(&[""]), r#""""#, "an empty argument stays an argument");
+    }
+
+    #[test]
+    fn an_argument_with_quotes_has_them_escaped() {
+        assert_eq!(shell_execute_params(&[r#"say "hi""#]), r#""say \"hi\"""#);
+        assert_eq!(shell_execute_params(&[r#"a\"b"#]), r#""a\\\"b""#, "backslashes before a quote are doubled");
+    }
 }
