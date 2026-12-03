@@ -203,7 +203,12 @@ the Windows reader in the app, a fake in tests (the `ListingReader` trait,
 `Drivers::with_reader`). The Drivers adapter also says which action
 families it offers and whether it reads the driver store and the filter
 drivers (`DriversAdapter::offers`): the page shows exactly those menus,
-buttons, tabs, settings and export columns, and hides the rest. The
+buttons, tabs, settings and export columns, and hides the rest. What the
+page says that depends on the system (the kernel tiles, the empty-list and
+store notes, the update column of the list and the export, the "With
+Windows" date) comes from each system's adapter module (`WORDS`, a
+`PageWords`), so no macOS or Linux text names Windows; the headless page
+check draws the page with drivers listed and selected to prove it. The
 platform keeps no add-on code. Programs (PowerShell, pnputil, sc) still run
 through the context's runner.
 
