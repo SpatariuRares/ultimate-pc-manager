@@ -101,6 +101,10 @@ use linux as imp;
 #[cfg(target_os = "macos")]
 use macos as imp;
 
+/// The system facilities the wait chain analysis implements, declared by each system's
+/// code.
+pub use imp::FACILITIES;
+
 /// The egui id of the wait chain window of `pid`.
 pub fn window_id(pid: u32) -> egui::Id {
     egui::Id::new(("wait-chain", pid))
