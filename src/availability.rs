@@ -136,7 +136,7 @@ fn reason(facility: SystemFacility) -> Option<&'static str> {
     match facility {
         SystemFacility::Homebrew => Some("needs Homebrew"),
         SystemFacility::CpuClocks => Some("needs root"),
-        _ => system::reason(facility),
+        _ => reasons(owner(facility)).iter().find(|(f, _)| *f == facility).map(|(_, r)| *r).or_else(|| system::reason(facility)),
     }
 }
 
@@ -149,38 +149,31 @@ use macos as system;
 #[cfg(windows)]
 use windows as system;
 
-/// Windows: winget and its power options panel. It has no trash for Disk
-/// Space, and no other reason to name.
+/// Windows: its power options panel. It has no other reason to name.
 #[cfg(windows)]
 mod windows {
     use super::SystemFacility;
 
     pub fn reason(facility: SystemFacility) -> Option<&'static str> {
         match facility {
-            SystemFacility::Winget => Some("needs winget"),
             SystemFacility::PowerOptionsPanel => Some("a Windows panel"),
             _ => None,
         }
     }
 }
 
-/// Linux: no package source is implemented yet, so its users read the plain
-/// wording; the trash is moved to with `gio`.
+/// Linux: no reason left to name here.
 #[cfg(target_os = "linux")]
 mod linux {
     use super::SystemFacility;
 
-    pub fn reason(facility: SystemFacility) -> Option<&'static str> {
-        match facility {
-            SystemFacility::MoveToTrash => Some("needs gio"),
-            _ => None,
-        }
+    pub fn reason(_facility: SystemFacility) -> Option<&'static str> {
+        None
     }
 }
 
-/// macOS: the Finder moves items to the Trash, so that needs nothing named;
-/// its package source is Homebrew (a shared reason), and winget is a Windows
-/// one, so nothing else is named either.
+/// macOS: its package source is Homebrew (a shared reason), so nothing else
+/// is named.
 #[cfg(target_os = "macos")]
 mod macos {
     use super::SystemFacility;
@@ -205,6 +198,10 @@ enum Owner {
     /// The hardware makers' libraries (NVML is the one read on every system
     /// that reads any).
     VendorLibraries,
+    /// The platform: program launch, elevation, PowerShell and winget.
+    Platform,
+    /// Disk Space's trash action (its part of [`SystemFacility::MoveToTrash`]).
+    DiskSpaceTrash,
     /// The process actions: signals and priorities, efficiency mode,
     /// affinity, UAC virtualisation and memory dumps.
     ProcessActions,
@@ -230,6 +227,8 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
+        SystemFacility::ProgramLaunch | SystemFacility::Elevation | SystemFacility::PowerShell | SystemFacility::Winget => Owner::Platform,
+        SystemFacility::MoveToTrash => Owner::DiskSpaceTrash,
         SystemFacility::ProcessControl
         | SystemFacility::ProcessEfficiency
         | SystemFacility::ProcessAffinity
@@ -256,6 +255,8 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
         Owner::DiskCounters => crate::sensors::disk::FACILITIES,
         Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
         Owner::VendorLibraries => crate::sensors::nvml::FACILITIES,
+        Owner::Platform => crate::platform::FACILITIES,
+        Owner::DiskSpaceTrash => crate::addons::disk_space::actions::FACILITIES,
         Owner::ProcessActions => crate::process_actions::FACILITIES,
         Owner::WaitChain => crate::wait_chain::FACILITIES,
         Owner::FileActivity => crate::file_activity::FACILITIES,
@@ -266,26 +267,45 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
     }
 }
 
+/// The reasons an owner names for its system facilities on this system.
+fn reasons(owner: Owner) -> &'static [(SystemFacility, &'static str)] {
+    match owner {
+        Owner::Platform => crate::platform::REASONS,
+        Owner::DiskSpaceTrash => crate::addons::disk_space::actions::REASONS,
+        _ => &[],
+    }
+}
+
+/// The composite rules: the other system facilities a facility needs besides
+/// its owner's own part, defined once here for every system.
+fn needs(facility: SystemFacility) -> &'static [SystemFacility] {
+    match facility {
+        // Disk Space moves to the trash by starting the system's own tool.
+        SystemFacility::MoveToTrash => &[SystemFacility::ProgramLaunch],
+        _ => &[],
+    }
+}
+
 /// Whether this system has the facility at all: its owner's declaration, or
 /// the central list while the owner has not declared yet.
 pub(crate) fn system_has(facility: SystemFacility) -> bool {
-    match owner(facility) {
+    let own = match owner(facility) {
         Owner::CentralList => central_list_has(facility),
         owner => declared(owner).contains(&facility),
-    }
+    };
+    own && needs(facility).iter().all(|n| system_has(*n))
 }
 
 /// The central per-system lists, for the facilities whose owners have not
 /// declared yet (spec #202 moves them to their owners one by one).
 fn central_list_has(facility: SystemFacility) -> bool {
-    // Windows has the trash too, but through its own file manager: Disk Space does not offer it there.
     // Homebrew is the package manager of macOS.
     #[cfg(windows)]
-    return !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew);
+    return !matches!(facility, SystemFacility::Homebrew);
     // Linux: the startup entries are read from the XDG autostart folders and the user's
     // systemd units; the service list and its control come from its sources (they
     // say when no service manager is there); the machine's fixed facts come
-    // from /proc, /sys and the firmware tables, and the trash is moved to with `gio trash`.
+    // from /proc, /sys and the firmware tables.
     #[cfg(target_os = "linux")]
     return matches!(
         facility,
@@ -293,14 +313,11 @@ fn central_list_has(facility: SystemFacility) -> bool {
             | SystemFacility::ServiceListing
             | SystemFacility::ServiceControl
             | SystemFacility::MachineInformation
-            | SystemFacility::MoveToTrash
             | SystemFacility::CpuClocks
             | SystemFacility::CommitCharge
             | SystemFacility::FirmwareDetails
     );
-    // macOS: programs are started directly, the app restarts as administrator
-    // through the authorisation prompt, notifications go to Notification
-    // Center, the trash is the Finder's, and the power settings open in
+    // macOS: notifications go to Notification Center, and the power settings open in
     // System Settings. The processor's facts come from sysctl; its clocks
     // need root (`powermetrics`), so they stay hidden. There is no commit
     // charge. The services are launchd's jobs; the startup entries are the
@@ -314,10 +331,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
     #[cfg(target_os = "macos")]
     return matches!(
         facility,
-        SystemFacility::ProgramLaunch
-            | SystemFacility::Elevation
-            | SystemFacility::Notifications
-            | SystemFacility::MoveToTrash
+        SystemFacility::Notifications
             | SystemFacility::PowerOptionsPanel
             | SystemFacility::MachineInformation
             | SystemFacility::ServiceListing
@@ -332,7 +346,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
 /// Is the facility available on this system.
 pub fn is_available(facility: SystemFacility) -> bool {
     #[cfg(test)]
-    return !test_override::hides(facility);
+    return !test_override::hides(facility) && needs(facility).iter().all(|n| is_available(*n));
     #[cfg(not(test))]
     system_has(facility)
 }
@@ -422,10 +436,7 @@ mod tests {
     #[test]
     fn on_macos_every_system_facility_with_a_macos_implementation_is_in_the_system_so_far() {
         let here = [
-            SystemFacility::ProgramLaunch,
-            SystemFacility::Elevation,
             SystemFacility::Notifications,
-            SystemFacility::MoveToTrash,
             SystemFacility::PowerOptionsPanel,
             SystemFacility::MachineInformation,
             SystemFacility::ServiceListing,
@@ -450,7 +461,6 @@ mod tests {
             SystemFacility::ServiceListing,
             SystemFacility::ServiceControl,
             SystemFacility::MachineInformation,
-            SystemFacility::MoveToTrash,
             SystemFacility::CpuClocks,
             SystemFacility::CommitCharge,
             SystemFacility::FirmwareDetails,

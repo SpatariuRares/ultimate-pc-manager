@@ -1028,6 +1028,10 @@ use macos as system;
 #[cfg(windows)]
 use windows as system;
 
+/// The system facilities the platform declares on this system (program
+/// launch, elevation, PowerShell, winget), and the reasons it names.
+pub use system::{FACILITIES, REASONS};
+
 #[cfg(test)]
 mod tests {
     use super::*;
