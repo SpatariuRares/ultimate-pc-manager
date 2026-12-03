@@ -3693,7 +3693,7 @@ mod age_tests {
 #[cfg(test)]
 mod store_tests {
     use super::*;
-    use crate::addons::drivers::store::parse_store;
+    use crate::addons::drivers::windows_listing::parse_store;
 
     /// The recorded `pnputil /enum-drivers /devices /format xml`.
     const FIXTURE: &str = include_str!("fixtures/pnputil-enum-drivers.xml");

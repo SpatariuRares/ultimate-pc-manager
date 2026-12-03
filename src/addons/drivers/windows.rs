@@ -272,7 +272,7 @@ mod imp {
             .output()
             .map_err(|e| format!("pnputil could not be started: {e}"))?;
         let text = String::from_utf8_lossy(&out.stdout);
-        let mut packages = super::super::store::parse_store(&text).map_err(|e| match out.status.code() {
+        let mut packages = super::super::windows_listing::parse_store(&text).map_err(|e| match out.status.code() {
             Some(0) | None => e,
             Some(code) => format!("{e}; pnputil exited with code {code}"),
         })?;
