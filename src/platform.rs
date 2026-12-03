@@ -334,6 +334,8 @@ pub trait ProcessRunner: Send + Sync {
     /// Runs a PowerShell script without elevation, like [`ProcessRunner::powershell`],
     /// ending its process (and deleting its script and result files) as soon
     /// as `stop` is set; it then returns an error.
+    // Only Windows code (and tests) end a PowerShell job early.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     fn powershell_until(&self, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String>;
     /// Runs winget without a window: (exit code, output).
     fn winget(&self, args: &[&str]) -> Result<(i32, String), String>;
