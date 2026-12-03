@@ -2220,14 +2220,20 @@ impl DriversPage {
     }
 }
 
+/// The export's header line, in this system's words; the update column only
+/// with `update_column` (the update search is offered).
+pub fn csv_header(update_column: bool) -> String {
+    let update_header = if update_column { format!("{},", WORDS.update_column) } else { String::new() };
+    format!("Kind,Name,Class/Type,Provider/Vendor,Version,Date,Status,INF/Service,{update_header}Instance ID/Path,Start type,Load index,Kernel memory (bytes),Load order group,Depends on,Signature,Problem code,Problem")
+}
+
 /// The CSV text of the export. Text cells are neutralised against spreadsheet
 /// formulas; numbers (load index, kernel memory in bytes) stay plain.
 /// The kernel-only columns (Start type to Depends on) are empty on device
 /// rows; Signature and Problem carry both kinds' own values. The update
 /// column is there only with `update_column` (the update search is offered).
 fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Option<&[DriverUpdate]>, signatures: &SignatureBook, update_column: bool) -> String {
-    let update_header = if update_column { format!("{},", WORDS.update_column) } else { String::new() };
-    let mut s = format!("Kind,Name,Class/Type,Provider/Vendor,Version,Date,Status,INF/Service,{update_header}Instance ID/Path,Start type,Load index,Kernel memory (bytes),Load order group,Depends on,Signature,Problem code,Problem\n");
+    let mut s = format!("{}\n", csv_header(update_column));
     for d in devices {
         let u = updates.and_then(|u| u.iter().find(|x| x.device.as_deref() == Some(d.instance_id.as_str())));
         let up = match (updates, u) {

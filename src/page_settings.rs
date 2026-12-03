@@ -119,6 +119,13 @@ impl SettingsPage {
         self.show_addons = true;
         self.addon_selected = selected;
     }
+
+    /// Shows the settings card of add-on `id` (Settings › its category).
+    #[cfg(test)]
+    pub fn open_addon_settings(&mut self, id: &'static str) {
+        self.show_addons = false;
+        self.cat = SettingsCat::Addon(id);
+    }
 }
 
 impl CorePage for SettingsPage {

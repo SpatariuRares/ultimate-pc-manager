@@ -271,7 +271,8 @@ fn native_snapshot() -> Snapshot {
 }
 
 /// Every text that names another system's facility, on every core page,
-/// every add-on page, the add-on list in Settings › Add-ons (each add-on's
+/// every add-on page, the Drivers add-on's settings card and CSV export
+/// header, the add-on list in Settings › Add-ons (each add-on's
 /// description), and its side panel with each add-on selected (what it
 /// needs; the list's own texts are counted once, under the list).
 fn violations_on_this_system() -> Vec<Violation> {
@@ -326,6 +327,14 @@ fn violations_on_this_system() -> Vec<Violation> {
         check(page.id(), texts);
     }
     app.page = Page::Core(Core::Settings);
+    // The Drivers add-on's own settings card, and the header its CSV export
+    // writes on this system.
+    app.pages.settings.open_addon_settings("drivers");
+    let card = page_texts(&mut app);
+    assert!(card.iter().any(|t| t.contains("Suggest checking the maker's site")), "the Drivers settings card is drawn: {card:?}");
+    check("settings › drivers", card);
+    let offered = crate::addons::drivers::SystemAdapter::OFFERED;
+    check("drivers › export", vec![crate::addons::drivers::page::csv_header(offered.search_updates)]);
     app.pages.settings.open_addons(None);
     let list = page_texts(&mut app);
     check("settings › add-ons", list.clone());
