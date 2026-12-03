@@ -11,8 +11,13 @@
 //! every elevated command line and signal no real process.
 
 use super::{Affinity, DUMP_FAILED, PRIORITIES, UAC_FAILED};
-use crate::availability::{unavailable_error, Feature};
+use crate::availability::{unavailable_error, Feature, SystemFacility};
 use crate::platform::ProcessRunner;
+
+/// The system facilities the process actions implement on macOS: signals and
+/// nice values. Affinity, efficiency mode, UAC virtualisation and memory dumps
+/// are Windows facilities.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessControl];
 
 /// The nice value each entry of [`PRIORITIES`] sets, in the same order.
 const NICE_OF: [i32; 6] = [-20, -10, -5, 0, 5, 19];

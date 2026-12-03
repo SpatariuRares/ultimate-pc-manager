@@ -1,9 +1,19 @@
 //! Process actions on Windows.
 
 use super::{Affinity, AFFINITY_FAILED, DUMP_FAILED, UAC_FAILED};
+use crate::availability::SystemFacility;
 use crate::win_ffi::{wide, Handle};
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::System::Threading::*;
+
+/// The system facilities the process actions implement on Windows: every one.
+pub const FACILITIES: &[SystemFacility] = &[
+    SystemFacility::ProcessControl,
+    SystemFacility::ProcessEfficiency,
+    SystemFacility::ProcessAffinity,
+    SystemFacility::ProcessUacVirtualization,
+    SystemFacility::ProcessDump,
+];
 
 /// Writes the dump of the process `pid` to `path`; a failed dump leaves no
 /// file.
