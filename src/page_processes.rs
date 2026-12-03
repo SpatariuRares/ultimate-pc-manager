@@ -2487,6 +2487,28 @@ pub(crate) mod tests {
         assert!(app.settings.process_table.column_order.iter().any(|k| k == "handles"), "the saved slot is kept");
     }
 
+    /// The process readers' columns each system shows: every one on Windows
+    /// and Linux; on macOS no graphics usage nor handle count.
+    #[test]
+    fn on_this_system_the_process_readers_columns_are_shown_where_their_reader_exists() {
+        use crate::availability::{system_has, unavailable_in_test, SystemFacility};
+        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
+        let _as_here = unavailable_in_test(&lacking);
+        let mut app = Shown::headless(crate::settings::Settings::default(), disk_sample());
+        for c in WINDOWS_ONLY_COLUMNS {
+            let col = PROC_COLUMNS.iter().find(|x| x.title == c).unwrap().col;
+            set_column_shown(&mut app.settings.process_table, col, true);
+        }
+        let headings = headings_drawn(&mut app);
+        let shown: Vec<&str> = WINDOWS_ONLY_COLUMNS.into_iter().filter(|c| headings.iter().any(|h| h == c)).collect();
+        let expected: &[&str] = if cfg!(target_os = "macos") {
+            &["Architecture", "Publisher", "Description"]
+        } else {
+            &["GPU", "Handles", "Architecture", "Publisher", "Description"]
+        };
+        assert_eq!(shown, expected, "{headings:?}");
+    }
+
     /// On a Mac: the facts macOS gives fill their columns, and the Windows-only
     /// columns and menu items are hidden (every feature the system lacks is).
     #[cfg(target_os = "macos")]

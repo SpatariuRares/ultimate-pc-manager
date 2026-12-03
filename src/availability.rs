@@ -205,6 +205,14 @@ enum Owner {
     /// The hardware makers' libraries (NVML is the one read on every system
     /// that reads any).
     VendorLibraries,
+    /// The GPU counters reader (the graphics usage of each process).
+    GpuCounters,
+    /// The per-process facts reader (handles, architecture, open resources).
+    ProcessFacts,
+    /// The files' signature reader.
+    Signatures,
+    /// The files' version details reader.
+    VersionInfo,
 }
 
 /// The one system-independent table from each system facility to the concern
@@ -215,6 +223,13 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
+        SystemFacility::ProcessGpuUsage => Owner::GpuCounters,
+        SystemFacility::ProcessHandleCounts
+        | SystemFacility::ProcessArchitecture
+        | SystemFacility::OpenHandles
+        | SystemFacility::ProcessRegistryKeys => Owner::ProcessFacts,
+        SystemFacility::FileSignatures | SystemFacility::MicrosoftSignatures => Owner::Signatures,
+        SystemFacility::FileVersionInfo => Owner::VersionInfo,
         _ => Owner::CentralList,
     }
 }
@@ -227,6 +242,10 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
         Owner::DiskCounters => crate::sensors::disk::FACILITIES,
         Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
         Owner::VendorLibraries => crate::sensors::nvml::FACILITIES,
+        Owner::GpuCounters => crate::sensors::gpu_counters::FACILITIES,
+        Owner::ProcessFacts => crate::proc_info::FACILITIES,
+        Owner::Signatures => crate::signature::FACILITIES,
+        Owner::VersionInfo => crate::version_info::FACILITIES,
     }
 }
 
@@ -249,14 +268,8 @@ fn central_list_has(facility: SystemFacility) -> bool {
     // Linux: signals, nice values and affinity work through kill, renice and taskset;
     // the startup entries are read from the XDG autostart folders and the user's
     // systemd units; the service list and its control come from its sources (they
-    // say when no service manager is there); the open-file count and the
-    // architecture are read from /proc (the program's ELF header); the owning
-    // package (in place of a signer) comes from the package database, so no program
-    // carries the Microsoft Windows signature (nothing for its switch to hide), and the
-    // description from the program's desktop entry; the open files and sockets are
-    // read from /proc/<pid>/fd (there are no registry keys); the machine's fixed
-    // facts come from /proc, /sys and the firmware tables, the graphics usage
-    // of each process from the DRM interface, and the trash is moved to with `gio trash`.
+    // say when no service manager is there); the machine's fixed facts come
+    // from /proc, /sys and the firmware tables, and the trash is moved to with `gio trash`.
     #[cfg(target_os = "linux")]
     return matches!(
         facility,
@@ -264,13 +277,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
             | SystemFacility::StartupEntries
             | SystemFacility::ServiceListing
             | SystemFacility::ServiceControl
-            | SystemFacility::ProcessHandleCounts
-            | SystemFacility::ProcessArchitecture
-            | SystemFacility::FileSignatures
-            | SystemFacility::FileVersionInfo
-            | SystemFacility::OpenHandles
             | SystemFacility::MachineInformation
-            | SystemFacility::ProcessGpuUsage
             | SystemFacility::MoveToTrash
             | SystemFacility::CpuClocks
             | SystemFacility::ProcessAffinity
@@ -284,13 +291,9 @@ fn central_list_has(facility: SystemFacility) -> bool {
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
     // System Settings. The processor's facts come from sysctl; its clocks
-    // need root (`powermetrics`), so they stay hidden. The architecture is
-    // read from the program's Mach-O header and the open files and sockets
-    // from libproc's file descriptors. The publisher comes from the Security
-    // framework's static-code check and the description from the bundle's
-    // display name. Affinity, file activity, efficiency
-    // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
-    // process and handle counts are Windows facilities. There is no commit
+    // need root (`powermetrics`), so they stay hidden. Affinity, file
+    // activity, efficiency mode, UAC virtualisation, wait chains and dumps
+    // are Windows facilities. There is no commit
     // charge. The services are launchd's jobs; the startup entries are the
     // LaunchAgents and LaunchDaemons that run at load or are kept alive.
     // Packages come from Homebrew (the Package Manager says when it is not
@@ -298,8 +301,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
     // The installed programs are the application folders' bundles and
     // Homebrew's casks.
     // The Drivers add-on lists the devices, kernel and system extensions; it
-    // has no driver store nor minifilters. No program carries the Microsoft
-    // Windows signature.
+    // has no driver store nor minifilters.
     #[cfg(target_os = "macos")]
     return matches!(
         facility,
@@ -310,10 +312,6 @@ fn central_list_has(facility: SystemFacility) -> bool {
             | SystemFacility::MoveToTrash
             | SystemFacility::PowerOptionsPanel
             | SystemFacility::MachineInformation
-            | SystemFacility::ProcessArchitecture
-            | SystemFacility::OpenHandles
-            | SystemFacility::FileSignatures
-            | SystemFacility::FileVersionInfo
             | SystemFacility::ServiceListing
             | SystemFacility::ServiceControl
             | SystemFacility::StartupEntries
@@ -423,10 +421,6 @@ mod tests {
             SystemFacility::MoveToTrash,
             SystemFacility::PowerOptionsPanel,
             SystemFacility::MachineInformation,
-            SystemFacility::ProcessArchitecture,
-            SystemFacility::OpenHandles,
-            SystemFacility::FileSignatures,
-            SystemFacility::FileVersionInfo,
             SystemFacility::ServiceListing,
             SystemFacility::ServiceControl,
             SystemFacility::StartupEntries,
@@ -449,13 +443,7 @@ mod tests {
             SystemFacility::StartupEntries,
             SystemFacility::ServiceListing,
             SystemFacility::ServiceControl,
-            SystemFacility::ProcessHandleCounts,
-            SystemFacility::ProcessArchitecture,
-            SystemFacility::FileSignatures,
-            SystemFacility::FileVersionInfo,
-            SystemFacility::OpenHandles,
             SystemFacility::MachineInformation,
-            SystemFacility::ProcessGpuUsage,
             SystemFacility::MoveToTrash,
             SystemFacility::CpuClocks,
             SystemFacility::ProcessAffinity,

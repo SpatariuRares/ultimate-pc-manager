@@ -10,6 +10,11 @@ use crate::fs_root::FsRoot;
 use crate::platform::{ProcessRunner, SystemRunner};
 use crate::services::sources::{run_text, Output};
 use crate::signature::Signature;
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the owning package in
+/// place of a signer; no program carries the Microsoft Windows signature.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::FileSignatures];
 
 /// The package databases this app can ask, in the order they are tried.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
