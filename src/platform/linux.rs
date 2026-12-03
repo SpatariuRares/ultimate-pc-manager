@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::availability::{not_read_on_this_system, unavailable_error, SystemFacility};
+use std::sync::atomic::AtomicBool;
 
 /// The system facilities the platform implements on Linux: none yet, every
 /// one is a stand-in.

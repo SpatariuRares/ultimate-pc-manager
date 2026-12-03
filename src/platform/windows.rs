@@ -4,7 +4,7 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 use std::mem::zeroed;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};

@@ -14,7 +14,7 @@ pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProgramLaunch, Syste
 
 /// No reason to name: winget is a Windows facility.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 /// PowerShell is not available on this system yet.
 pub fn run_script(_: &str, _: &[(&str, &str)], _: bool) -> Result<serde_json::Value, String> {
