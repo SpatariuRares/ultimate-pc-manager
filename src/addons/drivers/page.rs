@@ -27,13 +27,46 @@ use crate::page_perf::{display, fit};
 /// The tab of the drivers that come with the system.
 use super::BUILTIN_TAB;
 
+/// What the Drivers page says that depends on the system: each system's
+/// adapter module states its own (`WORDS`), and the running system's is
+/// compiled in (ADR-0001, spec #168). Words of an action family the
+/// system does not offer are never drawn there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageWords {
+    /// The subtitles of the kernel tiles counting every driver and the
+    /// third-party ones.
+    pub kernel_drivers_tile: &'static str,
+    pub kernel_third_party_tile: &'static str,
+    /// What the kernel list says while it is first read.
+    pub kernel_reading: &'static str,
+    /// The detail line of a driver list the system reported empty.
+    pub nothing_reported: &'static str,
+    /// The detail line of an empty driver store.
+    pub store_nothing_reported: &'static str,
+    /// The side panel's note on a package that ships with the system.
+    pub store_inbox_note: &'static str,
+    /// The reminder under the driver store's figures.
+    pub store_strip_note: &'static str,
+    /// What a driver of the system's own, carrying the system's
+    /// placeholder date (2006 or before), says in place of that date; None
+    /// where the system has no such date and the date is shown.
+    pub shipped_with_system: Option<&'static str>,
+    /// The update column of the list and of the export.
+    pub update_column: &'static str,
+    /// The restart a driver change still needs.
+    pub restart_to_finish: &'static str,
+}
+
+/// The page's words on the system the app runs on.
+const WORDS: &PageWords = &super::system::WORDS;
+
 #[derive(Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
     /// Third-party drivers: the ones people update.
     #[default]
     Hardware,
-    /// Drivers that ship with Windows.
+    /// Drivers that ship with the system.
     Builtin,
     /// Devices with a Configuration Manager problem code.
     Problems,
@@ -193,9 +226,10 @@ fn years_between(s: &str, today: (i64, u32, u32)) -> Option<i64> {
 }
 
 /// Windows' own drivers carry the placeholder date 2006-06-21; showing it
-/// makes them look ancient, so the date reads "With Windows".
-fn with_windows(d: &DeviceDriver) -> bool {
-    !d.third_party() && parse_date(&d.date).is_some_and(|(y, _, _)| y <= 2006)
+/// makes them look ancient, so the date reads "With Windows" (`words`):
+/// what the date reads, where the system dates its own drivers so.
+fn shipped_with_system(d: &DeviceDriver, words: &PageWords) -> Option<&'static str> {
+    words.shipped_with_system.filter(|_| !d.third_party() && parse_date(&d.date).is_some_and(|(y, _, _)| y <= 2006))
 }
 
 /// How old a third-party driver is, when it is at least `threshold` years
@@ -258,10 +292,10 @@ impl ListNote {
         }
         let kernel = scope == Scope::Kernel;
         let title = match self {
-            ListNote::Reading if kernel => "Asking the service control manager for every driver registered on this machine.",
+            ListNote::Reading if kernel => WORDS.kernel_reading,
             ListNote::Reading => "Reading the drivers\u{2026}",
             ListNote::Failed(reason) => return ("Drivers could not be enumerated".into(), Some(reason.clone())),
-            ListNote::NothingReported => return ("No drivers were reported".into(), Some("Windows published no driver registrations.".into())),
+            ListNote::NothingReported => return ("No drivers were reported".into(), Some(WORDS.nothing_reported.into())),
             ListNote::FilteredOut if kernel => "No matching drivers.",
             ListNote::FilteredOut if scope == Scope::Problems => "No device has a problem.",
             ListNote::FilteredOut => "No drivers here.",
@@ -278,7 +312,7 @@ impl ListNote {
         let title = match self {
             ListNote::Reading => "Reading the driver store\u{2026}",
             ListNote::Failed(reason) => return ("The driver store could not be read".into(), Some(reason.clone())),
-            ListNote::NothingReported => return ("The driver store holds no packages".into(), Some("Windows reported no third-party driver packages.".into())),
+            ListNote::NothingReported => return ("The driver store holds no packages".into(), Some(WORDS.store_nothing_reported.into())),
             ListNote::FilteredOut => "No packages here.",
             ListNote::NoMatch => STORE_NO_MATCH,
         };
@@ -344,8 +378,8 @@ fn filter_note(read: Option<&FilterRead>, shown: usize, searching: bool) -> Opti
 
 /// What the side panel says while nothing is selected.
 const DEVICE_EMPTY: &str = "Select a driver to see its details and what Windows Update offers for it.";
-/// The same, where there is no Windows Update.
-const DEVICE_EMPTY_OFF_WINDOWS: &str = "Select a device to see its details.";
+/// The same, where there is no update search.
+const DEVICE_EMPTY_NO_SEARCH: &str = "Select a device to see its details.";
 const KERNEL_EMPTY: &str = "Select a kernel module to see where it lives, how much memory it holds and whether it can be unloaded.";
 
 /// "N devices have a problem" with its "Show them" link, while no job runs;
@@ -370,7 +404,7 @@ fn job_lines(ui: &mut Ui, told: Option<(&str, bool)>, reboot: bool) {
         ui.label(RichText::new(m).size(12.5).color(if err { th.red } else { th.green }));
     }
     if reboot {
-        ui.label(RichText::new("Restart Windows to finish installing drivers.").size(12.5).strong().color(th.amber));
+        ui.label(RichText::new(WORDS.restart_to_finish).size(12.5).strong().color(th.amber));
     }
 }
 
@@ -1205,7 +1239,7 @@ impl DriversPage {
         let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
         let offered = self.drv.offers();
         // The last column compares with the update search where there is one.
-        let last = if offered.search_updates { "Windows Update" } else { "Class" };
+        let last = if offered.search_updates { WORDS.update_column } else { "Class" };
         for (i, h) in ["Driver", "Maker", "Version", "Date", last].iter().enumerate() {
             ui.painter().text(Pos2::new(hr.left() + xs[i], hr.center().y), Align2::LEFT_CENTER, *h, text(12.0), th.label);
         }
@@ -1273,8 +1307,8 @@ impl DriversPage {
                 cell(0, &d.name, if selected { th.on_selected } else { th.text });
                 cell(1, &d.provider, th.soft);
                 cell(2, &d.version, th.soft);
-                let (date, date_col) = if with_windows(d) {
-                    ("With Windows".to_string(), th.faint)
+                let (date, date_col) = if let Some(shipped) = shipped_with_system(d, WORDS) {
+                    (shipped.to_string(), th.faint)
                 } else if row.check.is_some() {
                     (d.date.clone(), th.amber)
                 } else {
@@ -1340,7 +1374,7 @@ impl DriversPage {
         let offered = self.drv.offers();
         let chosen = self.drv_ui.selected_device.clone().and_then(|id| devices.iter().find(|d| d.instance_id == id));
         if chosen.is_none() {
-            empty_panel(ui, if offered.search_updates { DEVICE_EMPTY } else { DEVICE_EMPTY_OFF_WINDOWS });
+            empty_panel(ui, if offered.search_updates { DEVICE_EMPTY } else { DEVICE_EMPTY_NO_SEARCH });
             return;
         }
         parts::SidePanel::new("drv-side").show(ui, chosen, |ui, d| {
@@ -1363,7 +1397,7 @@ impl DriversPage {
                 for (k, v) in signature_rows(signature) {
                     row(k, v);
                 }
-                row("Released", if with_windows(d) { "With Windows".into() } else { long_date(&d.date) });
+                row("Released", shipped_with_system(d, WORDS).map_or_else(|| long_date(&d.date), String::from));
                 row("Package", or_dash(&d.inf));
                 if !d.service.is_empty() {
                     row("Service", d.service.clone());
@@ -1859,7 +1893,7 @@ impl DriversPage {
             });
             if flags.inbox {
                 ui.add_space(4.0);
-                ui.label(RichText::new(STORE_INBOX_NOTE).size(12.0).color(th.faint));
+                ui.label(RichText::new(WORDS.store_inbox_note).size(12.0).color(th.faint));
             }
             ui.add_space(8.0);
             separator(ui);
@@ -2135,7 +2169,7 @@ impl DriversPage {
 /// rows; Signature and Problem carry both kinds' own values. The update
 /// column is there only with `update_column` (the update search is offered).
 fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Option<&[DriverUpdate]>, signatures: &SignatureBook, update_column: bool) -> String {
-    let update_header = if update_column { "Windows Update," } else { "" };
+    let update_header = if update_column { format!("{},", WORDS.update_column) } else { String::new() };
     let mut s = format!("Kind,Name,Class/Type,Provider/Vendor,Version,Date,Status,INF/Service,{update_header}Instance ID/Path,Start type,Load index,Kernel memory (bytes),Load order group,Depends on,Signature,Problem code,Problem\n");
     for d in devices {
         let u = updates.and_then(|u| u.iter().find(|x| x.device.as_deref() == Some(d.instance_id.as_str())));
@@ -2307,8 +2341,6 @@ const REMOVE_OLD_NOTE: &str = "Only packages flagged Old and not In use.";
 #[cfg(test)]
 const FORCE_UNDERSTOOD: &str = "I understand, continue anyway";
 
-/// Said in the side panel of an inbox package.
-const STORE_INBOX_NOTE: &str = "Inbox (Microsoft) package: not offered for removal.";
 
 /// What the strip over the store says: each figure as its value and the
 /// words after it, in order. The disk figures say "unknown" when no
@@ -2340,7 +2372,7 @@ fn store_strip(ui: &mut Ui, f: &StoreFigures) {
                 ui.label(RichText::new(what).size(13.0).color(th.label));
             });
         }
-        ui.label(RichText::new("Read without administrator rights. Microsoft inbox packages are never offered for removal.").size(12.0).color(th.faint));
+        ui.label(RichText::new(WORDS.store_strip_note).size(12.0).color(th.faint));
     });
 }
 
@@ -2371,9 +2403,9 @@ fn store_details(p: &StorePackage, flags: Flags) -> String {
 fn kernel_tiles(ui: &mut Ui, f: KernelFigures) {
     let th = theme::of_ui(ui);
     let tiles = [
-        ("Drivers", f.drivers.to_string(), "Registered with Windows"),
+        ("Drivers", f.drivers.to_string(), WORDS.kernel_drivers_tile),
         ("Loaded", f.loaded.to_string(), "Linked into the kernel now"),
-        ("Third-party", f.third_party.to_string(), "Not shipped by Microsoft"),
+        ("Third-party", f.third_party.to_string(), WORDS.kernel_third_party_tile),
         ("Kernel memory", kernel_memory_text(f.memory), "Held by loaded driver images"),
     ];
     let gap = 10.0;
@@ -2937,7 +2969,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         assert_eq!(note(true, None, 0, false), Some(ListNote::Reading));
         assert_eq!(
             ListNote::Reading.texts(Scope::Kernel),
-            ("Asking the service control manager for every driver registered on this machine.".to_string(), None)
+            (WORDS.kernel_reading.to_string(), None)
         );
         assert_eq!(ListNote::Reading.texts(Scope::Hardware), ("Reading the drivers\u{2026}".to_string(), None));
         assert_eq!(ListNote::Reading.texts(Scope::Builtin), ("Reading the drivers\u{2026}".to_string(), None));
@@ -2961,7 +2993,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         assert_eq!(n, Some(ListNote::NothingReported));
         assert_eq!(
             ListNote::NothingReported.texts(Scope::Kernel),
-            ("No drivers were reported".to_string(), Some("Windows published no driver registrations.".to_string()))
+            ("No drivers were reported".to_string(), Some(WORDS.nothing_reported.to_string()))
         );
     }
 
@@ -3531,7 +3563,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         let mut page = page_offering(Offered::ALL, vec![device("Alpha NIC", "Net")], vec![]);
         let mut screen = Screen::new();
         let shown = screen.settle(&mut page);
-        for want in ["Check for updates", BACKUP_ALL_LABEL, "Windows Update"] {
+        for want in ["Check for updates", BACKUP_ALL_LABEL, WORDS.update_column] {
             assert!(drawn(&shown, want), "{want:?}: {shown:?}");
         }
         for tab in ["Driver store", "Filter drivers"] {
@@ -3562,7 +3594,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         let back_up = only(Offered { back_up_packages: true, ..Offered::NONE });
         assert!(drawn(&back_up, BACKUP_ALL_LABEL) && !drawn(&back_up, "Check for updates"), "{back_up:?}");
         let search = only(Offered { search_updates: true, ..Offered::NONE });
-        assert!(drawn(&search, "Check for updates") && drawn(&search, "Windows Update") && !drawn(&search, "Class"), "{search:?}");
+        assert!(drawn(&search, "Check for updates") && drawn(&search, WORDS.update_column) && !drawn(&search, "Class"), "{search:?}");
     }
 
     #[test]
@@ -3604,15 +3636,16 @@ use crate::addons::drivers::fake::FakeAdapter;
         let d = DeviceDriver { name: "Dev".into(), instance_id: "PCI-X".into(), ..Default::default() };
         let with = drivers_csv(&[d.clone()], &[], None, &SignatureBook::default(), true);
         let without = drivers_csv(&[d], &[], None, &SignatureBook::default(), false);
-        assert!(with.lines().next().unwrap().contains(",INF/Service,Windows Update,Instance ID/Path,"), "{with}");
+        assert!(with.lines().next().unwrap().contains(&format!(",INF/Service,{},Instance ID/Path,", WORDS.update_column)), "{with}");
         assert!(without.lines().next().unwrap().contains(",INF/Service,Instance ID/Path,"), "{without}");
-        assert!(!without.contains("Windows Update") && !without.contains("not checked"), "{without}");
+        assert!(!without.contains(WORDS.update_column) && !without.contains("not checked"), "{without}");
         let (header, row) = (without.lines().next().unwrap(), without.lines().nth(1).unwrap());
         assert_eq!(header.split(',').count(), row.split(',').count(), "every row keeps the header's columns: {without}");
     }
 }
 
-/// "With Windows" and "check the maker" (#71).
+/// "With Windows" (where the system dates its own drivers so) and "check
+/// the maker" (#71).
 #[cfg(test)]
 mod age_tests {
     use super::*;
@@ -3624,11 +3657,18 @@ mod age_tests {
     }
 
     #[test]
-    fn windows_own_drivers_with_the_placeholder_date_read_with_windows() {
-        assert!(with_windows(&driver("Microsoft", "2006-06-21")));
-        assert!(!with_windows(&driver("Microsoft", "2023-04-02")), "a real date is shown");
-        assert!(!with_windows(&driver("Realtek", "2006-06-21")), "a third-party driver keeps its date");
-        assert!(!with_windows(&driver("Microsoft", "")), "no date, nothing to replace");
+    fn the_systems_own_drivers_with_the_placeholder_date_read_as_shipped_with_it() {
+        let words = PageWords { shipped_with_system: Some("With the system"), ..*WORDS };
+        assert_eq!(shipped_with_system(&driver("Microsoft", "2006-06-21"), &words), Some("With the system"));
+        assert_eq!(shipped_with_system(&driver("Microsoft", "2023-04-02"), &words), None, "a real date is shown");
+        assert_eq!(shipped_with_system(&driver("Realtek", "2006-06-21"), &words), None, "a third-party driver keeps its date");
+        assert_eq!(shipped_with_system(&driver("Microsoft", ""), &words), None, "no date, nothing to replace");
+    }
+
+    #[test]
+    fn where_the_system_has_no_placeholder_date_its_own_old_drivers_keep_their_date() {
+        let words = PageWords { shipped_with_system: None, ..*WORDS };
+        assert_eq!(shipped_with_system(&driver("Microsoft", "2006-06-21"), &words), None);
     }
 
     #[test]
@@ -3800,9 +3840,9 @@ mod store_tests {
         let mut page = page();
         page.drv_ui.selected_store = Some("oem10.inf".into());
         let t = frame(&mut page);
-        assert!(t.iter().any(|x| x == STORE_INBOX_NOTE), "{t:?}");
+        assert!(t.iter().any(|x| x == WORDS.store_inbox_note), "{t:?}");
         page.drv_ui.selected_store = Some("oem130.inf".into());
-        assert!(!frame(&mut page).iter().any(|x| x == STORE_INBOX_NOTE));
+        assert!(!frame(&mut page).iter().any(|x| x == WORDS.store_inbox_note));
     }
 
     #[test]
@@ -4101,7 +4141,7 @@ mod store_tests {
         assert!(!drawn(&t, store::NOT_REMOVED_IN_USE) && !drawn(&t, FORCE_LABEL), "a package no device uses has no forced removal");
         page.drv_ui.selected_store = Some("oem10.inf".into());
         let t = screen.settle(&mut page);
-        assert!(drawn(&t, STORE_INBOX_NOTE) && !drawn(&t, FORCE_LABEL), "an inbox package is not offered");
+        assert!(drawn(&t, WORDS.store_inbox_note) && !drawn(&t, FORCE_LABEL), "an inbox package is not offered");
         assert_eq!(t.iter().filter(|(_, x)| *x == admin("Remove\u{2026}")).count(), 1, "only the list's button is left: none in the panel");
     }
 

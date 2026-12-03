@@ -127,6 +127,21 @@ pub fn requirements() -> crate::addons::Requirements {
 /// The tab of the drivers that come with the system.
 pub const BUILTIN_TAB: &str = "Built into the Mac";
 
+/// The Drivers page's words on macOS. A Mac has no driver store, no driver
+/// updates and no placeholder date: those words are never drawn here.
+pub const WORDS: super::page::PageWords = super::page::PageWords {
+    kernel_drivers_tile: "Kernel and system extensions",
+    kernel_third_party_tile: "Not from Apple",
+    kernel_reading: "Reading the kernel and system extensions on this Mac\u{2026}",
+    nothing_reported: "macOS reported no devices or extensions.",
+    store_nothing_reported: "macOS reported no driver packages.",
+    store_inbox_note: "Package of macOS: not offered for removal.",
+    store_strip_note: "Read without administrator rights. Packages of macOS are never offered for removal.",
+    shipped_with_system: None,
+    update_column: "Updates",
+    restart_to_finish: "Restart the Mac to finish installing drivers.",
+};
+
 /// The Security band: System Integrity Protection and Gatekeeper.
 pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
     first: "System Integrity Protection",
@@ -401,6 +416,18 @@ mod tests {
         }
         assert_eq!(DESCRIPTION, "Devices, kernel and system extensions, their versions and signatures.", "no updates on a Mac");
         assert_eq!(BUILTIN_TAB, "Built into the Mac");
+    }
+
+    #[test]
+    fn the_kernel_tiles_say_from_apple_or_not_and_no_page_word_names_windows() {
+        assert_eq!((WORDS.kernel_drivers_tile, WORDS.kernel_third_party_tile), ("Kernel and system extensions", "Not from Apple"));
+        assert_eq!(WORDS.shipped_with_system, None, "a Mac's own drivers keep their date");
+        let w = WORDS;
+        for text in [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish] {
+            for windows in ["Windows", "Microsoft", "service control manager"] {
+                assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");
+            }
+        }
     }
 
     #[test]
