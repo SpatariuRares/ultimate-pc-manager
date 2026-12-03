@@ -20,7 +20,6 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use crate::availability::{unavailable_error, Feature};
 use crate::fs_root::FsRoot;
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
@@ -73,7 +72,7 @@ impl Counters {
 
     pub fn availability(&self) -> Result<(), String> {
         if cards(&self.fs).is_empty() {
-            return Err(unavailable_error(Feature::HardwareSensors));
+            return Err("no graphics card reports its counters".into());
         }
         Ok(())
     }

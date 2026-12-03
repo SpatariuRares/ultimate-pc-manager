@@ -9,7 +9,6 @@ pub(crate) mod memory;
 
 use std::time::Instant;
 
-use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
 use crate::sensors::proc_stat::Stat;
 
@@ -31,7 +30,7 @@ impl Counters {
     pub fn availability(&self) -> Result<(), String> {
         match crate::mac_cpu::read_ticks() {
             Some(_) => Ok(()),
-            None => Err(unavailable_error(Feature::HardwareSensors)),
+            None => Err("the processor tallies can't be read on this Mac".into()),
         }
     }
 
