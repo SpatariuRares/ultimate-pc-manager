@@ -564,10 +564,11 @@ pub fn record_action(recording: Recording) -> RecordAction {
 }
 
 impl PowerFreq {
-    /// The system facilities it may offer: its context's, else (not
-    /// started) this system's.
+    /// The system facilities it may offer: its context's. Before it is
+    /// started (the host starts an add-on before showing its page, so only a
+    /// test asks then) every facility, as in a test's context.
     fn availability(&self) -> Availability {
-        self.context.as_ref().map_or(*Availability::at_start_up(), AddonContext::availability)
+        self.context.as_ref().map_or(Availability::everything(), AddonContext::availability)
     }
 
     /// "Restart as administrator": this app again, elevated, on this page.

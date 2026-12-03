@@ -12,25 +12,19 @@
 //! unavailable system facility: callers report the second through this module
 //! and never as an empty list.
 //!
-//! In the app's own tests every system facility is available (the tests give
-//! the add-ons their data through seams, as on Windows), whatever system they
-//! run on; [`unavailable_in_test`] makes a system facility unavailable, so the
-//! unavailable state of a page is exercised on every system. What the running
-//! system really has is [`system_has`]: this module holds no per-system list
-//! and no per-system reason. It gathers what each facility's owner declares
+//! A test builds the value it needs ([`Availability::everything`] or
+//! [`Availability::everything_without`]), so the unavailable state of a page
+//! is exercised on every system. What the running system really has is
+//! [`system_has`]: this module holds no per-system list and no per-system
+//! reason. It gathers what each facility's owner declares
 //! next to its implementation on each system, maps each facility to that
 //! owner, defines the facilities that need others, and words the reason the
 //! owner names.
 //!
 //! [`Availability`] is the same answer as a value: built once at start-up for
-//! this system, or as "everything" or "everything without these" in tests. The
-//! free checks answer from the start-up value until callers take it as a value.
-
-/// The old name of [`SystemFacility`], kept while callers move to the
-/// glossary's name (spec #202). Transitional: it is removed once no caller
-/// uses it. A re-export rather than a type alias, so callers can still
-/// import its variants (`use Feature::*`).
-pub use SystemFacility as Feature;
+//! this system, or as "everything" or "everything without these" in tests.
+//! Every caller asks through a value it is given; only start-up reaches for
+//! this system's value ([`Availability::at_start_up`]).
 
 /// Declares [`SystemFacility`] together with [`SystemFacility::ALL`], so the list of every
 /// system facility cannot fall out of step with the enum.
@@ -313,8 +307,8 @@ fn bit(facility: SystemFacility) -> u64 {
     1 << facility as u32
 }
 
-// The constructors and queries a test or a later caller uses, ahead of the
-// tickets that pass the value on (spec #202, step 2).
+// Tests build "everything" and "everything without these"; the list of what a
+// system lacks is part of the spec (story 10), though no page shows it yet.
 #[cfg_attr(not(test), allow(dead_code))]
 impl Availability {
     /// What this system has: what each facility's owner declares here.
@@ -361,20 +355,6 @@ impl Availability {
     }
 }
 
-/// The value the free checks answer from: the start-up value, or in the app's
-/// own tests every facility except those this thread hides.
-fn current() -> Availability {
-    #[cfg(test)]
-    return Availability::everything_without(&test_override::hidden());
-    #[cfg(not(test))]
-    *Availability::at_start_up()
-}
-
-/// Is the facility available on this system.
-pub fn is_available(facility: SystemFacility) -> bool {
-    current().is_available(facility)
-}
-
 /// What the user reads when the facility is not here, with the reason the app
 /// knows for it. The one wording of "not available on this system"; the text
 /// a stub off Windows returns, whatever the system the code runs on.
@@ -390,55 +370,6 @@ pub fn unavailable_error(facility: SystemFacility) -> String {
 /// sentence, worded only here. A reader that works words its own failure.
 pub fn not_read_on_this_system() -> String {
     "Not available on this system.".to_string()
-}
-
-/// What a page shows in place of the facility: `None` when it is available,
-/// else the [`unavailable_error`] text.
-pub fn unavailable_text(facility: SystemFacility) -> Option<String> {
-    (!is_available(facility)).then(|| unavailable_error(facility))
-}
-
-/// The system facilities this system lacks (none on Windows).
-// The list of what a supported system lacks is part of the spec (story 10);
-// no page shows it yet.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn unavailable_facilities() -> Vec<SystemFacility> {
-    current().unavailable_facilities()
-}
-
-#[cfg(test)]
-mod test_override {
-    use super::SystemFacility;
-    use std::cell::RefCell;
-
-    thread_local! {
-        static HIDDEN: RefCell<Vec<SystemFacility>> = const { RefCell::new(Vec::new()) };
-    }
-
-    pub fn hidden() -> Vec<SystemFacility> {
-        HIDDEN.with(|h| h.borrow().clone())
-    }
-
-    /// Keeps the facilities unavailable on this thread until it is dropped.
-    pub struct Guard(Vec<SystemFacility>);
-
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            HIDDEN.with(|h| h.borrow_mut().retain(|f| !self.0.contains(f)));
-        }
-    }
-
-    pub fn hide(facilities: &[SystemFacility]) -> Guard {
-        HIDDEN.with(|h| h.borrow_mut().extend_from_slice(facilities));
-        Guard(facilities.to_vec())
-    }
-}
-
-/// Make the facilities unavailable on the current thread, as on a system
-/// without them, until the guard is dropped.
-#[cfg(test)]
-pub fn unavailable_in_test(facilities: &[SystemFacility]) -> impl Drop {
-    test_override::hide(facilities)
 }
 
 #[cfg(test)]
@@ -483,19 +414,21 @@ mod tests {
     }
 
     #[test]
-    fn in_a_test_every_system_facility_is_available_whatever_the_system() {
-        for &facility in SystemFacility::ALL {
-            assert!(is_available(facility), "{facility:?}");
-            assert_eq!(unavailable_text(facility), None);
+    fn only_a_passed_value_answers_and_no_test_branch_or_old_name_remains() {
+        let src = include_str!("availability.rs");
+        let shipped = &src[..src.find(concat!("#[cfg(test)]\n", "mod tests")).expect("the tests module")];
+        for word in [
+            concat!("pub fn ", "is_available(facility"),
+            concat!("pub fn ", "unavailable_text(facility"),
+            concat!("pub fn ", "unavailable_facilities()"),
+            concat!("fn ", "current()"),
+            concat!("thread", "_local!"),
+            concat!("unavailable_", "in_test"),
+            concat!("cfg(", "test)"),
+            concat!("as ", "Feature;"),
+        ] {
+            assert!(!shipped.contains(word), "the availability module still has {word:?}");
         }
-        assert_eq!(unavailable_facilities(), Vec::<SystemFacility>::new());
-    }
-
-    #[test]
-    fn the_old_feature_name_is_the_same_system_facility() {
-        let facility: SystemFacility = Feature::Winget;
-        assert_eq!(facility, SystemFacility::Winget);
-        assert_eq!(Feature::ALL, SystemFacility::ALL);
     }
 
     #[test]
@@ -585,26 +518,5 @@ mod tests {
         let first = Availability::at_start_up();
         assert_eq!(*first, Availability::this_system());
         assert!(std::ptr::eq(first, Availability::at_start_up()), "built once");
-    }
-
-    #[test]
-    fn a_test_answer_makes_only_the_named_system_facilities_unavailable_until_dropped() {
-        {
-            let _guard = unavailable_in_test(&[SystemFacility::DeviceSetupApi]);
-            assert!(!is_available(SystemFacility::DeviceSetupApi));
-            assert_eq!(unavailable_text(SystemFacility::DeviceSetupApi).as_deref(), Some("Not available on this system."));
-            assert!(is_available(SystemFacility::Winget), "the others stay available");
-        }
-        assert!(is_available(SystemFacility::DeviceSetupApi));
-    }
-
-    #[test]
-    fn the_system_facilities_a_system_lacks_are_listed() {
-        let lacking_here = unavailable_facilities();
-        let _guard = unavailable_in_test(&[SystemFacility::Winget, SystemFacility::Elevation]);
-        let lacking = unavailable_facilities();
-        assert!(lacking.contains(&SystemFacility::Winget) && lacking.contains(&SystemFacility::Elevation), "{lacking:?}");
-        assert_eq!(lacking.len() - lacking_here.len(), 2, "only the named ones are added");
-        assert!(lacking.iter().all(|f| SystemFacility::ALL.contains(f)));
     }
 }

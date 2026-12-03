@@ -723,7 +723,7 @@ mod tests {
             ("action.rs", shipped_code(include_str!("drivers/action.rs"))),
         ];
         for (file, src) in &sources {
-            for word in [concat!("Feature::", "PowerShell"), concat!("Feature::", "DeviceSetupApi"), concat!("avail", "ability::")] {
+            for word in [concat!("SystemFacility::", "PowerShell"), concat!("SystemFacility::", "DeviceSetupApi"), concat!("avail", "ability::")] {
                 assert!(!src.contains(word), "{file} asks the availability module ({word})");
             }
         }

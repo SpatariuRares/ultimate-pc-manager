@@ -522,10 +522,11 @@ fn short_name(p: &Path) -> String {
 }
 
 impl DiskSpace {
-    /// The system facilities it may use: its context's, else (not started)
-    /// this system's.
+    /// The system facilities it may use: its context's. Before it is
+    /// started (the host starts an add-on before showing its page, so only a
+    /// test asks then) every facility, as in a test's context.
     fn availability(&self) -> crate::availability::Availability {
-        self.context.as_ref().map_or(*crate::availability::Availability::at_start_up(), AddonContext::availability)
+        self.context.as_ref().map_or(crate::availability::Availability::everything(), AddonContext::availability)
     }
 
     /// What the page shows about the scan now. The tree's part is

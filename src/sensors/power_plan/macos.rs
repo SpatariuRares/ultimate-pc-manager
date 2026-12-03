@@ -13,7 +13,7 @@ use crate::sensors::model::{Device, Group, Reading, Unit};
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "macOS power settings (pmset)";
 /// What decides the clocks. Never drawn on a Mac: its clocks need root,
-/// so the rows that show it are hidden (`Feature::CpuClocks`).
+/// so the rows that show it are hidden (`SystemFacility::CpuClocks`).
 pub const FREQUENCY_DRIVER: &str = "macOS power management";
 
 /// How long a `pmset` answer is reused: the setting changes rarely, and a

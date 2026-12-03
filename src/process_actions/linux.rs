@@ -14,7 +14,7 @@
 
 use super::{Affinity, DUMP_FAILED, PRIORITIES, UAC_FAILED};
 use crate::action_elevation::{self, Spawned};
-use crate::availability::{unavailable_error, Feature, SystemFacility};
+use crate::availability::{unavailable_error, SystemFacility};
 use crate::fs_root::FsRoot;
 use crate::proc_fast::{self, Capabilities, Kernel, SystemKernel};
 use crate::system::System;
@@ -100,7 +100,7 @@ pub fn resume_process(pid: u32) -> Result<(), String> {
 
 /// Efficiency mode cannot be set: an error.
 pub fn set_efficiency(_: u32) -> Result<(), String> {
-    Err(unavailable_error(Feature::ProcessEfficiency))
+    Err(unavailable_error(SystemFacility::ProcessEfficiency))
 }
 
 // ---- Facts from /proc ----

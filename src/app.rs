@@ -319,10 +319,10 @@ impl TaskApp {
             // The add-ons' value: one availability for pages and add-ons.
             #[cfg(not(test))]
             availability,
-            // A test app has every facility except those the test's thread
-            // hides; a test may set the field instead.
+            // A test app has every facility; a test that needs one missing
+            // sets the field.
             #[cfg(test)]
-            availability: crate::availability::Availability::everything_without(&crate::availability::unavailable_facilities()),
+            availability: crate::availability::Availability::everything(),
             signatures: Default::default(),
             run_dialog: None,
             run_dialog_admin: false,
