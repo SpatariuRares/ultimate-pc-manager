@@ -151,7 +151,16 @@ pub struct Drivers {
     /// What an invalid `--drivers-scope` value is told as, until the host
     /// takes it for the status line.
     scope_error: Option<String>,
+    /// The view changes a test asked for, put on the page before its next
+    /// frame (a tab, a selected row).
+    #[cfg(test)]
+    steer: Option<Steer>,
 }
+
+/// A test's hand on the page's view: each change pushed here is put on the
+/// page before its next frame, as if the user had clicked.
+#[cfg(test)]
+pub type Steer = Arc<std::sync::Mutex<Vec<Box<dyn FnOnce(&mut page::DriversUi) + Send>>>>;
 
 /// Drivers' own settings, as saved: a default value is left out, and the
 /// fields it does not know are kept as they were.
@@ -240,6 +249,13 @@ impl Drivers {
     #[cfg(test)]
     pub fn with_reader(reader: Arc<dyn DriversAdapter>) -> Self {
         Drivers { reader: Some(reader), ..Drivers::default() }
+    }
+
+    /// The add-on reading its listing from `reader`, whose page takes the
+    /// view changes pushed on `steer`.
+    #[cfg(test)]
+    pub fn steered(reader: Arc<dyn DriversAdapter>, steer: Steer) -> Self {
+        Drivers { steer: Some(steer), ..Drivers::with_reader(reader) }
     }
 
     /// The add-on with a reader that finds no drivers, for tests about
@@ -395,6 +411,10 @@ impl Addon for Drivers {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, ctx: &mut PageContext) {
+        #[cfg(test)]
+        if let (Some(page), Some(steer)) = (&mut self.page, &self.steer) {
+            steer.lock().unwrap_or_else(|e| e.into_inner()).drain(..).for_each(|change| change(&mut page.drv_ui));
+        }
         if let Some(page) = &mut self.page {
             page.ui(ui, &mut ctx.actions);
             ctx.actions.extend(page.said.drain(..).map(Action::Say));

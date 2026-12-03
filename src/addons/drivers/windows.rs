@@ -123,6 +123,20 @@ pub fn requirements() -> crate::addons::Requirements {
 /// The tab of the drivers that come with the system.
 pub const BUILTIN_TAB: &str = "Windows built-in";
 
+/// The Drivers page's words on Windows.
+pub const WORDS: super::page::PageWords = super::page::PageWords {
+    kernel_drivers_tile: "Registered with Windows",
+    kernel_third_party_tile: "Not shipped by Microsoft",
+    kernel_reading: "Asking the service control manager for every driver registered on this machine.",
+    nothing_reported: "Windows published no driver registrations.",
+    store_nothing_reported: "Windows reported no third-party driver packages.",
+    store_inbox_note: "Inbox (Microsoft) package: not offered for removal.",
+    store_strip_note: "Read without administrator rights. Microsoft inbox packages are never offered for removal.",
+    shipped_with_system: Some("With Windows"),
+    update_column: "Windows Update",
+    restart_to_finish: "Restart Windows to finish installing drivers.",
+};
+
 /// The name of the first setting.
 pub const MEMORY_INTEGRITY: &str = "Memory integrity";
 /// The name of the second setting.
@@ -671,6 +685,20 @@ mod words_tests {
         }
         assert_eq!(DESCRIPTION, "Installed drivers, their versions and available updates.", "as it was");
         assert_eq!(BUILTIN_TAB, "Windows built-in");
+    }
+
+    #[test]
+    fn the_page_reads_as_it_did_on_windows() {
+        let w = WORDS;
+        assert_eq!((w.kernel_drivers_tile, w.kernel_third_party_tile), ("Registered with Windows", "Not shipped by Microsoft"));
+        assert_eq!(w.kernel_reading, "Asking the service control manager for every driver registered on this machine.");
+        assert_eq!(w.nothing_reported, "Windows published no driver registrations.");
+        assert_eq!(w.store_nothing_reported, "Windows reported no third-party driver packages.");
+        assert_eq!(w.store_inbox_note, "Inbox (Microsoft) package: not offered for removal.");
+        assert_eq!(w.store_strip_note, "Read without administrator rights. Microsoft inbox packages are never offered for removal.");
+        assert_eq!(w.shipped_with_system, Some("With Windows"));
+        assert_eq!(w.update_column, "Windows Update");
+        assert_eq!(w.restart_to_finish, "Restart Windows to finish installing drivers.");
     }
 
     #[test]

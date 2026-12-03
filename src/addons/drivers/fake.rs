@@ -2,9 +2,10 @@
 //! asked for, with its arguments, and answers the outcome a test set
 //! ("unsupported" until one is set) and offers every action family, the
 //! driver store and the filter drivers until a test sets what it offers (so
-//! a page test sees today's Windows page); [`FakeAdapter`] reads empty lists
-//! and acts through a [`FakeActions`]. A test fake with reads of its own gets
-//! the action methods from [`fake_actions!`]. [`FakeActions::hold`] keeps every
+//! a page test sees today's Windows page); [`FakeAdapter`] lists the
+//! drivers a test gave it (none by default) and acts through a
+//! [`FakeActions`]. A test fake with reads of its own gets the action
+//! methods from [`fake_actions!`]. [`FakeActions::hold`] keeps every
 //! action running (after it was recorded) until [`FakeActions::release`],
 //! so a test can act while one runs.
 
@@ -261,11 +262,14 @@ macro_rules! fake_actions {
 }
 pub(crate) use fake_actions;
 
-/// An adapter that lists nothing, reads no security setting, store, filter
-/// or signature, and acts through its recording [`FakeActions`].
+/// An adapter that lists the devices and kernel drivers a test gave it
+/// (none by default), reads no security setting, store, filter or
+/// signature, and acts through its recording [`FakeActions`].
 #[derive(Default)]
 pub struct FakeAdapter {
     pub actions: FakeActions,
+    devices: Vec<DeviceDriver>,
+    kernel: Vec<KernelDriver>,
 }
 
 impl FakeAdapter {
@@ -275,14 +279,19 @@ impl FakeAdapter {
         fake.actions.offer(offered);
         fake
     }
+
+    /// The fake offering only `offered` and listing `devices` and `kernel`.
+    pub fn listing(offered: Offered, devices: Vec<DeviceDriver>, kernel: Vec<KernelDriver>) -> Self {
+        FakeAdapter { devices, kernel, ..FakeAdapter::offering(offered) }
+    }
 }
 
 impl super::DriversAdapter for FakeAdapter {
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-        Ok(Vec::new())
+        Ok(self.devices.clone())
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-        Ok(Vec::new())
+        Ok(self.kernel.clone())
     }
     fn security(&self) -> SecurityReading {
         SecurityReading::unreadable("this reader does not read the security settings")

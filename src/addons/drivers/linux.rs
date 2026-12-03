@@ -89,6 +89,22 @@ pub fn requirements() -> crate::addons::Requirements {
 /// The tab of the drivers that come with the system.
 pub const BUILTIN_TAB: &str = "Built into the system";
 
+/// The Drivers page's words on Linux: they name no system's facility.
+/// Linux has no driver store, no driver updates and no placeholder date
+/// here: those words are never drawn.
+pub const WORDS: super::page::PageWords = super::page::PageWords {
+    kernel_drivers_tile: "Kernel modules known to the system",
+    kernel_third_party_tile: "Not shipped with the system",
+    kernel_reading: "Reading the kernel modules\u{2026}",
+    nothing_reported: "The system reported no drivers.",
+    store_nothing_reported: "The system reported no driver packages.",
+    store_inbox_note: "Package of the system: not offered for removal.",
+    store_strip_note: "Read without administrator rights. Packages of the system are never offered for removal.",
+    shipped_with_system: None,
+    update_column: "Updates",
+    restart_to_finish: "Restart the computer to finish installing drivers.",
+};
+
 /// The Security band: nothing is read yet and there is no settings page to
 /// open, so it has no link.
 pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
@@ -119,6 +135,18 @@ mod tests {
         let s = adapter.security();
         assert!(matches!(s.memory_integrity, super::super::engine::Reading::Failed(_)), "never guessed");
         assert!(runner.launches().is_empty());
+    }
+
+    #[test]
+    fn the_page_words_name_no_windows_facility() {
+        assert_eq!((WORDS.kernel_drivers_tile, WORDS.kernel_third_party_tile), ("Kernel modules known to the system", "Not shipped with the system"));
+        assert_eq!(WORDS.shipped_with_system, None, "the system's own drivers keep their date");
+        let w = WORDS;
+        for text in [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish] {
+            for windows in ["Windows", "Microsoft", "service control manager"] {
+                assert!(!text.contains(windows), "no {windows:?} on Linux: {text}");
+            }
+        }
     }
 
     #[test]
