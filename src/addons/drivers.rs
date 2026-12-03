@@ -113,7 +113,6 @@ pub trait DriversAdapter: Send + Sync {
     fn install_updates(&self, ids: &[String], restore_point: bool) -> action::Outcome<action::UpdatesInstalled>;
     /// Adds the driver package at `path` (a file, or a folder of them) and
     /// installs it on the devices it matches.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn install_package(&self, path: &str, restore_point: bool) -> action::Outcome<action::Told>;
     /// Removes the driver store packages `names`; `force` also uninstalls
     /// a package that is in use.
@@ -124,13 +123,10 @@ pub trait DriversAdapter: Send + Sync {
     #[cfg_attr(not(test), allow(dead_code))]
     fn export_packages(&self, names: &[String], folder: &str) -> action::Outcome<action::PackageRuns>;
     /// Disables, enables, restarts or rolls back the device `instance_id`.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn device_action(&self, action: engine::DeviceAction, instance_id: &str, restore_point: bool) -> action::Outcome<action::Told>;
     /// Asks the system to look for new or removed hardware.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn scan_hardware(&self) -> action::Outcome<action::Told>;
     /// Asks the kernel driver `service` to unload.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn unload(&self, service: &str) -> action::Outcome<action::Told>;
 }
 
@@ -486,29 +482,41 @@ mod tests {
     }
 
     #[test]
-    fn turning_off_during_an_inf_install_waits_for_it() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
-        hub(&mut addon).install_inf(r"C:\pkg\driver.inf".into());
-        runner.wait_for(1);
-        addon.stop();
-        assert!(addon.uninterruptible(), "the package install goes on");
-        runner.release();
-        until("the install ends", || !addon.uninterruptible());
+    fn turning_off_during_a_package_install_or_a_device_action_waits_for_it_and_starts_nothing_more() {
+        use engine::DeviceAction;
+        type Job = Box<dyn Fn(&Hub)>;
+        let jobs: Vec<(&str, Job)> = vec![
+            ("package install", Box::new(|h| h.install_inf(r"C:\pkg\driver.inf".into()))),
+            ("disable", Box::new(|h| h.device_action_with(DeviceAction::Disable, "PCI\\X".into(), false))),
+            ("restart with a restore point", Box::new(|h| h.device_action_with(DeviceAction::Restart, "PCI\\X".into(), true))),
+            ("rollback", Box::new(|h| h.device_action_with(DeviceAction::Rollback, "PCI\\X".into(), true))),
+        ];
+        for (name, start) in jobs {
+            let (ctx, runner) = AddonContext::recording();
+            let fake = Arc::new(fake::FakeAdapter::default());
+            let mut addon = Drivers::with_reader(fake.clone());
+            addon.start(&ctx);
+            fake.actions.hold();
+            let h = hub(&mut addon);
+            start(&h);
+            fake.actions.wait_for(1);
+            addon.stop();
+            assert!(addon.uninterruptible(), "{name}: turning off does not cut the action short");
+            h.scan();
+            fake.actions.release();
+            until("the action ends", || !addon.uninterruptible());
+            assert_eq!(fake.actions.asked().len(), 1, "{name}: nothing else is asked once off");
+            assert!(runner.launches().is_empty(), "{name}: the engine runs no program of its own");
+        }
     }
 
     #[test]
-    fn turning_off_during_a_removal_a_backup_or_a_device_action_waits_for_it_and_starts_nothing_more() {
-        use engine::DeviceAction;
+    fn turning_off_during_a_removal_or_a_backup_waits_for_it_and_starts_nothing_more() {
         type Job = Box<dyn Fn(&Hub)>;
         let jobs: Vec<(&str, Job)> = vec![
             ("removal", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], false))),
             ("removal with a restore point", Box::new(|h| h.remove_packages(vec!["oem1.inf".into()], true))),
             ("backup", Box::new(|h| h.back_up(None, r"D:\B\Drivers".into()))),
-            ("disable", Box::new(|h| h.device_action_with(DeviceAction::Disable, "PCI\\X".into(), false))),
-            ("restart with a restore point", Box::new(|h| h.device_action_with(DeviceAction::Restart, "PCI\\X".into(), true))),
-            ("rollback", Box::new(|h| h.device_action_with(DeviceAction::Rollback, "PCI\\X".into(), true))),
         ];
         for (name, start) in jobs {
             let (ctx, runner) = AddonContext::recording();
@@ -560,17 +568,26 @@ mod tests {
 
     #[test]
     fn scanning_and_unloading_are_dropped_at_once() {
-        let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        let h = hub(&mut addon);
-        runner.hold();
-        h.scan();
-        runner.wait_for(1);
-        addon.stop();
-        assert!(!addon.uninterruptible(), "a hardware scan does not hold the add-on on");
-        runner.release();
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(h.lock().message.is_none(), "the late scan outcome is dropped");
+        type Job = fn(&Hub);
+        let jobs: [(&str, Job); 2] = [("scan", |h| h.scan()), ("unload", |h| h.unload("beep".into()))];
+        for (name, start) in jobs {
+            let (ctx, _) = AddonContext::recording();
+            let fake = Arc::new(fake::FakeAdapter::default());
+            let mut addon = Drivers::with_reader(fake.clone());
+            addon.start(&ctx);
+            let h = hub(&mut addon);
+            fake.actions.answer_scan_hardware(action::Outcome::Failed("late".into()));
+            fake.actions.answer_unload(action::Outcome::Failed("late".into()));
+            fake.actions.hold();
+            start(&h);
+            fake.actions.wait_for(1);
+            addon.stop();
+            assert!(!addon.uninterruptible(), "{name}: it does not hold the add-on on");
+            assert!(addon.page().is_none(), "{name}: with nothing to wait for, the page goes at once");
+            fake.actions.release();
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(h.lock().message.is_none(), "{name}: the late outcome is dropped");
+        }
     }
 
     #[test]

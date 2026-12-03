@@ -11,7 +11,7 @@
 //! checked on every system; only the Windows adapter (`windows.rs`) uses them.
 
 use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
-use crate::addons::drivers::engine::{DeviceAction, DriverUpdate, RESTORE_STEP, STORE_SCRIPT, TOOL_SCRIPT};
+use crate::addons::drivers::engine::{DeviceAction, DriverUpdate, RESTORE_STEP, STORE_SCRIPT};
 use crate::addons::drivers::store;
 use crate::addons::plural;
 use crate::platform::ProcessRunner;
@@ -85,7 +85,7 @@ pub fn export_packages(runner: &dyn ProcessRunner, names: &[String], folder: &st
 /// pnputil's disable, enable or restart of the device, or Device Manager's
 /// rollback to the previous driver.
 pub fn device_action(runner: &dyn ProcessRunner, action: DeviceAction, instance_id: &str, restore_point: bool) -> Outcome<Told> {
-    tool(runner, action.mode(), instance_id, restore_point)
+    tool(runner, device_mode(action), instance_id, restore_point)
 }
 
 /// `pnputil /scan-devices`.
@@ -316,6 +316,95 @@ fn refusal_reason(output: &str, code: i64) -> String {
         None => format!("pnputil exited with code {code}."),
     }
 }
+
+// ===================================================================
+// The tool script (#212): installing a driver package, the device
+// actions, the hardware scan and the unload, one mode each.
+// ===================================================================
+
+/// The tool script's mode for a device action (also the change's name in a
+/// job's `Steps` argument).
+fn device_mode(action: DeviceAction) -> &'static str {
+    match action {
+        DeviceAction::Disable => "disable-device",
+        DeviceAction::Enable => "enable-device",
+        DeviceAction::Restart => "restart-device",
+        DeviceAction::Rollback => ROLLBACK_MODE,
+    }
+}
+
+/// The elevated tool script, one `Mode` per action on `Arg`: `inf` adds and
+/// installs a driver package (pnputil), `disable-device`, `enable-device`
+/// and `restart-device` act on the device (pnputil), `rollback-device`
+/// calls Device Manager's `DiRollbackDriver` from memory, `scan` looks for
+/// hardware changes (pnputil) and `stop` unloads a kernel driver (sc).
+/// Every tool is called by its absolute System32 path.
+const TOOL_SCRIPT: &str = r#"param([string]$Out, [string]$Mode, [string]$Arg)
+$pnputil = Join-Path ([Environment]::SystemDirectory) 'pnputil.exe'
+$sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
+$res = [ordered]@{ ok = $false; error = ''; code = 0; output = '' }
+try {
+  switch ($Mode) {
+    'inf' {
+      if (Test-Path -LiteralPath $Arg -PathType Container) {
+        $o = & $pnputil /add-driver (Join-Path $Arg '*.inf') /subdirs /install 2>&1
+      } else {
+        $o = & $pnputil /add-driver $Arg /install 2>&1
+      }
+    }
+    'scan' { $o = & $pnputil /scan-devices 2>&1 }
+    'disable-device' { $o = & $pnputil /disable-device $Arg 2>&1 }
+    'enable-device' { $o = & $pnputil /enable-device $Arg 2>&1 }
+    'restart-device' { $o = & $pnputil /restart-device $Arg 2>&1 }
+    'rollback-device' {
+      # Device Manager's own rollback (DiRollbackDriver), called from a dynamic
+      # assembly that lives only in memory: no file is written and nothing is
+      # compiled to disk. Both DLLs are loaded by their System32 path.
+      $newdev = Join-Path ([Environment]::SystemDirectory) 'newdev.dll'
+      $setupapi = Join-Path ([Environment]::SystemDirectory) 'setupapi.dll'
+      $asm = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'UpcmRollback'), [Reflection.Emit.AssemblyBuilderAccess]::Run)
+      $tb = $asm.DefineDynamicModule('UpcmRollback').DefineType('Native', 'Public,Class,Sealed,Abstract')
+      $import = [Runtime.InteropServices.DllImportAttribute]
+      $fields = [Reflection.FieldInfo[]]@($import.GetField('SetLastError'), $import.GetField('ExactSpelling'), $import.GetField('CharSet'))
+      $imports = @(
+        @('SetupDiCreateDeviceInfoList', $setupapi, [IntPtr], [Type[]]@([IntPtr], [IntPtr])),
+        @('SetupDiOpenDeviceInfoW', $setupapi, [bool], [Type[]]@([IntPtr], [string], [IntPtr], [uint32], [byte[]])),
+        @('SetupDiDestroyDeviceInfoList', $setupapi, [bool], [Type[]]@([IntPtr])),
+        @('DiRollbackDriver', $newdev, [bool], [Type[]]@([IntPtr], [byte[]], [IntPtr], [uint32], [int].MakeByRefType()))
+      )
+      foreach ($i in $imports) {
+        $m = $tb.DefineMethod($i[0], 'Public,Static', $i[2], $i[3])
+        $m.SetCustomAttribute((New-Object Reflection.Emit.CustomAttributeBuilder($import.GetConstructor([Type[]]@([string])), @([string]$i[1]), $fields, @($true, $true, [Runtime.InteropServices.CharSet]::Unicode))))
+      }
+      $n = $tb.CreateType()
+      # SP_DEVINFO_DATA: cbSize is 28 bytes in a 32-bit process and 32 in a 64-bit one.
+      $data = New-Object byte[] ([IntPtr]::Size + 24)
+      [BitConverter]::GetBytes([uint32]$data.Length).CopyTo($data, 0)
+      $set = $n::SetupDiCreateDeviceInfoList([IntPtr]::Zero, [IntPtr]::Zero)
+      $err = 0; $reboot = 0; $failed = $false
+      if ($set -eq [IntPtr](-1)) { $failed = $true; $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error() }
+      else {
+        try {
+          if (-not $n::SetupDiOpenDeviceInfoW($set, $Arg, [IntPtr]::Zero, 0, $data)) { $failed = $true; $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error() }
+          # ROLLBACK_FLAG_NO_UI is 0x00000001 (newdev.h).
+          elseif (-not $n::DiRollbackDriver($set, $data, [IntPtr]::Zero, 1, [ref]$reboot)) { $failed = $true; $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error() }
+        } finally { [void]$n::SetupDiDestroyDeviceInfoList($set) }
+      }
+      # A failure is never shown as success, even when Windows left no error code.
+      if ($failed -and $err -eq 0) { $err = 31 }
+      if ($err -ne 0) { $rc = $err; $o = (New-Object ComponentModel.Win32Exception($err)).Message }
+      elseif ($reboot -ne 0) { $rc = 3010; $o = 'Restart Windows to finish.' }
+      else { $rc = 0; $o = 'The previous driver was restored.' }
+    }
+    'stop' { $o = & $sc stop $Arg 2>&1 }
+    default { throw "Unknown mode $Mode" }
+  }
+  if ($null -ne $rc) { $res.code = $rc } else { $res.code = $LASTEXITCODE }
+  $res.output = ($o | Out-String).Trim()
+  $res.ok = $true
+} catch { $res.error = $_.Exception.Message }
+ConvertTo-Json -InputObject $res -Depth 5 | Out-File -FilePath $Out -Encoding utf8
+"#;
 
 #[cfg(test)]
 mod tests {
@@ -595,5 +684,141 @@ mod tests {
         let outcome = export_packages(runner.as_ref(), &["oem1.inf".into()], r"D:\backup");
         assert_eq!(runner.launches(), [launch(STORE_SCRIPT, &[("Mode", "export"), ("Names", "oem1.inf"), ("Folder", r"D:\backup"), ("Force", "0")], true)]);
         assert_eq!(outcome, ran(Ok(vec![PackageRun { name: "oem1.inf".into(), code: 0, output: "Exported.".into() }]), false));
+    }
+}
+
+// ===================================================================
+// Tests of the tool script (#212), moved from the shared engine.
+// ===================================================================
+
+#[cfg(test)]
+mod tool_script_tests {
+    use super::*;
+    use crate::addons::drivers::{DriversAdapter, SystemAdapter};
+    use crate::platform::{AddonContext, Launch, RecordingRunner, When};
+    use std::sync::Arc;
+
+    fn answering(result: serde_json::Value) -> Arc<RecordingRunner> {
+        let runner = AddonContext::recording().1;
+        runner.prepare(When::Nth(0), 0, &result.to_string());
+        runner
+    }
+
+    /// What the tool script's run in `mode` with this exit `code` is told as.
+    fn told_for(mode: &str, code: i64, output: &str) -> Outcome<Told> {
+        let runner = answering(serde_json::json!({ "ok": true, "error": "", "code": code, "output": output }));
+        match mode {
+            "inf" => install_package(runner.as_ref(), "x.inf", false),
+            "scan" => scan_hardware(runner.as_ref()),
+            "stop" => unload(runner.as_ref(), "acme"),
+            "disable-device" => device_action(runner.as_ref(), DeviceAction::Disable, "X", false),
+            "enable-device" => device_action(runner.as_ref(), DeviceAction::Enable, "X", false),
+            "restart-device" => device_action(runner.as_ref(), DeviceAction::Restart, "X", false),
+            "rollback-device" => device_action(runner.as_ref(), DeviceAction::Rollback, "X", false),
+            other => panic!("no mode {other}"),
+        }
+    }
+
+    fn message(outcome: Outcome<Told>) -> (String, bool) {
+        match outcome {
+            Outcome::Ran(ran) => (ran.value.message, ran.value.error),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_tool_script_calls_system_tools_by_their_system32_path() {
+        for line in TOOL_SCRIPT.lines() {
+            assert!(!line.contains("& pnputil") && !line.contains("& sc.exe"), "found a PATH lookup: {line}");
+        }
+        assert!(TOOL_SCRIPT.contains("[Environment]::SystemDirectory"));
+    }
+
+    #[test]
+    fn the_tool_script_runs_each_device_action_through_pnputil_by_its_system_path() {
+        for (mode, switch) in [("disable-device", "/disable-device"), ("enable-device", "/enable-device"), ("restart-device", "/restart-device")] {
+            let line = TOOL_SCRIPT.lines().find(|l| l.contains(&format!("'{mode}'"))).unwrap_or_else(|| panic!("no {mode} arm"));
+            assert!(line.contains(&format!("& $pnputil {switch} $Arg")), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_rollback_arm_calls_device_managers_api_from_memory_by_system_paths() {
+        let arm = TOOL_SCRIPT.split("'rollback-device' {").nth(1).and_then(|r| r.split("'stop' {").next()).expect("a rollback arm");
+        for needed in ["DiRollbackDriver", "newdev.dll", "setupapi.dll", "SetupDiOpenDeviceInfoW", "SetupDiDestroyDeviceInfoList", "AssemblyBuilderAccess]::Run", "[Environment]::SystemDirectory"] {
+            assert!(arm.contains(needed), "missing {needed}");
+        }
+        // ROLLBACK_FLAG_NO_UI (0x1 in newdev.h) is the flags argument.
+        assert!(arm.contains("[IntPtr]::Zero, 1, [ref]$reboot"), "{arm}");
+        // Nothing is compiled to disk, nothing is written, no other tool runs.
+        for forbidden in ["Add-Type", "csc", "Out-File", "Set-Content", "& $pnputil", "RunAndSave", "AssemblyBuilderAccess]::Save"] {
+            assert!(!arm.contains(forbidden), "{forbidden} must not be in the rollback arm");
+        }
+    }
+
+    #[test]
+    fn a_device_action_with_a_restore_point_names_its_mode_after_the_restore_point_step() {
+        for (action, mode) in [(DeviceAction::Disable, "disable-device"), (DeviceAction::Enable, "enable-device"), (DeviceAction::Restart, "restart-device"), (DeviceAction::Rollback, "rollback-device")] {
+            let runner = answering(serde_json::json!({ "ok": true, "code": 0, "output": "", "steps": { "restore-point": { "state": "created" } } }));
+            device_action(runner.as_ref(), action, "X", true);
+            let steps = format!("restore-point,{mode}");
+            let args = [("Mode", mode), ("Arg", "X"), ("Steps", steps.as_str())].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            assert_eq!(runner.launches(), [Launch::PowerShell { script: with_restore_point(TOOL_SCRIPT), args, elevated: true }], "{action:?}");
+        }
+    }
+
+    #[test]
+    fn pnputil_codes_for_a_driver_package() {
+        assert_eq!(message(told_for("inf", 0, "")), ("Driver package installed.".to_string(), false));
+        assert_eq!(message(told_for("inf", 2, "")), ("Finished with code 2. See the output below.".to_string(), true));
+    }
+
+    #[test]
+    fn pnputil_codes_for_a_hardware_scan() {
+        assert!(matches!(told_for("scan", 3010, ""), Outcome::Ran(Ran { restart: true, .. })));
+        assert_eq!(message(told_for("scan", 5, "")), ("Finished with code 5. See the output below.".to_string(), true));
+    }
+
+    #[test]
+    fn every_device_action_reads_its_codes_alike_and_only_a_rollback_reads_259_as_no_previous_driver() {
+        for mode in ["disable-device", "enable-device", "restart-device", "rollback-device"] {
+            assert_eq!(message(told_for(mode, 0, "ok")), ("Done.".to_string(), false), "{mode}");
+            assert_eq!(message(told_for(mode, 3010, "ok")), ("Restart Windows to finish.".to_string(), false), "{mode}");
+            assert_eq!(message(told_for(mode, 1, "Failed.\nThe device is in use.")), ("Windows refused: The device is in use.".to_string(), true), "{mode}");
+        }
+        assert_eq!(message(told_for("rollback-device", 259, "No more data is available.")), ("No previous driver is kept for this device.".to_string(), true));
+        assert_eq!(message(told_for("disable-device", 259, "No.")), ("Windows refused: No.".to_string(), true));
+    }
+
+    /// Reads this PC's drivers: `cargo test -- --ignored --nocapture`.
+    /// Runs the rollback arm in real Windows PowerShell, without elevation and
+    /// without ever calling `DiRollbackDriver`: it builds the dynamic assembly
+    /// and opens a present device through SetupAPI. Catches the arm's own bugs
+    /// (argument types, struct size) that the launch tests cannot.
+    #[test]
+    #[ignore]
+    fn the_rollback_arm_builds_its_assembly_and_opens_a_present_device_on_this_pc() {
+        let device = SystemAdapter::from_context(&AddonContext::system()).devices().expect("devices listed").into_iter().find(|d| d.present && !d.instance_id.is_empty()).expect("a present device");
+        let arm = TOOL_SCRIPT.split("'rollback-device' {").nth(1).and_then(|r| r.split("'stop' {").next()).expect("a rollback arm");
+        let call = "elseif (-not $n::DiRollbackDriver($set, $data, [IntPtr]::Zero, 1, [ref]$reboot))";
+        assert!(arm.contains(call), "the rollback call changed: update this test");
+        // The very same arm, with the rollback call itself taken out.
+        let arm = arm.replace(call, "elseif ($false)");
+        let script = format!(
+            "$ErrorActionPreference='Stop'\n$Arg={}\nswitch ('rollback-device') {{\n'rollback-device' {{{arm}}}\nWrite-Output \"rc=$rc\"\nWrite-Output \"out=$o\"\n",
+            format!("'{}'", device.instance_id.replace('\'', "''"))
+        );
+        let file = std::env::temp_dir().join(format!("upcm-rollback-arm-{}.ps1", std::process::id()));
+        std::fs::write(&file, format!("\u{feff}{script}")).expect("script written");
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let out = std::process::Command::new(format!(r"{system}\System32\WindowsPowerShell\v1.0\powershell.exe"))
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&file)
+            .output()
+            .expect("powershell ran");
+        let _ = std::fs::remove_file(&file);
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        println!("{text}");
+        assert!(text.lines().any(|l| l.trim() == "rc=0"), "the arm did not open {}: {text}", device.instance_id);
     }
 }
