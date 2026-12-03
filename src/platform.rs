@@ -37,6 +37,8 @@ use crate::sampler::Snapshot;
 use crate::sensors::SensorService;
 use crate::settings::Settings;
 
+// ------------------------------------------------ page actions
+
 /// A shared action a page asks for while it is drawn; the app runs the
 /// queue after drawing.
 #[derive(Clone, PartialEq, Debug)]
@@ -149,6 +151,8 @@ pub const EXPLORER_NOT_ENDED: &str = "Task Manager could not end Windows Explore
 /// Said when [`Action::ShowInExplorer`] fails.
 pub const REVEAL_FAILED: &str = "File Explorer could not reveal this item.";
 
+// ------------------------------------------------ page context and owners
+
 /// The row of another add-on that owns a path (e.g. the installed app
 /// whose folder holds a file), for a link to it.
 #[derive(Clone, Debug, PartialEq)]
@@ -209,6 +213,8 @@ impl<'a> PageContext<'a> {
         crate::widgets::sub_text(&crate::theme::Theme::of(crate::theme::Mode::from_dark(self.settings.dark)))
     }
 }
+
+// ------------------------------------------------ jobs
 
 /// An add-on's life counter. Its `stop()` bumps it; background work
 /// started under an older value is stale: it stops early and must not
@@ -282,6 +288,8 @@ pub enum Waited {
     Stopped,
     TimedOut,
 }
+
+// ------------------------------------------------ program runner
 
 /// How a program started by [`ProcessRunner::run`] ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -421,6 +429,442 @@ impl ProcessRunner for SystemRunner {
 pub fn open_elevated(cmdline: &str) -> Result<(), String> {
     SystemRunner.open_elevated(cmdline)
 }
+
+/// Starts this app again as administrator (UAC asks) on the page `page` (a
+/// `--page` value), without waiting: the executor [`AddonContext::restart_elevated`]
+/// uses, for core pages that have no add-on context.
+pub fn restart_elevated(page: &str) -> Result<(), String> {
+    SystemRunner.restart_elevated(&["--page", page])
+}
+
+/// Said when winget cannot be started.
+pub const WINGET_MISSING: &str = "winget is not installed. Install \u{201c}App Installer\u{201d} from the Microsoft Store to check for newer versions.";
+
+/// Runs winget through `runner`'s [`ProcessRunner::run`] with its output
+/// in a file of `dir` (deleted afterwards): (exit code, output).
+#[allow(dead_code)]
+fn winget_via_run(runner: &dyn ProcessRunner, dir: &std::path::Path, args: &[&str]) -> Result<(i32, String), String> {
+    let output = dir.join(format!("winget-{}.txt", unique_stamp()));
+    let ran = runner.run("winget", args, &output, &AtomicBool::new(false), &mut |_| {});
+    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let _ = std::fs::remove_file(&output);
+    match ran {
+        Ran::Exited(code) => Ok((code, text)),
+        Ran::NotStarted(_) => Err(WINGET_MISSING.into()),
+        Ran::Stopped => Err(STOPPED.into()),
+    }
+}
+
+/// A name part no other temporary file of this app shares: the process id
+/// and the time in nanoseconds.
+#[allow(dead_code)]
+fn unique_stamp() -> String {
+    format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
+}
+
+/// Reads the lines a running program adds to its output file (the runners
+/// of Windows and macOS follow a program's output with it).
+#[cfg(any(windows, target_os = "macos"))]
+struct NewLines {
+    file: Option<std::fs::File>,
+    /// Bytes read so far.
+    read: u64,
+    /// The start of a line not finished yet.
+    pending: Vec<u8>,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl NewLines {
+    fn new(path: &std::path::Path) -> Self {
+        NewLines { file: std::fs::File::open(path).ok(), read: 0, pending: Vec::new() }
+    }
+
+    /// Passes every line finished since the last call to `on_line`.
+    fn follow(&mut self, on_line: &mut dyn FnMut(&str)) {
+        use std::io::{Read, Seek, SeekFrom};
+        let Some(file) = self.file.as_mut() else { return };
+        let mut buf = Vec::new();
+        if file.seek(SeekFrom::Start(self.read)).is_err() || file.read_to_end(&mut buf).is_err() {
+            return;
+        }
+        self.read += buf.len() as u64;
+        self.pending.extend_from_slice(&buf);
+        while let Some(at) = self.pending.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=at).collect();
+            on_line(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']));
+        }
+    }
+
+    /// Passes the last line, when the output does not end with one.
+    fn finish(&mut self, on_line: &mut dyn FnMut(&str)) {
+        if !self.pending.is_empty() {
+            on_line(String::from_utf8_lossy(&self.pending).trim_end_matches('\r'));
+            self.pending.clear();
+        }
+    }
+}
+
+#[cfg(test)]
+mod runner_tests {
+    use super::*;
+    use crate::action_elevation::{Spawned, PERMISSION_DISMISSED, PERMISSION_REFUSED, PKEXEC_MISSING};
+    use crate::system::System;
+    use std::sync::atomic::AtomicBool;
+
+    // ---- Per-action elevation ----
+
+    #[test]
+    fn linux_starts_one_program_through_pkexec_with_separate_arguments() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::Linux, Spawned::Exited { code: 0, stderr: String::new() });
+        runner.set_env("DISPLAY", ":1");
+        assert_eq!(runner.open_elevated("gparted \"/dev/sda 1\" ; id"), Ok(()));
+        let expected: Vec<String> = ["pkexec", "env", "DISPLAY=:1", "gparted", "/dev/sda 1", ";", "id"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(runner.launches(), vec![Launch::ElevatedProgram(expected)]);
+    }
+
+    #[test]
+    fn linux_without_pkexec_says_what_is_needed() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::Linux, Spawned::NotFound);
+        assert_eq!(runner.open_elevated("gparted"), Err(PKEXEC_MISSING.to_string()));
+        assert!(PKEXEC_MISSING.contains("polkit"));
+    }
+
+    #[test]
+    fn linux_refused_or_dismissed_permission_says_so() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::Linux, Spawned::Exited { code: 126, stderr: String::new() });
+        assert_eq!(runner.open_elevated("gparted"), Err(PERMISSION_DISMISSED.to_string()));
+        runner.elevate_as(System::Linux, Spawned::Exited { code: 127, stderr: String::new() });
+        assert_eq!(runner.open_elevated("gparted"), Err(PERMISSION_REFUSED.to_string()));
+    }
+
+    #[test]
+    fn macos_asks_through_the_authorisation_prompt_and_launches_nothing_without_a_command() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "User canceled. (-128)".into() });
+        assert_eq!(runner.open_elevated("open -a Console"), Err(PERMISSION_DISMISSED.to_string()));
+        assert!(matches!(&runner.launches()[..], [Launch::ElevatedProgram(argv)] if argv[0] == "osascript" && argv[7] == "'open' '-a' 'Console' >/dev/null 2>&1 &"));
+        assert_eq!(runner.open_elevated("  "), Err("Type the name of a program, folder or document.".to_string()));
+        assert_eq!(runner.launches().len(), 1, "an empty command asks for nothing");
+    }
+
+    #[test]
+    fn windows_never_goes_through_the_per_action_launchers() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::Windows, Spawned::Exited { code: 0, stderr: String::new() });
+        assert!(runner.open_elevated("notepad").is_err(), "Windows asks through UAC where an action needs it");
+        assert!(runner.launches().is_empty(), "no pkexec or osascript launch on Windows");
+        assert_eq!(SystemRunner.elevation_system(), System::current());
+    }
+
+    // ---- macOS: restart as administrator and the foreground elevated run ----
+
+    fn strings(words: &[&str]) -> Vec<String> {
+        words.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn macos_restarts_the_app_through_the_administrator_prompt() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
+        let restarted = crate::action_elevation::restart("/Apps/My PC's Manager", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
+        assert_eq!(restarted, Ok(()));
+        let expected = strings(&[
+            "osascript",
+            "-e",
+            "on run argv",
+            "-e",
+            "do shell script (item 1 of argv) with administrator privileges",
+            "-e",
+            "end run",
+            r#"'/Apps/My PC'\''s Manager' '--page' 'Processes' >/dev/null 2>&1 &"#,
+        ]);
+        assert_eq!(runner.launches(), vec![Launch::ElevatedProgram(expected)]);
+    }
+
+    #[test]
+    fn macos_a_cancelled_restart_prompt_is_worded_as_a_cancel() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
+        let restarted = crate::action_elevation::restart("/Apps/pcm", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
+        assert_eq!(restarted, Err(ELEVATION_CANCELLED.to_string()));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_cancel_names_macos() {
+        assert_eq!(ELEVATION_CANCELLED, "Cancelled: macOS did not get administrator permission.");
+    }
+
+    #[test]
+    fn macos_runs_a_command_elevated_in_the_foreground_and_reports_its_exit() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: kill: 99: No such process\rsecond line (1)\n".into() });
+        let ran = runner.run_elevated_and_wait("kill", &["-TERM", "99"]);
+        assert_eq!(ran, Ok(crate::action_elevation::ElevatedExit { code: 1, stderr: "kill: 99: No such process\nsecond line".into() }));
+        let expected = strings(&[
+            "osascript",
+            "-e",
+            "on run argv",
+            "-e",
+            "do shell script (item 1 of argv) with administrator privileges",
+            "-e",
+            "end run",
+            "'kill' '-TERM' '99'",
+        ]);
+        assert_eq!(runner.launches(), vec![Launch::ElevatedProgram(expected)], "no background, no redirection: it waits");
+    }
+
+    #[test]
+    fn macos_a_foreground_elevated_command_that_succeeds_exits_zero() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
+        assert_eq!(runner.run_elevated_and_wait("renice", &["10", "-p", "42"]), Ok(crate::action_elevation::ElevatedExit { code: 0, stderr: String::new() }));
+    }
+
+    #[test]
+    fn macos_a_foreground_elevated_command_whose_prompt_is_cancelled_says_so() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
+        assert_eq!(runner.run_elevated_and_wait("launchctl", &["bootout", "system/x"]), Err(PERMISSION_DISMISSED.to_string()));
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: The administrator user name or password was incorrect. (-60007)\n".into() });
+        assert!(runner.run_elevated_and_wait("launchctl", &["bootout", "system/x"]).unwrap_err().contains("refused"));
+        runner.elevate_as(System::MacOs, Spawned::NotFound);
+        assert!(runner.run_elevated_and_wait("kill", &["1"]).unwrap_err().contains("osascript"));
+    }
+
+    #[test]
+    fn a_foreground_elevated_command_with_a_nul_or_no_program_launches_nothing() {
+        let (_, runner) = AddonContext::recording();
+        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
+        assert!(runner.run_elevated_and_wait("kill", &["a\0b"]).is_err());
+        assert!(runner.run_elevated_and_wait("", &[]).is_err());
+        assert!(runner.launches().is_empty());
+    }
+
+    #[test]
+    fn windows_and_linux_do_not_run_foreground_elevated_commands_this_way_yet() {
+        for system in [System::Windows, System::Linux] {
+            let (_, runner) = AddonContext::recording();
+            runner.elevate_as(system, Spawned::Exited { code: 0, stderr: String::new() });
+            assert!(runner.run_elevated_and_wait("kill", &["1"]).is_err(), "{system:?}");
+            assert!(runner.launches().is_empty(), "{system:?}");
+        }
+    }
+
+    /// A file in a fresh folder outside the repository, for run output.
+    fn scratch_output(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("upm-run-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("output.txt")
+    }
+
+    #[test]
+    fn a_run_with_a_prepared_reply_writes_its_output_and_reports_its_lines() {
+        let (ctx, runner) = AddonContext::recording();
+        let output = scratch_output("prepared");
+        runner.prepare(When::Arg("install".into()), 0, "Found Git\nSuccessfully installed");
+        let mut lines = Vec::new();
+        let ran = ctx.run("winget", &["install", "--id", "Git.Git"], &output, &AtomicBool::new(false), &mut |l| lines.push(l.to_string()));
+        let written = std::fs::read_to_string(&output).unwrap();
+        let _ = std::fs::remove_dir_all(output.parent().unwrap());
+        assert_eq!(ran, Ran::Exited(0));
+        assert_eq!(lines, ["Found Git", "Successfully installed"]);
+        assert_eq!(written, "Found Git\nSuccessfully installed");
+        assert_eq!(
+            runner.launches(),
+            vec![Launch::Run { program: "winget".into(), args: vec!["install".into(), "--id".into(), "Git.Git".into()], output: output.clone() }]
+        );
+    }
+
+    #[test]
+    fn a_run_without_a_prepared_reply_is_not_started_with_the_usual_error() {
+        let (ctx, _) = AddonContext::recording();
+        let ran = ctx.run("winget", &["list"], &scratch_output("none"), &AtomicBool::new(false), &mut |_| {});
+        assert_eq!(ran, Ran::NotStarted("Not launched: test executor.".into()));
+    }
+
+    #[test]
+    fn stopping_a_held_run_ends_it_as_stopped() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.hold();
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (ctx, stop) = (ctx.clone(), stop.clone());
+            std::thread::spawn(move || ctx.run("winget", &["install", "--id", "A"], &scratch_output("held"), &stop, &mut |_| {}))
+        };
+        runner.wait_for(1);
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(worker.join().unwrap(), Ran::Stopped);
+        assert_eq!(runner.stopped(), 1);
+        runner.release();
+    }
+
+    #[test]
+    fn winget_goes_through_the_generic_run_and_leaves_no_output_file() {
+        let runner = RecordingRunner::default();
+        let dir = scratch_output("winget").parent().unwrap().to_path_buf();
+        runner.prepare(When::Arg("list".into()), 0, "Name  Id\nGit   Git.Git");
+        let result = winget_via_run(&runner, &dir, &["list", "--disable-interactivity"]);
+        let left = std::fs::read_dir(&dir).unwrap().count();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result, Ok((0, "Name  Id\nGit   Git.Git".into())));
+        assert!(matches!(&runner.launches()[..], [Launch::Run { program, args, .. }] if program == "winget" && args == &["list", "--disable-interactivity"]));
+        assert_eq!(left, 0, "the output file is deleted");
+    }
+
+    #[test]
+    fn winget_that_cannot_start_says_it_is_not_installed() {
+        let runner = RecordingRunner::default();
+        let dir = scratch_output("missing").parent().unwrap().to_path_buf();
+        let result = winget_via_run(&runner, &dir, &["list"]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result, Err(WINGET_MISSING.into()));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod script_tests {
+    use super::windows::{run_hidden, run_in};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_stopped_script_leaves_no_files_behind() {
+        let dir = std::env::temp_dir().join(format!("upm-jobs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut seen = 0;
+        let result = run_in(&dir, "Start-Sleep 60", &[("Mode", "x")], |params| {
+            seen = std::fs::read_dir(&dir).unwrap().count();
+            assert!(params.contains("-Mode \"x\""));
+            Err(crate::platform::STOPPED.into())
+        });
+        let left = std::fs::read_dir(&dir).unwrap().count();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(seen, 1, "the script was written while it ran");
+        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
+        assert_eq!(left, 0, "the script and its result are deleted");
+    }
+
+    #[test]
+    fn stopping_ends_a_running_powershell_at_once() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let result = run_hidden("-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60", &stop);
+        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
+        assert!(started.elapsed() < Duration::from_secs(15), "PowerShell was ended, not waited for");
+    }
+
+    /// A fresh folder outside the repository for one run's output.
+    fn run_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("upm-imp-run-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_run_writes_its_output_to_the_file_and_reports_each_line() {
+        let dir = run_dir("lines");
+        let output = dir.join("out.txt");
+        let mut lines = Vec::new();
+        let ran = super::windows::run("cmd.exe", &["/c", "echo first&& echo second&& exit 3"], &output, &AtomicBool::new(false), &mut |l| lines.push(l.trim_end().to_string()));
+        let written = std::fs::read_to_string(&output).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(ran, super::Ran::Exited(3));
+        assert_eq!(lines, ["first", "second"]);
+        assert!(written.contains("first") && written.contains("second"));
+    }
+
+    #[test]
+    fn a_run_passes_each_argument_as_is() {
+        let dir = run_dir("args");
+        let output = dir.join("out.txt");
+        let script = dir.join("count.ps1");
+        std::fs::write(&script, "Write-Output $args.Count").unwrap();
+        let script = script.to_string_lossy().into_owned();
+        let ran = super::windows::run("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script, "a b", "c"], &output, &AtomicBool::new(false), &mut |_| {});
+        let written = std::fs::read_to_string(&output).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(ran, super::Ran::Exited(0));
+        assert_eq!(written.trim(), "2", "\"a b\" stays one argument");
+    }
+
+    #[test]
+    fn stopping_ends_a_running_program_at_once() {
+        let dir = run_dir("stop");
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let ran = super::windows::run("powershell.exe", &["-NoProfile", "-Command", "Start-Sleep -Seconds 60"], &dir.join("out.txt"), &stop, &mut |_| {});
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(ran, super::Ran::Stopped);
+        assert!(started.elapsed() < Duration::from_secs(15), "the program was ended, not waited for");
+    }
+
+    #[test]
+    fn a_program_that_cannot_start_is_not_started_with_a_reason() {
+        let dir = run_dir("missing");
+        let ran = super::windows::run("no-such-program-upm.exe", &[], &dir.join("out.txt"), &AtomicBool::new(false), &mut |_| {});
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(ran, super::Ran::NotStarted(ref why) if why.contains("no-such-program-upm.exe")), "{ran:?}");
+    }
+
+    #[test]
+    fn a_stop_set_before_starting_launches_nothing() {
+        let result = run_hidden("-NoProfile -Command exit", &AtomicBool::new(true));
+        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
+    }
+}
+
+/// Real-Mac smoke tests: they read the real system and run (not ignored) on
+/// `macos-latest` in CI. Each asserts only what holds on any Mac.
+#[cfg(all(test, target_os = "macos"))]
+mod real_mac {
+    fn utc_now() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+    }
+
+    /// The C library's offset of local time from UTC right now, in seconds.
+    fn c_library_offset() -> i64 {
+        let now = utc_now() as libc::time_t;
+        // SAFETY: localtime_r only fills the plain-data struct it is given.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        assert!(!unsafe { libc::localtime_r(&now, &mut tm) }.is_null());
+        tm.tm_gmtoff as i64
+    }
+
+    /// `date +%z` ("+0100", "-0530") in seconds: the Mac's clock as the shell shows it.
+    fn date_offset() -> i64 {
+        let out = std::process::Command::new("date").arg("+%z").output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let t = text.trim();
+        let sign = if t.starts_with('-') { -1 } else { 1 };
+        let (h, m): (i64, i64) = (t[1..3].parse().unwrap(), t[3..5].parse().unwrap());
+        sign * (h * 3600 + m * 60)
+    }
+
+    #[test]
+    fn the_local_offset_equals_what_the_c_library_reports() {
+        let offset = super::local_secs() - utc_now();
+        // A second may tick between the two reads.
+        assert!((offset - c_library_offset()).abs() <= 1, "offset {offset}, C library {}", c_library_offset());
+        assert!((offset - date_offset()).abs() <= 1, "offset {offset}, date {}", date_offset());
+    }
+}
+
+// ------------------------------------------------ recording runner (tests only)
 
 /// An executor that records every request and launches nothing.
 #[cfg(test)]
@@ -666,6 +1110,46 @@ impl ProcessRunner for RecordingRunner {
     }
 }
 
+#[cfg(test)]
+mod recording_runner_tests {
+    use super::*;
+
+    #[test]
+    fn the_test_executor_records_requests_and_launches_nothing() {
+        let (ctx, runner) = AddonContext::recording();
+        assert!(ctx.winget(&["list", "--disable-interactivity"]).is_err());
+        assert!(ctx.powershell("param([string]$Out)", &[("Mode", "scan")], true).is_err());
+        assert!(ctx.run_and_wait("MsiExec.exe", "/X{1234}", &AtomicBool::new(false)).is_err());
+        assert_eq!(
+            runner.launches(),
+            vec![
+                Launch::Winget(vec!["list".into(), "--disable-interactivity".into()]),
+                Launch::PowerShell { script: "param([string]$Out)".into(), args: vec![("Mode".into(), "scan".into())], elevated: true },
+                Launch::Program { file: "MsiExec.exe".into(), params: "/X{1234}".into() },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_prepared_reply_answers_the_winget_request_with_its_argument() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("upgrade".into()), 0, "Successfully installed");
+        assert_eq!(ctx.winget(&["list"]), Err("Not launched: test executor.".into()));
+        assert_eq!(ctx.winget(&["upgrade", "--id", "Git.Git"]), Ok((0, "Successfully installed".into())));
+        assert_eq!(ctx.winget(&["upgrade", "--id", "Git.Git"]), Err("Not launched: test executor.".into()), "a reply answers once");
+    }
+
+    #[test]
+    fn a_prepared_reply_answers_the_request_in_its_position() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Nth(1), 0x8A15002B_u32 as i32, "No applicable update found.");
+        assert!(ctx.winget(&["upgrade", "--id", "A"]).is_err());
+        assert_eq!(ctx.winget(&["upgrade", "--id", "B"]), Ok((0x8A15002B_u32 as i32, "No applicable update found.".into())));
+    }
+}
+
+// ------------------------------------------------ add-on context
+
 /// What the platform gives every add-on. Cheap to clone; background
 /// threads keep a clone.
 #[derive(Clone)]
@@ -845,6 +1329,39 @@ impl AddonContext {
     }
 }
 
+#[cfg(test)]
+mod addon_context_tests {
+    use super::*;
+
+    #[test]
+    fn a_test_context_has_every_facility_unless_it_is_put_on_a_system_without_some() {
+        use crate::availability::SystemFacility;
+        let (context, _) = AddonContext::recording();
+        assert_eq!(context.availability(), Availability::everything());
+        let without = Availability::everything_without(&[SystemFacility::Winget]);
+        let context = context.on(without);
+        assert!(!context.availability().is_available(SystemFacility::Winget));
+        assert_eq!(context.clone().availability(), without, "a clone carries the same value");
+    }
+
+    #[test]
+    fn the_real_context_carries_the_value_it_is_given() {
+        use crate::availability::SystemFacility;
+        let given = Availability::everything_without(&[SystemFacility::CpuPower]);
+        assert_eq!(AddonContext::system(given).availability(), given);
+    }
+
+    #[test]
+    fn the_test_context_is_not_admin_and_opens_no_dialogs() {
+        let (ctx, _) = AddonContext::recording();
+        assert!(!ctx.is_admin());
+        assert_eq!(ctx.pick_save_as(&CSV_FILE, "apps.csv"), None);
+        assert_eq!(ctx.pick_open_file(&[ANY_FILE], None), None);
+    }
+}
+
+// ------------------------------------------------ file dialogs
+
 /// Windows' Save dialog for a CSV file, offering `default_name` (None when
 /// cancelled). Pages without an [`AddonContext`] use it through
 /// [`Action::ExportCsv`].
@@ -875,6 +1392,19 @@ pub fn file_filter(kinds: &[FileType]) -> String {
     filter
 }
 
+#[cfg(test)]
+mod file_dialog_tests {
+    use super::*;
+
+    #[test]
+    fn the_file_dialog_filter_lists_each_type_by_extension() {
+        assert_eq!(file_filter(&[CSV_FILE]), "CSV (*.csv)\0*.csv\0\0");
+        assert_eq!(file_filter(&[JSON_FILE, ANY_FILE]), "JSON (*.json)\0*.json\0All files (*.*)\0*.*\0\0");
+    }
+}
+
+// ------------------------------------------------ CSV helpers
+
 /// A CSV field, quoted when it needs to be.
 pub fn csv_field(s: &str) -> String {
     if s.contains([',', '"', '\n']) {
@@ -895,37 +1425,34 @@ pub fn csv_text_field(s: &str) -> String {
     }
 }
 
-/// Starts this app again as administrator (UAC asks) on the page `page` (a
-/// `--page` value), without waiting: the executor [`AddonContext::restart_elevated`]
-/// uses, for core pages that have no add-on context.
-pub fn restart_elevated(page: &str) -> Result<(), String> {
-    SystemRunner.restart_elevated(&["--page", page])
-}
+#[cfg(test)]
+mod csv_tests {
+    use super::*;
 
-/// Said when winget cannot be started.
-pub const WINGET_MISSING: &str = "winget is not installed. Install \u{201c}App Installer\u{201d} from the Microsoft Store to check for newer versions.";
+    #[test]
+    fn csv_quotes_commas() {
+        assert_eq!(csv_field("plain"), "plain");
+        assert_eq!(csv_field("a,b"), "\"a,b\"");
+        assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
+        // Unchanged by the formula neutralisation: csv_field stays as it was.
+        assert_eq!(csv_field("=1+1"), "=1+1");
+        assert_eq!(csv_field("-5"), "-5");
+    }
 
-/// Runs winget through `runner`'s [`ProcessRunner::run`] with its output
-/// in a file of `dir` (deleted afterwards): (exit code, output).
-#[allow(dead_code)]
-fn winget_via_run(runner: &dyn ProcessRunner, dir: &std::path::Path, args: &[&str]) -> Result<(i32, String), String> {
-    let output = dir.join(format!("winget-{}.txt", unique_stamp()));
-    let ran = runner.run("winget", args, &output, &AtomicBool::new(false), &mut |_| {});
-    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let _ = std::fs::remove_file(&output);
-    match ran {
-        Ran::Exited(code) => Ok((code, text)),
-        Ran::NotStarted(_) => Err(WINGET_MISSING.into()),
-        Ran::Stopped => Err(STOPPED.into()),
+    #[test]
+    fn csv_text_field_neutralises_formulas() {
+        for s in ["=1+1", "+1", "-1", "@SUM(A1)"] {
+            assert_eq!(csv_text_field(s), format!("'{s}"));
+        }
+        assert_eq!(csv_text_field("=a,b"), "\"'=a,b\"");
+        assert_eq!(csv_text_field("plain"), "plain");
+        assert_eq!(csv_text_field("a=b"), "a=b");
+        assert_eq!(csv_text_field("a,b"), csv_field("a,b"));
+        assert_eq!(csv_text_field(""), "");
     }
 }
 
-/// A name part no other temporary file of this app shares: the process id
-/// and the time in nanoseconds.
-#[allow(dead_code)]
-fn unique_stamp() -> String {
-    format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
-}
+// ------------------------------------------------ clock and administrator check
 
 /// Seconds since 1970-01-01 in local time (divide by 86,400 for a local
 /// day number): the app's one local wall clock (sensors' statistics, the
@@ -990,235 +1517,9 @@ pub fn is_admin() -> bool {
     system::is_admin()
 }
 
-/// Reads the lines a running program adds to its output file (the runners
-/// of Windows and macOS follow a program's output with it).
-#[cfg(any(windows, target_os = "macos"))]
-struct NewLines {
-    file: Option<std::fs::File>,
-    /// Bytes read so far.
-    read: u64,
-    /// The start of a line not finished yet.
-    pending: Vec<u8>,
-}
-
-#[cfg(any(windows, target_os = "macos"))]
-impl NewLines {
-    fn new(path: &std::path::Path) -> Self {
-        NewLines { file: std::fs::File::open(path).ok(), read: 0, pending: Vec::new() }
-    }
-
-    /// Passes every line finished since the last call to `on_line`.
-    fn follow(&mut self, on_line: &mut dyn FnMut(&str)) {
-        use std::io::{Read, Seek, SeekFrom};
-        let Some(file) = self.file.as_mut() else { return };
-        let mut buf = Vec::new();
-        if file.seek(SeekFrom::Start(self.read)).is_err() || file.read_to_end(&mut buf).is_err() {
-            return;
-        }
-        self.read += buf.len() as u64;
-        self.pending.extend_from_slice(&buf);
-        while let Some(at) = self.pending.iter().position(|&b| b == b'\n') {
-            let line: Vec<u8> = self.pending.drain(..=at).collect();
-            on_line(String::from_utf8_lossy(&line).trim_end_matches(['\n', '\r']));
-        }
-    }
-
-    /// Passes the last line, when the output does not end with one.
-    fn finish(&mut self, on_line: &mut dyn FnMut(&str)) {
-        if !self.pending.is_empty() {
-            on_line(String::from_utf8_lossy(&self.pending).trim_end_matches('\r'));
-            self.pending.clear();
-        }
-    }
-}
-
-// ------------------------------------------------ the running system
-
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(windows)]
-mod windows;
-
-#[cfg(target_os = "linux")]
-use linux as system;
-#[cfg(target_os = "macos")]
-use macos as system;
-#[cfg(windows)]
-use windows as system;
-
-/// The system facilities the platform declares on this system (program
-/// launch, elevation, PowerShell, winget), and the reasons it names.
-pub use system::{FACILITIES, REASONS};
-
 #[cfg(test)]
-mod tests {
+mod clock_tests {
     use super::*;
-    use crate::action_elevation::{Spawned, PERMISSION_DISMISSED, PERMISSION_REFUSED, PKEXEC_MISSING};
-    use crate::system::System;
-
-    #[test]
-    fn a_test_context_has_every_facility_unless_it_is_put_on_a_system_without_some() {
-        use crate::availability::SystemFacility;
-        let (context, _) = AddonContext::recording();
-        assert_eq!(context.availability(), Availability::everything());
-        let without = Availability::everything_without(&[SystemFacility::Winget]);
-        let context = context.on(without);
-        assert!(!context.availability().is_available(SystemFacility::Winget));
-        assert_eq!(context.clone().availability(), without, "a clone carries the same value");
-    }
-
-    #[test]
-    fn the_real_context_carries_the_value_it_is_given() {
-        use crate::availability::SystemFacility;
-        let given = Availability::everything_without(&[SystemFacility::CpuPower]);
-        assert_eq!(AddonContext::system(given).availability(), given);
-    }
-
-    // ---- Per-action elevation ----
-
-    #[test]
-    fn linux_starts_one_program_through_pkexec_with_separate_arguments() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::Linux, Spawned::Exited { code: 0, stderr: String::new() });
-        runner.set_env("DISPLAY", ":1");
-        assert_eq!(runner.open_elevated("gparted \"/dev/sda 1\" ; id"), Ok(()));
-        let expected: Vec<String> = ["pkexec", "env", "DISPLAY=:1", "gparted", "/dev/sda 1", ";", "id"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(runner.launches(), vec![Launch::ElevatedProgram(expected)]);
-    }
-
-    #[test]
-    fn linux_without_pkexec_says_what_is_needed() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::Linux, Spawned::NotFound);
-        assert_eq!(runner.open_elevated("gparted"), Err(PKEXEC_MISSING.to_string()));
-        assert!(PKEXEC_MISSING.contains("polkit"));
-    }
-
-    #[test]
-    fn linux_refused_or_dismissed_permission_says_so() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::Linux, Spawned::Exited { code: 126, stderr: String::new() });
-        assert_eq!(runner.open_elevated("gparted"), Err(PERMISSION_DISMISSED.to_string()));
-        runner.elevate_as(System::Linux, Spawned::Exited { code: 127, stderr: String::new() });
-        assert_eq!(runner.open_elevated("gparted"), Err(PERMISSION_REFUSED.to_string()));
-    }
-
-    #[test]
-    fn macos_asks_through_the_authorisation_prompt_and_launches_nothing_without_a_command() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "User canceled. (-128)".into() });
-        assert_eq!(runner.open_elevated("open -a Console"), Err(PERMISSION_DISMISSED.to_string()));
-        assert!(matches!(&runner.launches()[..], [Launch::ElevatedProgram(argv)] if argv[0] == "osascript" && argv[7] == "'open' '-a' 'Console' >/dev/null 2>&1 &"));
-        assert_eq!(runner.open_elevated("  "), Err("Type the name of a program, folder or document.".to_string()));
-        assert_eq!(runner.launches().len(), 1, "an empty command asks for nothing");
-    }
-
-    #[test]
-    fn windows_never_goes_through_the_per_action_launchers() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::Windows, Spawned::Exited { code: 0, stderr: String::new() });
-        assert!(runner.open_elevated("notepad").is_err(), "Windows asks through UAC where an action needs it");
-        assert!(runner.launches().is_empty(), "no pkexec or osascript launch on Windows");
-        assert_eq!(SystemRunner.elevation_system(), System::current());
-    }
-
-    // ---- macOS: restart as administrator and the foreground elevated run ----
-
-    fn strings(words: &[&str]) -> Vec<String> {
-        words.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn macos_restarts_the_app_through_the_administrator_prompt() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
-        let restarted = crate::action_elevation::restart("/Apps/My PC's Manager", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
-        assert_eq!(restarted, Ok(()));
-        let expected = strings(&[
-            "osascript",
-            "-e",
-            "on run argv",
-            "-e",
-            "do shell script (item 1 of argv) with administrator privileges",
-            "-e",
-            "end run",
-            r#"'/Apps/My PC'\''s Manager' '--page' 'Processes' >/dev/null 2>&1 &"#,
-        ]);
-        assert_eq!(runner.launches(), vec![Launch::ElevatedProgram(expected)]);
-    }
-
-    #[test]
-    fn macos_a_cancelled_restart_prompt_is_worded_as_a_cancel() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
-        let restarted = crate::action_elevation::restart("/Apps/pcm", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
-        assert_eq!(restarted, Err(ELEVATION_CANCELLED.to_string()));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn on_macos_the_cancel_names_macos() {
-        assert_eq!(ELEVATION_CANCELLED, "Cancelled: macOS did not get administrator permission.");
-    }
-
-    #[test]
-    fn macos_runs_a_command_elevated_in_the_foreground_and_reports_its_exit() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: kill: 99: No such process\rsecond line (1)\n".into() });
-        let ran = runner.run_elevated_and_wait("kill", &["-TERM", "99"]);
-        assert_eq!(ran, Ok(crate::action_elevation::ElevatedExit { code: 1, stderr: "kill: 99: No such process\nsecond line".into() }));
-        let expected = strings(&[
-            "osascript",
-            "-e",
-            "on run argv",
-            "-e",
-            "do shell script (item 1 of argv) with administrator privileges",
-            "-e",
-            "end run",
-            "'kill' '-TERM' '99'",
-        ]);
-        assert_eq!(runner.launches(), vec![Launch::ElevatedProgram(expected)], "no background, no redirection: it waits");
-    }
-
-    #[test]
-    fn macos_a_foreground_elevated_command_that_succeeds_exits_zero() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
-        assert_eq!(runner.run_elevated_and_wait("renice", &["10", "-p", "42"]), Ok(crate::action_elevation::ElevatedExit { code: 0, stderr: String::new() }));
-    }
-
-    #[test]
-    fn macos_a_foreground_elevated_command_whose_prompt_is_cancelled_says_so() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
-        assert_eq!(runner.run_elevated_and_wait("launchctl", &["bootout", "system/x"]), Err(PERMISSION_DISMISSED.to_string()));
-        runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: The administrator user name or password was incorrect. (-60007)\n".into() });
-        assert!(runner.run_elevated_and_wait("launchctl", &["bootout", "system/x"]).unwrap_err().contains("refused"));
-        runner.elevate_as(System::MacOs, Spawned::NotFound);
-        assert!(runner.run_elevated_and_wait("kill", &["1"]).unwrap_err().contains("osascript"));
-    }
-
-    #[test]
-    fn a_foreground_elevated_command_with_a_nul_or_no_program_launches_nothing() {
-        let (_, runner) = AddonContext::recording();
-        runner.elevate_as(System::MacOs, Spawned::Exited { code: 0, stderr: String::new() });
-        assert!(runner.run_elevated_and_wait("kill", &["a\0b"]).is_err());
-        assert!(runner.run_elevated_and_wait("", &[]).is_err());
-        assert!(runner.launches().is_empty());
-    }
-
-    #[test]
-    fn windows_and_linux_do_not_run_foreground_elevated_commands_this_way_yet() {
-        for system in [System::Windows, System::Linux] {
-            let (_, runner) = AddonContext::recording();
-            runner.elevate_as(system, Spawned::Exited { code: 0, stderr: String::new() });
-            assert!(runner.run_elevated_and_wait("kill", &["1"]).is_err(), "{system:?}");
-            assert!(runner.launches().is_empty(), "{system:?}");
-        }
-    }
-    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn iso_text_and_iso_secs_round_trip() {
@@ -1249,282 +1550,24 @@ mod tests {
         assert_eq!(parts.len(), 3, "{t}");
         assert!(parts.iter().all(|p| p.len() == 2 && p.chars().all(|c| c.is_ascii_digit())), "{t}");
     }
-
-    #[test]
-    fn the_test_executor_records_requests_and_launches_nothing() {
-        let (ctx, runner) = AddonContext::recording();
-        assert!(ctx.winget(&["list", "--disable-interactivity"]).is_err());
-        assert!(ctx.powershell("param([string]$Out)", &[("Mode", "scan")], true).is_err());
-        assert!(ctx.run_and_wait("MsiExec.exe", "/X{1234}", &AtomicBool::new(false)).is_err());
-        assert_eq!(
-            runner.launches(),
-            vec![
-                Launch::Winget(vec!["list".into(), "--disable-interactivity".into()]),
-                Launch::PowerShell { script: "param([string]$Out)".into(), args: vec![("Mode".into(), "scan".into())], elevated: true },
-                Launch::Program { file: "MsiExec.exe".into(), params: "/X{1234}".into() },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_prepared_reply_answers_the_winget_request_with_its_argument() {
-        let (ctx, runner) = AddonContext::recording();
-        runner.prepare(When::Arg("upgrade".into()), 0, "Successfully installed");
-        assert_eq!(ctx.winget(&["list"]), Err("Not launched: test executor.".into()));
-        assert_eq!(ctx.winget(&["upgrade", "--id", "Git.Git"]), Ok((0, "Successfully installed".into())));
-        assert_eq!(ctx.winget(&["upgrade", "--id", "Git.Git"]), Err("Not launched: test executor.".into()), "a reply answers once");
-    }
-
-    #[test]
-    fn a_prepared_reply_answers_the_request_in_its_position() {
-        let (ctx, runner) = AddonContext::recording();
-        runner.prepare(When::Nth(1), 0x8A15002B_u32 as i32, "No applicable update found.");
-        assert!(ctx.winget(&["upgrade", "--id", "A"]).is_err());
-        assert_eq!(ctx.winget(&["upgrade", "--id", "B"]), Ok((0x8A15002B_u32 as i32, "No applicable update found.".into())));
-    }
-
-    /// A file in a fresh folder outside the repository, for run output.
-    fn scratch_output(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("upm-run-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join("output.txt")
-    }
-
-    #[test]
-    fn a_run_with_a_prepared_reply_writes_its_output_and_reports_its_lines() {
-        let (ctx, runner) = AddonContext::recording();
-        let output = scratch_output("prepared");
-        runner.prepare(When::Arg("install".into()), 0, "Found Git\nSuccessfully installed");
-        let mut lines = Vec::new();
-        let ran = ctx.run("winget", &["install", "--id", "Git.Git"], &output, &AtomicBool::new(false), &mut |l| lines.push(l.to_string()));
-        let written = std::fs::read_to_string(&output).unwrap();
-        let _ = std::fs::remove_dir_all(output.parent().unwrap());
-        assert_eq!(ran, Ran::Exited(0));
-        assert_eq!(lines, ["Found Git", "Successfully installed"]);
-        assert_eq!(written, "Found Git\nSuccessfully installed");
-        assert_eq!(
-            runner.launches(),
-            vec![Launch::Run { program: "winget".into(), args: vec!["install".into(), "--id".into(), "Git.Git".into()], output: output.clone() }]
-        );
-    }
-
-    #[test]
-    fn a_run_without_a_prepared_reply_is_not_started_with_the_usual_error() {
-        let (ctx, _) = AddonContext::recording();
-        let ran = ctx.run("winget", &["list"], &scratch_output("none"), &AtomicBool::new(false), &mut |_| {});
-        assert_eq!(ran, Ran::NotStarted("Not launched: test executor.".into()));
-    }
-
-    #[test]
-    fn stopping_a_held_run_ends_it_as_stopped() {
-        let (ctx, runner) = AddonContext::recording();
-        runner.hold();
-        let stop = Arc::new(AtomicBool::new(false));
-        let worker = {
-            let (ctx, stop) = (ctx.clone(), stop.clone());
-            std::thread::spawn(move || ctx.run("winget", &["install", "--id", "A"], &scratch_output("held"), &stop, &mut |_| {}))
-        };
-        runner.wait_for(1);
-        stop.store(true, Ordering::SeqCst);
-        assert_eq!(worker.join().unwrap(), Ran::Stopped);
-        assert_eq!(runner.stopped(), 1);
-        runner.release();
-    }
-
-    #[test]
-    fn winget_goes_through_the_generic_run_and_leaves_no_output_file() {
-        let runner = RecordingRunner::default();
-        let dir = scratch_output("winget").parent().unwrap().to_path_buf();
-        runner.prepare(When::Arg("list".into()), 0, "Name  Id\nGit   Git.Git");
-        let result = winget_via_run(&runner, &dir, &["list", "--disable-interactivity"]);
-        let left = std::fs::read_dir(&dir).unwrap().count();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(result, Ok((0, "Name  Id\nGit   Git.Git".into())));
-        assert!(matches!(&runner.launches()[..], [Launch::Run { program, args, .. }] if program == "winget" && args == &["list", "--disable-interactivity"]));
-        assert_eq!(left, 0, "the output file is deleted");
-    }
-
-    #[test]
-    fn winget_that_cannot_start_says_it_is_not_installed() {
-        let runner = RecordingRunner::default();
-        let dir = scratch_output("missing").parent().unwrap().to_path_buf();
-        let result = winget_via_run(&runner, &dir, &["list"]);
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(result, Err(WINGET_MISSING.into()));
-    }
-
-    #[test]
-    fn the_test_context_is_not_admin_and_opens_no_dialogs() {
-        let (ctx, _) = AddonContext::recording();
-        assert!(!ctx.is_admin());
-        assert_eq!(ctx.pick_save_as(&CSV_FILE, "apps.csv"), None);
-        assert_eq!(ctx.pick_open_file(&[ANY_FILE], None), None);
-    }
-
-    #[test]
-    fn the_file_dialog_filter_lists_each_type_by_extension() {
-        assert_eq!(file_filter(&[CSV_FILE]), "CSV (*.csv)\0*.csv\0\0");
-        assert_eq!(file_filter(&[JSON_FILE, ANY_FILE]), "JSON (*.json)\0*.json\0All files (*.*)\0*.*\0\0");
-    }
-
-    #[test]
-    fn csv_quotes_commas() {
-        assert_eq!(csv_field("plain"), "plain");
-        assert_eq!(csv_field("a,b"), "\"a,b\"");
-        assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
-        // Unchanged by the formula neutralisation: csv_field stays as it was.
-        assert_eq!(csv_field("=1+1"), "=1+1");
-        assert_eq!(csv_field("-5"), "-5");
-    }
-
-    #[test]
-    fn csv_text_field_neutralises_formulas() {
-        for s in ["=1+1", "+1", "-1", "@SUM(A1)"] {
-            assert_eq!(csv_text_field(s), format!("'{s}"));
-        }
-        assert_eq!(csv_text_field("=a,b"), "\"'=a,b\"");
-        assert_eq!(csv_text_field("plain"), "plain");
-        assert_eq!(csv_text_field("a=b"), "a=b");
-        assert_eq!(csv_text_field("a,b"), csv_field("a,b"));
-        assert_eq!(csv_text_field(""), "");
-    }
 }
 
-#[cfg(all(test, windows))]
-mod script_tests {
-    use super::windows::{run_hidden, run_in};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
+// ------------------------------------------------ the running system
 
-    #[test]
-    fn a_stopped_script_leaves_no_files_behind() {
-        let dir = std::env::temp_dir().join(format!("upm-jobs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut seen = 0;
-        let result = run_in(&dir, "Start-Sleep 60", &[("Mode", "x")], |params| {
-            seen = std::fs::read_dir(&dir).unwrap().count();
-            assert!(params.contains("-Mode \"x\""));
-            Err(crate::platform::STOPPED.into())
-        });
-        let left = std::fs::read_dir(&dir).unwrap().count();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(seen, 1, "the script was written while it ran");
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
-        assert_eq!(left, 0, "the script and its result are deleted");
-    }
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
 
-    #[test]
-    fn stopping_ends_a_running_powershell_at_once() {
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            flag.store(true, Ordering::SeqCst);
-        });
-        let started = Instant::now();
-        let result = run_hidden("-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60", &stop);
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
-        assert!(started.elapsed() < Duration::from_secs(15), "PowerShell was ended, not waited for");
-    }
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(windows)]
+use windows as system;
 
-    /// A fresh folder outside the repository for one run's output.
-    fn run_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("upm-imp-run-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn a_run_writes_its_output_to_the_file_and_reports_each_line() {
-        let dir = run_dir("lines");
-        let output = dir.join("out.txt");
-        let mut lines = Vec::new();
-        let ran = super::windows::run("cmd.exe", &["/c", "echo first&& echo second&& exit 3"], &output, &AtomicBool::new(false), &mut |l| lines.push(l.trim_end().to_string()));
-        let written = std::fs::read_to_string(&output).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(ran, super::Ran::Exited(3));
-        assert_eq!(lines, ["first", "second"]);
-        assert!(written.contains("first") && written.contains("second"));
-    }
-
-    #[test]
-    fn a_run_passes_each_argument_as_is() {
-        let dir = run_dir("args");
-        let output = dir.join("out.txt");
-        let script = dir.join("count.ps1");
-        std::fs::write(&script, "Write-Output $args.Count").unwrap();
-        let script = script.to_string_lossy().into_owned();
-        let ran = super::windows::run("powershell.exe", &["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script, "a b", "c"], &output, &AtomicBool::new(false), &mut |_| {});
-        let written = std::fs::read_to_string(&output).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(ran, super::Ran::Exited(0));
-        assert_eq!(written.trim(), "2", "\"a b\" stays one argument");
-    }
-
-    #[test]
-    fn stopping_ends_a_running_program_at_once() {
-        let dir = run_dir("stop");
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            flag.store(true, Ordering::SeqCst);
-        });
-        let started = Instant::now();
-        let ran = super::windows::run("powershell.exe", &["-NoProfile", "-Command", "Start-Sleep -Seconds 60"], &dir.join("out.txt"), &stop, &mut |_| {});
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(ran, super::Ran::Stopped);
-        assert!(started.elapsed() < Duration::from_secs(15), "the program was ended, not waited for");
-    }
-
-    #[test]
-    fn a_program_that_cannot_start_is_not_started_with_a_reason() {
-        let dir = run_dir("missing");
-        let ran = super::windows::run("no-such-program-upm.exe", &[], &dir.join("out.txt"), &AtomicBool::new(false), &mut |_| {});
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(matches!(ran, super::Ran::NotStarted(ref why) if why.contains("no-such-program-upm.exe")), "{ran:?}");
-    }
-
-    #[test]
-    fn a_stop_set_before_starting_launches_nothing() {
-        let result = run_hidden("-NoProfile -Command exit", &AtomicBool::new(true));
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
-    }
-}
-
-/// Real-Mac smoke tests: they read the real system and run (not ignored) on
-/// `macos-latest` in CI. Each asserts only what holds on any Mac.
-#[cfg(all(test, target_os = "macos"))]
-mod real_mac {
-    fn utc_now() -> i64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
-    }
-
-    /// The C library's offset of local time from UTC right now, in seconds.
-    fn c_library_offset() -> i64 {
-        let now = utc_now() as libc::time_t;
-        // SAFETY: localtime_r only fills the plain-data struct it is given.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        assert!(!unsafe { libc::localtime_r(&now, &mut tm) }.is_null());
-        tm.tm_gmtoff as i64
-    }
-
-    /// `date +%z` ("+0100", "-0530") in seconds: the Mac's clock as the shell shows it.
-    fn date_offset() -> i64 {
-        let out = std::process::Command::new("date").arg("+%z").output().unwrap();
-        let text = String::from_utf8(out.stdout).unwrap();
-        let t = text.trim();
-        let sign = if t.starts_with('-') { -1 } else { 1 };
-        let (h, m): (i64, i64) = (t[1..3].parse().unwrap(), t[3..5].parse().unwrap());
-        sign * (h * 3600 + m * 60)
-    }
-
-    #[test]
-    fn the_local_offset_equals_what_the_c_library_reports() {
-        let offset = super::local_secs() - utc_now();
-        // A second may tick between the two reads.
-        assert!((offset - c_library_offset()).abs() <= 1, "offset {offset}, C library {}", c_library_offset());
-        assert!((offset - date_offset()).abs() <= 1, "offset {offset}, date {}", date_offset());
-    }
-}
+/// The system facilities the platform declares on this system (program
+/// launch, elevation, PowerShell, winget), and the reasons it names.
+pub use system::{FACILITIES, REASONS};
