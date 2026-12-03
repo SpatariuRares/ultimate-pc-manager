@@ -48,14 +48,10 @@ pub enum Launch {
     ElevatedProgram(Vec<String>),
 }
 
-/// The error an elevated launch returns when the UAC prompt was dismissed
-/// (callers compare with it to tell "nothing was changed" from a failure).
-#[cfg(not(target_os = "macos"))]
-pub const ELEVATION_CANCELLED: &str = "Cancelled: Windows did not get administrator permission.";
 /// The error an elevated launch returns when the administrator prompt was
-/// dismissed (callers compare with it to tell "nothing was changed" from a failure).
-#[cfg(target_os = "macos")]
-pub const ELEVATION_CANCELLED: &str = "Cancelled: macOS did not get administrator permission.";
+/// dismissed (callers compare with it to tell "nothing was changed" from a
+/// failure), in the running system's words.
+pub use crate::action_elevation::words::ELEVATION_CANCELLED;
 
 /// Launches external programs. The real one runs them; the test one records.
 pub trait ProcessRunner: Send + Sync {
@@ -314,12 +310,6 @@ mod tests {
         runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
         let restarted = crate::action_elevation::restart("/Apps/pcm", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
         assert_eq!(restarted, Err(ELEVATION_CANCELLED.to_string()));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn on_macos_the_cancel_names_macos() {
-        assert_eq!(ELEVATION_CANCELLED, "Cancelled: macOS did not get administrator permission.");
     }
 
     #[test]
