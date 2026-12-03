@@ -684,9 +684,9 @@ impl AddonContext {
     /// The real context: launches programs and shows dialogs, with this
     /// system's availability, built once at start-up.
     pub fn system() -> Self {
-        let sensors = SensorService::grouped(crate::sensors::provider::standard(*crate::availability::Availability::at_start_up()));
-        let leases = Leases::new(sensors.clone());
         let availability = *Availability::at_start_up();
+        let sensors = SensorService::grouped(crate::sensors::provider::standard(availability));
+        let leases = Leases::new(sensors.clone());
         AddonContext { runner: Arc::new(SystemRunner), admin: is_admin(), dialogs: true, sensors, leases, queue: Default::default(), availability }
     }
 
