@@ -540,6 +540,8 @@ impl Drop for EndBatch<'_> {
 pub struct PackageManager {
     /// Set while it is on.
     context: Option<AddonContext>,
+    /// The availability of the context it was last started with.
+    started_with: Availability,
     state: Arc<Mutex<State>>,
     generation: Generation,
     /// Ends the programs it runs when it is turned off (never an install).
@@ -576,6 +578,7 @@ impl Default for PackageManager {
     fn default() -> Self {
         PackageManager {
             context: None,
+            started_with: Availability::nothing(),
             state: Default::default(),
             generation: Default::default(),
             stop: Default::default(),
@@ -597,11 +600,11 @@ impl Default for PackageManager {
 }
 
 impl PackageManager {
-    /// The system facilities it may use: its context's. Before it is
-    /// started (the host starts an add-on before showing its page, so only a
-    /// test asks then) every facility, as in a test's context.
+    /// The system facilities it may use: those of the context it was last
+    /// started with, kept once it is stopped (a running install keeps its
+    /// page drawn). Never started: none, so it fails closed.
     fn availability(&self) -> Availability {
-        self.context.as_ref().map_or(Availability::everything(), AddonContext::availability)
+        self.started_with
     }
 
     /// What the page shows now.
@@ -1111,6 +1114,7 @@ impl Addon for PackageManager {
     }
     fn start(&mut self, context: &AddonContext) {
         self.context = Some(context.clone());
+        self.started_with = context.availability();
         self.stop = Arc::new(AtomicBool::new(false));
         let series = Series::new(&self.state, &self.generation, |s: &mut State| &mut s.busy);
         #[cfg(test)]
@@ -1191,6 +1195,18 @@ mod tests {
     use crate::settings::Settings;
     use crate::test_ui::{drawn_text, page_text};
     use serde_json::json;
+
+    #[test]
+    fn it_offers_nothing_before_it_is_started_and_keeps_its_contexts_value_once_stopped() {
+        use crate::availability::SystemFacility;
+        let mut pm = PackageManager::default();
+        assert_eq!(pm.availability().unavailable_facilities(), SystemFacility::ALL.to_vec(), "never started: it fails closed");
+        let without = Availability::everything_without(&[SystemFacility::Notifications]);
+        let (ctx, _) = AddonContext::recording();
+        pm.start(&ctx.on(without));
+        pm.stop();
+        assert_eq!(pm.availability(), without, "a stopping page is drawn with the value it was started with");
+    }
 
     #[test]
     fn the_bundle_folder_is_the_documents_folder_or_a_documents_folder_in_the_temporary_one() {

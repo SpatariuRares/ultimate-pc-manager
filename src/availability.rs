@@ -331,6 +331,12 @@ impl Availability {
         Self::everything_without(&[])
     }
 
+    /// Not one system facility: what an add-on that was never started may
+    /// offer, so it fails closed.
+    pub fn nothing() -> Self {
+        Self::from_present(std::iter::empty())
+    }
+
     /// Every system facility except the named ones (and, through the
     /// composite rules, the facilities that need them).
     pub fn everything_without(missing: &[SystemFacility]) -> Self {
@@ -347,9 +353,16 @@ impl Availability {
     }
 
     /// What a page shows in place of the facility: `None` when it is
-    /// available, else the [`unavailable_error`] text.
+    /// available, else the [`unavailable_error`] text, worded for what is
+    /// missing: a facility it needs that this value lacks, else its own.
     pub fn unavailable_text(&self, facility: SystemFacility) -> Option<String> {
-        (!self.is_available(facility)).then(|| unavailable_error(facility))
+        if self.is_available(facility) {
+            return None;
+        }
+        Some(match needs(facility).iter().find(|n| !self.is_available(**n)) {
+            Some(missing) => self.unavailable_text(*missing).unwrap_or_else(|| wording(*missing)),
+            None => wording(facility),
+        })
     }
 
     /// The system facilities this value lacks, in declaration order.
@@ -360,8 +373,18 @@ impl Availability {
 
 /// What the user reads when the facility is not here, with the reason the app
 /// knows for it. The one wording of "not available on this system"; the text
-/// a stub off Windows returns, whatever the system the code runs on.
+/// a stub off Windows returns, whatever the system the code runs on. A
+/// facility that this system has but whose needs it lacks is worded for the
+/// one missing (Move to trash without program launch never blames gio).
 pub fn unavailable_error(facility: SystemFacility) -> String {
+    match needs(facility).iter().find(|n| !system_has(**n)) {
+        Some(missing) => unavailable_error(*missing),
+        None => wording(facility),
+    }
+}
+
+/// The facility's own "not available" sentence, with its owner's reason.
+fn wording(facility: SystemFacility) -> String {
     match reason(facility) {
         Some(reason) => format!("Not available on this system: {reason}."),
         None => not_read_on_this_system(),
@@ -454,7 +477,7 @@ mod tests {
     fn on_linux_the_reasons_name_only_linux_facilities() {
         assert_eq!(unavailable_error(SystemFacility::Winget), "Not available on this system.", "no package source on Linux yet");
         assert_eq!(unavailable_error(SystemFacility::PowerOptionsPanel), "Not available on this system.");
-        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system: needs gio.");
+        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system.", "program launch is what is missing, not gio");
     }
 
     #[cfg(target_os = "macos")]
@@ -484,6 +507,20 @@ mod tests {
         assert_eq!(value.unavailable_text(SystemFacility::Homebrew).as_deref(), Some("Not available on this system: needs Homebrew."));
         assert!(value.is_available(SystemFacility::Winget), "the others stay available");
         assert_eq!(value.unavailable_facilities(), vec![SystemFacility::Homebrew, SystemFacility::DriverStore]);
+    }
+
+    #[test]
+    fn a_facility_missing_what_it_needs_gives_the_reason_of_what_is_missing() {
+        let value = Availability::everything_without(&[SystemFacility::ProgramLaunch]);
+        assert_eq!(value.unavailable_text(SystemFacility::MoveToTrash), value.unavailable_text(SystemFacility::ProgramLaunch));
+        if !system_has(SystemFacility::ProgramLaunch) {
+            assert_eq!(unavailable_error(SystemFacility::MoveToTrash), unavailable_error(SystemFacility::ProgramLaunch), "never blames what is there");
+        }
+    }
+
+    #[test]
+    fn nothing_has_no_system_facility() {
+        assert_eq!(Availability::nothing().unavailable_facilities(), SystemFacility::ALL.to_vec());
     }
 
     #[test]

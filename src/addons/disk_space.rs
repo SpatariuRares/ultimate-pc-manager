@@ -522,11 +522,10 @@ fn short_name(p: &Path) -> String {
 }
 
 impl DiskSpace {
-    /// The system facilities it may use: its context's. Before it is
-    /// started (the host starts an add-on before showing its page, so only a
-    /// test asks then) every facility, as in a test's context.
+    /// The system facilities it may use: its context's. Never started:
+    /// none, so it fails closed.
     fn availability(&self) -> crate::availability::Availability {
-        self.context.as_ref().map_or(crate::availability::Availability::everything(), AddonContext::availability)
+        self.context.as_ref().map_or(crate::availability::Availability::nothing(), AddonContext::availability)
     }
 
     /// What the page shows about the scan now. The tree's part is
@@ -987,12 +986,13 @@ impl DiskSpace {
     /// Move to trash: asks first, naming the item and its size; says why
     /// not for the scanned folder, a drive's root, or a system without a trash.
     fn ask_trash(&mut self, key: &nav::Key, path: PathBuf, page: &mut PageContext) {
-        use crate::availability::{unavailable_error, SystemFacility};
+        use crate::availability::SystemFacility;
         let view = self.view();
         let mut protected = self.protected.clone();
         protected.extend(view.root.map(PathBuf::from));
-        if !self.availability().is_available(SystemFacility::MoveToTrash) {
-            page.actions.push(Action::Say(unavailable_error(SystemFacility::MoveToTrash)));
+        if let Some(why) = self.availability().unavailable_text(SystemFacility::MoveToTrash) {
+            // Worded for what is missing: program launch, else the trash tool.
+            page.actions.push(Action::Say(why));
         } else if !actions::trashable(&path, &protected) {
             page.actions.push(Action::Say(actions::NOT_TRASHABLE.into()));
         } else {
