@@ -685,7 +685,9 @@ mod tests {
 
     /// The shipped code of a source file: before its tests, without comments.
     fn shipped_code(src: &str) -> String {
-        let shipped = src.split(concat!("#[cfg(test)]\n", "mod tests")).next().unwrap_or(src);
+        // A Windows checkout may have CRLF line endings.
+        let src = src.replace("\r\n", "\n");
+        let shipped = src.split(concat!("#[cfg(test)]\n", "mod tests")).next().unwrap_or(&src);
         shipped.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
     }
 
