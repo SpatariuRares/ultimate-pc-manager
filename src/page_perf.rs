@@ -1491,7 +1491,7 @@ mod tests {
             performance_percent: Some(perf_pct as f64),
             ..Default::default()
         };
-        let frame = crate::sensors::model::Frame::build(1, &[sample.readings(std::time::Instant::now())], Vec::new());
+        let frame = crate::sensors::model::Frame::build(1, &[sample.readings(std::time::Instant::now(), crate::availability::Availability::everything())], Vec::new());
         frame.reading(crate::sensors::cpu::CORE_AVERAGE).and_then(|r| r.value)
     }
     /// The same inputs through the app: one fake processor provider, read

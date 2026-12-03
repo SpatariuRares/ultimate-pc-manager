@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use super::model::Reading;
 use super::provider::Provider;
-use crate::availability::{is_available, Feature};
+use crate::availability::{Availability, SystemFacility};
 use crate::perfdata::{DiskInfo, StaticInfo};
 #[cfg(windows)]
 use crate::perfdata::{CpuInfo, GpuInfo, MemInfo};
@@ -36,7 +36,7 @@ pub fn smbios_table() -> Option<Vec<u8>> {
 }
 
 /// Its name in "Sources on this PC".
-const SOURCE: &str = "Machine information";
+pub(crate) const SOURCE: &str = "Machine information";
 
 /// Reports the machine's fixed facts, read once (they do not change while
 /// Windows runs), when the service asks for them after its first read. A
@@ -44,11 +44,14 @@ const SOURCE: &str = "Machine information";
 /// the hardware sensors on.
 pub struct MachineFacts {
     facts: Option<Arc<StaticInfo>>,
+    /// What this system has: without the machine information, no facts.
+    availability: Availability,
 }
 
 impl MachineFacts {
-    pub fn new() -> Self {
-        MachineFacts { facts: None }
+    /// The provider on a system with `availability`.
+    pub fn new(availability: Availability) -> Self {
+        MachineFacts { facts: None, availability }
     }
 }
 
@@ -68,7 +71,7 @@ impl Provider for MachineFacts {
 
     fn machine(&mut self) -> Option<Arc<StaticInfo>> {
         // Blank facts would read as a machine with nothing in it.
-        if !is_available(Feature::MachineInformation) {
+        if !self.availability.is_available(SystemFacility::MachineInformation) {
             return None;
         }
         Some(self.facts.get_or_insert_with(|| Arc::new(read())).clone())
@@ -95,17 +98,16 @@ pub use imp::FACILITIES;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::availability::unavailable_in_test;
 
     #[test]
     fn the_machine_facts_provider_is_not_a_source_of_any_figure() {
-        assert!(!MachineFacts::new().listed(), "it reports no readings, so \"Sources on this PC\" does not list it");
+        assert!(!MachineFacts::new(Availability::everything()).listed(), "it reports no readings, so \"Sources on this PC\" does not list it");
     }
 
     #[test]
     fn an_unavailable_static_information_is_not_reported_as_facts() {
-        let _unavailable = unavailable_in_test(&[Feature::MachineInformation]);
-        assert!(MachineFacts::new().machine().is_none(), "no blank facts: the page leaves them out");
+        let without = Availability::everything_without(&[SystemFacility::MachineInformation]);
+        assert!(MachineFacts::new(without).machine().is_none(), "no blank facts: the page leaves them out");
     }
 
     /// Every source file, with its path under `src/`.

@@ -432,7 +432,7 @@ fn the_machine_facts_stay_when_a_later_reading_has_none() {
 #[test]
 #[ignore = "reads this PC's performance counters"]
 fn on_this_pc_the_real_counter_providers_fill_the_snapshot() {
-    let service = SensorService::grouped(crate::sensors::provider::standard());
+    let service = SensorService::grouped(crate::sensors::provider::standard(crate::availability::Availability::everything()));
     let mut app = TaskApp::headless_over(settings(NORMAL), service.clone(), |_: &mut Snapshot| {});
     pull_until(&mut app, "the first sample", |a| a.snap.seq >= 1);
     let perf = &app.snap.perf;

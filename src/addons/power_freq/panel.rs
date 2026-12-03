@@ -235,7 +235,7 @@ mod tests {
         let cpu_sources = || vec![SourceStatus { name: crate::sensors::cpu::SOURCE, problem: None }, SourceStatus { name: "NVML", problem: Some("no NVIDIA GPU".into()) }];
         let cpu = |limit: Option<f64>, flags: Option<u32>| {
             let core = CoreSample { performance_limit_percent: limit, limit_flags: flags, ..Default::default() };
-            CpuSample { name: "Test CPU".into(), cores: vec![core.clone(), core], ..Default::default() }.readings(Instant::now())
+            CpuSample { name: "Test CPU".into(), cores: vec![core.clone(), core], ..Default::default() }.readings(Instant::now(), crate::availability::Availability::everything())
         };
         let read = Frame::build(1, &[cpu(Some(100.0), Some(0))], cpu_sources());
         assert_eq!(
@@ -259,7 +259,7 @@ mod tests {
         let cpu_sources = || vec![SourceStatus { name: crate::sensors::cpu::SOURCE, problem: None }];
         let cpu = |c1: Option<f64>| {
             let core = CoreSample { c1_percent: c1, ..Default::default() };
-            CpuSample { name: "Test CPU".into(), cores: vec![core.clone(), core], ..Default::default() }.readings(Instant::now())
+            CpuSample { name: "Test CPU".into(), cores: vec![core.clone(), core], ..Default::default() }.readings(Instant::now(), crate::availability::Availability::everything())
         };
         let read = Frame::build(1, &[cpu(Some(40.0))], cpu_sources());
         let listed = sources(&read);

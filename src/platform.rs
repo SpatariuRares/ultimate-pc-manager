@@ -680,7 +680,7 @@ pub struct AddonContext {
 impl AddonContext {
     /// The real context: launches programs and shows dialogs.
     pub fn system() -> Self {
-        let sensors = SensorService::grouped(crate::sensors::provider::standard());
+        let sensors = SensorService::grouped(crate::sensors::provider::standard(*crate::availability::Availability::at_start_up()));
         let leases = Leases::new(sensors.clone());
         AddonContext { runner: Arc::new(SystemRunner), admin: is_admin(), dialogs: true, sensors, leases, queue: Default::default() }
     }
