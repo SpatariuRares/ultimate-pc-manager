@@ -73,6 +73,7 @@ impl<S> Job<S> {
 }
 
 /// How waiting for a started program ended.
+#[derive(Debug, PartialEq, Eq)]
 pub enum Waited {
     /// It ended, with the exit code of the program started (`None` when
     /// Windows gave no process to read it from).

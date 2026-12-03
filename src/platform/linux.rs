@@ -31,6 +31,10 @@ pub fn run(_: &str, _: &[&str], _: &std::path::Path, _: &AtomicBool, _: &mut dyn
 pub fn run_and_wait(_: &str, _: &str, _: &AtomicBool) -> Result<Waited, String> {
     Err(unavailable_error(SystemFacility::ProgramLaunch))
 }
+/// Starting programs this way is not available on this system yet.
+pub fn start_and_wait(_: &str, _: &[&str], _: &AtomicBool) -> Result<Waited, String> {
+    Err(unavailable_error(SystemFacility::ProgramLaunch))
+}
 /// Elevation is not available on this system yet.
 pub fn restart_elevated(_: &[&str]) -> Result<(), String> {
     Err(unavailable_error(SystemFacility::Elevation))
