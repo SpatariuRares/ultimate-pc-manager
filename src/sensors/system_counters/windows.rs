@@ -1,6 +1,10 @@
 //! Windows: the kernel time, pages read, compression and page file counters
 //! through a PDH query, and GetPerformanceInfo's own tally.
 
+/// The system facilities the system counters implement on Windows: the commit
+/// charge, from GetPerformanceInfo.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::CommitCharge];
+
 use std::time::{Duration, Instant};
 
 use crate::perfdata::counter;

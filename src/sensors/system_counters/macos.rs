@@ -5,6 +5,10 @@
 //! - memory ([`memory`]): the Mach VM statistics, the swap and the pressure level;
 //! - disks (`disk`): the I/O Kit block-storage statistics.
 
+/// The system facilities the system counters implement on macOS: none, there
+/// is no commit charge.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+
 pub(crate) mod memory;
 
 use std::time::Instant;

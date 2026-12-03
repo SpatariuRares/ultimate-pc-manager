@@ -2,6 +2,10 @@
 //! together: XDG autostart files and the user's systemd units. More join
 //! the list in [`sources`].
 
+/// The system facilities the startup entries implement on Linux: the XDG
+/// autostart folders and the user's systemd units.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::StartupEntries];
+
 mod systemd_user;
 mod xdg_autostart;
 

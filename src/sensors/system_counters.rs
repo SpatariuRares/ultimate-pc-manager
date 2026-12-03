@@ -56,3 +56,6 @@ use windows as imp;
 use linux as imp;
 #[cfg(target_os = "macos")]
 use macos as imp;
+
+/// The system facilities the system counters implement, declared by each system's code.
+pub use imp::FACILITIES;

@@ -2,6 +2,13 @@
 //! information (see `mac_cpu`). Its clocks need root (`powermetrics`), so the
 //! sample has none and the pages hide them (`SystemFacility::CpuClocks`).
 
+/// The system facilities the processor reader implements on macOS: none, its
+/// clocks need root (`powermetrics`).
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+
+/// The reasons the processor reader states for these facilities on this system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[(crate::availability::SystemFacility::CpuClocks, "needs root")];
+
 use crate::sensors::cpu::{CoreSample, CpuSample};
 use crate::sensors::model::CounterSet;
 use crate::sensors::proc_stat::Stat;

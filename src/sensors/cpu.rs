@@ -283,6 +283,11 @@ use linux as imp;
 #[cfg(target_os = "macos")]
 use macos as imp;
 
+/// The system facilities the processor reader implements, declared by each system's code.
+pub use imp::FACILITIES;
+/// The reasons the processor reader states for its facilities, declared by each system's code.
+pub use imp::REASONS;
+
 #[cfg(test)]
 mod tests {
     use super::*;

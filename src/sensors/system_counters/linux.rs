@@ -23,6 +23,10 @@
 //! with the bytes since boot, and the seconds per transfer, as the four
 //! disk counters the Sampler consumes.
 
+/// The system facilities the system counters implement on Linux: the commit
+/// charge, from `Committed_AS` in /proc/meminfo.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::CommitCharge];
+
 use std::time::Instant;
 
 use crate::fs_root::FsRoot;
