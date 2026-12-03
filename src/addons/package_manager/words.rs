@@ -27,6 +27,10 @@ pub const FACILITIES: &[SystemFacility] = system::FACILITIES;
 /// Why Homebrew is missing, as "Not available on this system" names it.
 pub const HOMEBREW_MISSING: &str = "needs Homebrew";
 
+/// The reasons the Package Manager names for its system facilities: why
+/// Homebrew is missing, the same on every system.
+pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Homebrew, HOMEBREW_MISSING)];
+
 /// What it needs on the running system: the tools of its package source.
 pub fn requirements() -> Requirements {
     system::requirements()

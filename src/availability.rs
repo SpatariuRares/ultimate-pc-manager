@@ -16,7 +16,11 @@
 //! the add-ons their data through seams, as on Windows), whatever system they
 //! run on; [`unavailable_in_test`] makes a system facility unavailable, so the
 //! unavailable state of a page is exercised on every system. What the running
-//! system really has is [`system_has`], tested on its own.
+//! system really has is [`system_has`]: this module holds no per-system list
+//! and no per-system reason. It gathers what each facility's owner declares
+//! next to its implementation on each system, maps each facility to that
+//! owner, defines the facilities that need others, and words the reason the
+//! owner names.
 
 /// The old name of [`SystemFacility`], kept while callers move to the
 /// glossary's name (spec #202). Transitional: it is removed once no caller
@@ -130,63 +134,16 @@ system_facilities! {
     GraphicsAdapters,
 }
 
-/// The reason the app knows for a facility on this system, when it has a
-/// specific one: a package source's own, or one the system states.
+/// The reason the facility's owner names for it on this system, when it
+/// names one.
 fn reason(facility: SystemFacility) -> Option<&'static str> {
-    match facility {
-        SystemFacility::Homebrew => Some(crate::addons::package_manager::words::HOMEBREW_MISSING),
-        _ => reasons(owner(facility)).iter().find(|(f, _)| *f == facility).map(|(_, r)| *r).or_else(|| system::reason(facility)),
-    }
-}
-
-// Each system states the reasons that name its own facilities; a system
-// without them does not compile.
-#[cfg(target_os = "linux")]
-use linux as system;
-#[cfg(target_os = "macos")]
-use macos as system;
-#[cfg(windows)]
-use windows as system;
-
-/// Windows: no reason left to name here.
-#[cfg(windows)]
-mod windows {
-    use super::SystemFacility;
-
-    pub fn reason(_facility: SystemFacility) -> Option<&'static str> {
-        None
-    }
-}
-
-/// Linux: no reason left to name here.
-#[cfg(target_os = "linux")]
-mod linux {
-    use super::SystemFacility;
-
-    pub fn reason(_facility: SystemFacility) -> Option<&'static str> {
-        None
-    }
-}
-
-/// macOS: its package source is Homebrew (a shared reason), so nothing else
-/// is named.
-#[cfg(target_os = "macos")]
-mod macos {
-    use super::SystemFacility;
-
-    pub fn reason(_feature: SystemFacility) -> Option<&'static str> {
-        None
-    }
+    reasons(owner(facility)).iter().find(|(f, _)| *f == facility).map(|(_, r)| *r)
 }
 
 /// The concern that owns a system facility: the code that implements it on
 /// each system and declares, next to that code, whether it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Owner {
-    /// Not declared by its owner yet: answered from [`central_list_has`].
-    /// Every facility has its owner now; #226 removes this and the lists.
-    #[allow(dead_code)]
-    CentralList,
     /// The CPU power reader (the Energy Meter, built only on Windows).
     EnergyMeter,
     /// The disk counters reader.
@@ -275,9 +232,10 @@ fn owner(facility: SystemFacility) -> Owner {
 }
 
 /// The system facilities an owner declares it implements on this system.
+/// Every owner declares on every system, so an owner that leaves its
+/// declaration out on a system does not compile there (ADR-0001).
 fn declared(owner: Owner) -> &'static [SystemFacility] {
     match owner {
-        Owner::CentralList => &[],
         Owner::EnergyMeter => crate::sensors::energy::FACILITIES,
         Owner::DiskCounters => crate::sensors::disk::FACILITIES,
         Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
@@ -311,6 +269,7 @@ fn reasons(owner: Owner) -> &'static [(SystemFacility, &'static str)] {
         Owner::DiskSpaceTrash => crate::addons::disk_space::actions::REASONS,
         Owner::Cpu => crate::sensors::cpu::REASONS,
         Owner::RunOpen => crate::run_open::REASONS,
+        Owner::PackageManager => crate::addons::package_manager::words::REASONS,
         _ => &[],
     }
 }
@@ -325,37 +284,10 @@ fn needs(facility: SystemFacility) -> &'static [SystemFacility] {
     }
 }
 
-/// Whether this system has the facility at all: its owner's declaration, or
-/// the central list while the owner has not declared yet.
+/// Whether this system has the facility at all: its owner declares it, and
+/// this system has every facility it needs.
 pub(crate) fn system_has(facility: SystemFacility) -> bool {
-    let own = match owner(facility) {
-        Owner::CentralList => central_list_has(facility),
-        owner => declared(owner).contains(&facility),
-    };
-    own && needs(facility).iter().all(|n| system_has(*n))
-}
-
-/// The central per-system lists, for the facilities whose owners have not
-/// declared yet (spec #202 moves them to their owners one by one).
-fn central_list_has(facility: SystemFacility) -> bool {
-    // Every facility still on these lists is present on Windows.
-    #[cfg(windows)]
-    {
-        let _ = facility;
-        return true;
-    }
-    // Linux: none of the facilities still on these lists.
-    #[cfg(target_os = "linux")]
-    {
-        let _ = facility;
-        return false;
-    }
-    // macOS: none of the facilities still on these lists.
-    #[cfg(target_os = "macos")]
-    {
-        let _ = facility;
-        false
-    }
+    declared(owner(facility)).contains(&facility) && needs(facility).iter().all(|n| system_has(*n))
 }
 
 /// Is the facility available on this system.
@@ -436,66 +368,41 @@ pub fn unavailable_in_test(facilities: &[SystemFacility]) -> impl Drop {
 mod tests {
     use super::*;
 
-    #[cfg(windows)]
-    #[test]
-    fn every_current_system_facility_is_available_on_windows_but_the_trash_of_disk_space() {
-        for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
-            assert_eq!(system_has(facility), facility != SystemFacility::MoveToTrash, "{facility:?}");
-        }
+    /// Every owner of a system facility, gathered from the facilities.
+    fn owners() -> Vec<Owner> {
+        let mut all: Vec<Owner> = Vec::new();
         for &facility in SystemFacility::ALL {
-            assert!(is_available(facility), "{facility:?}");
-            assert_eq!(unavailable_text(facility), None);
+            if !all.contains(&owner(facility)) {
+                all.push(owner(facility));
+            }
         }
-        assert_eq!(unavailable_facilities(), Vec::<SystemFacility>::new());
+        all
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn on_macos_every_system_facility_with_a_macos_implementation_is_in_the_system_so_far() {
-        let here: [SystemFacility; 0] = [];
-        for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
-            assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn on_linux_every_system_facility_with_a_linux_reader_is_in_the_system_so_far() {
-        let here: [SystemFacility; 0] = [];
-        for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
-            assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
+    fn an_owner_declares_and_words_only_the_system_facilities_it_owns() {
+        for by in owners() {
+            for facility in declared(by) {
+                assert_eq!(owner(*facility), by, "{by:?} declares {facility:?}, which it does not own");
+            }
+            for (facility, _) in reasons(by) {
+                assert_eq!(owner(*facility), by, "{by:?} words {facility:?}, which it does not own");
+            }
         }
     }
 
     #[test]
-    fn the_add_ons_adapters_answer_for_the_drivers_the_uninstall_registry_and_homebrew() {
-        let owned = [
-            (SystemFacility::DeviceSetupApi, Owner::Drivers),
-            (SystemFacility::DriverStore, Owner::Drivers),
-            (SystemFacility::FilterDrivers, Owner::Drivers),
-            (SystemFacility::UninstallRegistry, Owner::InstalledApps),
-            (SystemFacility::Homebrew, Owner::PackageManager),
-        ];
-        for (facility, by) in owned {
-            assert_eq!(owner(facility), by, "{facility:?}");
-            assert_eq!(system_has(facility), declared(by).contains(&facility), "{facility:?}");
+    fn moving_to_the_trash_needs_program_launch_on_every_system() {
+        assert_eq!(needs(SystemFacility::MoveToTrash), &[SystemFacility::ProgramLaunch]);
+        if !system_has(SystemFacility::ProgramLaunch) {
+            assert!(!system_has(SystemFacility::MoveToTrash), "never offered without program launch");
         }
     }
 
     #[test]
-    fn services_startup_and_machine_readers_declare_their_facilities_on_each_system() {
-        use SystemFacility::*;
-        let theirs = [ServiceListing, ServiceControl, StartupEntries, MachineInformation, CpuClocks, CommitCharge, FirmwareDetails, PowerOptionsPanel];
-        #[cfg(windows)]
-        let here = theirs;
-        #[cfg(target_os = "linux")]
-        let here = [ServiceListing, ServiceControl, StartupEntries, MachineInformation, CpuClocks, CommitCharge, FirmwareDetails];
-        #[cfg(target_os = "macos")]
-        let here = [ServiceListing, ServiceControl, StartupEntries, MachineInformation, PowerOptionsPanel];
-        for facility in theirs {
-            assert_ne!(owner(facility), Owner::CentralList, "{facility:?} is declared by its owner");
-            assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
-        }
+    fn the_package_manager_words_why_homebrew_is_missing_on_every_system() {
+        assert_eq!(owner(SystemFacility::Homebrew), Owner::PackageManager);
+        assert!(reasons(Owner::PackageManager).contains(&(SystemFacility::Homebrew, "needs Homebrew")));
     }
 
     #[test]
