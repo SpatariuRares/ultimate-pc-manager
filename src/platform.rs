@@ -32,6 +32,7 @@ pub mod uninstaller;
 pub mod winget;
 
 use crate::addons::leases::{Lease, Leases, Sensors};
+use crate::availability::Availability;
 use crate::sampler::Snapshot;
 use crate::sensors::SensorService;
 use crate::settings::Settings;
@@ -675,19 +676,24 @@ pub struct AddonContext {
     sensors: SensorService,
     leases: Leases,
     queue: install_queue::InstallQueue,
+    /// The system facilities the add-ons may offer (spec #202).
+    availability: Availability,
 }
 
 impl AddonContext {
-    /// The real context: launches programs and shows dialogs.
+    /// The real context: launches programs and shows dialogs, with this
+    /// system's availability, built once at start-up.
     pub fn system() -> Self {
         let sensors = SensorService::grouped(crate::sensors::provider::standard(*crate::availability::Availability::at_start_up()));
         let leases = Leases::new(sensors.clone());
-        AddonContext { runner: Arc::new(SystemRunner), admin: is_admin(), dialogs: true, sensors, leases, queue: Default::default() }
+        let availability = *Availability::at_start_up();
+        AddonContext { runner: Arc::new(SystemRunner), admin: is_admin(), dialogs: true, sensors, leases, queue: Default::default(), availability }
     }
 
     /// A context for tests: not admin, no dialogs, an executor that
     /// records the requests (returned too) without launching anything, and
-    /// a sensor service over a fixed, made-up CPU.
+    /// a sensor service over a fixed, made-up CPU, on a system with every
+    /// facility ([`AddonContext::on`] for fewer).
     #[cfg(test)]
     pub fn recording() -> (Self, Arc<RecordingRunner>) {
         Self::recording_over(SensorService::new(vec![crate::sensors::cpu::made_up(), crate::sensors::power_plan::made_up()]))
@@ -699,7 +705,22 @@ impl AddonContext {
     pub fn recording_over(sensors: SensorService) -> (Self, Arc<RecordingRunner>) {
         let runner = Arc::new(RecordingRunner::default());
         let leases = Leases::new(sensors.clone());
-        (AddonContext { runner: runner.clone(), admin: false, dialogs: false, sensors, leases, queue: Default::default() }, runner)
+        let availability = Availability::everything();
+        (AddonContext { runner: runner.clone(), admin: false, dialogs: false, sensors, leases, queue: Default::default(), availability }, runner)
+    }
+
+    /// The same context on a system with `availability` (a test's
+    /// "everything without these").
+    #[cfg(test)]
+    pub fn on(mut self, availability: Availability) -> Self {
+        self.availability = availability;
+        self
+    }
+
+    /// The system facilities the add-ons may offer: what to show, and what
+    /// to hide (never grey out, ADR-0001).
+    pub fn availability(&self) -> Availability {
+        self.availability
     }
 
     /// The shared sensor service. It runs only while someone holds an
@@ -1037,6 +1058,22 @@ mod tests {
     use super::*;
     use crate::action_elevation::{Spawned, PERMISSION_DISMISSED, PERMISSION_REFUSED, PKEXEC_MISSING};
     use crate::system::System;
+
+    #[test]
+    fn a_test_context_has_every_facility_unless_it_is_put_on_a_system_without_some() {
+        use crate::availability::SystemFacility;
+        let (context, _) = AddonContext::recording();
+        assert_eq!(context.availability(), Availability::everything());
+        let without = Availability::everything_without(&[SystemFacility::Winget]);
+        let context = context.on(without);
+        assert!(!context.availability().is_available(SystemFacility::Winget));
+        assert_eq!(context.clone().availability(), without, "a clone carries the same value");
+    }
+
+    #[test]
+    fn the_real_context_carries_this_systems_availability() {
+        assert_eq!(AddonContext::system().availability(), Availability::this_system());
+    }
 
     // ---- Per-action elevation ----
 

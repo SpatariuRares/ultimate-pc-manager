@@ -522,6 +522,12 @@ fn short_name(p: &Path) -> String {
 }
 
 impl DiskSpace {
+    /// The system facilities it may use: its context's, else (not started)
+    /// this system's.
+    fn availability(&self) -> crate::availability::Availability {
+        self.context.as_ref().map_or(*crate::availability::Availability::at_start_up(), AddonContext::availability)
+    }
+
     /// What the page shows about the scan now. The tree's part is
     /// computed once per delivery (and per level, group and list length),
     /// however often the page and the menu ask.
@@ -980,12 +986,12 @@ impl DiskSpace {
     /// Move to trash: asks first, naming the item and its size; says why
     /// not for the scanned folder, a drive's root, or a system without a trash.
     fn ask_trash(&mut self, key: &nav::Key, path: PathBuf, page: &mut PageContext) {
-        use crate::availability::{is_available, unavailable_error, Feature};
+        use crate::availability::{unavailable_error, SystemFacility};
         let view = self.view();
         let mut protected = self.protected.clone();
         protected.extend(view.root.map(PathBuf::from));
-        if !is_available(Feature::MoveToTrash) {
-            page.actions.push(Action::Say(unavailable_error(Feature::MoveToTrash)));
+        if !self.availability().is_available(SystemFacility::MoveToTrash) {
+            page.actions.push(Action::Say(unavailable_error(SystemFacility::MoveToTrash)));
         } else if !actions::trashable(&path, &protected) {
             page.actions.push(Action::Say(actions::NOT_TRASHABLE.into()));
         } else {
