@@ -3409,7 +3409,7 @@ mod install_queue_tests {
         runner.wait_for(1);
 
         let fake = std::sync::Arc::new(crate::addons::drivers::fake::FakeAdapter::default());
-        let mut drivers = Drivers::with_reader(fake.clone());
+        let mut drivers = Drivers::with_adapter(fake.clone());
         drivers.start(&ctx);
         let drv = drivers.page().unwrap().drv.clone();
         drv.install(vec!["update-1".into()]);
@@ -3433,7 +3433,7 @@ mod install_queue_tests {
     fn an_uninstall_waiting_for_the_queue_never_runs_once_turned_off() {
         let (ctx, runner) = AddonContext::recording();
         let fake = std::sync::Arc::new(crate::addons::drivers::fake::FakeAdapter::default());
-        let mut drivers = Drivers::with_reader(fake.clone());
+        let mut drivers = Drivers::with_adapter(fake.clone());
         drivers.start(&ctx);
         fake.actions.hold();
         drivers.page().unwrap().drv.install_inf(r"C:\pkg\driver.inf".into());
@@ -3464,7 +3464,7 @@ mod install_queue_tests {
         let hub = apps.page().unwrap().apps.clone();
         hub.lock().apps = vec![newer("tool"), tool("other")];
         let fake = std::sync::Arc::new(crate::addons::drivers::fake::FakeAdapter::default());
-        let mut drivers = Drivers::with_reader(fake.clone());
+        let mut drivers = Drivers::with_adapter(fake.clone());
         drivers.start(&ctx);
         let drv = drivers.page().unwrap().drv.clone();
 
@@ -3496,7 +3496,7 @@ mod install_queue_tests {
         for (repair, verb) in [(false, "changing"), (true, "repairing")] {
             let (ctx, runner) = AddonContext::recording();
             let fake = std::sync::Arc::new(crate::addons::drivers::fake::FakeAdapter::default());
-            let mut drivers = Drivers::with_reader(fake.clone());
+            let mut drivers = Drivers::with_adapter(fake.clone());
             drivers.start(&ctx);
             fake.actions.hold();
             drivers.page().unwrap().drv.install_inf(r"C:\pkg\driver.inf".into());

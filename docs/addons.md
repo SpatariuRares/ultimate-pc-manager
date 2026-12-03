@@ -200,7 +200,7 @@ Each add-on's own settings sit under its `id`, so they do not mix with the globa
 What an add-on reads from the machine and changes on it goes through an
 adapter the add-on owns, not through the shared add-on context: one per
 supported system in the app, a fake in tests. Drivers is the example: the
-`DriversAdapter` trait (`Drivers::with_reader` hands a test one), with its
+`DriversAdapter` trait (`Drivers::with_adapter` hands a test one), with its
 `windows`, `macos` and `linux` submodules, each built over the context's
 program runner.
 

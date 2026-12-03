@@ -294,16 +294,16 @@ impl super::DriversAdapter for FakeAdapter {
         Ok(self.kernel.clone())
     }
     fn security(&self) -> SecurityReading {
-        SecurityReading::unreadable("this reader does not read the security settings")
+        SecurityReading::unreadable("this adapter does not read the security settings")
     }
     fn store(&self) -> Result<Vec<StorePackage>, String> {
-        Err("this reader does not read the driver store".into())
+        Err("this adapter does not read the driver store".into())
     }
     fn filters(&self) -> FilterRead {
-        FilterRead::Failed("this reader does not list filters".into())
+        FilterRead::Failed("this adapter does not list filters".into())
     }
     fn signature(&self, _path: &str) -> Signature {
-        Signature::CouldNotCheck("this reader does not check signatures".into())
+        Signature::CouldNotCheck("this adapter does not check signatures".into())
     }
     fake_actions!(actions);
 }

@@ -151,7 +151,7 @@ pub trait DriversAdapter: Send + Sync {
 pub struct Drivers {
     /// The adapter a test hands in; none means this system's adapter,
     /// built over the add-on context's runner when the add-on starts.
-    reader: Option<Arc<dyn DriversAdapter>>,
+    adapter: Option<Arc<dyn DriversAdapter>>,
     /// The page and its background work, while the add-on is on. Turned
     /// off during a driver install, the page stays (its hub stopped) to
     /// follow that install until it ends.
@@ -259,24 +259,24 @@ impl Prefs {
 }
 
 impl Drivers {
-    /// The add-on reading its listing from `reader`.
+    /// The add-on reading its listing from `adapter`.
     #[cfg(test)]
-    pub fn with_reader(reader: Arc<dyn DriversAdapter>) -> Self {
-        Drivers { reader: Some(reader), ..Drivers::default() }
+    pub fn with_adapter(adapter: Arc<dyn DriversAdapter>) -> Self {
+        Drivers { adapter: Some(adapter), ..Drivers::default() }
     }
 
-    /// The add-on reading its listing from `reader`, whose page takes the
+    /// The add-on reading its listing from `adapter`, whose page takes the
     /// view changes pushed on `steer`.
     #[cfg(test)]
-    pub fn steered(reader: Arc<dyn DriversAdapter>, steer: Steer) -> Self {
-        Drivers { steer: Some(steer), ..Drivers::with_reader(reader) }
+    pub fn steered(adapter: Arc<dyn DriversAdapter>, steer: Steer) -> Self {
+        Drivers { steer: Some(steer), ..Drivers::with_adapter(adapter) }
     }
 
-    /// The add-on with a reader that finds no drivers, for tests about
+    /// The add-on with an adapter that finds no drivers, for tests about
     /// something else: it never reads the real PC, which can take seconds.
     #[cfg(test)]
     pub fn with_no_drivers() -> Self {
-        Drivers::with_reader(Arc::new(fake::FakeAdapter::default()))
+        Drivers::with_adapter(Arc::new(fake::FakeAdapter::default()))
     }
 
     /// The page while the add-on is on (or waits to turn off).
@@ -299,9 +299,9 @@ impl Drivers {
 
     /// What this system's adapter (or the one a test handed in) offers.
     fn offered(&self) -> action::Offered {
-        match (&self.page, &self.reader) {
+        match (&self.page, &self.adapter) {
             (Some(page), _) => page.drv.offers(),
-            (None, Some(reader)) => reader.offers(),
+            (None, Some(adapter)) => adapter.offers(),
             (None, None) => SystemAdapter::OFFERED,
         }
     }
@@ -354,7 +354,7 @@ impl Addon for Drivers {
     fn start(&mut self, context: &AddonContext) {
         self.prefs = self.current();
         self.from_command_line = None;
-        let adapter = self.reader.clone().unwrap_or_else(|| Arc::new(SystemAdapter::from_context(context)));
+        let adapter = self.adapter.clone().unwrap_or_else(|| Arc::new(SystemAdapter::from_context(context)));
         let mut page = DriversPage::new(Hub::new(context.clone(), adapter), context.clone());
         self.prefs.apply_to(&mut page);
         self.page = Some(page);
@@ -492,7 +492,7 @@ mod tests {
         let fake = Arc::new(fake::FakeAdapter::default());
         let done = UpdatesInstalled { installed: vec!["update-1".into()], message: "Installed 1 driver update.".into(), error: false };
         fake.actions.answer_install_updates(Outcome::Ran(Ran { restore_note: None, restart: false, value: done }));
-        let mut addon = Drivers::with_reader(fake.clone());
+        let mut addon = Drivers::with_adapter(fake.clone());
         addon.start(&ctx);
         fake.actions.hold();
         hub(&mut addon).install(vec!["update-1".into()]);
@@ -530,7 +530,7 @@ mod tests {
         for (name, start) in jobs {
             let (ctx, runner) = AddonContext::recording();
             let fake = Arc::new(fake::FakeAdapter::default());
-            let mut addon = Drivers::with_reader(fake.clone());
+            let mut addon = Drivers::with_adapter(fake.clone());
             addon.start(&ctx);
             fake.actions.hold();
             let h = hub(&mut addon);
@@ -562,7 +562,7 @@ mod tests {
             let runs = Ok(vec![store::PackageRun { name: "oem1.inf".into(), result: Ok(()) }]);
             fake.actions.answer_remove_packages(Outcome::Ran(Ran { restore_note: None, restart: false, value: runs.clone() }));
             fake.actions.answer_export_packages(Outcome::Ran(Ran { restore_note: None, restart: false, value: runs }));
-            let mut addon = Drivers::with_reader(fake.clone());
+            let mut addon = Drivers::with_adapter(fake.clone());
             addon.start(&ctx);
             let h = hub(&mut addon);
             until("the first read ends", || {
@@ -590,7 +590,7 @@ mod tests {
     fn turning_off_ends_a_slow_update_search_without_waiting_for_it() {
         let (ctx, runner) = AddonContext::recording();
         let fake = Arc::new(fake::FakeAdapter::default());
-        let mut addon = Drivers::with_reader(fake.clone());
+        let mut addon = Drivers::with_adapter(fake.clone());
         addon.start(&ctx);
         fake.actions.answer_search(action::Search::Found(vec![engine::DriverUpdate { id: "late".into(), ..Default::default() }]));
         fake.actions.hold_search();
@@ -623,7 +623,7 @@ mod tests {
         for (name, start) in jobs {
             let (ctx, _) = AddonContext::recording();
             let fake = Arc::new(fake::FakeAdapter::default());
-            let mut addon = Drivers::with_reader(fake.clone());
+            let mut addon = Drivers::with_adapter(fake.clone());
             addon.start(&ctx);
             let h = hub(&mut addon);
             fake.actions.answer_scan_hardware(action::Outcome::Failed("late".into()));
@@ -650,7 +650,7 @@ mod tests {
         // A page's buttons still pressed after turning it off launch nothing.
         let (ctx, runner) = AddonContext::recording();
         let fake = Arc::new(fake::FakeAdapter::default());
-        let mut addon = Drivers::with_reader(fake.clone());
+        let mut addon = Drivers::with_adapter(fake.clone());
         addon.start(&ctx);
         let h = hub(&mut addon);
         addon.stop();
@@ -745,7 +745,7 @@ mod settings_tests {
     /// The add-on over a fake adapter, and the fake.
     fn faked() -> (Drivers, Arc<fake::FakeAdapter>) {
         let fake = Arc::new(fake::FakeAdapter::default());
-        (Drivers::with_reader(fake.clone()), fake)
+        (Drivers::with_adapter(fake.clone()), fake)
     }
 
     /// How many update searches the adapter was asked for.
@@ -755,14 +755,14 @@ mod settings_tests {
 
     /// The add-on over an adapter fake offering only `offered`.
     fn offering(offered: action::Offered) -> Drivers {
-        Drivers::with_reader(Arc::new(fake::FakeAdapter::offering(offered)))
+        Drivers::with_adapter(Arc::new(fake::FakeAdapter::offering(offered)))
     }
 
     #[test]
     fn without_the_update_search_opening_the_page_never_searches() {
         let (ctx, _) = AddonContext::recording();
         let fake = Arc::new(fake::FakeAdapter::offering(action::Offered { search_updates: false, ..action::Offered::ALL }));
-        let mut addon = Drivers::with_reader(fake.clone());
+        let mut addon = Drivers::with_adapter(fake.clone());
         addon.load_settings(&serde_json::json!({ "checkOnOpen": true }));
         addon.start(&ctx);
         addon.page().unwrap().opened();
@@ -1239,9 +1239,9 @@ mod command_line_tests {
     }
 }
 
-/// The listing reader, through the add-on host with a fake reader (#103).
+/// The listing adapter, through the add-on host with a fake adapter (#103).
 #[cfg(test)]
-mod reader_tests {
+mod adapter_tests {
     use super::*;
     use crate::addons::{until, AddonHost, Entry};
     use crate::sampler::Snapshot;
@@ -1254,7 +1254,7 @@ mod reader_tests {
     /// What a read answers, in order (the last answer repeats).
     type Script<T> = Mutex<VecDeque<Result<Vec<T>, String>>>;
 
-    /// A reader that answers from scripts and counts its calls.
+    /// An adapter that answers from scripts and counts its calls.
     struct Fake {
         devices: Script<DeviceDriver>,
         kernel: Script<KernelDriver>,
@@ -1282,7 +1282,7 @@ mod reader_tests {
                 actions: fake::FakeActions::default(),
             })
         }
-        /// A reader whose kernel list is empty.
+        /// An adapter whose kernel list is empty.
         fn devices(devices: Vec<Result<Vec<DeviceDriver>, String>>) -> Arc<Fake> {
             Fake::answering(devices, vec![Ok(Vec::new())])
         }
@@ -1304,16 +1304,16 @@ mod reader_tests {
             next(&self.kernel)
         }
         fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
-            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+            crate::addons::drivers::engine::SecurityReading::unreadable("this adapter does not read the security settings")
         }
         fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-            Err("this reader does not read the driver store".into())
+            Err("this adapter does not read the driver store".into())
         }
         fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
-            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+            crate::addons::drivers::filters::FilterRead::Failed("this adapter does not list filters".into())
         }
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
         }
         crate::addons::drivers::fake::fake_actions!(actions);
     }
@@ -1322,14 +1322,14 @@ mod reader_tests {
         DeviceDriver { instance_id: name.into(), name: name.into(), class: "Display".into(), provider: "Acme".into(), present: true, third_party: true, ..Default::default() }
     }
 
-    fn host_with(reader: &Arc<Fake>, section: serde_json::Value) -> (AddonHost, Arc<crate::platform::RecordingRunner>) {
-        let reader: Arc<dyn DriversAdapter> = reader.clone();
-        let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
+    fn host_with(adapter: &Arc<Fake>, section: serde_json::Value) -> (AddonHost, Arc<crate::platform::RecordingRunner>) {
+        let adapter: Arc<dyn DriversAdapter> = adapter.clone();
+        let entries = vec![Entry::Addon(Box::new(Drivers::with_adapter(adapter)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": section }))
     }
 
-    fn on(reader: &Arc<Fake>) -> AddonHost {
-        host_with(reader, json!({ "enabled": true })).0
+    fn on(adapter: &Arc<Fake>) -> AddonHost {
+        host_with(adapter, json!({ "enabled": true })).0
     }
 
     /// Every text of one frame of the page, as the user sees it.
@@ -1363,12 +1363,12 @@ mod reader_tests {
 
     #[test]
     fn opening_the_page_reads_devices_and_kernel_drivers_once() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let mut host = on(&reader);
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+        let mut host = on(&adapter);
         until("the row is shown", || shown(&mut host).contains("Alpha GPU"));
         shown(&mut host);
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!((reader.devices_asked(), reader.kernel_asked()), (1, 1), "drawing the page again reads nothing more");
+        assert_eq!((adapter.devices_asked(), adapter.kernel_asked()), (1, 1), "drawing the page again reads nothing more");
     }
 
     #[test]
@@ -1386,16 +1386,16 @@ mod reader_tests {
 
     #[test]
     fn a_failed_device_read_shows_its_reason() {
-        let reader = Fake::devices(vec![Err("the listing broke".into())]);
-        let mut host = on(&reader);
+        let adapter = Fake::devices(vec![Err("the listing broke".into())]);
+        let mut host = on(&adapter);
         until("the failure is shown", || shown(&mut host).contains("the listing broke"));
         assert!(shown(&mut host).contains("Drivers could not be enumerated"));
     }
 
     #[test]
     fn a_failed_device_read_drops_the_old_rows() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")]), Err("the listing broke".into())]);
-        let mut host = on(&reader);
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")]), Err("the listing broke".into())]);
+        let mut host = on(&adapter);
         until("the first read is shown", || shown(&mut host).contains("Alpha GPU"));
         assert!(host.refresh("drivers"));
         until("the failure is shown", || shown(&mut host).contains("the listing broke"));
@@ -1404,8 +1404,8 @@ mod reader_tests {
 
     #[test]
     fn a_successful_read_clears_the_error() {
-        let reader = Fake::devices(vec![Err("the listing broke".into()), Ok(vec![device("Beta NIC")])]);
-        let mut host = on(&reader);
+        let adapter = Fake::devices(vec![Err("the listing broke".into()), Ok(vec![device("Beta NIC")])]);
+        let mut host = on(&adapter);
         until("the failure is shown", || shown(&mut host).contains("the listing broke"));
         assert!(host.refresh("drivers"));
         until("the new rows are shown", || shown(&mut host).contains("Beta NIC"));
@@ -1415,41 +1415,41 @@ mod reader_tests {
 
     #[test]
     fn a_failed_kernel_read_shows_its_reason_on_the_kernel_tab() {
-        let reader = Fake::answering(vec![Ok(vec![device("Alpha GPU")])], vec![Err("the service manager refused".into())]);
-        let (mut host, _) = host_with(&reader, json!({ "enabled": true, "settings": { "scope": "kernel" } }));
+        let adapter = Fake::answering(vec![Ok(vec![device("Alpha GPU")])], vec![Err("the service manager refused".into())]);
+        let (mut host, _) = host_with(&adapter, json!({ "enabled": true, "settings": { "scope": "kernel" } }));
         until("the failure is shown", || shown(&mut host).contains("the service manager refused"));
         assert!(shown(&mut host).contains("Drivers could not be enumerated"));
-        assert_eq!(reader.kernel_asked(), 1);
+        assert_eq!(adapter.kernel_asked(), 1);
     }
 
     #[test]
     fn an_adapter_that_answers_unavailable_shows_as_unavailable_and_never_as_an_empty_list() {
         // The add-on asks no availability facility: the adapter answers why.
         let unavailable = "Not available on this system.".to_string();
-        let reader = Fake::answering(vec![Err(unavailable.clone())], vec![Err(unavailable)]);
-        let mut host = on(&reader);
+        let adapter = Fake::answering(vec![Err(unavailable.clone())], vec![Err(unavailable)]);
+        let mut host = on(&adapter);
         until("the unavailable state is shown", || shown(&mut host).contains("Not available on this system."));
         let page = shown(&mut host);
         assert!(!page.contains("No drivers were reported"), "not an empty list: {page}");
-        assert_eq!((reader.devices_asked(), reader.kernel_asked()), (1, 1), "the adapter is asked, and it answers");
+        assert_eq!((adapter.devices_asked(), adapter.kernel_asked()), (1, 1), "the adapter is asked, and it answers");
     }
 
     #[test]
-    fn turned_off_refresh_asks_the_reader_nothing() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let (mut host, _) = host_with(&reader, json!({ "enabled": false }));
+    fn turned_off_refresh_asks_the_adapter_nothing() {
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+        let (mut host, _) = host_with(&adapter, json!({ "enabled": false }));
         assert!(!host.refresh("drivers"), "no page to refresh");
         assert_eq!(shown(&mut host), "", "nothing is drawn");
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!((reader.devices_asked(), reader.kernel_asked()), (0, 0));
+        assert_eq!((adapter.devices_asked(), adapter.kernel_asked()), (0, 0));
     }
 
     #[test]
     fn opening_every_tab_reads_with_normal_rights_and_launches_nothing() {
         let broken = DeviceDriver { problem: 28, ..device("Broken NIC") };
-        let reader = Fake::devices(vec![Ok(vec![broken, device("Alpha GPU")])]);
+        let adapter = Fake::devices(vec![Ok(vec![broken, device("Alpha GPU")])]);
         for scope in ["hardware", "builtin", "problems", "kernel", "store", "filters"] {
-            let (mut host, runner) = host_with(&reader, json!({ "enabled": true, "settings": { "scope": scope } }));
+            let (mut host, runner) = host_with(&adapter, json!({ "enabled": true, "settings": { "scope": scope } }));
             until("the page is drawn", || !shown(&mut host).is_empty());
             std::thread::sleep(std::time::Duration::from_millis(50));
             assert!(runner.launches().is_empty(), "{scope}: no PowerShell, no elevation prompt: {:?}", runner.launches());
@@ -1459,10 +1459,10 @@ mod reader_tests {
     #[test]
     fn update_offers_are_matched_against_the_drivers_a_refresh_just_listed() {
         let installed = |version: &str| DeviceDriver { hardware_ids: vec![r"PCI\VEN_1".into()], version: version.into(), date: "2020-01-01".into(), ..device("Alpha GPU") };
-        let reader = Fake::devices(vec![Ok(vec![installed("1.0.0.0")]), Ok(vec![installed("2.0.0.0")])]);
+        let adapter = Fake::devices(vec![Ok(vec![installed("1.0.0.0")]), Ok(vec![installed("2.0.0.0")])]);
         let offer = engine::DriverUpdate { id: "u1".into(), title: "Acme GPU (2.0.0.0)".into(), hardware_id: r"PCI\VEN_1".into(), date: "2024-01-01".into(), version: "2.0.0.0".into(), ..Default::default() };
-        reader.actions.answer_search(action::Search::Found(vec![offer]));
-        let (mut host, _) = host_with(&reader, json!({ "enabled": true, "settings": { "checkOnOpen": true } }));
+        adapter.actions.answer_search(action::Search::Found(vec![offer]));
+        let (mut host, _) = host_with(&adapter, json!({ "enabled": true, "settings": { "checkOnOpen": true } }));
 
         until("the offer is newer than the installed driver", || shown(&mut host).contains("New: 2.0.0.0"));
 
@@ -1471,10 +1471,10 @@ mod reader_tests {
         let page = shown(&mut host);
         assert!(page.contains("Up to date"), "{page}");
         assert!(page.contains("Windows Update offers the older 2.0.0.0"), "{page}");
-        assert_eq!(reader.devices_asked(), 2);
+        assert_eq!(adapter.devices_asked(), 2);
     }
 
-    /// A reader whose security band answers `security`.
+    /// An adapter whose security band answers `security`.
     struct Secure(engine::SecurityReading);
 
     impl DriversAdapter for Secure {
@@ -1488,20 +1488,20 @@ mod reader_tests {
             self.0.clone()
         }
         fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-            Err("this reader does not read the driver store".into())
+            Err("this adapter does not read the driver store".into())
         }
         fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
-            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+            crate::addons::drivers::filters::FilterRead::Failed("this adapter does not list filters".into())
         }
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
         }
         crate::addons::drivers::fake::fake_actions!();
     }
 
     fn secure_host(memory: engine::Reading, blocklist: engine::Reading) -> AddonHost {
-        let reader: Arc<dyn DriversAdapter> = Arc::new(Secure(engine::SecurityReading { memory_integrity: memory, blocklist }));
-        let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
+        let adapter: Arc<dyn DriversAdapter> = Arc::new(Secure(engine::SecurityReading { memory_integrity: memory, blocklist }));
+        let entries = vec![Entry::Addon(Box::new(Drivers::with_adapter(adapter)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true } })).0
     }
 
@@ -1556,7 +1556,7 @@ mod reader_tests {
         assert!(!page.contains("Not set") && !page.contains("could not be read"), "a missing value is off, as Windows Security shows it: {page}");
     }
 
-    /// A reader whose Filter Manager read answers `filters`.
+    /// An adapter whose Filter Manager read answers `filters`.
     struct Filtered(filters::FilterRead);
 
     impl DriversAdapter for Filtered {
@@ -1570,20 +1570,20 @@ mod reader_tests {
             self.0.clone()
         }
         fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
-            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+            crate::addons::drivers::engine::SecurityReading::unreadable("this adapter does not read the security settings")
         }
         fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-            Err("this reader does not read the driver store".into())
+            Err("this adapter does not read the driver store".into())
         }
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
         }
         crate::addons::drivers::fake::fake_actions!();
     }
 
     fn filters_host(read: filters::FilterRead) -> AddonHost {
-        let reader: Arc<dyn DriversAdapter> = Arc::new(Filtered(read));
-        let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
+        let adapter: Arc<dyn DriversAdapter> = Arc::new(Filtered(read));
+        let entries = vec![Entry::Addon(Box::new(Drivers::with_adapter(adapter)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true, "settings": { "scope": "filters" } } })).0
     }
 
@@ -1610,17 +1610,17 @@ mod reader_tests {
     }
 
     #[test]
-    fn a_reader_without_a_filter_read_says_the_filters_could_not_be_listed() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let (mut host, _) = host_with(&reader, json!({ "enabled": true, "settings": { "scope": "filters" } }));
+    fn an_adapter_without_a_filter_read_says_the_filters_could_not_be_listed() {
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+        let (mut host, _) = host_with(&adapter, json!({ "enabled": true, "settings": { "scope": "filters" } }));
         until("the failure is shown", || shown(&mut host).contains("Filters could not be listed"));
-        assert!(shown(&mut host).contains("this reader does not list filters"));
+        assert!(shown(&mut host).contains("this adapter does not list filters"));
     }
 
     #[test]
-    fn a_reader_without_a_security_read_shows_it_as_unreadable() {
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
-        let mut host = on(&reader);
+    fn an_adapter_without_a_security_read_shows_it_as_unreadable() {
+        let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+        let mut host = on(&adapter);
         let unreadable = engine::security_words().both_unreadable;
         until("the strip is shown", || shown(&mut host).contains(unreadable));
     }

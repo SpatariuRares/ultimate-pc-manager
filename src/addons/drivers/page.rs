@@ -2488,7 +2488,7 @@ mod tests {
         assert_eq!(rows[0].1, 2);
     }
 
-    /// A reader that has nothing: the tests fill the hub's lists by hand.
+    /// An adapter that has nothing: the tests fill the hub's lists by hand.
     use crate::addons::drivers::fake::FakeAdapter;
 
     pub(super) fn page_with(devices: Vec<DeviceDriver>, kernel: Vec<KernelDriver>) -> DriversPage {

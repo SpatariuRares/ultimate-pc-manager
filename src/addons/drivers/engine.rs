@@ -6,7 +6,7 @@
 //!   filter drivers, the security settings, the signatures and the driver
 //!   updates found.
 //! - Everything is read through the system's Drivers adapter
-//!   ([`DriversAdapter`]); a system without a reader answers why, and the
+//!   ([`DriversAdapter`]); a system without an adapter answers why, and the
 //!   page shows it as unavailable, never as an empty list.
 //! - Every change (installing updates or a driver package, removing or
 //!   backing up store packages, the device actions, scanning for hardware
@@ -543,7 +543,7 @@ pub struct Hub {
     /// The add-on's context: the app's install queue.
     ctx: AddonContext,
     /// Where the devices and kernel drivers are read from.
-    reader: Arc<dyn DriversAdapter>,
+    adapter: Arc<dyn DriversAdapter>,
     /// Runs the listing, the search and the installs one at a time.
     /// Stopped once by [`Hub::stop`]: from then on its work publishes
     /// nothing and no new work starts; driver installs are not cut short.
@@ -631,10 +631,10 @@ fn confirming(what: &str) -> String {
 pub const BUSY_TEXT: &str = "Another driver job is running. Wait for it to finish.";
 
 impl Hub {
-    pub fn new(ctx: AddonContext, reader: Arc<dyn DriversAdapter>) -> Self {
+    pub fn new(ctx: AddonContext, adapter: Arc<dyn DriversAdapter>) -> Self {
         let st = Arc::new(Mutex::new(State::default()));
         let series = Series::new(&st, &Generation::default(), |s: &mut State| &mut s.busy);
-        Hub { st, ctx, reader, series, halt: Default::default(), signing: Default::default() }
+        Hub { st, ctx, adapter, series, halt: Default::default(), signing: Default::default() }
     }
 
     pub fn lock(&self) -> MutexGuard<'_, State> {
@@ -644,7 +644,7 @@ impl Hub {
     /// What the adapter offers: the page shows exactly these actions,
     /// tabs, settings and columns.
     pub fn offers(&self) -> super::action::Offered {
-        self.reader.offers()
+        self.adapter.offers()
     }
 
     /// The state to publish into, unless the hub was stopped (checked under
@@ -726,7 +726,7 @@ impl Hub {
             if st.listing || st.store_reading {
                 return;
             }
-            // A system without a reader says so through its adapter: each
+            // A system without an adapter says so through its adapter: each
             // read answers why, and no list reads as empty.
             st.listing = true;
             st.store_reading = true;
@@ -738,17 +738,17 @@ impl Hub {
         if self.live().is_none() {
             return;
         }
-        let devices = self.reader.devices();
-        let kernel = self.reader.kernel();
+        let devices = self.adapter.devices();
+        let kernel = self.adapter.kernel();
         // Read-only and with normal rights; skipped once the hub was stopped.
         if self.live().is_none() {
             return;
         }
-        let security = self.reader.security();
+        let security = self.adapter.security();
         if self.live().is_none() {
             return;
         }
-        let filters = self.reader.filters();
+        let filters = self.adapter.filters();
         let Some(mut st) = self.live() else { return };
         publish_listing(&mut st, devices, kernel);
         st.security = Some(security);
@@ -762,7 +762,7 @@ impl Hub {
         if self.live().is_none() {
             return;
         }
-        let store = self.reader.store();
+        let store = self.adapter.store();
         let Some(mut st) = self.live() else { return };
         publish_store(&mut st, store);
     }
@@ -810,7 +810,7 @@ impl Hub {
                         return;
                     }
                     tried.insert(file.clone());
-                    let signature = self.reader.signature(file);
+                    let signature = self.adapter.signature(file);
                     if !matches!(signature, Signature::CouldNotCheck(_)) {
                         self.signing.cache.lock().unwrap_or_else(|e| e.into_inner()).insert(stamp.clone(), signature.clone());
                     }
@@ -845,7 +845,7 @@ impl Hub {
         // A search the page starts by itself never tells the user it was refused.
         self.start_job(Some(words().searching.into()), false, by_hand, move |hub, run| {
             // Turning the add-on off sets `halt`, which ends the search at once.
-            let found = match hub.reader.search_updates(&hub.halt) {
+            let found = match hub.adapter.search_updates(&hub.halt) {
                 Search::Found(list) => Some(Ok(list)),
                 Search::Failed(e) => Some(Err(e)),
                 Search::Unsupported => None,
@@ -1002,7 +1002,7 @@ impl Hub {
                 },
                 None => None,
             };
-            let outcome = action(hub.reader.as_ref());
+            let outcome = action(hub.adapter.as_ref());
             drop(turn);
             let done = match outcome {
                 Outcome::Ran(ran) => {
@@ -1257,7 +1257,7 @@ pub const INF_FILE: crate::platform::FileType = crate::platform::FileType { name
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reading {
     /// The DWORD the value holds (a missing one is filled in by the
-    /// system's adapter with that system's default). No Linux reader reads
+    /// system's adapter with that system's default). No Linux adapter reads
     /// a value yet.
     #[cfg_attr(target_os = "linux", allow(dead_code))]
     Value(u32),
@@ -1483,11 +1483,11 @@ mod tests {
     }
 
     /// Sets what every tool action answers.
-    fn answer_every_tool(reader: &Counting, outcome: Outcome<Told>) {
-        reader.actions.answer_install_package(outcome.clone());
-        reader.actions.answer_device_action(outcome.clone());
-        reader.actions.answer_scan_hardware(outcome.clone());
-        reader.actions.answer_unload(outcome);
+    fn answer_every_tool(adapter: &Counting, outcome: Outcome<Told>) {
+        adapter.actions.answer_install_package(outcome.clone());
+        adapter.actions.answer_device_action(outcome.clone());
+        adapter.actions.answer_scan_hardware(outcome.clone());
+        adapter.actions.answer_unload(outcome);
     }
 
     /// Every tool action, each by its own entry point, and what it asks.
@@ -1506,26 +1506,26 @@ mod tests {
     #[test]
     fn each_tool_action_asks_the_adapter_for_its_family_and_target_and_shows_what_it_told() {
         for (name, start, asked) in every_tool_action() {
-            let (hub, runner, reader) = install_hub();
-            let before = reads(&reader);
-            answer_every_tool(&reader, told("Done.", false, "pnputil said ok", false, None));
+            let (hub, runner, adapter) = install_hub();
+            let before = reads(&adapter);
+            answer_every_tool(&adapter, told("Done.", false, "pnputil said ok", false, None));
             start(&hub);
             wait_until_idle(&hub);
-            assert_eq!(reader.actions.asked(), [asked], "{name}");
+            assert_eq!(adapter.actions.asked(), [asked], "{name}");
             assert!(runner.launches().is_empty(), "{name}: the engine runs no script of its own");
             let st = hub.lock();
             assert_eq!(st.message, Some(("Done.".to_string(), false)), "{name}");
             assert_eq!(st.output, "pnputil said ok", "{name}: the tool's text is shown");
             assert!(!st.reboot_required, "{name}");
             drop(st);
-            crate::addons::until("the list is read again", || reads(&reader) == before + 1);
+            crate::addons::until("the list is read again", || reads(&adapter) == before + 1);
         }
     }
 
     #[test]
     fn a_tool_action_that_ran_shows_its_restore_note_and_a_needed_restart() {
-        let (hub, _, reader) = install_hub();
-        reader.actions.answer_device_action(told("Restart Windows to finish.", false, "", true, Some("Restore point created.")));
+        let (hub, _, adapter) = install_hub();
+        adapter.actions.answer_device_action(told("Restart Windows to finish.", false, "", true, Some("Restore point created.")));
         hub.device_action_with(DeviceAction::Restart, ID.into(), true);
         wait_until_idle(&hub);
         let st = hub.lock();
@@ -1536,26 +1536,26 @@ mod tests {
 
     #[test]
     fn a_refused_device_action_says_why_and_still_reads_the_list_again() {
-        let (hub, _, reader) = install_hub();
-        let before = reads(&reader);
-        reader.actions.answer_device_action(told("Windows refused: Access is denied.", true, "Access is denied.", false, None));
+        let (hub, _, adapter) = install_hub();
+        let before = reads(&adapter);
+        adapter.actions.answer_device_action(told("Windows refused: Access is denied.", true, "Access is denied.", false, None));
         hub.device_action_with(DeviceAction::Disable, ID.into(), false);
         wait_until_idle(&hub);
         assert_eq!(hub.lock().message, Some(("Windows refused: Access is denied.".to_string(), true)));
         assert_eq!(hub.lock().output, "Access is denied.");
-        crate::addons::until("the list is read again", || reads(&reader) == before + 1);
+        crate::addons::until("the list is read again", || reads(&adapter) == before + 1);
     }
 
     #[test]
     fn a_rollback_without_a_previous_driver_says_so_and_reads_the_list_again() {
-        let (hub, _, reader) = install_hub();
-        let before = reads(&reader);
-        reader.actions.answer_device_action(told("No previous driver is kept for this device.", true, "No more data is available.", false, None));
+        let (hub, _, adapter) = install_hub();
+        let before = reads(&adapter);
+        adapter.actions.answer_device_action(told("No previous driver is kept for this device.", true, "No more data is available.", false, None));
         hub.device_action_with(DeviceAction::Rollback, ID.into(), false);
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_device(DeviceAction::Rollback, false)]);
+        assert_eq!(adapter.actions.asked(), [asked_device(DeviceAction::Rollback, false)]);
         assert_eq!(hub.lock().message, Some(("No previous driver is kept for this device.".to_string(), true)));
-        crate::addons::until("the list is read again", || reads(&reader) == before + 1);
+        crate::addons::until("the list is read again", || reads(&adapter) == before + 1);
     }
 
     #[test]
@@ -1566,10 +1566,10 @@ mod tests {
             (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
         ] {
             for (name, start, _) in every_tool_action() {
-                let (hub, _, reader) = install_hub();
+                let (hub, _, adapter) = install_hub();
                 hub.lock().output = "the last tool text".into();
-                let before = reads(&reader);
-                answer_every_tool(&reader, outcome.clone());
+                let before = reads(&adapter);
+                answer_every_tool(&adapter, outcome.clone());
                 start(&hub);
                 wait_until_idle(&hub);
                 let st = hub.lock();
@@ -1578,7 +1578,7 @@ mod tests {
                 assert!(!st.reboot_required && st.restore_prompt.is_none(), "{name}: {outcome:?}");
                 drop(st);
                 std::thread::sleep(std::time::Duration::from_millis(30));
-                assert_eq!(reads(&reader), before, "{name}: {outcome:?}: nothing changed, so no re-read");
+                assert_eq!(reads(&adapter), before, "{name}: {outcome:?}: nothing changed, so no re-read");
             }
         }
     }
@@ -1598,9 +1598,9 @@ mod tests {
             ("rollback", |h| h.device_action_with(DeviceAction::Rollback, ID.into(), true), Redo::Device(DeviceAction::Rollback, ID.into()), asked_device(DeviceAction::Rollback, true), asked_device(DeviceAction::Rollback, false)),
         ];
         for (name, start, redo, first, again) in jobs {
-            let (hub, _, reader) = install_hub();
-            let before = reads(&reader);
-            answer_every_tool(&reader, Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
+            let (hub, _, adapter) = install_hub();
+            let before = reads(&adapter);
+            answer_every_tool(&adapter, Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
             start(&hub);
             wait_until_idle(&hub);
             {
@@ -1608,12 +1608,12 @@ mod tests {
                 assert_eq!(st.restore_prompt, Some(RestorePrompt { reason: "Windows already created a restore point in the last 24 hours.".into(), redo }), "{name}");
                 assert_eq!(st.message, None, "{name}: the change did not run, so no outcome");
             }
-            assert_eq!(reads(&reader), before, "{name}: nothing changed, so no re-read");
+            assert_eq!(reads(&adapter), before, "{name}: nothing changed, so no re-read");
 
-            answer_every_tool(&reader, told("Done.", false, "", false, None));
+            answer_every_tool(&adapter, told("Done.", false, "", false, None));
             hub.continue_without_restore();
             wait_until_idle(&hub);
-            assert_eq!(reader.actions.asked(), [first, again], "{name}");
+            assert_eq!(adapter.actions.asked(), [first, again], "{name}");
             assert!(hub.lock().restore_prompt.is_none(), "{name}");
             assert_eq!(hub.lock().message, Some(("Done.".to_string(), false)), "{name}");
         }
@@ -1621,14 +1621,14 @@ mod tests {
 
     #[test]
     fn cancelling_after_a_refused_restore_point_for_a_package_install_asks_nothing_more() {
-        let (hub, _, reader) = install_hub();
-        reader.actions.answer_install_package(Outcome::RestoreRefused("System Restore is off on drive C:.".into()));
+        let (hub, _, adapter) = install_hub();
+        adapter.actions.answer_install_package(Outcome::RestoreRefused("System Restore is off on drive C:.".into()));
         hub.install_inf_with(r"C:\pkg\a.inf".into(), true);
         wait_until_idle(&hub);
         assert!(hub.lock().restore_prompt.is_some());
         hub.cancel_restore();
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked().len(), 1, "no second ask");
+        assert_eq!(adapter.actions.asked().len(), 1, "no second ask");
         let st = hub.lock();
         assert!(st.restore_prompt.is_none());
         assert_eq!(st.message, Some(("Cancelled: nothing was changed.".to_string(), false)));
@@ -1665,17 +1665,17 @@ mod tests {
     #[test]
     fn a_dismissed_prompt_reads_the_list_again_for_no_elevated_job() {
         for (name, start, elevated) in every_job().into_iter().filter(|j| j.2) {
-            let (hub, runner, reader) = store_hub();
-            let before = reads(&reader);
+            let (hub, runner, adapter) = store_hub();
+            let before = reads(&adapter);
             runner.answer(crate::platform::ELEVATION_CANCELLED);
-            reader.actions.answer_install_updates(Outcome::Cancelled(CANCELLED_TEXT.into()));
-            reader.actions.answer_remove_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
-            reader.actions.answer_export_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
-            answer_every_tool(&reader, Outcome::Cancelled(CANCELLED_TEXT.into()));
+            adapter.actions.answer_install_updates(Outcome::Cancelled(CANCELLED_TEXT.into()));
+            adapter.actions.answer_remove_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
+            adapter.actions.answer_export_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
+            answer_every_tool(&adapter, Outcome::Cancelled(CANCELLED_TEXT.into()));
             start(&hub);
             wait_until_idle(&hub);
-            assert!(elevated && started(&runner, &reader), "{name}: it asked for the prompt");
-            assert_eq!(reads(&reader), before, "{name}: the list is not read again");
+            assert!(elevated && started(&runner, &adapter), "{name}: it asked for the prompt");
+            assert_eq!(reads(&adapter), before, "{name}: the list is not read again");
             assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)), "{name}: told as cancelled, not as a failure");
         }
     }
@@ -1695,11 +1695,11 @@ mod tests {
     #[test]
     fn a_second_job_while_one_runs_starts_nothing_and_says_so() {
         for (name, start, _) in every_job().into_iter().filter(|j| j.2) {
-            let (hub, runner, reader) = store_hub();
+            let (hub, runner, adapter) = store_hub();
             hub.lock().busy = Some("Installing\u{2026}".into());
             start(&hub);
             std::thread::sleep(std::time::Duration::from_millis(30));
-            assert!(!started(&runner, &reader), "{name}: nothing starts while another job holds the page");
+            assert!(!started(&runner, &adapter), "{name}: nothing starts while another job holds the page");
             let st = hub.lock();
             assert!(st.busy_refused, "{name}: the user is told");
             assert_eq!(st.message, None, "{name}: the last outcome is kept");
@@ -1738,12 +1738,12 @@ mod tests {
         assert!(runner.launches().is_empty());
 
         // Not blocking: a job asked for while a big file is hashed starts.
-        let (hub, _, reader) = install_hub();
+        let (hub, _, adapter) = install_hub();
         hub.hash_file(zero_file("big", 16 * 1024 * 1024), HashFor::VirusTotal);
         assert_eq!(hub.lock().busy, None, "hashing does not hold the page");
         hub.scan();
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [Asked::ScanHardware], "the scan started");
+        assert_eq!(adapter.actions.asked(), [Asked::ScanHardware], "the scan started");
         assert!(!hub.lock().busy_refused, "and was not refused");
         assert!(hashed_within_a_few_seconds(&hub).is_some());
     }
@@ -1768,25 +1768,25 @@ mod tests {
 
     #[test]
     fn continuing_without_a_restore_point_is_a_job_too() {
-        let (hub, runner, reader) = install_hub();
+        let (hub, runner, adapter) = install_hub();
         hub.lock().restore_prompt = Some(RestorePrompt { reason: "x".into(), redo: Redo::Updates(vec!["id-1".into()]) });
         hub.lock().busy = Some("Installing\u{2026}".into());
         hub.continue_without_restore();
         std::thread::sleep(std::time::Duration::from_millis(30));
-        assert!(!started(&runner, &reader));
+        assert!(!started(&runner, &adapter));
         assert!(hub.lock().busy_refused);
     }
 
     #[test]
     fn every_job_still_starts_when_nothing_runs_and_the_busy_notice_goes() {
         for (name, start, launches) in every_job() {
-            let (hub, runner, reader) = store_hub();
+            let (hub, runner, adapter) = store_hub();
             hub.lock().busy_refused = true;
             start(&hub);
             wait_until_idle(&hub);
             // Hashing is not a job: it leaves the refusal alone.
             assert_eq!(hub.lock().busy_refused, !launches, "{name}: an old refusal is not shown for a job that runs");
-            assert_eq!(started(&runner, &reader), launches, "{name}");
+            assert_eq!(started(&runner, &adapter), launches, "{name}");
         }
     }
 
@@ -1819,7 +1819,7 @@ mod tests {
         assert_eq!(DeviceAction::toggle_for(&DeviceDriver::default()), DeviceAction::Disable);
     }
 
-    /// A reader that only counts its reads, and records the actions asked
+    /// An adapter that only counts its reads, and records the actions asked
     /// of it (answering the outcomes a test sets).
     #[derive(Default)]
     struct Counting {
@@ -1836,35 +1836,35 @@ mod tests {
             Ok(Vec::new())
         }
         fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
-            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+            crate::addons::drivers::engine::SecurityReading::unreadable("this adapter does not read the security settings")
         }
         fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-            Err("this reader does not read the driver store".into())
+            Err("this adapter does not read the driver store".into())
         }
         fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
-            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+            crate::addons::drivers::filters::FilterRead::Failed("this adapter does not list filters".into())
         }
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
         }
         crate::addons::drivers::fake::fake_actions!(actions);
     }
 
     fn install_hub() -> (Hub, Arc<crate::platform::RecordingRunner>, Arc<Counting>) {
         let (ctx, runner) = AddonContext::recording();
-        let reader = Arc::new(Counting::default());
-        let hub = Hub::new(ctx, reader.clone());
+        let adapter = Arc::new(Counting::default());
+        let hub = Hub::new(ctx, adapter.clone());
         wait_until_idle(&hub);
-        (hub, runner, reader)
+        (hub, runner, adapter)
     }
 
     /// A job started: it launched a script or asked the adapter for an action.
-    fn started(runner: &crate::platform::RecordingRunner, reader: &Counting) -> bool {
-        !runner.launches().is_empty() || !reader.actions.asked().is_empty()
+    fn started(runner: &crate::platform::RecordingRunner, adapter: &Counting) -> bool {
+        !runner.launches().is_empty() || !adapter.actions.asked().is_empty()
     }
 
-    fn reads(reader: &Counting) -> usize {
-        reader.reads.load(std::sync::atomic::Ordering::SeqCst)
+    fn reads(adapter: &Counting) -> usize {
+        adapter.reads.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn offers(ids: &[&str]) -> Option<Arc<[DriverUpdate]>> {
@@ -1887,27 +1887,27 @@ mod tests {
 
     #[test]
     fn installing_asks_the_adapter_for_every_clicked_offer_and_drops_the_installed_ones() {
-        let (hub, runner, reader) = install_hub();
+        let (hub, runner, adapter) = install_hub();
         hub.lock().updates = offers(&["id-1", "id-2", "id-3"]);
-        let before = reads(&reader);
-        reader.actions.answer_install_updates(installed(&["id-1", "id-2"], "Installed 2 driver updates.", false, false, None));
+        let before = reads(&adapter);
+        adapter.actions.answer_install_updates(installed(&["id-1", "id-2"], "Installed 2 driver updates.", false, false, None));
         hub.install(vec!["id-1".into(), "id-2".into()]);
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_install(&["id-1", "id-2"], false)]);
+        assert_eq!(adapter.actions.asked(), [asked_install(&["id-1", "id-2"], false)]);
         assert!(runner.launches().is_empty(), "the engine runs no script of its own");
         assert_eq!(hub.lock().message, Some(("Installed 2 driver updates.".to_string(), false)));
         assert_eq!(offer_ids(&hub), ["id-3"], "the installed offers leave the list");
         assert!(!hub.lock().reboot_required);
-        crate::addons::until("the list is read again", || reads(&reader) == before + 1);
+        crate::addons::until("the list is read again", || reads(&adapter) == before + 1);
     }
 
     #[test]
     fn an_install_with_a_restore_point_tells_its_note_and_a_needed_restart() {
-        let (hub, _, reader) = install_hub();
-        reader.actions.answer_install_updates(installed(&["id-1"], "Installed 1 driver update.", false, true, Some("Restore point created.")));
+        let (hub, _, adapter) = install_hub();
+        adapter.actions.answer_install_updates(installed(&["id-1"], "Installed 1 driver update.", false, true, Some("Restore point created.")));
         hub.install_with(vec!["id-1".into()], true);
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_install(&["id-1"], true)]);
+        assert_eq!(adapter.actions.asked(), [asked_install(&["id-1"], true)]);
         let st = hub.lock();
         assert_eq!(st.message, Some(("Restore point created. Installed 1 driver update.".to_string(), false)));
         assert!(st.reboot_required, "the restart the adapter asked for is shown");
@@ -1916,16 +1916,16 @@ mod tests {
 
     #[test]
     fn an_install_that_installed_nothing_says_why_and_reads_nothing_again() {
-        let (hub, _, reader) = install_hub();
+        let (hub, _, adapter) = install_hub();
         hub.lock().updates = offers(&["id-1"]);
-        let before = reads(&reader);
-        reader.actions.answer_install_updates(installed(&[], "Install failed: Windows Update no longer offers the selected updates.", true, false, None));
+        let before = reads(&adapter);
+        adapter.actions.answer_install_updates(installed(&[], "Install failed: Windows Update no longer offers the selected updates.", true, false, None));
         hub.install(vec!["id-1".into()]);
         wait_until_idle(&hub);
         assert_eq!(hub.lock().message, Some(("Install failed: Windows Update no longer offers the selected updates.".to_string(), true)));
         assert_eq!(offer_ids(&hub), ["id-1"]);
         std::thread::sleep(std::time::Duration::from_millis(30));
-        assert_eq!(reads(&reader), before, "nothing changed, so no re-read");
+        assert_eq!(reads(&adapter), before, "nothing changed, so no re-read");
     }
 
     #[test]
@@ -1935,10 +1935,10 @@ mod tests {
             (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
             (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
         ] {
-            let (hub, _, reader) = install_hub();
+            let (hub, _, adapter) = install_hub();
             hub.lock().updates = offers(&["id-1"]);
-            let before = reads(&reader);
-            reader.actions.answer_install_updates(outcome.clone());
+            let before = reads(&adapter);
+            adapter.actions.answer_install_updates(outcome.clone());
             hub.install(vec!["id-1".into()]);
             wait_until_idle(&hub);
             let st = hub.lock();
@@ -1947,15 +1947,15 @@ mod tests {
             drop(st);
             assert_eq!(offer_ids(&hub), ["id-1"], "{outcome:?}");
             std::thread::sleep(std::time::Duration::from_millis(30));
-            assert_eq!(reads(&reader), before, "{outcome:?}: nothing changed, so no re-read");
+            assert_eq!(reads(&adapter), before, "{outcome:?}: nothing changed, so no re-read");
         }
     }
 
     #[test]
     fn a_refused_restore_point_asks_and_continuing_asks_the_adapter_again_without_one() {
-        let (hub, _, reader) = install_hub();
-        let before = reads(&reader);
-        reader.actions.answer_install_updates(Outcome::RestoreRefused("System Restore is off on drive C:.".into()));
+        let (hub, _, adapter) = install_hub();
+        let before = reads(&adapter);
+        adapter.actions.answer_install_updates(Outcome::RestoreRefused("System Restore is off on drive C:.".into()));
         hub.install_with(vec!["id-1".into()], true);
         wait_until_idle(&hub);
         {
@@ -1963,25 +1963,25 @@ mod tests {
             assert_eq!(st.restore_prompt, Some(RestorePrompt { reason: "System Restore is off on drive C:.".into(), redo: Redo::Updates(vec!["id-1".into()]) }));
             assert_eq!(st.message, None, "the change did not run, so no outcome");
         }
-        assert_eq!(reads(&reader), before, "nothing changed, so no re-read");
+        assert_eq!(reads(&adapter), before, "nothing changed, so no re-read");
 
-        reader.actions.answer_install_updates(installed(&["id-1"], "Installed 1 driver update.", false, false, None));
+        adapter.actions.answer_install_updates(installed(&["id-1"], "Installed 1 driver update.", false, false, None));
         hub.continue_without_restore();
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_install(&["id-1"], true), asked_install(&["id-1"], false)]);
+        assert_eq!(adapter.actions.asked(), [asked_install(&["id-1"], true), asked_install(&["id-1"], false)]);
         assert!(hub.lock().restore_prompt.is_none());
         assert_eq!(hub.lock().message, Some(("Installed 1 driver update.".to_string(), false)));
     }
 
     #[test]
     fn cancelling_after_a_refused_restore_point_asks_nothing_more() {
-        let (hub, _, reader) = install_hub();
-        reader.actions.answer_install_updates(Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
+        let (hub, _, adapter) = install_hub();
+        adapter.actions.answer_install_updates(Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
         hub.install_with(vec!["id-1".into()], true);
         wait_until_idle(&hub);
         hub.cancel_restore();
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_install(&["id-1"], true)], "no second ask");
+        assert_eq!(adapter.actions.asked(), [asked_install(&["id-1"], true)], "no second ask");
         let st = hub.lock();
         assert!(st.restore_prompt.is_none());
         assert_eq!(st.message, Some(("Cancelled: nothing was changed.".to_string(), false)));
@@ -2003,12 +2003,12 @@ mod tests {
     /// oem1 old, oem2 its newer one, oem3 in use, oem4 a package the
     /// adapter says ships with the system.
     fn store_hub() -> (Hub, Arc<crate::platform::RecordingRunner>, Arc<Counting>) {
-        let (hub, runner, reader) = install_hub();
+        let (hub, runner, adapter) = install_hub();
         let mut ms = store_pkg("oem4.inf", "m.inf", "1.0", 0);
         ms.provider = "Microsoft".into();
         ms.third_party = false;
         hub.lock().store = vec![store_pkg("oem1.inf", "a.inf", "1.0", 0), store_pkg("oem2.inf", "a.inf", "2.0", 0), store_pkg("oem3.inf", "b.inf", "1.0", 1), ms].into();
-        (hub, runner, reader)
+        (hub, runner, adapter)
     }
 
     fn asked_remove(names: &[&str], force: bool, restore_point: bool) -> Asked {
@@ -2028,97 +2028,97 @@ mod tests {
 
     #[test]
     fn removing_asks_the_adapter_without_force_and_reads_the_store_again() {
-        let (hub, runner, reader) = store_hub();
-        let before = reads(&reader);
-        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
+        let (hub, runner, adapter) = store_hub();
+        let before = reads(&adapter);
+        adapter.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
         hub.remove_packages(vec!["oem1.inf".into()], false);
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
+        assert_eq!(adapter.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
         assert!(runner.launches().is_empty(), "the engine runs no script of its own");
         assert_eq!(hub.lock().message, Some(("Removed 1 package, freed 1.0 MB.".to_string(), false)));
         assert!(!hub.lock().reboot_required);
-        crate::addons::until("the store is read again", || reads(&reader) == before + 1);
+        crate::addons::until("the store is read again", || reads(&adapter) == before + 1);
     }
 
     #[test]
     fn removing_with_a_restore_point_hands_the_choice_over_and_tells_the_note_and_a_restart() {
-        let (hub, _, reader) = store_hub();
-        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], true, Some("Restore point created.")));
+        let (hub, _, adapter) = store_hub();
+        adapter.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], true, Some("Restore point created.")));
         hub.remove_packages(vec!["oem1.inf".into()], true);
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_remove(&["oem1.inf"], false, true)]);
+        assert_eq!(adapter.actions.asked(), [asked_remove(&["oem1.inf"], false, true)]);
         assert_eq!(hub.lock().message, Some(("Restore point created. Removed 1 package, freed 1.0 MB.".to_string(), false)));
         assert!(hub.lock().reboot_required, "the restart the adapter asked for is shown");
     }
 
     #[test]
     fn a_package_in_use_a_system_one_and_an_unknown_one_are_refused_without_asking_the_adapter() {
-        let (hub, _, reader) = store_hub();
-        let before = reads(&reader);
+        let (hub, _, adapter) = store_hub();
+        let before = reads(&adapter);
         hub.remove_packages(vec!["oem3.inf".into(), "oem4.inf".into(), "oem9.inf".into()], true);
         wait_until_idle(&hub);
-        assert!(reader.actions.asked().is_empty(), "nothing to remove, so nothing is asked");
+        assert!(adapter.actions.asked().is_empty(), "nothing to remove, so nothing is asked");
         let (text, error) = hub.lock().message.clone().unwrap();
         assert!(error);
         let system = words().ships_with_system;
         assert_eq!(text, format!("Not removed: oem3.inf (a device uses it)\nNot removed: oem4.inf ({system})\nNot removed: oem9.inf (it is not in the driver store)"));
-        assert_eq!(reads(&reader), before);
+        assert_eq!(reads(&adapter), before);
     }
 
     #[test]
     fn what_is_in_use_or_ships_with_the_system_is_left_out_and_named_in_the_outcome() {
-        let (hub, _, reader) = store_hub();
-        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
+        let (hub, _, adapter) = store_hub();
+        adapter.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
         hub.remove_packages(vec!["oem1.inf".into(), "oem3.inf".into(), "oem4.inf".into()], false);
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
+        assert_eq!(adapter.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
         let system = words().ships_with_system;
         assert_eq!(hub.lock().message, Some((format!("Removed 1 package, freed 1.0 MB.\nNot removed: oem3.inf (a device uses it)\nNot removed: oem4.inf ({system})"), false)));
     }
 
     #[test]
     fn only_the_explicit_single_package_option_uses_force() {
-        let (hub, _, reader) = store_hub();
-        reader.actions.answer_remove_packages(package_runs(&[("oem3.inf", None)], false, None));
+        let (hub, _, adapter) = store_hub();
+        adapter.actions.answer_remove_packages(package_runs(&[("oem3.inf", None)], false, None));
         hub.remove_forced("oem3.inf".into(), false);
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_remove(&["oem3.inf"], true, false)]);
+        assert_eq!(adapter.actions.asked(), [asked_remove(&["oem3.inf"], true, false)]);
 
-        let (hub, _, reader) = store_hub();
+        let (hub, _, adapter) = store_hub();
         hub.remove_packages(vec!["oem3.inf".into()], false);
         wait_until_idle(&hub);
-        assert!(reader.actions.asked().is_empty(), "a plain removal of a package in use never reaches the adapter");
+        assert!(adapter.actions.asked().is_empty(), "a plain removal of a package in use never reaches the adapter");
 
-        let (hub, _, reader) = store_hub();
+        let (hub, _, adapter) = store_hub();
         hub.remove_forced("oem4.inf".into(), false);
         wait_until_idle(&hub);
-        assert!(reader.actions.asked().is_empty(), "not even forced is a system package handed over");
+        assert!(adapter.actions.asked().is_empty(), "not even forced is a system package handed over");
     }
 
     #[test]
     fn remove_old_asks_only_for_the_old_packages_no_device_uses() {
-        let (hub, _, reader) = store_hub();
-        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
+        let (hub, _, adapter) = store_hub();
+        adapter.actions.answer_remove_packages(package_runs(&[("oem1.inf", None)], false, None));
         hub.remove_old(false);
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
+        assert_eq!(adapter.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
 
-        let (hub, _, reader) = store_hub();
+        let (hub, _, adapter) = store_hub();
         hub.lock().store = vec![store_pkg("oem2.inf", "a.inf", "2.0", 0)].into();
         hub.remove_old(false);
         wait_until_idle(&hub);
-        assert!(reader.actions.asked().is_empty(), "nothing is old");
+        assert!(adapter.actions.asked().is_empty(), "nothing is old");
     }
 
     #[test]
     fn a_failed_package_is_named_with_the_systems_reason_and_nothing_is_read_again() {
-        let (hub, _, reader) = store_hub();
-        let before = reads(&reader);
-        reader.actions.answer_remove_packages(package_runs(&[("oem1.inf", Some("Access is denied"))], false, None));
+        let (hub, _, adapter) = store_hub();
+        let before = reads(&adapter);
+        adapter.actions.answer_remove_packages(package_runs(&[("oem1.inf", Some("Access is denied"))], false, None));
         hub.remove_packages(vec!["oem1.inf".into()], false);
         wait_until_idle(&hub);
         assert_eq!(hub.lock().message, Some(("Not removed: oem1.inf (Access is denied)".to_string(), true)));
-        assert_eq!(reads(&reader), before, "nothing was removed, so no re-read");
+        assert_eq!(reads(&adapter), before, "nothing was removed, so no re-read");
     }
 
     #[test]
@@ -2130,73 +2130,73 @@ mod tests {
             (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
         ];
         for (outcome, (text, error)) in cases {
-            let (hub, _, reader) = store_hub();
-            let before = reads(&reader);
-            reader.actions.answer_remove_packages(outcome.clone());
+            let (hub, _, adapter) = store_hub();
+            let before = reads(&adapter);
+            adapter.actions.answer_remove_packages(outcome.clone());
             hub.remove_packages(vec!["oem1.inf".into()], true);
             wait_until_idle(&hub);
             assert_eq!(hub.lock().message, Some((text.to_string(), error)), "{outcome:?}");
             assert!(hub.lock().restore_prompt.is_none());
-            assert_eq!(reads(&reader), before, "{outcome:?}: nothing is read again");
+            assert_eq!(reads(&adapter), before, "{outcome:?}: nothing is read again");
         }
     }
 
     #[test]
     fn a_refused_restore_point_stops_the_removal_and_continuing_asks_again_without_one() {
-        let (hub, _, reader) = store_hub();
-        reader.actions.answer_remove_packages(Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
+        let (hub, _, adapter) = store_hub();
+        adapter.actions.answer_remove_packages(Outcome::RestoreRefused("Windows already created a restore point in the last 24 hours.".into()));
         hub.remove_forced("oem3.inf".into(), true);
         wait_until_idle(&hub);
         assert_eq!(hub.lock().restore_prompt.as_ref().map(|p| p.reason.as_str()), Some("Windows already created a restore point in the last 24 hours."));
         assert_eq!(hub.lock().restore_prompt.as_ref().map(|p| p.redo.clone()), Some(Redo::Remove { names: vec!["oem3.inf".into()], force: true }));
-        reader.actions.answer_remove_packages(package_runs(&[("oem3.inf", None)], false, None));
+        adapter.actions.answer_remove_packages(package_runs(&[("oem3.inf", None)], false, None));
         hub.continue_without_restore();
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_remove(&["oem3.inf"], true, true), asked_remove(&["oem3.inf"], true, false)]);
+        assert_eq!(adapter.actions.asked(), [asked_remove(&["oem3.inf"], true, true), asked_remove(&["oem3.inf"], true, false)]);
         assert_eq!(hub.lock().message, Some(("Removed 1 package, freed 1.0 MB.".to_string(), false)));
     }
 
     #[test]
     fn a_stopped_hub_asks_for_no_removal_and_no_backup() {
-        let (hub, _, reader) = store_hub();
+        let (hub, _, adapter) = store_hub();
         hub.stop();
         hub.remove_packages(vec!["oem1.inf".into()], false);
         hub.back_up(None, r"D:\B\Drivers 2026-11-23".into());
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(reader.actions.asked().is_empty());
+        assert!(adapter.actions.asked().is_empty());
     }
 
     #[test]
     fn backing_up_everything_exports_every_third_party_package_into_the_folder() {
-        let (hub, runner, reader) = store_hub();
-        let before = reads(&reader);
+        let (hub, runner, adapter) = store_hub();
+        let before = reads(&adapter);
         let folder = r"D:\B\Drivers 2026-11-23";
-        reader.actions.answer_export_packages(package_runs(&[("oem1.inf", None), ("oem2.inf", None), ("oem3.inf", None)], false, None));
+        adapter.actions.answer_export_packages(package_runs(&[("oem1.inf", None), ("oem2.inf", None), ("oem3.inf", None)], false, None));
         hub.back_up(None, folder.into());
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_export(&["oem1.inf", "oem2.inf", "oem3.inf"], folder)], "the system package is not exported");
+        assert_eq!(adapter.actions.asked(), [asked_export(&["oem1.inf", "oem2.inf", "oem3.inf"], folder)], "the system package is not exported");
         assert!(runner.launches().is_empty());
         assert_eq!(hub.lock().message, Some((format!("Backed up 3 driver packages to {folder}."), false)));
-        assert_eq!(reads(&reader), before, "a backup changes nothing, so no re-read");
+        assert_eq!(reads(&adapter), before, "a backup changes nothing, so no re-read");
     }
 
     #[test]
     fn backing_up_the_selected_exports_only_those_and_lists_failures() {
-        let (hub, _, reader) = store_hub();
+        let (hub, _, adapter) = store_hub();
         let folder = r"D:\B\Drivers 2026-11-23";
-        reader.actions.answer_export_packages(package_runs(&[("oem2.inf", None), ("oem3.inf", Some("Not found"))], false, None));
+        adapter.actions.answer_export_packages(package_runs(&[("oem2.inf", None), ("oem3.inf", Some("Not found"))], false, None));
         hub.back_up(Some(vec!["oem3.inf".into(), "oem2.inf".into(), "oem4.inf".into()]), folder.into());
         wait_until_idle(&hub);
-        assert_eq!(reader.actions.asked(), [asked_export(&["oem2.inf", "oem3.inf"], folder)], "the system package is dropped");
+        assert_eq!(adapter.actions.asked(), [asked_export(&["oem2.inf", "oem3.inf"], folder)], "the system package is dropped");
         assert_eq!(hub.lock().message, Some((format!("Backed up 1 driver package to {folder}.\nNot backed up: oem3.inf (Not found)"), false)));
     }
 
     #[test]
     fn a_backup_with_nothing_third_party_asks_nothing_and_says_so() {
-        let (hub, _, reader) = store_hub();
+        let (hub, _, adapter) = store_hub();
         hub.back_up(Some(vec!["oem4.inf".into()]), r"D:\B".into());
         wait_until_idle(&hub);
-        assert!(reader.actions.asked().is_empty());
+        assert!(adapter.actions.asked().is_empty());
         assert_eq!(hub.lock().message, Some(("There is no third-party driver package to back up.".to_string(), true)));
     }
 
@@ -2209,11 +2209,11 @@ mod tests {
             (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
         ];
         for (outcome, (text, error)) in cases {
-            let (hub, _, reader) = store_hub();
-            reader.actions.answer_export_packages(outcome.clone());
+            let (hub, _, adapter) = store_hub();
+            adapter.actions.answer_export_packages(outcome.clone());
             hub.back_up(None, r"D:\B".into());
             wait_until_idle(&hub);
-            assert_eq!(reader.actions.asked(), [asked_export(&["oem1.inf", "oem2.inf", "oem3.inf"], r"D:\B")], "a backup makes no restore point");
+            assert_eq!(adapter.actions.asked(), [asked_export(&["oem1.inf", "oem2.inf", "oem3.inf"], r"D:\B")], "a backup makes no restore point");
             assert_eq!(hub.lock().message, Some((text.to_string(), error)), "{outcome:?}");
         }
     }
@@ -2417,9 +2417,9 @@ mod signature_tests {
     use crate::addons::until;
     use std::sync::atomic::AtomicUsize;
 
-    /// A reader of two kernel drivers and one device, whose signature
+    /// An adapter of two kernel drivers and one device, whose signature
     /// checks are counted and can be held.
-    struct Reader {
+    struct KernelAdapter {
         kernel: Vec<KernelDriver>,
         devices: Vec<DeviceDriver>,
         checks: AtomicUsize,
@@ -2427,7 +2427,7 @@ mod signature_tests {
         verdict: fn(&str) -> Signature,
     }
 
-    impl DriversAdapter for Reader {
+    impl DriversAdapter for KernelAdapter {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             Ok(self.devices.clone())
         }
@@ -2440,13 +2440,13 @@ mod signature_tests {
             (self.verdict)(path)
         }
         fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
-            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+            crate::addons::drivers::engine::SecurityReading::unreadable("this adapter does not read the security settings")
         }
         fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-            Err("this reader does not read the driver store".into())
+            Err("this adapter does not read the driver store".into())
         }
         fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
-            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+            crate::addons::drivers::filters::FilterRead::Failed("this adapter does not list filters".into())
         }
         crate::addons::drivers::fake::fake_actions!();
     }
@@ -2465,8 +2465,8 @@ mod signature_tests {
         }
     }
 
-    fn reader(kernel: &[(&str, &str)], verdict: fn(&str) -> Signature) -> Arc<Reader> {
-        Arc::new(Reader {
+    fn adapter(kernel: &[(&str, &str)], verdict: fn(&str) -> Signature) -> Arc<KernelAdapter> {
+        Arc::new(KernelAdapter {
             kernel: kernel.iter().map(|(s, p)| driver(s, p)).collect(),
             devices: vec![DeviceDriver { inf: "camo.inf".into(), ..Default::default() }],
             checks: AtomicUsize::new(0),
@@ -2475,9 +2475,9 @@ mod signature_tests {
         })
     }
 
-    fn hub(reader: &Arc<Reader>) -> Hub {
+    fn hub(adapter: &Arc<KernelAdapter>) -> Hub {
         let (ctx, _) = AddonContext::recording();
-        Hub::new(ctx, reader.clone())
+        Hub::new(ctx, adapter.clone())
     }
 
     fn settled(hub: &Hub) {
@@ -2486,7 +2486,7 @@ mod signature_tests {
 
     #[test]
     fn the_list_is_shown_before_the_signatures_are_known_and_they_arrive_later() {
-        let r = reader(&[("good", r"C:\d\good.sys"), ("bad", r"C:\d\bad.sys")], by_name);
+        let r = adapter(&[("good", r"C:\d\good.sys"), ("bad", r"C:\d\bad.sys")], by_name);
         let hub = hub(&r);
         let held = r.gate.lock().unwrap();
         hub.refresh_now();
@@ -2508,7 +2508,7 @@ mod signature_tests {
         let file = dir.join("one.sys");
         std::fs::write(&file, b"v1").unwrap();
         let path = file.to_string_lossy().to_string();
-        let r = reader(&[("one", &path)], by_name);
+        let r = adapter(&[("one", &path)], by_name);
         let hub = hub(&r);
 
         hub.refresh_now();
@@ -2528,7 +2528,7 @@ mod signature_tests {
 
     #[test]
     fn a_failed_check_is_told_and_tried_again_on_the_next_listing() {
-        let r = reader(&[("busy", r"C:\d\busy.sys")], |p| if p.ends_with("busy.sys") { Signature::CouldNotCheck("in use".into()) } else { Signature::Unsigned });
+        let r = adapter(&[("busy", r"C:\d\busy.sys")], |p| if p.ends_with("busy.sys") { Signature::CouldNotCheck("in use".into()) } else { Signature::Unsigned });
         let hub = hub(&r);
         hub.refresh_now();
         settled(&hub);
@@ -2543,7 +2543,7 @@ mod signature_tests {
     fn turning_the_add_on_off_ends_the_pass_and_starts_nothing() {
         let many: Vec<(String, String)> = (0..40).map(|i| (format!("s{i}"), format!(r"C:\d\s{i}.sys"))).collect();
         let pairs: Vec<(&str, &str)> = many.iter().map(|(s, p)| (s.as_str(), p.as_str())).collect();
-        let r = reader(&pairs, by_name);
+        let r = adapter(&pairs, by_name);
         let hub = hub(&r);
         let held = r.gate.lock().unwrap();
         hub.refresh_now();
@@ -2564,7 +2564,7 @@ mod signature_tests {
 
     #[test]
     fn checking_signatures_runs_no_program_and_asks_for_no_elevation() {
-        let r = reader(&[("good", r"C:\d\good.sys")], by_name);
+        let r = adapter(&[("good", r"C:\d\good.sys")], by_name);
         let (ctx, runner) = AddonContext::recording();
         let hub = Hub::new(ctx, r.clone());
         hub.refresh_now();
@@ -2938,7 +2938,7 @@ mod security_tests {
         assert_eq!(v.note, "Reading the security settings\u{2026}");
     }
 
-    /// A reader that answers the security band from a script, counts how
+    /// An adapter that answers the security band from a script, counts how
     /// often it was asked and can hold the kernel read until released.
     struct Fake {
         security: SecurityReading,
@@ -2987,10 +2987,10 @@ mod security_tests {
             self.filters.clone()
         }
         fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
-            Err("this reader does not read the driver store".into())
+            Err("this adapter does not read the driver store".into())
         }
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
         }
         crate::addons::drivers::fake::fake_actions!();
     }
@@ -3123,7 +3123,7 @@ mod store_tests {
     use crate::addons::until;
     use std::sync::atomic::AtomicUsize;
 
-    /// A reader whose store read answers from a value and can be held.
+    /// An adapter whose store read answers from a value and can be held.
     struct Store {
         answer: Result<Vec<StorePackage>, String>,
         hold: bool,
@@ -3154,13 +3154,13 @@ mod store_tests {
             self.answer.clone()
         }
         fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
-            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+            crate::addons::drivers::engine::SecurityReading::unreadable("this adapter does not read the security settings")
         }
         fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
-            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+            crate::addons::drivers::filters::FilterRead::Failed("this adapter does not list filters".into())
         }
         fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
-            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this adapter does not check signatures".into())
         }
         crate::addons::drivers::fake::fake_actions!();
     }
@@ -3177,15 +3177,15 @@ mod store_tests {
     #[test]
     fn a_listing_reads_the_driver_store_with_normal_rights_and_starts_nothing_elevated() {
         let (ctx, runner) = AddonContext::recording();
-        let reader = Store::new(Ok(vec![package("oem1.inf"), package("oem2.inf")]), false);
-        let hub = Hub::new(ctx, reader.clone());
+        let adapter = Store::new(Ok(vec![package("oem1.inf"), package("oem2.inf")]), false);
+        let hub = Hub::new(ctx, adapter.clone());
         assert!(hub.lock().store.is_empty() && !hub.lock().store_reading, "nothing is read before the page asks");
         hub.refresh();
         until("the store is read", || hub.lock().store.len() == 2);
         let st = hub.lock();
         assert!(!st.store_reading && st.store_error.is_none());
         drop(st);
-        assert_eq!(reader.asked.load(Ordering::SeqCst), 1);
+        assert_eq!(adapter.asked.load(Ordering::SeqCst), 1);
         assert!(runner.launches().is_empty(), "no PowerShell, no elevation, no UAC prompt");
     }
 
@@ -3202,37 +3202,37 @@ mod store_tests {
     #[test]
     fn the_store_is_read_after_the_other_lists_which_do_not_wait_for_it() {
         let (ctx, _) = AddonContext::recording();
-        let reader = Store::new(Ok(vec![package("oem1.inf")]), true);
-        let hub = Hub::new(ctx, reader.clone());
+        let adapter = Store::new(Ok(vec![package("oem1.inf")]), true);
+        let hub = Hub::new(ctx, adapter.clone());
         hub.refresh();
-        until("the store read starts", || reader.in_read.load(Ordering::SeqCst));
+        until("the store read starts", || adapter.in_read.load(Ordering::SeqCst));
         assert!(!hub.lock().listing, "the devices and kernel drivers are already published");
         assert!(hub.lock().store_reading, "and the store is still being read");
-        reader.release.store(true, Ordering::SeqCst);
+        adapter.release.store(true, Ordering::SeqCst);
         until("the store is shown", || hub.lock().store.len() == 1);
     }
 
     #[test]
     fn a_hub_that_was_stopped_reads_no_store() {
         let (ctx, _) = AddonContext::recording();
-        let reader = Store::new(Ok(vec![package("oem1.inf")]), false);
-        let hub = Hub::new(ctx, reader.clone());
+        let adapter = Store::new(Ok(vec![package("oem1.inf")]), false);
+        let hub = Hub::new(ctx, adapter.clone());
         hub.stop();
         hub.refresh();
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert_eq!(reader.asked.load(Ordering::SeqCst), 0, "nothing starts while off");
+        assert_eq!(adapter.asked.load(Ordering::SeqCst), 0, "nothing starts while off");
         assert!(hub.lock().store.is_empty());
     }
 
     #[test]
     fn turning_off_while_the_store_is_read_drops_its_result() {
         let (ctx, _) = AddonContext::recording();
-        let reader = Store::new(Ok(vec![package("oem1.inf")]), true);
-        let hub = Hub::new(ctx, reader.clone());
+        let adapter = Store::new(Ok(vec![package("oem1.inf")]), true);
+        let hub = Hub::new(ctx, adapter.clone());
         hub.refresh();
-        until("the store read is running", || reader.in_read.load(Ordering::SeqCst));
+        until("the store read is running", || adapter.in_read.load(Ordering::SeqCst));
         hub.stop();
-        reader.release.store(true, Ordering::SeqCst);
+        adapter.release.store(true, Ordering::SeqCst);
         std::thread::sleep(std::time::Duration::from_millis(100));
         let st = hub.lock();
         assert!(st.store.is_empty() && st.store_error.is_none(), "nothing is published");
