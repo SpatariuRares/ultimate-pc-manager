@@ -7,7 +7,8 @@
 //! [`FakeActions`]. A test fake with reads of its own gets the action
 //! methods from [`fake_actions!`]. [`FakeActions::hold`] keeps every
 //! action running (after it was recorded) until [`FakeActions::release`],
-//! so a test can act while one runs.
+//! so a test can act while one runs; [`FakeActions::witness`] lets a test
+//! note what else happened when an action started and answered.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
@@ -31,10 +32,24 @@ pub enum Asked {
     Unload { service: String },
 }
 
+/// When [`FakeActions::witness`] is called for an action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// The action was asked for (and recorded).
+    Started,
+    /// The action answers (after a hold was released).
+    Answered,
+}
+
+/// Called at each [`Step`] of every action.
+type Witness = Box<dyn Fn(Step, &Asked) + Send + Sync>;
+
 /// Records the actions asked for and answers the outcomes a test set.
 #[derive(Default)]
 pub struct FakeActions {
     log: Mutex<Log>,
+    /// Told when each action starts and answers.
+    witness: Mutex<Option<Witness>>,
     /// Signalled when an action is recorded or the hold is released.
     changed: Condvar,
     offered: Mutex<Option<Offered>>,
@@ -76,14 +91,30 @@ impl FakeActions {
     fn log(&self) -> MutexGuard<'_, Log> {
         self.log.lock().unwrap_or_else(|e| e.into_inner())
     }
-    /// Records `asked`, then waits while the actions are held.
+    /// Records `asked`, then waits while the actions are held; the
+    /// witness, if any, is told when it starts and when it answers.
     fn note(&self, asked: Asked) {
+        self.tell(Step::Started, &asked);
         let mut log = self.log();
-        log.asked.push(asked);
+        log.asked.push(asked.clone());
         self.changed.notify_all();
         while log.held {
             log = self.changed.wait(log).unwrap_or_else(|e| e.into_inner());
         }
+        drop(log);
+        self.tell(Step::Answered, &asked);
+    }
+    fn tell(&self, step: Step, asked: &Asked) {
+        if let Some(witness) = self.witness.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            witness(step, asked);
+        }
+    }
+
+    /// Calls `witness` when each action from now on starts and answers, so
+    /// a test can put the adapter's actions in one sequence with what
+    /// else ran (a program runner's launches, say).
+    pub fn witness(&self, witness: impl Fn(Step, &Asked) + Send + Sync + 'static) {
+        *self.witness.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(witness));
     }
 
     /// Every action asked from now on runs (is recorded) but does not
