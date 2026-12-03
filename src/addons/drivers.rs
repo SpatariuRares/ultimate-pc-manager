@@ -372,13 +372,14 @@ impl Addon for Drivers {
         }
     }
 
-    /// "Check Windows Update when the page opens", the years after which
-    /// a driver gets "check the maker", and the Summary tile.
+    /// The update check when the page opens (in this system's words), the
+    /// years after which a driver gets "check the maker", and the Summary
+    /// tile.
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_number, setting_switch};
         group_heading(ui, "Updates");
         let search = self.offered().search_updates;
-        let mut changed = search && setting_switch(ui, "Check Windows Update when the page opens", None, &mut self.prefs.check_on_open);
+        let mut changed = search && setting_switch(ui, system::WORDS.updates.check_on_open, None, &mut self.prefs.check_on_open);
         changed |= setting_number(ui, "Suggest checking the maker's site for drivers older than", None, &mut self.prefs.maker_years, 1..=20, "years");
         if let (true, Some(page)) = (changed, &mut self.page) {
             self.prefs.apply_options_to(page);
@@ -795,7 +796,7 @@ mod settings_tests {
 
     #[test]
     fn the_update_settings_show_only_when_the_update_search_is_offered() {
-        let (on_open, tile) = ("Check Windows Update when the page opens", "Show a tile on Summary");
+        let (on_open, tile) = (system::WORDS.updates.check_on_open, "Show a tile on Summary");
         let (ctx, _) = AddonContext::recording();
         let mut offered = offering(action::Offered::ALL);
         let shown = settings_texts(&mut offered);
@@ -1470,7 +1471,7 @@ mod adapter_tests {
         until("the refresh lists the driver the offer now equals", || !shown(&mut host).contains("New: 2.0.0.0"));
         let page = shown(&mut host);
         assert!(page.contains("Up to date"), "{page}");
-        assert!(page.contains("Windows Update offers the older 2.0.0.0"), "{page}");
+        assert!(page.contains(&page::fill(system::WORDS.updates.older_offer, &["2.0.0.0"])), "{page}");
         assert_eq!(adapter.devices_asked(), 2);
     }
 
@@ -1524,8 +1525,8 @@ mod adapter_tests {
         until("the strip is read", || shown(&mut host).contains("Kernel protection is off"));
         let page = shown(&mut host);
         assert!(page.contains("Driver signature checks:") && page.contains("Read-only: this page never changes them."), "{page}");
-        // The strip only: with a listing, the update check still names Windows
-        // Update (the Drivers actions are a separate change).
+        // The strip only: the rest of the page's words are proven by the
+        // headless check (src/app/system_words.rs).
         for other in ["Windows Security", "Memory integrity", "blocklist", "Open Privacy", "Gatekeeper"] {
             assert!(!page.contains(other), "no {other:?} on Linux: {page}");
         }

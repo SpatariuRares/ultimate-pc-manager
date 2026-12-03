@@ -60,6 +60,59 @@ pub struct PageWords {
     pub update_column: &'static str,
     /// The restart a driver change still needs.
     pub restart_to_finish: &'static str,
+    /// Under a button that changes the system: who asks for the rights.
+    pub admin_prompt: &'static str,
+    /// The unload dialog's first line; `{0}` is the service.
+    pub unload_asked: &'static str,
+    /// What the update search says; drawn only where it is offered.
+    pub updates: UpdateWords,
+}
+
+/// What the Drivers page and its settings say about the update search, on
+/// one system. `{0}`, `{1}` and `{2}` are filled by [`fill`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UpdateWords {
+    /// The setting that searches when the page opens.
+    pub check_on_open: &'static str,
+    /// The side panel while no driver is selected.
+    pub select_hint: &'static str,
+    /// The band's headline when nothing newer is offered.
+    pub all_up_to_date: &'static str,
+    /// The band's line before the first check.
+    pub check_explained: &'static str,
+    /// Under "Check for updates".
+    pub searches: &'static str,
+    /// The one newer driver: {0} maker, {1} date, {2} download size.
+    pub download_from: &'static str,
+    /// An older offer left out: {0} device, {1} version, {2} why.
+    pub also_offers: &'static str,
+    /// A row's line: {0} the older version offered.
+    pub older_offer: &'static str,
+    /// The side panel before the first check.
+    pub not_compared: &'static str,
+    /// The side panel when a newer driver is offered.
+    pub newer_available: &'static str,
+    /// The side panel when the offer is older: {0} its version.
+    pub older_than_this: &'static str,
+    /// The side panel when nothing is offered.
+    pub nothing_newer: &'static str,
+    /// The comparison's offered column.
+    pub offered_column: &'static str,
+    /// Graphics drivers: {0} the maker.
+    pub maker_first: &'static str,
+    /// An old driver: {0} its date.
+    pub maker_may: &'static str,
+    /// The older-install dialog: {0} model, {1} version.
+    pub older_confirm: &'static str,
+    /// The install dialog: {0} how many updates.
+    pub install_confirm: &'static str,
+    /// The copied details: {0} title, {1} version, {2} newer or not.
+    pub details_line: &'static str,
+}
+
+/// `template` with `{0}`, `{1}`, ... replaced by `args` in order.
+pub fn fill(template: &str, args: &[&str]) -> String {
+    args.iter().enumerate().fold(template.to_string(), |text, (i, arg)| text.replace(&format!("{{{i}}}"), arg))
 }
 
 /// The page's words on the system the app runs on.
@@ -381,9 +434,8 @@ fn filter_note(read: Option<&FilterRead>, shown: usize, searching: bool) -> Opti
     }
 }
 
-/// What the side panel says while nothing is selected.
-const DEVICE_EMPTY: &str = "Select a driver to see its details and what Windows Update offers for it.";
-/// The same, where there is no update search.
+/// What the side panel says while nothing is selected, where there is no
+/// update search (with one: `WORDS.updates.select_hint`).
 const DEVICE_EMPTY_NO_SEARCH: &str = "Select a device to see its details.";
 const KERNEL_EMPTY: &str = "Select a kernel module to see where it lives, how much memory it holds and whether it can be unloaded.";
 
@@ -691,7 +743,7 @@ pub struct DriversPage {
     context: AddonContext,
     /// Status-bar messages for the app to show after the frame.
     pub said: Vec<String>,
-    /// "Check Windows Update when the page opens".
+    /// The update check when the page opens (`UpdateWords::check_on_open`).
     pub check_on_open: bool,
     /// "Create a restore point first": on by default, remembered.
     pub restore_point: bool,
@@ -781,8 +833,8 @@ impl DriversPage {
         d
     }
 
-    /// The page is shown: the first time, the list is read (and Windows
-    /// Update searched, if "Check Windows Update when the page opens" is on).
+    /// The page is shown: the first time, the list is read (and the
+    /// updates searched, if the update check on open is on).
     pub fn opened(&mut self) {
         if !self.drv_ui.started {
             self.drv_ui.started = true;
@@ -1103,7 +1155,7 @@ impl DriversPage {
         } else if updates.is_none() {
             (Mark::None, "Drivers have not been checked for updates yet".to_string())
         } else if newer.is_empty() {
-            (Mark::Tick, "All drivers are up to date on Windows Update".to_string())
+            (Mark::Tick, WORDS.updates.all_up_to_date.to_string())
         } else {
             (Mark::Dot(th.amber), format!("{} {} ready for this PC", plural(n, "newer driver"), if n == 1 { "is" } else { "are" }))
         };
@@ -1111,7 +1163,7 @@ impl DriversPage {
         if busy.is_some() {
             band = band.sub("You can keep using the app while this runs.");
         } else if updates.is_none() {
-            band = band.sub("Checking compares every driver with Windows Update. It takes up to a minute and needs no administrator rights.");
+            band = band.sub(WORDS.updates.check_explained);
         } else if newer.is_empty() {
             band = band.sub("Graphics cards and some other devices can have newer drivers on their maker's site.");
         }
@@ -1144,7 +1196,7 @@ impl DriversPage {
                     if n == 1 {
                         let u = newer[0];
                         ui.label(
-                            RichText::new(format!("From {}, released {}. {} download from Windows Update.", u.provider, long_date(&u.date), fmt_size(u.size as u64)))
+                            RichText::new(fill(WORDS.updates.download_from, &[&u.provider, &long_date(&u.date), &fmt_size(u.size as u64)]))
                                 .size(12.0)
                                 .color(th.label),
                         );
@@ -1165,7 +1217,7 @@ impl DriversPage {
                             let have = dev
                                 .map(|d| format!("which is older than the {} you have, so it is left out.", d.version))
                                 .unwrap_or_else(|| "which is not newer than the installed driver, so it is left out.".into());
-                            ui.label(RichText::new(format!("Windows Update also offers {name} {}, {have}", u.version)).size(12.5).color(th.soft));
+                            ui.label(RichText::new(fill(WORDS.updates.also_offers, &[&name, &u.version, &have])).size(12.5).color(th.soft));
                             if offered.install_updates && ui.link(RichText::new("Install it anyway").size(12.5)).clicked() {
                                 self.drv_ui.confirm_older = Some((*u).clone());
                             }
@@ -1178,14 +1230,14 @@ impl DriversPage {
                     if parts::primary_button(ui, "Check for updates", idle).clicked() {
                         self.drv.check_updates();
                     }
-                    ui.label(RichText::new("Searches Windows Update").size(11.5).color(th.label));
+                    ui.label(RichText::new(WORDS.updates.searches).size(11.5).color(th.label));
                 } else {
                     if offered.install_updates && !newer.is_empty() {
                         let label = if newer.len() == 1 { "Install update".to_string() } else { format!("Install {} updates", newer.len()) };
                         if parts::admin_button(ui, &label, true, idle).clicked() {
                             self.drv_ui.confirm_job = Some(drivers::Redo::Updates(newer.iter().map(|u| u.id.clone()).collect()));
                         }
-                        ui.label(RichText::new("Windows asks for administrator permission").size(11.5).color(th.label));
+                        ui.label(RichText::new(WORDS.admin_prompt).size(11.5).color(th.label));
                         ui.add_space(6.0);
                     }
                     ui.horizontal(|ui| {
@@ -1298,7 +1350,7 @@ impl DriversPage {
                 let p = ui.painter();
                 parts::row_fill(p, r, selected, resp.hovered());
                 let sub = row.sub.map(|s| match s {
-                    Sub::OlderOffer => (format!("Windows Update offers the older {}", upd.map(|u| u.version.as_str()).unwrap_or_default()), th.faint),
+                    Sub::OlderOffer => (fill(WORDS.updates.older_offer, &[upd.map(|u| u.version.as_str()).unwrap_or_default()]), th.faint),
                     Sub::CheckMaker => (format!("{} years old: check the maker", row.check.unwrap_or_default()), th.amber),
                     Sub::Folded => (format!("{} entries folded into one", row.count), th.faint),
                     Sub::NotConnected => ("Not connected".to_string(), th.faint),
@@ -1379,7 +1431,7 @@ impl DriversPage {
         let offered = self.drv.offers();
         let chosen = self.drv_ui.selected_device.clone().and_then(|id| devices.iter().find(|d| d.instance_id == id));
         if chosen.is_none() {
-            empty_panel(ui, if offered.search_updates { DEVICE_EMPTY } else { DEVICE_EMPTY_NO_SEARCH });
+            empty_panel(ui, if offered.search_updates { WORDS.updates.select_hint } else { DEVICE_EMPTY_NO_SEARCH });
             return;
         }
         parts::SidePanel::new("drv-side").show(ui, chosen, |ui, d| {
@@ -1421,10 +1473,10 @@ impl DriversPage {
             match (updates, upd) {
                 _ if !offered.search_updates => {}
                 (None, _) => {
-                    ui.label(RichText::new("Not compared with Windows Update yet.").color(th.label));
+                    ui.label(RichText::new(WORDS.updates.not_compared).color(th.label));
                 }
                 (Some(_), Some(u)) if u.worth_installing() => {
-                    ui.label(RichText::new("A newer driver is on Windows Update").strong().color(th.amber));
+                    ui.label(RichText::new(WORDS.updates.newer_available).strong().color(th.amber));
                     ui.add_space(4.0);
                     compare(ui, d, u);
                     ui.add_space(6.0);
@@ -1432,7 +1484,7 @@ impl DriversPage {
                         if parts::admin_button(ui, "Install update", true, idle).clicked() {
                             self.drv_ui.confirm_job = Some(drivers::Redo::Updates(vec![u.id.clone()]));
                         }
-                        ui.label(RichText::new("Windows asks for administrator permission. Some drivers need a restart.").size(11.5).color(th.label));
+                        ui.label(RichText::new(format!("{}. Some drivers need a restart.", WORDS.admin_prompt)).size(11.5).color(th.label));
                     }
                 }
                 (Some(_), Some(u)) => {
@@ -1441,7 +1493,7 @@ impl DriversPage {
                         tick(ui.painter(), r.center());
                         ui.label(RichText::new("Up to date").strong().color(th.green));
                     });
-                    ui.label(RichText::new(format!("Windows Update offers {}, which is older than this one.", u.version)).size(12.0).color(th.label));
+                    ui.label(RichText::new(fill(WORDS.updates.older_than_this, &[&u.version])).size(12.0).color(th.label));
                     if offered.install_updates && parts::admin_button(ui, &format!("Install {} anyway\u{2026}", u.version), false, idle).clicked() {
                         self.drv_ui.confirm_older = Some(u.clone());
                     }
@@ -1450,7 +1502,7 @@ impl DriversPage {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                         tick(ui.painter(), r.center());
-                        ui.label(RichText::new("Nothing newer on Windows Update").strong().color(th.green));
+                        ui.label(RichText::new(WORDS.updates.nothing_newer).strong().color(th.green));
                     });
                 }
             }
@@ -1458,13 +1510,13 @@ impl DriversPage {
                 // Without an update search there is nothing to compare the maker's site with.
             } else if let Some((maker, url)) = maker_downloads(d) {
                 ui.add_space(4.0);
-                ui.label(RichText::new(format!("Graphics drivers usually reach {maker}'s site before Windows Update.")).size(12.0).color(th.label));
+                ui.label(RichText::new(fill(WORDS.updates.maker_first, &[maker])).size(12.0).color(th.label));
                 if ui.link(format!("Open {maker} driver downloads")).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                 }
             } else if check_the_maker(d, today(), self.old_years).is_some() {
                 ui.add_space(4.0);
-                ui.label(RichText::new(format!("This driver is from {}. Windows Update has nothing newer; the maker's site may.", long_date(&d.date))).size(12.0).color(th.label));
+                ui.label(RichText::new(fill(WORDS.updates.maker_may, &[&long_date(&d.date)])).size(12.0).color(th.label));
                 if ui.link("Search for a newer driver").clicked() {
                     actions.push(Action::SearchOnline(format!("{} {} driver", d.provider, d.name)));
                 }
@@ -1954,8 +2006,8 @@ impl DriversPage {
         if let Some(service) = self.drv_ui.confirm_unload.clone() {
             let spec = ConfirmWindow { admin: true, busy: Some((BUSY_TEXT, idle)), ..ConfirmWindow::new("Unload this driver?", "Unload") };
             let decided = confirm_window(&ctx, spec, |ui| {
-                ui.label(format!("Windows will be asked to stop \"{service}\"."));
-                ui.label(RichText::new("Devices that use it stop working until it loads again or Windows restarts.").color(th.label));
+                ui.label(fill(WORDS.unload_asked, &[&service]));
+                ui.label(RichText::new(format!("Devices that use it stop working until it loads again or {}.", drivers::words().system_restarts)).color(th.label));
             });
             if decided == Some(true) {
                 self.drv.unload(service);
@@ -1968,7 +2020,7 @@ impl DriversPage {
             let label = format!("Install {}", u.version);
             let spec = ConfirmWindow { admin: true, restore_point: Some(&mut self.restore_point), busy: Some((BUSY_TEXT, idle)), ..ConfirmWindow::new("Install an older driver?", &label) };
             let decided = confirm_window(&ctx, spec, |ui| {
-                ui.label(format!("Windows Update offers {} ({}).", u.model, u.version));
+                ui.label(fill(WORDS.updates.older_confirm, &[&u.model, &u.version]));
                 ui.label(RichText::new("It is not newer than the driver you have. Install it only to go back to that version.").color(th.label));
             });
             if decided == Some(true) {
@@ -2003,7 +2055,7 @@ impl DriversPage {
         if let Some(job) = self.drv_ui.confirm_job.clone().filter(|j| !matches!(j, drivers::Redo::Remove { .. })) {
             let (title, what, label) = match &job {
                 drivers::Redo::Remove { .. } => ("", String::new(), ""),
-                drivers::Redo::Updates(ids) => ("Install driver updates?", format!("Windows Update will download and install {}.", plural(ids.len(), "driver update")), "Install"),
+                drivers::Redo::Updates(ids) => ("Install driver updates?", fill(WORDS.updates.install_confirm, &[&plural(ids.len(), "driver update")]), "Install"),
                 drivers::Redo::Inf(path) => ("Install this driver package?", format!("{path} will be added and installed on matching devices."), "Install"),
                 // Device actions have their own dialog (`confirm_device`).
                 drivers::Redo::Device(action, _) => (action.label(), action.consequence().to_string(), action.label()),
@@ -2255,7 +2307,7 @@ fn compare(ui: &mut Ui, d: &DeviceDriver, u: &DriverUpdate) {
     egui::Grid::new("drv-compare").striped(false).num_columns(3).spacing([12.0, 6.0]).show(ui, |ui| {
         ui.label("");
         ui.label(RichText::new("Installed").size(12.0).color(th.label));
-        ui.label(RichText::new("On Windows Update").size(12.0).color(th.amber));
+        ui.label(RichText::new(WORDS.updates.offered_column).size(12.0).color(th.amber));
         ui.end_row();
         ui.label(RichText::new("Version").color(th.label));
         let version = |ui: &mut Ui, v: &str, other: &str, col: Color32| {
@@ -2322,7 +2374,7 @@ fn device_details(d: &DeviceDriver, u: Option<&DriverUpdate>, signature: Option<
     }
     if let Some(u) = u {
         let what = if u.worth_installing() { "newer" } else { "not newer" };
-        s.push_str(&format!("Windows Update offers: {} ({}, {what})\n", u.title, u.version));
+        s.push_str(&format!("{}\n", fill(WORDS.updates.details_line, &[&u.title, &u.version, what])));
     }
     s
 }
@@ -3490,7 +3542,7 @@ use crate::addons::drivers::fake::FakeAdapter;
     fn each_tab_shows_its_own_empty_panel_text() {
         let (mut page, mut screen) = (page_with(vec![gpu("Alpha GPU")], vec![module(r"C:\x\acme.sys")]), Screen::new());
         let shown = |t: &[(Pos2, String)], s: &str| t.iter().any(|(_, x)| x == s);
-        let drivers = "Select a driver to see its details and what Windows Update offers for it.";
+        let drivers = WORDS.updates.select_hint;
         let kernel_text = "Select a kernel module to see where it lives, how much memory it holds and whether it can be unloaded.";
         let devices = screen.settle(&mut page);
         assert!(shown(&devices, drivers) && !shown(&devices, kernel_text));

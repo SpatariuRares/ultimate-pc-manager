@@ -140,6 +140,28 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
     shipped_with_system: None,
     update_column: "Updates",
     restart_to_finish: "Restart the Mac to finish installing drivers.",
+    admin_prompt: "macOS asks for administrator permission",
+    unload_asked: "macOS will be asked to stop \"{0}\".",
+    updates: super::page::UpdateWords {
+        check_on_open: "Check for driver updates when the page opens",
+        select_hint: "Select a driver to see its details and the update offered for it.",
+        all_up_to_date: "All drivers are up to date",
+        check_explained: "Checking compares every driver with the updates offered. It takes up to a minute and needs no administrator rights.",
+        searches: "Searches for driver updates",
+        download_from: "From {0}, released {1}. {2} download.",
+        also_offers: "Also offered: {0} {1}, {2}",
+        older_offer: "An older {0} is offered",
+        not_compared: "Not checked for updates yet.",
+        newer_available: "A newer driver is offered",
+        older_than_this: "The update offered, {0}, is older than this one.",
+        nothing_newer: "Nothing newer is offered",
+        offered_column: "Offered",
+        maker_first: "Graphics drivers usually reach {0}'s site before the system's updates.",
+        maker_may: "This driver is from {0}. Nothing newer is offered; the maker's site may.",
+        older_confirm: "Offered: {0} ({1}).",
+        install_confirm: "{0} will be downloaded and installed.",
+        details_line: "Update offered: {0} ({1}, {2})",
+    },
 };
 
 /// The engine's words on macOS. A Mac offers no driver action here: only
@@ -437,7 +459,10 @@ mod tests {
         assert_eq!((WORDS.kernel_drivers_tile, WORDS.kernel_third_party_tile), ("Kernel and system extensions", "Not from Apple"));
         assert_eq!(WORDS.shipped_with_system, None, "a Mac's own drivers keep their date");
         let w = WORDS;
-        for text in [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish] {
+        let u = w.updates;
+        let update_words = [u.check_on_open, u.select_hint, u.all_up_to_date, u.check_explained, u.searches, u.download_from, u.also_offers, u.older_offer, u.not_compared, u.newer_available, u.older_than_this, u.nothing_newer, u.offered_column, u.maker_first, u.maker_may, u.older_confirm, u.install_confirm, u.details_line];
+        let page_words = [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish, w.admin_prompt, w.unload_asked];
+        for text in page_words.into_iter().chain(update_words) {
             for windows in ["Windows", "Microsoft", "service control manager"] {
                 assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");
             }

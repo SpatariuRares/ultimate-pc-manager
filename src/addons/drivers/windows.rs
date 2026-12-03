@@ -135,6 +135,28 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
     shipped_with_system: Some("With Windows"),
     update_column: "Windows Update",
     restart_to_finish: "Restart Windows to finish installing drivers.",
+    admin_prompt: "Windows asks for administrator permission",
+    unload_asked: "Windows will be asked to stop \"{0}\".",
+    updates: super::page::UpdateWords {
+        check_on_open: "Check Windows Update when the page opens",
+        select_hint: "Select a driver to see its details and what Windows Update offers for it.",
+        all_up_to_date: "All drivers are up to date on Windows Update",
+        check_explained: "Checking compares every driver with Windows Update. It takes up to a minute and needs no administrator rights.",
+        searches: "Searches Windows Update",
+        download_from: "From {0}, released {1}. {2} download from Windows Update.",
+        also_offers: "Windows Update also offers {0} {1}, {2}",
+        older_offer: "Windows Update offers the older {0}",
+        not_compared: "Not compared with Windows Update yet.",
+        newer_available: "A newer driver is on Windows Update",
+        older_than_this: "Windows Update offers {0}, which is older than this one.",
+        nothing_newer: "Nothing newer on Windows Update",
+        offered_column: "On Windows Update",
+        maker_first: "Graphics drivers usually reach {0}'s site before Windows Update.",
+        maker_may: "This driver is from {0}. Windows Update has nothing newer; the maker's site may.",
+        older_confirm: "Windows Update offers {0} ({1}).",
+        install_confirm: "Windows Update will download and install {0}.",
+        details_line: "Windows Update offers: {0} ({1}, {2})",
+    },
 };
 
 /// The engine's words on Windows.
@@ -712,6 +734,33 @@ mod words_tests {
         assert_eq!(w.shipped_with_system, Some("With Windows"));
         assert_eq!(w.update_column, "Windows Update");
         assert_eq!(w.restart_to_finish, "Restart Windows to finish installing drivers.");
+        assert_eq!(w.admin_prompt, "Windows asks for administrator permission");
+        assert_eq!(w.unload_asked, "Windows will be asked to stop \"{0}\".");
+    }
+
+    #[test]
+    fn the_update_search_reads_as_it_did_on_windows() {
+        use super::super::page::fill;
+        let u = WORDS.updates;
+        assert_eq!(u.check_on_open, "Check Windows Update when the page opens");
+        assert_eq!(u.select_hint, "Select a driver to see its details and what Windows Update offers for it.");
+        assert_eq!(u.all_up_to_date, "All drivers are up to date on Windows Update");
+        assert_eq!(u.check_explained, "Checking compares every driver with Windows Update. It takes up to a minute and needs no administrator rights.");
+        assert_eq!(u.searches, "Searches Windows Update");
+        assert_eq!(fill(u.download_from, &["Acme", "12 March 2026", "3.1 MB"]), "From Acme, released 12 March 2026. 3.1 MB download from Windows Update.");
+        assert_eq!(fill(u.also_offers, &["Alpha NIC", "1.0", "which is older"]), "Windows Update also offers Alpha NIC 1.0, which is older");
+        assert_eq!(fill(u.older_offer, &["1.0"]), "Windows Update offers the older 1.0");
+        assert_eq!(u.not_compared, "Not compared with Windows Update yet.");
+        assert_eq!(u.newer_available, "A newer driver is on Windows Update");
+        assert_eq!(fill(u.older_than_this, &["1.0"]), "Windows Update offers 1.0, which is older than this one.");
+        assert_eq!(u.nothing_newer, "Nothing newer on Windows Update");
+        assert_eq!(u.offered_column, "On Windows Update");
+        assert_eq!(fill(u.maker_first, &["NVIDIA"]), "Graphics drivers usually reach NVIDIA's site before Windows Update.");
+        assert_eq!(fill(u.maker_may, &["12 March 2020"]), "This driver is from 12 March 2020. Windows Update has nothing newer; the maker's site may.");
+        assert_eq!(fill(u.older_confirm, &["Alpha", "1.0"]), "Windows Update offers Alpha (1.0).");
+        assert_eq!(fill(u.install_confirm, &["2 driver updates"]), "Windows Update will download and install 2 driver updates.");
+        assert_eq!(fill(u.details_line, &["Alpha 1.0", "1.0", "newer"]), "Windows Update offers: Alpha 1.0 (1.0, newer)");
+        assert_eq!(fill(WORDS.unload_asked, &["acme"]), "Windows will be asked to stop \"acme\".");
     }
 
     #[test]
