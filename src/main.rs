@@ -86,8 +86,9 @@ fn main() -> eframe::Result<()> {
         .and_then(|i| args.get(i + 1).cloned());
 
     settings::move_old_data_folders();
-    // This system's availability, built once here; the free checks answer from it.
-    let _ = availability::Availability::at_start_up();
+    // This system's availability, built once here and passed to the app,
+    // which hands it to the add-on context and the pages.
+    let availability = availability::Availability::this_system();
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Ultimate PC Manager")
@@ -118,6 +119,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Ultimate PC Manager",
         options,
-        Box::new(move |cc| Ok(Box::new(app::TaskApp::new(cc, screenshot)))),
+        Box::new(move |cc| Ok(Box::new(app::TaskApp::new(cc, screenshot, availability)))),
     )
 }

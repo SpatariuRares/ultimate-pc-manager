@@ -408,7 +408,7 @@ mod tests {
         let t = std::time::Instant::now();
         let mut apps = system_apps();
         println!("{} apps in {:?}", apps.len(), t.elapsed());
-        last_opened(&AddonContext::system(), &mut apps);
+        last_opened(&AddonContext::system(crate::availability::Availability::this_system()), &mut apps);
         println!("last opened in {:?}", t.elapsed());
         for a in &apps {
             println!("{:<40} {:<14} {:<14} {:<24} {:?}", a.name, a.version, a.source.label(), a.publisher, a.last_used.map(ymd));

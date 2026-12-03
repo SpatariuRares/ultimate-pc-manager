@@ -186,7 +186,6 @@ fn native_app(steer: &crate::addons::drivers::Steer) -> TaskApp {
     let (_, rx) = std::sync::mpsc::channel();
     let here = crate::availability::Availability::this_system();
     let mut app = TaskApp::recording_build(Settings::default(), crate::sampler::Sampler::detached(rx), crate::addons::AddonHost::system_with(entries, here));
-    app.availability = here;
     app.snap = native_snapshot();
     app.pages.system_info = crate::page_system::SystemInfoPage::over((NATIVE.facts)());
     app

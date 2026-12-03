@@ -256,13 +256,13 @@ pub struct TaskApp {
 }
 
 impl TaskApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<String>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<String>, availability: crate::availability::Availability) -> Self {
         let mut settings = Settings::load();
         // `--theme dark|light` picks the theme for this run, not the saved one.
         if let Some(mode) = crate::theme::mode_from_args(&std::env::args().collect::<Vec<_>>()) {
             settings.theme_for_this_run(mode == crate::theme::Mode::Dark);
         }
-        let mut addons = AddonHost::from_section(&settings.addons);
+        let mut addons = AddonHost::from_section(&settings.addons, availability);
         // The sampler reads the performance counters through the sensor
         // service every page shares, so each counter is read once.
         let sampler = Sampler::start(settings.interval_ms(), addons.context().sensors().clone());
@@ -300,7 +300,6 @@ impl TaskApp {
         system: std::sync::Arc<dyn SystemLists>,
         actions: std::sync::Arc<dyn crate::system_actions::SystemActions>,
     ) -> Self {
-        #[cfg(not(test))]
         let availability = addons.context().availability();
         let mut app = TaskApp {
             addons,
@@ -317,12 +316,7 @@ impl TaskApp {
             process_table_saved: Default::default(),
             system,
             // The add-ons' value: one availability for pages and add-ons.
-            #[cfg(not(test))]
             availability,
-            // A test app has every facility; a test that needs one missing
-            // sets the field.
-            #[cfg(test)]
-            availability: crate::availability::Availability::everything(),
             signatures: Default::default(),
             run_dialog: None,
             run_dialog_admin: false,
@@ -346,12 +340,13 @@ impl TaskApp {
     }
 
     /// An app for tests: no sampler thread, the standard add-ons, the
-    /// snapshot given.
+    /// snapshot given, on a system with every facility (a test that needs
+    /// one missing sets the app's value).
     #[cfg(test)]
     pub fn headless(settings: Settings, snap: Snapshot) -> Self {
         let (_, rx) = std::sync::mpsc::channel();
         let sampler = Sampler::detached(rx);
-        let addons = AddonHost::from_section(&serde_json::json!({}));
+        let addons = AddonHost::from_section(&serde_json::json!({}), crate::availability::Availability::everything());
         let mut app = Self::recording_build(settings, sampler, addons);
         app.snap = snap;
         app
@@ -1727,6 +1722,16 @@ mod tests {
         // Closing the app stops every trace with its window.
         app.close_file_activity();
         assert!(app.pages.processes.file_activity.is_empty());
+    }
+
+    #[test]
+    fn the_pages_are_drawn_with_the_add_on_contexts_value() {
+        use crate::availability::{Availability, SystemFacility};
+        let without = Availability::everything_without(&[SystemFacility::ProcessControl]);
+        let (host, _) = AddonHost::for_tests_having(crate::addons::registry(), &serde_json::json!({}), without);
+        let (_, rx) = std::sync::mpsc::channel();
+        let app = TaskApp::recording_build(Settings::default(), Sampler::detached(rx), host);
+        assert_eq!(app.availability, without, "one value for the pages and the add-ons");
     }
 
     // ---- Process actions through the system-actions seam ----

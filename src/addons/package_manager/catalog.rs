@@ -536,7 +536,7 @@ mod tests {
     #[test]
     #[ignore = "installs and uninstalls a real package with winget"]
     fn real_winget_searches_installs_and_uninstalls_a_small_package() {
-        let ctx = AddonContext::system();
+        let ctx = AddonContext::system(crate::availability::Availability::this_system());
         let never = AtomicBool::new(false);
         let installed: Vec<(&str, bool)> = REAL_PACKAGES
             .iter()

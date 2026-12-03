@@ -1646,7 +1646,7 @@ pub(crate) mod tests {
                 snap,
                 signatures: Signatures::default(),
                 system: Default::default(),
-                addons: std::cell::RefCell::new(AddonHost::from_section(&serde_json::json!({}))),
+                addons: std::cell::RefCell::new(AddonHost::from_section(&serde_json::json!({}), crate::availability::Availability::this_system())),
                 availability: Availability::everything(),
             }
         }

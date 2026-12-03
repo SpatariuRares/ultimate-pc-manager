@@ -22,9 +22,9 @@
 //! owner names.
 //!
 //! [`Availability`] is the same answer as a value: built once at start-up for
-//! this system, or as "everything" or "everything without these" in tests.
-//! Every caller asks through a value it is given; only start-up reaches for
-//! this system's value ([`Availability::at_start_up`]).
+//! this system ([`Availability::this_system`], in `main`) and passed to the
+//! app and the add-on context, or as "everything" or "everything without
+//! these" in tests. Every caller asks through a value it is given.
 
 /// Declares [`SystemFacility`] together with [`SystemFacility::ALL`], so the list of every
 /// system facility cannot fall out of step with the enum.
@@ -299,7 +299,7 @@ pub(crate) fn system_has(facility: SystemFacility) -> bool {
 }
 
 /// The availability of a system as a value: the system facilities it has.
-/// The app builds this system's once at start-up ([`Availability::at_start_up`]);
+/// The app builds this system's once at start-up and passes it on;
 /// tests build "everything" or "everything without these". It is `Copy` (one
 /// word), so it is passed to worker threads and pages by value. The reason a
 /// missing facility gives is its owner's declaration on this system, the same
@@ -335,13 +335,6 @@ impl Availability {
     /// composite rules, the facilities that need them).
     pub fn everything_without(missing: &[SystemFacility]) -> Self {
         Self::from_present(SystemFacility::ALL.iter().copied().filter(|f| !missing.contains(f)))
-    }
-
-    /// This system's availability, built the first time it is asked for
-    /// (at start-up) and the same value ever after.
-    pub fn at_start_up() -> &'static Self {
-        static THIS_SYSTEM: std::sync::OnceLock<Availability> = std::sync::OnceLock::new();
-        THIS_SYSTEM.get_or_init(Self::this_system)
     }
 
     fn from_present(present: impl Iterator<Item = SystemFacility>) -> Self {
@@ -521,12 +514,5 @@ mod tests {
         shareable(value);
         let on_worker = std::thread::spawn(move || value.is_available(SystemFacility::CpuPower)).join().unwrap();
         assert!(!on_worker);
-    }
-
-    #[test]
-    fn the_start_up_value_is_built_once_for_this_system() {
-        let first = Availability::at_start_up();
-        assert_eq!(*first, Availability::this_system());
-        assert!(std::ptr::eq(first, Availability::at_start_up()), "built once");
     }
 }

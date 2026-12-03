@@ -702,7 +702,7 @@ mod pc_tests {
     #[test]
     #[ignore = "reads this PC's service control manager"]
     fn this_pc_reports_states_kinds_groups_and_dependencies() {
-        let list = SystemAdapter::from_context(&crate::platform::AddonContext::system()).kernel().expect("kernel drivers");
+        let list = SystemAdapter::from_context(&crate::platform::AddonContext::system(crate::availability::Availability::this_system())).kernel().expect("kernel drivers");
         assert!(list.iter().all(|d| d.state_code.is_some()), "every state was read");
         assert!(list.iter().any(|d| d.state_label() == "Running"));
         assert!(list.iter().any(|d| d.kind.label() == "File system"));

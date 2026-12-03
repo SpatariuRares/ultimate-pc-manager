@@ -932,7 +932,7 @@ mod tool_script_tests {
     #[test]
     #[ignore]
     fn the_rollback_arm_builds_its_assembly_and_opens_a_present_device_on_this_pc() {
-        let device = SystemAdapter::from_context(&AddonContext::system()).devices().expect("devices listed").into_iter().find(|d| d.present && !d.instance_id.is_empty()).expect("a present device");
+        let device = SystemAdapter::from_context(&AddonContext::system(crate::availability::Availability::this_system())).devices().expect("devices listed").into_iter().find(|d| d.present && !d.instance_id.is_empty()).expect("a present device");
         let arm = TOOL_SCRIPT.split("'rollback-device' {").nth(1).and_then(|r| r.split("'stop' {").next()).expect("a rollback arm");
         let call = "elseif (-not $n::DiRollbackDriver($set, $data, [IntPtr]::Zero, 1, [ref]$reboot))";
         assert!(arm.contains(call), "the rollback call changed: update this test");

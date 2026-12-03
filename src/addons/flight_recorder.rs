@@ -1154,7 +1154,7 @@ mod tests {
     #[ignore]
     fn lists_this_pcs_npu() {
         let mut fr = FlightRecorder::default();
-        fr.start(&AddonContext::system());
+        fr.start(&AddonContext::system(crate::availability::Availability::this_system()));
         let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while fr.history.npus().is_none() {
             draw_leased(&mut fr);

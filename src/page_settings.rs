@@ -665,7 +665,7 @@ mod tests {
 
     impl Bench {
         fn new() -> Self {
-            Bench { page: SettingsPage::default(), host: AddonHost::from_section(&serde_json::json!({})), settings: Settings::default(), availability: crate::availability::Availability::everything(), ctx: context(Mode::Dark) }
+            Bench { page: SettingsPage::default(), host: AddonHost::from_section(&serde_json::json!({}), crate::availability::Availability::this_system()), settings: Settings::default(), availability: crate::availability::Availability::everything(), ctx: context(Mode::Dark) }
         }
 
         fn frame(&mut self, events: Vec<Event>) -> (egui::FullOutput, Vec<Action>) {
