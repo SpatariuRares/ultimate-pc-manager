@@ -34,7 +34,7 @@ impl Counters {
     pub fn availability(&self) -> Result<(), String> {
         match crate::mac_cpu::read_ticks() {
             Some(_) => Ok(()),
-            None => Err("the processor tallies can't be read on this Mac".into()),
+            None => Err(crate::sensors::proc_stat::UNREADABLE.into()),
         }
     }
 

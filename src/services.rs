@@ -34,6 +34,8 @@ use linux as system;
 
 /// The system facilities the services implement, declared by each system's code.
 pub use system::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 /// The Services page's row (the page owns it; this adapter fills it).
 pub use crate::system_lists::ServiceRow;

@@ -17,6 +17,9 @@ use crate::platform::ProcessRunner;
 /// driver store and the filter drivers (their tabs are shown from this).
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::DriverStore, SystemFacility::FilterDrivers];
 
+/// The reasons the adapter names for a missing system facility here: none.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
+
 /// The Drivers adapter on Windows: it reads through the system's own
 /// interfaces (SetupDi, the service manager, the filter manager) and
 /// `pnputil`, and runs its actions' PowerShell jobs through the program

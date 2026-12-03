@@ -182,6 +182,8 @@ use macos as system;
 use windows as system;
 
 pub use system::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 
 #[cfg(test)]

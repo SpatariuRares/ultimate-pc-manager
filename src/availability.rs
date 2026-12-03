@@ -224,47 +224,52 @@ fn owner(facility: SystemFacility) -> Owner {
     }
 }
 
-/// The system facilities an owner declares it implements on this system.
-/// Every owner declares on every system, so an owner that leaves its
-/// declaration out on a system does not compile there (ADR-0001).
-fn declared(owner: Owner) -> &'static [SystemFacility] {
-    match owner {
-        Owner::EnergyMeter => crate::sensors::energy::FACILITIES,
-        Owner::DiskCounters => crate::sensors::disk::FACILITIES,
-        Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
-        Owner::VendorLibraries => crate::sensors::nvml::FACILITIES,
-        Owner::Platform => crate::platform::FACILITIES,
-        Owner::Notifications => crate::platform::toast::FACILITIES,
-        Owner::DiskSpaceTrash => crate::addons::disk_space::actions::FACILITIES,
-        Owner::Drivers => crate::addons::drivers::FACILITIES,
-        Owner::InstalledApps => crate::addons::installed_apps::apps::FACILITIES,
-        Owner::PackageManager => crate::addons::package_manager::words::FACILITIES,
-        Owner::ProcessActions => crate::process_actions::FACILITIES,
-        Owner::WaitChain => crate::wait_chain::FACILITIES,
-        Owner::FileActivity => crate::file_activity::FACILITIES,
-        Owner::GpuCounters => crate::sensors::gpu_counters::FACILITIES,
-        Owner::ProcessFacts => crate::proc_info::FACILITIES,
-        Owner::Signatures => crate::signature::FACILITIES,
-        Owner::VersionInfo => crate::version_info::FACILITIES,
-        Owner::Services => crate::services::FACILITIES,
-        Owner::StartupEntries => crate::startup_entries::FACILITIES,
-        Owner::MachineFacts => crate::sensors::machine::FACILITIES,
-        Owner::Cpu => crate::sensors::cpu::FACILITIES,
-        Owner::SystemCounters => crate::sensors::system_counters::FACILITIES,
-        Owner::RunOpen => crate::run_open::FACILITIES,
+/// What an owner declares on this system, next to its implementation: the
+/// system facilities it implements and the reasons it names for those it
+/// lacks. Every owner exports both (empty when it has none) on every system,
+/// and every owner is listed here, so an owner that leaves either out, or
+/// one forgotten here, does not compile (ADR-0001).
+fn declaration(owner: Owner) -> (&'static [SystemFacility], &'static [(SystemFacility, &'static str)]) {
+    macro_rules! of {
+        ($($path:ident)::+) => {
+            ($($path)::+::FACILITIES, $($path)::+::REASONS)
+        };
     }
+    match owner {
+        Owner::EnergyMeter => of!(crate::sensors::energy),
+        Owner::DiskCounters => of!(crate::sensors::disk),
+        Owner::GraphicsAdapters => of!(crate::sensors::dxcore),
+        Owner::VendorLibraries => of!(crate::sensors::nvml),
+        Owner::Platform => of!(crate::platform),
+        Owner::Notifications => of!(crate::platform::toast),
+        Owner::DiskSpaceTrash => of!(crate::addons::disk_space::actions),
+        Owner::Drivers => of!(crate::addons::drivers),
+        Owner::InstalledApps => of!(crate::addons::installed_apps::apps),
+        Owner::PackageManager => of!(crate::addons::package_manager::words),
+        Owner::ProcessActions => of!(crate::process_actions),
+        Owner::WaitChain => of!(crate::wait_chain),
+        Owner::FileActivity => of!(crate::file_activity),
+        Owner::GpuCounters => of!(crate::sensors::gpu_counters),
+        Owner::ProcessFacts => of!(crate::proc_info),
+        Owner::Signatures => of!(crate::signature),
+        Owner::VersionInfo => of!(crate::version_info),
+        Owner::Services => of!(crate::services),
+        Owner::StartupEntries => of!(crate::startup_entries),
+        Owner::MachineFacts => of!(crate::sensors::machine),
+        Owner::Cpu => of!(crate::sensors::cpu),
+        Owner::SystemCounters => of!(crate::sensors::system_counters),
+        Owner::RunOpen => of!(crate::run_open),
+    }
+}
+
+/// The system facilities an owner declares it implements on this system.
+fn declared(owner: Owner) -> &'static [SystemFacility] {
+    declaration(owner).0
 }
 
 /// The reasons an owner names for its system facilities on this system.
 fn reasons(owner: Owner) -> &'static [(SystemFacility, &'static str)] {
-    match owner {
-        Owner::Platform => crate::platform::REASONS,
-        Owner::DiskSpaceTrash => crate::addons::disk_space::actions::REASONS,
-        Owner::Cpu => crate::sensors::cpu::REASONS,
-        Owner::RunOpen => crate::run_open::REASONS,
-        Owner::PackageManager => crate::addons::package_manager::words::REASONS,
-        _ => &[],
-    }
+    declaration(owner).1
 }
 
 /// The composite rules: the other system facilities a facility needs besides
@@ -317,9 +322,6 @@ fn bit(facility: SystemFacility) -> u64 {
     1 << facility as u32
 }
 
-// Tests build "everything" and "everything without these"; the list of what a
-// system lacks is part of the spec (story 10), though no page shows it yet.
-#[cfg_attr(not(test), allow(dead_code))]
 impl Availability {
     /// What this system has: what each facility's owner declares here.
     pub fn this_system() -> Self {
@@ -327,6 +329,7 @@ impl Availability {
     }
 
     /// Every system facility, as on a system that has them all.
+    #[cfg_attr(not(test), allow(dead_code))] // only tests build it
     pub fn everything() -> Self {
         Self::everything_without(&[])
     }
@@ -339,6 +342,7 @@ impl Availability {
 
     /// Every system facility except the named ones (and, through the
     /// composite rules, the facilities that need them).
+    #[cfg_attr(not(test), allow(dead_code))] // only tests build it
     pub fn everything_without(missing: &[SystemFacility]) -> Self {
         Self::from_present(SystemFacility::ALL.iter().copied().filter(|f| !missing.contains(f)))
     }
@@ -365,7 +369,9 @@ impl Availability {
         })
     }
 
-    /// The system facilities this value lacks, in declaration order.
+    /// The system facilities this value lacks, in declaration order (part
+    /// of the spec, story 10, though no page shows it yet).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn unavailable_facilities(&self) -> Vec<SystemFacility> {
         SystemFacility::ALL.iter().copied().filter(|f| !self.is_available(*f)).collect()
     }

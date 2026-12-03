@@ -21,6 +21,8 @@ pub mod energy;
 pub mod energy {
     /// The system facilities the Energy Meter implements here: none.
     pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+    /// The reasons it names for a missing system facility: none.
+    pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
     /// The provider list does not build it here.
     pub fn factory() -> Option<super::provider::Factory> {
         None
@@ -58,6 +60,8 @@ pub mod dxcore;
 pub mod dxcore {
     /// The system facilities DXCore implements here: none.
     pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+    /// The reasons it names for a missing system facility: none.
+    pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
     /// The provider list does not build it here.
     pub fn factory() -> Option<super::provider::Factory> {
         None

@@ -37,6 +37,9 @@ use crate::platform::{AddonContext, ProcessRunner};
 /// has no driver store and no file-system minifilters).
 pub const FACILITIES: &[SystemFacility] = &[];
 
+/// The reasons the adapter names for a missing system facility here: none.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
+
 /// The Drivers adapter on a Mac: it runs its tools through the runner it
 /// is handed, the add-on context's in the app.
 pub struct SystemAdapter {

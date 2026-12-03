@@ -40,7 +40,7 @@ impl Counters {
         if self.root.probe("proc/stat") {
             Ok(())
         } else {
-            Err("/proc/stat can't be read on this PC".into())
+            Err(proc_stat::UNREADABLE.into())
         }
     }
 

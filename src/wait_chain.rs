@@ -104,6 +104,8 @@ use macos as imp;
 /// The system facilities the wait chain analysis implements, declared by each system's
 /// code.
 pub use imp::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 /// The egui id of the wait chain window of `pid`.
 pub fn window_id(pid: u32) -> egui::Id {

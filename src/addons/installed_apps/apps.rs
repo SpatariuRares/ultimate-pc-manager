@@ -1102,6 +1102,8 @@ use windows as system;
 /// The system facilities the installed programs' list implements on this
 /// system, declared next to each system's reader (spec #202).
 pub const FACILITIES: &[SystemFacility] = system::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 #[cfg(test)]
 mod tests {

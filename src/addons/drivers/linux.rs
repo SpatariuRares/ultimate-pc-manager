@@ -13,6 +13,9 @@ use crate::availability::{declares, not_read_on_this_system, SystemFacility};
 /// (no driver store nor filter drivers).
 pub const FACILITIES: &[SystemFacility] = &[];
 
+/// The reasons the adapter names for a missing system facility here: none.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
+
 /// The Drivers adapter on Linux: every read answers "not available yet"
 /// explicitly, so it runs nothing and needs no program runner.
 #[derive(Clone, Copy, Debug, Default)]

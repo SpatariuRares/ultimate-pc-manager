@@ -31,6 +31,8 @@ pub use system::efficiency_on;
 /// The system facilities the process actions implement, declared by each
 /// system's code.
 pub use system::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 /// Priority choices, in the order the "Set priority" menu lists them.
 pub const PRIORITIES: [&str; 6] = ["Realtime", "High", "Above normal", "Normal", "Below normal", "Low"];

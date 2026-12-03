@@ -734,6 +734,8 @@ use macos as imp;
 /// The system facilities the file activity tracing implements, declared by each system's
 /// code.
 pub use imp::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 #[cfg(test)]
 mod tests {

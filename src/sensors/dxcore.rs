@@ -61,6 +61,8 @@ use windows as imp;
 /// The system facilities DXCore implements, declared by its Windows code
 /// (the only system that builds it).
 pub use imp::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 #[cfg(test)]
 mod tests {
