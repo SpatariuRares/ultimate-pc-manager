@@ -75,9 +75,6 @@ const NAME: &str = "Drivers";
 /// read and action explicitly (ADR-0001), so one a system forgets is a
 /// compile error there; tests use a fake (`fake`). Owned by the add-on,
 /// not by the shared add-on context.
-// The engine still runs its own jobs: the actions are asked for only by
-// tests until it moves to them (spec #201).
-#[cfg_attr(not(test), allow(dead_code))]
 pub trait DriversAdapter: Send + Sync {
     /// The devices with a driver, or why they could not be read.
     fn devices(&self) -> Result<Vec<DeviceDriver>, String>;
@@ -102,26 +99,35 @@ pub trait DriversAdapter: Send + Sync {
     // an elevated one says when its administrator prompt was dismissed and,
     // with `restore_point`, when the restore point could not be made (then
     // nothing was changed). Each runs on a background thread and waits.
+    // An action the engine does not ask for yet is asked only by tests
+    // until it moves to the adapter (spec #201).
 
     /// Searches for driver updates for this PC; a set `halt` (the add-on
     /// turned off) ends the search at once.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn search_updates(&self, halt: &AtomicBool) -> action::Search;
     /// Downloads and installs the driver updates with these ids.
     fn install_updates(&self, ids: &[String], restore_point: bool) -> action::Outcome<action::UpdatesInstalled>;
     /// Adds the driver package at `path` (a file, or a folder of them) and
     /// installs it on the devices it matches.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn install_package(&self, path: &str, restore_point: bool) -> action::Outcome<action::Told>;
     /// Removes the driver store packages `names`; `force` also uninstalls
     /// a package that is in use.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn remove_packages(&self, names: &[String], force: bool, restore_point: bool) -> action::Outcome<action::PackageRuns>;
     /// Copies the driver store packages `names` into `folder`, created
     /// first. A copy changes nothing, so it makes no restore point.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn export_packages(&self, names: &[String], folder: &str) -> action::Outcome<action::PackageRuns>;
     /// Disables, enables, restarts or rolls back the device `instance_id`.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn device_action(&self, action: engine::DeviceAction, instance_id: &str, restore_point: bool) -> action::Outcome<action::Told>;
     /// Asks the system to look for new or removed hardware.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn scan_hardware(&self) -> action::Outcome<action::Told>;
     /// Asks the kernel driver `service` to unload.
+    #[cfg_attr(not(test), allow(dead_code))]
     fn unload(&self, service: &str) -> action::Outcome<action::Told>;
 }
 
@@ -434,23 +440,30 @@ mod tests {
 
     #[test]
     fn turning_off_during_a_windows_update_install_keeps_its_page_to_follow_it_and_shows_nothing_of_it_later() {
+        use action::{Outcome, Ran, UpdatesInstalled};
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
-        runner.hold();
+        let fake = Arc::new(fake::FakeAdapter::default());
+        let done = UpdatesInstalled { installed: vec!["update-1".into()], message: "Installed 1 driver update.".into(), error: false };
+        fake.actions.answer_install_updates(Outcome::Ran(Ran { restore_note: None, restart: false, value: done }));
+        let mut addon = Drivers::with_reader(fake.clone());
+        addon.start(&ctx);
+        fake.actions.hold();
         hub(&mut addon).install(vec!["update-1".into()]);
-        runner.wait_for(1);
+        fake.actions.wait_for(1);
         assert!(addon.uninterruptible(), "a driver install is running");
 
         addon.stop();
         assert!(addon.uninterruptible(), "turning off does not cut the install short");
         let old = hub(&mut addon);
         assert!(old.lock().busy.as_deref().is_some_and(|b| b.starts_with("Installing")), "its page shows the running install");
-        runner.release();
+        fake.actions.release();
         until("the install ends", || !addon.uninterruptible());
         let st = old.lock();
-        assert!(st.busy.is_none() && st.message.is_some(), "the page shows how the install ended");
+        assert!(st.busy.is_none(), "the install ended");
+        assert_eq!(st.message, Some(("Installed 1 driver update.".to_string(), false)), "the page shows how the install ended");
         drop(st);
-        assert_eq!(runner.launches().len(), 1, "nothing else is started");
+        assert_eq!(fake.actions.asked(), [fake::Asked::InstallUpdates { ids: vec!["update-1".into()], restore_point: false }], "nothing else is asked");
+        assert!(runner.launches().is_empty(), "and nothing is launched");
 
         addon.start(&ctx);
         let st = hub(&mut addon).lock().message.clone();
@@ -570,7 +583,9 @@ mod tests {
 
         // A page's buttons still pressed after turning it off launch nothing.
         let (ctx, runner) = AddonContext::recording();
-        let mut addon = on(&ctx);
+        let fake = Arc::new(fake::FakeAdapter::default());
+        let mut addon = Drivers::with_reader(fake.clone());
+        addon.start(&ctx);
         let h = hub(&mut addon);
         addon.stop();
         h.check_updates();
@@ -581,6 +596,7 @@ mod tests {
         h.refresh();
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert_eq!(runner.launches(), Vec::<Launch>::new(), "Check, install, INF install, scan and unload launch nothing");
+        assert_eq!(fake.actions.asked(), [], "and ask the adapter for nothing");
         assert!(!h.lock().listing && h.lock().busy.is_none() && !addon.uninterruptible());
     }
 
