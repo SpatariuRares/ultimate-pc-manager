@@ -510,7 +510,7 @@ impl SettingsPage {
         let mut counts = HashMap::new();
         for cat in cats {
             let shown = match cat {
-                SettingsCat::General => settings_card(ui, "General", "How the app starts and refreshes.", None, |ui| general_rows(ui, s, host.as_deref())),
+                SettingsCat::General => settings_card(ui, "General", "How the app starts and refreshes.", None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability)),
                 SettingsCat::Appearance => settings_card(ui, "Appearance", "The theme and the units figures are shown in.", None, |ui| appearance_rows(ui, s)),
                 SettingsCat::Addon(id) => {
                     let (_, name, blurb) = addons.iter().copied().find(|a| a.0 == id).unwrap_or((id, id, ""));
@@ -567,7 +567,7 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
 
 /// General: update speed and start page, the Processes switches, then
 /// the window. The start page needs the add-on host for the page names.
-fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>) {
+fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability) {
     group_heading(ui, "Start and refresh");
     let current = SPEEDS.get(s.speed).map(|s| s.0).unwrap_or("");
     setting_combo(ui, "speed", "Real-time update speed", Some("How often graphs and lists read the PC"), current, |ui| {
@@ -594,11 +594,11 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>) {
     group_heading(ui, "Processes");
     setting_switch(ui, "Highlight Process Updates", None, &mut s.highlight_updates);
     setting_switch(ui, "Show Task Manager in Reports", None, &mut s.show_self_in_reports);
-    use crate::availability::{is_available, Feature};
-    if is_available(Feature::MicrosoftSignatures) {
+    use crate::availability::SystemFacility;
+    if availability.is_available(SystemFacility::MicrosoftSignatures) {
         setting_switch(ui, "Hide Microsoft Services and Processes", Some(HIDE_MICROSOFT_NOTE), &mut s.hide_microsoft);
     }
-    if is_available(Feature::ProcessEfficiency) {
+    if availability.is_available(SystemFacility::ProcessEfficiency) {
         setting_switch(ui, "Ask before applying Efficiency mode", None, &mut s.ask_efficiency);
     }
     group_heading(ui, "Window");
@@ -659,17 +659,18 @@ mod tests {
         page: SettingsPage,
         host: AddonHost,
         settings: Settings,
+        availability: crate::availability::Availability,
         ctx: egui::Context,
     }
 
     impl Bench {
         fn new() -> Self {
-            Bench { page: SettingsPage::default(), host: AddonHost::from_section(&serde_json::json!({})), settings: Settings::default(), ctx: context(Mode::Dark) }
+            Bench { page: SettingsPage::default(), host: AddonHost::from_section(&serde_json::json!({})), settings: Settings::default(), availability: crate::availability::Availability::everything(), ctx: context(Mode::Dark) }
         }
 
         fn frame(&mut self, events: Vec<Event>) -> (egui::FullOutput, Vec<Action>) {
             let snapshot = Snapshot::default();
-            let lent = testing::Lent::default();
+            let lent = testing::Lent { availability: self.availability, ..Default::default() };
             let page_ctx = lent.ctx(&self.settings, &snapshot);
             let mut actions = Vec::new();
             let (page, host) = (&mut self.page, &mut self.host);
@@ -748,18 +749,18 @@ mod tests {
 
     #[test]
     fn on_this_system_the_hide_microsoft_switch_shows_only_on_windows() {
-        use crate::availability::{system_has, unavailable_in_test, SystemFacility};
-        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
-        let _as_here = unavailable_in_test(&lacking);
-        let words = Bench::new().words();
+        let mut bench = Bench::new();
+        bench.availability = crate::availability::Availability::this_system();
+        let words = bench.words();
         assert_eq!(words.iter().any(|x| x == "Hide Microsoft Services and Processes"), cfg!(windows), "{words:?}");
     }
 
     #[test]
     fn the_switches_of_a_missing_facility_are_hidden() {
-        use crate::availability::{unavailable_in_test, Feature};
-        let _hidden = unavailable_in_test(&[Feature::MicrosoftSignatures, Feature::ProcessEfficiency]);
-        let words = Bench::new().words();
+        use crate::availability::{Availability, SystemFacility};
+        let mut bench = Bench::new();
+        bench.availability = Availability::everything_without(&[SystemFacility::MicrosoftSignatures, SystemFacility::ProcessEfficiency]);
+        let words = bench.words();
         for w in ["Hide Microsoft Services and Processes", "Ask before applying Efficiency mode"] {
             assert!(!words.iter().any(|x| x == w), "{w:?} hidden: {words:?}");
         }

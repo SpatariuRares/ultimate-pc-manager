@@ -638,10 +638,10 @@ fn on_macos_the_memory_footer_and_panel_show_the_vm_statistics() {
 /// A system without a commit charge (macOS) shows no Committed figure, not 0 B.
 #[test]
 fn without_a_commit_charge_the_memory_panel_shows_no_committed_figure() {
-    use crate::availability::{unavailable_in_test, Feature};
-    let hand = by_hand(110.0);
+    use crate::availability::{Availability, SystemFacility};
+    let mut hand = by_hand(110.0);
     assert_eq!(top(&hand, PerfItem::Memory, "Committed"), "7.5 GB", "where the system has one");
-    let _hidden = unavailable_in_test(&[Feature::CommitCharge]);
+    hand.availability = Availability::everything_without(&[SystemFacility::CommitCharge]);
     let tops = hand.stats(PerfItem::Memory).top;
     assert!(tops.iter().all(|(k, _)| k != "Committed"), "{tops:?}");
     assert_eq!(top(&hand, PerfItem::Memory, "Cached"), "3.7 GB", "the other figures stay");

@@ -200,7 +200,7 @@ mod tests {
         let pid = child.id();
         let read = get_affinity(pid);
         let row = ProcRow { pid, name: "PING.EXE".into(), ..Default::default() };
-        let state = MenuState { links: &[], percents: false, view: &[], priority: Some("Normal"), affinity: read, shell: None, following: None, services: None, windowed: None };
+        let state = MenuState { links: &[], percents: false, view: &[], priority: Some("Normal"), affinity: read, shell: None, following: None, services: None, windowed: None, availability: crate::availability::Availability::everything() };
         let entries = menu_entries(&row, &[&row], &state);
         let cpus: Vec<(String, Vec<crate::app::Action>)> = entries
             .iter()

@@ -5,7 +5,7 @@ use egui::{Align, Layout, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::addons::Core;
-use crate::availability::{is_available, unavailable_text, Feature};
+use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::list_pages::{fact_values, panel_title, summary_band, GAP};
 use crate::platform::Action;
@@ -29,9 +29,9 @@ pub struct StartupPage {
 impl StartupPage {
     /// The one place the startup list is read: every reader (first draw,
     /// Refresh, F5, the sidebar, an Enable or Disable) comes here.
-    pub fn reload(&mut self, system: &dyn SystemLists) {
+    pub fn reload(&mut self, system: &dyn SystemLists, availability: Availability) {
         // A system without startup entries has nothing to read; the page says so.
-        let read = if is_available(Feature::StartupEntries) { system.list_startup() } else { Default::default() };
+        let read = if availability.is_available(SystemFacility::StartupEntries) { system.list_startup() } else { Default::default() };
         self.list = Some(read.rows);
         self.notices = read.notices;
     }
@@ -49,19 +49,19 @@ impl StartupPage {
 
 impl CorePage for StartupPage {
     fn refresh(&mut self, ctx: &PageCtx) {
-        self.reload(ctx.system);
+        self.reload(ctx.system, ctx.availability);
     }
 
     fn draw(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
         if self.list.is_none() {
-            self.reload(ctx.system);
+            self.reload(ctx.system, ctx.availability);
         }
         let list = self.list.clone().unwrap_or_default();
         ui.horizontal(|ui| {
             page_title(ui, Core::Startup.id(), "Startup apps");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if refresh_button(ui).clicked() {
-                    self.reload(ctx.system);
+                    self.reload(ctx.system, ctx.availability);
                 }
                 if let Some(i) = self.selected.filter(|i| *i < list.len()) {
                     if parts::header_button(ui, toggle_word(&list[i]), true).clicked() {
@@ -71,7 +71,7 @@ impl CorePage for StartupPage {
             });
         });
         ui.add_space(GAP);
-        if let Some(why) = unavailable_text(Feature::StartupEntries) {
+        if let Some(why) = ctx.availability.unavailable_text(SystemFacility::StartupEntries) {
             let t = theme::of_ui(ui);
             summary_band(ui, Mark::Dot(t.red), "The startup apps could not be read", &why);
             return;
@@ -291,11 +291,11 @@ mod tests {
 
     #[test]
     fn an_unavailable_startup_list_shows_the_unavailable_state_and_reads_nothing() {
-        let env = Env::new();
+        let mut env = Env::new();
+        env.availability = crate::availability::Availability::everything_without(&[SystemFacility::StartupEntries]);
         env.system.script_startup(vec![entry("a", "Steam", true)]);
         let mut page = StartupPage::default();
         let ui = ui_ctx();
-        let _unavailable = crate::availability::unavailable_in_test(&[Feature::StartupEntries]);
         let shown = texts(&ui, &mut page, &env.ctx());
         assert!(has(&shown, "Startup apps"), "the page stays: {shown:?}");
         assert!(has(&shown, "Not available on this system."), "{shown:?}");

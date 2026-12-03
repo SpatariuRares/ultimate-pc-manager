@@ -70,7 +70,7 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
     let s = ctx.snapshot;
     let fahrenheit = ctx.settings.fahrenheit;
     let read = |id: &str| frame.and_then(|f| f.reading(id)).filter(|r| r.value.is_some()).map(|r| r.text_in(fahrenheit));
-    let devices = crate::page_perf::devices(ctx.settings, s, crate::page_perf::machine_of(s, None), ctx.histories.perf);
+    let devices = crate::page_perf::devices(ctx.settings, s, crate::page_perf::machine_of(s, None), ctx.histories.perf, ctx.availability);
     let mut tiles = Vec::new();
     // Before the first sample no figure is a reading.
     let waiting = s.seq == 0;
@@ -130,7 +130,7 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
         .filter(|_| s.perf.cpu_power_w.is_some())
         .map(|d| d.line2.clone())
         .or_else(|| read(crate::sensors::cpu::PACKAGE_POWER));
-    if crate::availability::is_available(crate::availability::Feature::CpuPower) {
+    if ctx.availability.is_available(crate::availability::SystemFacility::CpuPower) {
         tiles.push(Tile { kind: TileKind::CpuPower, label: "CPU Power".into(), value: power, lines: vec!["CPU package".into()] });
     }
     tiles
@@ -161,6 +161,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+    use crate::availability::{Availability, SystemFacility};
     use crate::perfdata::{DiskInfo, DiskLive, GpuInfo, GpuLive, PerfLive, StaticInfo};
     use crate::sampler::{NetRow, Snapshot};
     use crate::sensors::model::{Device, Reading};
@@ -214,9 +215,14 @@ mod tests {
     }
 
     /// The Summary view of `snap`, this machine and these sensor readings.
-    fn view_of(mut snap: Snapshot, frame: Option<Frame>) -> SummaryView {
+    fn view_of(snap: Snapshot, frame: Option<Frame>) -> SummaryView {
+        view_as(snap, frame, Availability::everything())
+    }
+
+    /// The same on a system with only the facilities `availability` has.
+    fn view_as(mut snap: Snapshot, frame: Option<Frame>, availability: Availability) -> SummaryView {
         snap.machine = Some(std::sync::Arc::new(machine()));
-        let lent = crate::core_page::testing::Lent::default();
+        let lent = crate::core_page::testing::Lent { availability, ..Default::default() };
         SummaryView::build(&lent.ctx(&Settings::default(), &snap), frame.as_ref())
     }
 
@@ -254,18 +260,14 @@ mod tests {
 
     #[test]
     fn without_a_cpu_power_reading_on_the_system_there_is_no_cpu_power_tile() {
-        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuPower]);
-        let view = view_of(sample(None), None);
+        let view = view_as(sample(None), None, Availability::everything_without(&[SystemFacility::CpuPower]));
         assert!(!view.tiles.iter().any(|t| t.kind == TileKind::CpuPower), "hidden, not a gap");
         assert!(view.tiles.iter().any(|t| t.kind == TileKind::Gpus), "the others stay");
     }
 
     #[test]
     fn on_this_system_the_cpu_power_tile_is_drawn_only_where_something_reads_cpu_power() {
-        use crate::availability::{system_has, unavailable_in_test, SystemFacility};
-        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
-        let _as_here = unavailable_in_test(&lacking);
-        let view = view_of(sample(None), None);
+        let view = view_as(sample(None), None, Availability::this_system());
         assert_eq!(view.tiles.iter().any(|t| t.kind == TileKind::CpuPower), cfg!(windows), "only the Windows energy meter reads CPU power");
     }
 

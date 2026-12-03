@@ -5,7 +5,7 @@
 use egui::{RichText, Ui};
 
 use crate::app::Action;
-use crate::availability::{is_available, Feature};
+use crate::availability::{Availability, SystemFacility};
 use crate::page_processes::ProcView;
 use crate::sampler::ProcRow;
 use crate::process_actions::{self, PRIORITIES};
@@ -119,16 +119,16 @@ pub enum MenuSlot {
 impl MenuSlot {
     /// The system feature the item needs, if it needs one; an item whose
     /// feature the system lacks is hidden.
-    fn feature(self) -> Option<Feature> {
+    fn feature(self) -> Option<SystemFacility> {
         match self {
             // Ending, suspending, resuming and priorities send signals.
-            MenuSlot::End(_) | MenuSlot::Restart | MenuSlot::Suspend | MenuSlot::Resume | MenuSlot::SetPriority => Some(Feature::ProcessControl),
-            MenuSlot::EfficiencyMode => Some(Feature::ProcessEfficiency),
-            MenuSlot::SetAffinity => Some(Feature::ProcessAffinity),
-            MenuSlot::FileActivity => Some(Feature::ProcessFileActivity),
-            MenuSlot::AnalyzeWaitChain => Some(Feature::ProcessWaitChain),
-            MenuSlot::UacVirtualization => Some(Feature::ProcessUacVirtualization),
-            MenuSlot::CreateDump => Some(Feature::ProcessDump),
+            MenuSlot::End(_) | MenuSlot::Restart | MenuSlot::Suspend | MenuSlot::Resume | MenuSlot::SetPriority => Some(SystemFacility::ProcessControl),
+            MenuSlot::EfficiencyMode => Some(SystemFacility::ProcessEfficiency),
+            MenuSlot::SetAffinity => Some(SystemFacility::ProcessAffinity),
+            MenuSlot::FileActivity => Some(SystemFacility::ProcessFileActivity),
+            MenuSlot::AnalyzeWaitChain => Some(SystemFacility::ProcessWaitChain),
+            MenuSlot::UacVirtualization => Some(SystemFacility::ProcessUacVirtualization),
+            MenuSlot::CreateDump => Some(SystemFacility::ProcessDump),
             _ => None,
         }
     }
@@ -230,6 +230,9 @@ pub struct MenuState<'a> {
     /// The running services by the PID of their host (the sampler's), for
     /// Go to service(s); None reads as hosting none.
     pub services: Option<&'a std::collections::HashMap<u32, Vec<crate::sampler::ServiceInfo>>>,
+    /// The system facilities this system has: an item whose facility is
+    /// missing is left out.
+    pub availability: Availability,
     /// The processor affinity of the row right-clicked, ticked in Set
     /// affinity (read by [`process_menu`] when None; still None greys the
     /// item, as when the process cannot be opened).
@@ -278,7 +281,7 @@ pub fn menu_entries(p: &ProcRow, rows: &[&ProcRow], state: &MenuState) -> Vec<Me
             }
             MenuLine::Item(slot) => *slot,
         };
-        if slot.feature().is_some_and(|f| !is_available(f)) {
+        if slot.feature().is_some_and(|f| !state.availability.is_available(f)) {
             continue;
         }
         let entry = match slot {

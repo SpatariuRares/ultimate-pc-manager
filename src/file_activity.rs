@@ -14,7 +14,7 @@ use std::time::Duration;
 use egui::{vec2, Align, Layout, RichText, Ui};
 
 use crate::app::Action;
-use crate::availability::{is_available, Feature};
+use crate::availability::{Availability, SystemFacility};
 use crate::platform::lock_state;
 use crate::sampler::ProcRow;
 use crate::theme::{self, Theme};
@@ -595,7 +595,7 @@ impl FileActivity {
     /// opens at `width` and a resize is written back to it (saved with the
     /// Processes table's settings). The trace stops when the process is
     /// gone from `procs`.
-    pub fn show(&mut self, ctx: &egui::Context, procs: &[ProcRow], width: &mut f32, actions: &mut Vec<Action>) -> bool {
+    pub fn show(&mut self, ctx: &egui::Context, procs: &[ProcRow], availability: Availability, width: &mut f32, actions: &mut Vec<Action>) -> bool {
         self.poll();
         let live = matches!(self.status, Status::Starting | Status::Tracing { .. });
         if live && !procs.is_empty() && !procs.iter().any(|p| p.pid == self.pid) {
@@ -615,7 +615,7 @@ impl FileActivity {
             .default_height(700.0)
             .show(ctx, |ui| {
                 drawn = Some(ui.max_rect().width());
-                self.body(ui, actions);
+                self.body(ui, availability, actions);
             });
         if let Some(w) = drawn {
             if (w - *width).abs() > 0.5 {
@@ -626,7 +626,7 @@ impl FileActivity {
     }
 
     /// The window's content.
-    fn body(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+    fn body(&mut self, ui: &mut Ui, availability: Availability, actions: &mut Vec<Action>) {
         let t = theme::of_ui(ui);
         self.view.refresh(&self.activity, &self.filter);
         let shown = self.view.recent.len();
@@ -641,7 +641,7 @@ impl FileActivity {
                 clear = outline_button(ui, "Clear", !self.activity.is_empty()).clicked();
             });
         });
-        if self.status == Status::NeedsAdmin && is_available(Feature::Elevation) && admin_button(ui, RESTART, false, true).clicked() {
+        if self.status == Status::NeedsAdmin && availability.is_available(SystemFacility::Elevation) && admin_button(ui, RESTART, false, true).clicked() {
             actions.push(Action::RestartAsAdministrator);
         }
         ui.add_space(6.0);
@@ -947,16 +947,21 @@ mod tests {
     /// The texts one frame of the window drew (a window is only sized on
     /// its first frame, so a first one is drawn unseen), and the actions.
     fn frame(ctx: &egui::Context, w: &mut FileActivity, events: Vec<egui::Event>) -> (Vec<(String, egui::Rect)>, Vec<Action>) {
+        frame_as(ctx, w, events, Availability::everything())
+    }
+
+    /// The same on a system with only the facilities `availability` has.
+    fn frame_as(ctx: &egui::Context, w: &mut FileActivity, events: Vec<egui::Event>, availability: Availability) -> (Vec<(String, egui::Rect)>, Vec<Action>) {
         let procs = [nordvpn()];
         let mut width = 760.0;
         let mut actions = Vec::new();
         if ctx.memory(|m| m.area_rect(window_id(w.pid)).is_none()) {
             crate::test_ui::run(ctx, (1400.0, 1400.0), vec![], |ui| {
-                w.show(ui.ctx(), &procs, &mut width, &mut Vec::new());
+                w.show(ui.ctx(), &procs, availability, &mut width, &mut Vec::new());
             });
         }
         let out = crate::test_ui::run(ctx, (1400.0, 1400.0), events, |ui| {
-            w.show(ui.ctx(), &procs, &mut width, &mut actions);
+            w.show(ui.ctx(), &procs, availability, &mut width, &mut actions);
         });
         let texts = crate::test_ui::flat_shapes(&out)
             .iter()
@@ -1000,12 +1005,12 @@ mod tests {
     #[test]
     fn a_system_that_cannot_restart_elevated_hides_the_restart_button_and_the_window_stays() {
         let ctx = crate::test_ui::context(Mode::Dark);
-        let words = |w: &mut FileActivity| frame(&ctx, w, vec![]).0.into_iter().map(|s| s.0).collect::<Vec<_>>();
+        let words = |w: &mut FileActivity, availability| frame_as(&ctx, w, vec![], availability).0.into_iter().map(|s| s.0).collect::<Vec<_>>();
         let mut shown = FileActivity::open(26920, &[nordvpn()], false);
-        let on_this_system = words(&mut shown);
-        assert_eq!(on_this_system.iter().any(|t| t.trim() == RESTART), is_available(Feature::Elevation), "{on_this_system:?}");
-        let _unavailable = crate::availability::unavailable_in_test(&[Feature::Elevation]);
-        let hidden = words(&mut shown);
+        let here = Availability::this_system();
+        let on_this_system = words(&mut shown, here);
+        assert_eq!(on_this_system.iter().any(|t| t.trim() == RESTART), here.is_available(SystemFacility::Elevation), "{on_this_system:?}");
+        let hidden = words(&mut shown, Availability::everything_without(&[SystemFacility::Elevation]));
         assert!(!hidden.iter().any(|t| t.trim() == RESTART), "{hidden:?}");
         assert!(hidden.iter().any(|t| t == NEEDS_ADMIN), "the window still says why it cannot trace: {hidden:?}");
     }
@@ -1077,7 +1082,7 @@ mod tests {
         let mut width = 700.0;
         for _ in 0..2 {
             crate::test_ui::run(&ctx, (1400.0, 1400.0), vec![], |ui| {
-                w.show(ui.ctx(), &procs, &mut width, &mut Vec::new());
+                w.show(ui.ctx(), &procs, Availability::everything(), &mut width, &mut Vec::new());
             });
         }
         assert!((width - 700.0).abs() < 1.0, "{width}");
@@ -1130,7 +1135,7 @@ mod tests {
         feed.send(TraceMsg::Started { since_ms: T0 }).unwrap();
         let other = ProcRow { pid: 1, name: "other.exe".into(), ..Default::default() };
         crate::test_ui::run(&ctx, (1400.0, 1400.0), vec![], |ui| {
-            w.show(ui.ctx(), std::slice::from_ref(&other), &mut 760.0, &mut Vec::new());
+            w.show(ui.ctx(), std::slice::from_ref(&other), Availability::everything(), &mut 760.0, &mut Vec::new());
         });
         assert_eq!(w.status, Status::Stopped);
     }

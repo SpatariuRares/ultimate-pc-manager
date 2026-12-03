@@ -197,7 +197,7 @@ impl SummaryView {
         // Rounded to the 10 MHz the pages show, so that the card and the
         // band print the same digits. The machine's base clock is read only
         // when there is a performance level to apply it to.
-        let clocks = crate::availability::is_available(crate::availability::Feature::CpuClocks);
+        let clocks = ctx.availability.is_available(crate::availability::SystemFacility::CpuClocks);
         let speed_mhz = (!waiting && s.perf.answered(counter::PERF))
             .then(|| cpu_speed_mhz(base_mhz(s), Some(s.perf.cpu_perf_pct as f64)))
             .flatten()
@@ -345,9 +345,14 @@ pub(crate) mod tests {
     }
 
     /// The same with the settings given.
-    fn view_with(settings: &Settings, mut snap: Snapshot, base_mhz: u32) -> SummaryView {
+    fn view_with(settings: &Settings, snap: Snapshot, base_mhz: u32) -> SummaryView {
+        view_as(settings, snap, base_mhz, crate::availability::Availability::everything())
+    }
+
+    /// The same on a system with only the facilities `availability` has.
+    fn view_as(settings: &Settings, mut snap: Snapshot, base_mhz: u32, availability: crate::availability::Availability) -> SummaryView {
         snap.machine = Some(std::sync::Arc::new(clocked(base_mhz)));
-        let lent = crate::core_page::testing::Lent::default();
+        let lent = crate::core_page::testing::Lent { availability, ..Default::default() };
         SummaryView::build(&lent.ctx(settings, &snap), None)
     }
 
@@ -604,8 +609,8 @@ pub(crate) mod tests {
 
     #[test]
     fn without_the_processor_clocks_the_card_and_footer_leave_the_speed_out() {
-        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuClocks]);
-        let view = view_of(sample(), 3_400);
+        use crate::availability::{Availability, SystemFacility};
+        let view = view_as(&Settings::default(), sample(), 3_400, Availability::everything_without(&[SystemFacility::CpuClocks]));
         assert_eq!(view.cpu_footer, "2 logical processors");
         assert_eq!(view.cpu.sub_text(), "", "no dash where the speed would be");
     }

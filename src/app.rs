@@ -218,6 +218,9 @@ pub struct TaskApp {
     /// What the Services and Startup apps pages read and control: the
     /// machine in the app, a fake in tests (see [`crate::system_lists`]).
     pub(crate) system: std::sync::Arc<dyn SystemLists>,
+    /// The system facilities this system has, built once at start-up; pages
+    /// read it from their draw state.
+    pub availability: crate::availability::Availability,
     /// Who signed each program file, checked off the UI thread.
     pub signatures: crate::signature::Signatures,
     pub run_dialog: Option<String>,
@@ -311,6 +314,12 @@ impl TaskApp {
             page,
             process_table_saved: Default::default(),
             system,
+            #[cfg(not(test))]
+            availability: *crate::availability::Availability::at_start_up(),
+            // A test app has every facility except those the test's thread
+            // hides; a test may set the field instead.
+            #[cfg(test)]
+            availability: crate::availability::Availability::everything_without(&crate::availability::unavailable_facilities()),
             signatures: Default::default(),
             run_dialog: None,
             run_dialog_admin: false,
@@ -431,7 +440,7 @@ impl TaskApp {
         }
         let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
-        let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes };
+        let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability };
         if let Some(page) = self.pages.page_mut(core) {
             page.draw_with_addons(ui, &ctx, &mut self.addons, actions);
         }
@@ -513,7 +522,7 @@ impl TaskApp {
         self.snap = s;
         let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
-        self.pages.on_sample(SampleSlot::Last, &PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes });
+        self.pages.on_sample(SampleSlot::Last, &PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability });
         self.ask_signatures();
     }
 
@@ -521,7 +530,7 @@ impl TaskApp {
     fn sample_pages(&mut self, slot: SampleSlot, s: &Snapshot) {
         let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
-        self.pages.on_sample(slot, &PageCtx { settings: &self.settings, snapshot: s, histories, system: &*self.system, processes });
+        self.pages.on_sample(slot, &PageCtx { settings: &self.settings, snapshot: s, histories, system: &*self.system, processes, availability: self.availability });
     }
 
     /// Keeps the settings a page changed: the sampler runs at the speed
@@ -567,7 +576,7 @@ impl TaskApp {
             Page::Core(c) if self.pages.page_mut(c).is_some() => {
                 let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
                 let processes = ProcessInputs::new(&self.signatures, &*self.actions);
-                let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes };
+                let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability };
                 if let Some(page) = self.pages.page_mut(c) {
                     page.refresh(&ctx);
                 }
@@ -802,7 +811,7 @@ impl TaskApp {
                     if self.page == Page::Core(Core::Performance) {
                         let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
                         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
-                        let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes };
+                        let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability };
                         self.pages.performance.menu(ui, &ctx, actions);
                     }
                     // An add-on's own menu, when it belongs in the menu bar.
@@ -1142,7 +1151,7 @@ impl TaskApp {
         }
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
         let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
-        let page_ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes };
+        let page_ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability };
         self.pages.windows(ctx, &page_ctx, actions);
     }
 

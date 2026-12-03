@@ -39,7 +39,7 @@ impl TaskApp {
 
     /// The same for the startup list (the sidebar, an Enable or Disable).
     pub fn reload_startup(&mut self) {
-        self.pages.startup.reload(&*self.system);
+        self.pages.startup.reload(&*self.system, self.availability);
     }
 }
 

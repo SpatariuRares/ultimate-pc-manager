@@ -13,6 +13,7 @@ use egui_extras::Column;
 
 use crate::addons::{AddonHost, Core, ProcessColumn};
 use crate::app::{Action, ProcCol};
+use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
 use crate::page_perf::fmt_bytes_rate;
 use crate::process_menu::{menu_label, process_menu, read_menu_state, MenuState};
@@ -232,7 +233,7 @@ impl CorePage for ProcessesPage {
         // the ones shown, in the user's order. An add-on's column is read
         // only while it shows.
         let extra = ctx.processes.columns.columns();
-        let cols = columns_with(&extra);
+        let cols = columns_with(&extra, ctx.availability);
         let shown: Vec<Placed> = layout_of(&cols, &ctx.settings.process_table).into_iter().filter(|p| p.shown).collect();
         let mut figures = Figures::new();
         for p in &shown {
@@ -283,7 +284,7 @@ impl CorePage for ProcessesPage {
             }
             // Delete = End task, after asking.
             if ui.input(|i| i.key_pressed(egui::Key::Delete)) {
-                let ask = EndAsk::task(&rows_of(&ctx.snapshot.procs, &self.selected));
+                let ask = EndAsk::task(&rows_of(&ctx.snapshot.procs, &self.selected), ctx.availability);
                 if ask.is_some() {
                     self.confirm_end = ask;
                 }
@@ -555,6 +556,7 @@ impl CorePage for ProcessesPage {
                                     following,
                                     services: Some(&*services),
                                     windowed: None,
+                                    availability: ctx.availability,
                                 };
                                 let state = read_menu_state(system, p, &rows, &state);
                                 process_menu(ui, p, &rows, &state, actions);
@@ -571,8 +573,8 @@ impl CorePage for ProcessesPage {
         ui.add_space(12.0);
         let mut end = None;
         ui.allocate_ui(vec2(width, detail_h), |ui| {
-            if process_details(ui, &t, &chosen, &ctx.snapshot.procs) {
-                end = EndAsk::task(&chosen);
+            if process_details(ui, &t, &chosen, &ctx.snapshot.procs, ctx.availability) {
+                end = EndAsk::task(&chosen, ctx.availability);
             }
         });
         if end.is_some() {
@@ -760,14 +762,14 @@ impl CorePage for ProcessesPage {
         // The Process Inspectors; a resize is saved with the table's layout.
         let procs = &ctx.snapshot.procs;
         let mut width = ctx.settings.process_table.inspector_width;
-        self.inspectors.retain_mut(|inspector| inspector.show(egui_ctx, procs, &mut width, actions));
+        self.inspectors.retain_mut(|inspector| inspector.show(egui_ctx, procs, ctx.availability, &mut width, actions));
         if width != ctx.settings.process_table.inspector_width {
             actions.push(Action::Processes(ProcessesChange::InspectorWidth(width)));
         }
         self.wait_chains.retain_mut(|w| w.show(egui_ctx));
         // The File activity windows; closing one stops its trace.
         let mut width = ctx.settings.process_table.file_activity_width;
-        self.file_activity.retain_mut(|window| window.show(egui_ctx, procs, &mut width, actions));
+        self.file_activity.retain_mut(|window| window.show(egui_ctx, procs, ctx.availability, &mut width, actions));
         if width != ctx.settings.process_table.file_activity_width {
             actions.push(Action::Processes(ProcessesChange::FileActivityWidth(width)));
         }
@@ -1004,14 +1006,13 @@ pub const PROC_COLUMNS: [ProcColumn; 19] = [
 
 /// The system feature a standard column needs, if it needs one; a column
 /// whose feature the system lacks is not offered at all.
-fn column_feature(col: ProcCol) -> Option<crate::availability::Feature> {
-    use crate::availability::Feature;
+fn column_feature(col: ProcCol) -> Option<SystemFacility> {
     match col {
-        ProcCol::Gpu => Some(Feature::ProcessGpuUsage),
-        ProcCol::Handles => Some(Feature::ProcessHandleCounts),
-        ProcCol::Arch => Some(Feature::ProcessArchitecture),
-        ProcCol::Publisher => Some(Feature::FileSignatures),
-        ProcCol::Description => Some(Feature::FileVersionInfo),
+        ProcCol::Gpu => Some(SystemFacility::ProcessGpuUsage),
+        ProcCol::Handles => Some(SystemFacility::ProcessHandleCounts),
+        ProcCol::Arch => Some(SystemFacility::ProcessArchitecture),
+        ProcCol::Publisher => Some(SystemFacility::FileSignatures),
+        ProcCol::Description => Some(SystemFacility::FileVersionInfo),
         _ => None,
     }
 }
@@ -1040,10 +1041,10 @@ const ADDON_COLUMN_WIDTH: f32 = 90.0;
 /// The Processes table's columns: the standard ones, then the columns of the
 /// add-ons that are on (`(add-on id, column)`), hidden until the user shows
 /// them. An add-on's column is saved by its add-on's id.
-pub fn columns_with(addons: &[(&'static str, crate::addons::ProcessColumn)]) -> Vec<ProcColumn> {
+pub fn columns_with(addons: &[(&'static str, crate::addons::ProcessColumn)], availability: Availability) -> Vec<ProcColumn> {
     PROC_COLUMNS
         .iter()
-        .filter(|c| column_feature(c.col).is_none_or(crate::availability::is_available))
+        .filter(|c| column_feature(c.col).is_none_or(|f| availability.is_available(f)))
         .map(|c| ProcColumn { ..*c })
         .chain(addons.iter().map(|(id, c)| ProcColumn { col: ProcCol::Addon(id), key: id, title: c.title, width: ADDON_COLUMN_WIDTH, hidden: true }))
         .collect()
@@ -1405,8 +1406,8 @@ impl EndAsk {
     /// "End task" for the selected `rows` (the detail panel's button and
     /// the Delete key); None with nothing selected, or where this system
     /// cannot end a process.
-    pub fn task(rows: &[&ProcRow]) -> Option<EndAsk> {
-        if !crate::availability::is_available(crate::availability::SystemFacility::ProcessControl) {
+    pub fn task(rows: &[&ProcRow], availability: Availability) -> Option<EndAsk> {
+        if !availability.is_available(SystemFacility::ProcessControl) {
             return None;
         }
         let name = match rows {
@@ -1570,14 +1571,14 @@ fn detail_groups(p: &ProcRow, procs: &[ProcRow]) -> Vec<DetailGroup> {
 /// `chosen`, its name and PID, its image path, End task and its grouped
 /// fields; otherwise "Select a single entry for detail information.". True when End task was clicked: the page asks before
 /// ending.
-fn process_details(ui: &mut Ui, t: &Theme, chosen: &[&ProcRow], procs: &[ProcRow]) -> bool {
+fn process_details(ui: &mut Ui, t: &Theme, chosen: &[&ProcRow], procs: &[ProcRow], availability: Availability) -> bool {
     let mut end = false;
     SidePanel::new("process-detail").show(ui, (chosen.len() == 1).then(|| chosen[0]), |ui, p| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(&p.name).font(t.fonts.figure_small.clone()).color(t.text));
             ui.label(RichText::new(format!("({})", p.pid)).font(t.fonts.figure_small.clone()).color(t.label));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if crate::availability::is_available(crate::availability::SystemFacility::ProcessControl) {
+                if availability.is_available(SystemFacility::ProcessControl) {
                     end = parts::destructive_button(ui, "End task", true).clicked();
                 }
             });
@@ -1633,6 +1634,8 @@ pub(crate) mod tests {
         signatures: Signatures,
         pub system: std::sync::Arc<crate::system_actions::RecordingActions>,
         pub addons: std::cell::RefCell<AddonHost>,
+        /// The system facilities the page is given (every one by default).
+        pub availability: Availability,
     }
 
     impl Shown {
@@ -1644,6 +1647,7 @@ pub(crate) mod tests {
                 signatures: Signatures::default(),
                 system: Default::default(),
                 addons: std::cell::RefCell::new(AddonHost::from_section(&serde_json::json!({}))),
+                availability: Availability::everything(),
             }
         }
 
@@ -1652,7 +1656,7 @@ pub(crate) mod tests {
             let (cpu, mem) = (Default::default(), Default::default());
             let perf = &self.signatures;
             let inputs = ProcessInputs::new(perf, &*self.system).with_columns(&self.addons);
-            let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories: crate::core_page::Histories { cpu: &cpu, mem: &mem, perf: &Default::default() }, system: &crate::system_lists::fake::FakeSystem::default(), processes: inputs };
+            let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories: crate::core_page::Histories { cpu: &cpu, mem: &mem, perf: &Default::default() }, system: &crate::system_lists::fake::FakeSystem::default(), processes: inputs, availability: self.availability };
             self.page.draw(ui, &ctx, actions);
             self.apply(actions);
         }
@@ -1661,7 +1665,7 @@ pub(crate) mod tests {
         /// becomes the latest.
         pub fn sample(&mut self, snap: crate::sampler::Snapshot) {
             let (cpu, mem) = (Default::default(), Default::default());
-            let ctx = PageCtx { settings: &self.settings, snapshot: &snap, histories: crate::core_page::Histories { cpu: &cpu, mem: &mem, perf: &Default::default() }, system: &crate::system_lists::fake::FakeSystem::default(), processes: ProcessInputs::new(&self.signatures, &*self.system) };
+            let ctx = PageCtx { settings: &self.settings, snapshot: &snap, histories: crate::core_page::Histories { cpu: &cpu, mem: &mem, perf: &Default::default() }, system: &crate::system_lists::fake::FakeSystem::default(), processes: ProcessInputs::new(&self.signatures, &*self.system), availability: self.availability };
             self.page.on_sample(&ctx);
             self.snap = snap;
         }
@@ -1670,7 +1674,7 @@ pub(crate) mod tests {
         /// the actions it queued.
         pub fn windows_frame(&mut self, ctx: &egui::Context) -> (Vec<String>, Vec<Action>) {
             let (cpu, mem) = (Default::default(), Default::default());
-            let page_ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories: crate::core_page::Histories { cpu: &cpu, mem: &mem, perf: &Default::default() }, system: &crate::system_lists::fake::FakeSystem::default(), processes: ProcessInputs::new(&self.signatures, &*self.system) };
+            let page_ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories: crate::core_page::Histories { cpu: &cpu, mem: &mem, perf: &Default::default() }, system: &crate::system_lists::fake::FakeSystem::default(), processes: ProcessInputs::new(&self.signatures, &*self.system), availability: self.availability };
             let mut actions = Vec::new();
             let out = crate::test_ui::run(ctx, (1400.0, 900.0), vec![], |ui| self.page.windows(ui.ctx(), &page_ctx, &mut actions));
             (crate::test_ui::texts(&out), actions)
@@ -1698,7 +1702,7 @@ pub(crate) mod tests {
         let t = Theme::of(theme::Mode::Dark);
         let p = proc(16244, "Code.exe", "spata", 8.0, 4_300_000_000);
         // The panel gets no action queue: End task can only ask.
-        let draw = |events, asked: &mut bool| crate::test_ui::run(&ctx, (1200.0, 260.0), events, |ui| *asked |= process_details(ui, &t, &[&p], &[]));
+        let draw = |events, asked: &mut bool| crate::test_ui::run(&ctx, (1200.0, 260.0), events, |ui| *asked |= process_details(ui, &t, &[&p], &[], Availability::everything()));
         let mut asked = false;
         let out = draw(vec![], &mut asked);
         let button = crate::test_ui::flat_shapes(&out)
@@ -1747,7 +1751,7 @@ pub(crate) mod tests {
         let ctx = crate::test_ui::context(theme::Mode::Dark);
         let t = Theme::of(theme::Mode::Dark);
         let out = crate::test_ui::run(&ctx, (1400.0, 400.0), vec![], |ui| {
-            process_details(ui, &t, chosen, procs);
+            process_details(ui, &t, chosen, procs, Availability::everything());
         });
         crate::test_ui::texts(&out)
     }
@@ -1835,12 +1839,12 @@ pub(crate) mod tests {
     #[test]
     fn end_task_keeps_its_confirmation_wording() {
         let p = proc(7, "Code.exe", "spata", 0.0, 0);
-        let task = EndAsk::task(&[&p]).expect("one row selected");
+        let task = EndAsk::task(&[&p], Availability::everything()).expect("one row selected");
         assert_eq!(task.title(), "End task");
         assert_eq!(task.question(), "End Code.exe?");
         assert_eq!(task.note(), "Unsaved data in this process may be lost.");
         assert_eq!(task.action(), Action::End { pid: 7, force: false, tree: false, name: "Code.exe".into() });
-        assert_eq!(EndAsk::task(&[]), None, "nothing selected, nothing to ask");
+        assert_eq!(EndAsk::task(&[], Availability::everything()), None, "nothing selected, nothing to ask");
         // The menu's End task for one row still runs as it is.
         assert_eq!(menu_end("End task").1, None);
     }
@@ -1926,12 +1930,13 @@ pub(crate) mod tests {
 
     #[test]
     fn without_process_control_ending_suspending_and_priorities_are_hidden() {
-        let _off = crate::availability::unavailable_in_test(&[crate::availability::SystemFacility::ProcessControl]);
+        let off = Availability::everything_without(&[SystemFacility::ProcessControl]);
         let mut app = Shown::headless(crate::settings::Settings::default(), disk_sample());
+        app.availability = off;
         let p = ProcRow { exe: "C:/Code/Code.exe".into(), ..proc(7, "Code.exe", "spata", 0.0, 0) };
         let menu: Vec<String> = {
             let view = process_view_items(&app.settings);
-            let entries = menu_entries(&p, &[&p], &no_view_state(&view));
+            let entries = menu_entries(&p, &[&p], &MenuState { availability: off, ..no_view_state(&view) });
             labels(&entries).into_iter().map(String::from).collect()
         };
         let menu: Vec<&str> = menu.iter().map(String::as_str).collect();
@@ -1947,7 +1952,7 @@ pub(crate) mod tests {
         assert_eq!(app.page.confirm_end, None, "Delete ends nothing");
         let t = Theme::of(theme::Mode::Dark);
         let out = crate::test_ui::run(&ctx, (1200.0, 260.0), vec![], |ui| {
-            process_details(ui, &t, &[&p], &[]);
+            process_details(ui, &t, &[&p], &[], off);
         });
         let texts = crate::test_ui::texts(&out);
         assert!(!texts.iter().any(|t| t == "End task"), "no End task button: {texts:?}");
@@ -2350,7 +2355,7 @@ pub(crate) mod tests {
         let draw = |percents| {
             let mut settings = crate::settings::Settings::default();
             settings.process_percents = percents;
-            set_column_shown_in(&columns_with(&[]), &mut settings.process_table, ProcCol::PeakMem, true);
+            set_column_shown_in(&columns_with(&[], Availability::everything()), &mut settings.process_table, ProcCol::PeakMem, true);
             let mut app = Shown::headless(settings, sample.clone());
             let ctx = crate::test_ui::context(theme::Mode::Dark);
             crate::test_ui::texts(&crate::test_ui::run(&ctx, (2400.0, 900.0), vec![], |ui| app.page_processes(ui, &mut Vec::new())))
@@ -2368,7 +2373,7 @@ pub(crate) mod tests {
     /// A menu state with no add-on item, Values, Normal priority and
     /// `view` as the Process View items.
     fn no_view_state(view: &[parts::DropItem<ProcView>]) -> MenuState<'_> {
-        MenuState { links: &[], percents: false, view, priority: Some("Normal"), affinity: None, shell: None, following: None, services: None, windowed: None }
+        MenuState { links: &[], percents: false, view, priority: Some("Normal"), affinity: None, shell: None, following: None, services: None, windowed: None, availability: Availability::everything() }
     }
 
     /// The labels of menu lines ("" for a separator).
@@ -2471,9 +2476,10 @@ pub(crate) mod tests {
     const WINDOWS_ONLY_ITEMS: [&str; 4] = ["Efficiency mode", "Analyze wait chain", "UAC virtualization", "Create memory dump file"];
     const WINDOWS_ONLY_COLUMNS: [&str; 5] = ["GPU", "Handles", "Architecture", "Publisher", "Description"];
 
-    fn windows_only_features() -> Vec<crate::availability::Feature> {
-        use crate::availability::Feature::*;
-        vec![ProcessEfficiency, ProcessWaitChain, ProcessUacVirtualization, ProcessDump, ProcessGpuUsage, ProcessHandleCounts, ProcessArchitecture, FileSignatures, FileVersionInfo]
+    /// Every system facility except the Windows-only ones of Processes.
+    fn without_windows_only_features() -> Availability {
+        use SystemFacility::*;
+        Availability::everything_without(&[ProcessEfficiency, ProcessWaitChain, ProcessUacVirtualization, ProcessDump, ProcessGpuUsage, ProcessHandleCounts, ProcessArchitecture, FileSignatures, FileVersionInfo])
     }
 
     #[test]
@@ -2485,8 +2491,8 @@ pub(crate) mod tests {
         let entries = menu_entries(&p, &[&p], &no_view_state(&view));
         let with = labels(&entries);
         assert!(WINDOWS_ONLY_ITEMS.iter().all(|i| with.contains(i)), "available: every item shows, as before");
-        let _unavailable = crate::availability::unavailable_in_test(&windows_only_features());
-        let entries = menu_entries(&p, &[&p], &no_view_state(&view));
+        let state = MenuState { availability: without_windows_only_features(), ..no_view_state(&view) };
+        let entries = menu_entries(&p, &[&p], &state);
         let without = labels(&entries);
         assert!(WINDOWS_ONLY_ITEMS.iter().all(|i| !without.contains(i)), "{without:?}");
         assert_eq!(
@@ -2499,7 +2505,7 @@ pub(crate) mod tests {
             "hidden, not greyed, and no separator doubles"
         );
         let q = proc(8, "node.exe", "spata", 0.0, 0);
-        let entries = menu_entries(&p, &[&p, &q], &no_view_state(&view));
+        let entries = menu_entries(&p, &[&p, &q], &state);
         let many = labels(&entries);
         assert!(many.iter().all(|l| !l.starts_with("Efficiency mode") && *l != "UAC virtualization" && *l != "Analyze wait chain"), "{many:?}");
     }
@@ -2513,11 +2519,11 @@ pub(crate) mod tests {
         }
         let with = headings_drawn(&mut app);
         assert!(WINDOWS_ONLY_COLUMNS.iter().all(|c| with.iter().any(|t| t == c)), "available: shown, as before");
-        let _unavailable = crate::availability::unavailable_in_test(&windows_only_features());
+        app.availability = without_windows_only_features();
         let without = headings_drawn(&mut app);
         let expected: Vec<&String> = with.iter().filter(|t| !WINDOWS_ONLY_COLUMNS.contains(&t.as_str())).collect();
         assert_eq!(without.iter().collect::<Vec<_>>(), expected, "only the Windows-only columns go");
-        let cols = columns_with(&[]);
+        let cols = columns_with(&[], without_windows_only_features());
         let choices = column_choices_in(&cols, &app.settings.process_table);
         assert!(choices.iter().all(|c| !WINDOWS_ONLY_COLUMNS.contains(&c.title)), "nor a line in the chooser");
         assert!(app.settings.process_table.column_order.iter().any(|k| k == "handles"), "the saved slot is kept");
@@ -2527,10 +2533,8 @@ pub(crate) mod tests {
     /// and Linux; on macOS no graphics usage nor handle count.
     #[test]
     fn on_this_system_the_process_readers_columns_are_shown_where_their_reader_exists() {
-        use crate::availability::{system_has, unavailable_in_test, SystemFacility};
-        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
-        let _as_here = unavailable_in_test(&lacking);
         let mut app = Shown::headless(crate::settings::Settings::default(), disk_sample());
+        app.availability = Availability::this_system();
         for c in WINDOWS_ONLY_COLUMNS {
             let col = PROC_COLUMNS.iter().find(|x| x.title == c).unwrap().col;
             set_column_shown(&mut app.settings.process_table, col, true);
@@ -2550,9 +2554,6 @@ pub(crate) mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_process_facts_fill_their_columns_and_the_windows_only_items_are_hidden() {
-        use crate::availability::{system_has, Feature};
-        let lacking: Vec<Feature> = Feature::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
-        let _mac = crate::availability::unavailable_in_test(&lacking);
         let safari = ProcRow {
             threads: 23,
             priority: "Normal",
@@ -2564,6 +2565,7 @@ pub(crate) mod tests {
         };
         let snapshot = crate::sampler::Snapshot { procs: vec![safari.clone()], mem_total: 16_000_000_000, ..Default::default() };
         let mut app = Shown::headless(crate::settings::Settings::default(), snapshot);
+        app.availability = Availability::this_system();
         for c in ALL_TITLES {
             if let Some(col) = PROC_COLUMNS.iter().find(|x| x.title == c) {
                 set_column_shown(&mut app.settings.process_table, col.col, true);
@@ -2583,7 +2585,7 @@ pub(crate) mod tests {
             assert!(texts.iter().any(|t| t == fact), "{fact} not drawn: {texts:?}");
         }
         let view = process_view_items(&app.settings);
-        let entries = menu_entries(&safari, &[&safari], &no_view_state(&view));
+        let entries = menu_entries(&safari, &[&safari], &MenuState { availability: Availability::this_system(), ..no_view_state(&view) });
         let menu = labels(&entries);
         for gone in ["Efficiency mode", "Set affinity", "Analyze wait chain", "File activity", "UAC virtualization", "Create memory dump file"] {
             assert!(!menu.contains(&gone), "{gone} in {menu:?}");
@@ -2597,13 +2599,10 @@ pub(crate) mod tests {
     /// actions, wait chain analysis and file activity tracing declare.
     #[test]
     fn the_process_menu_offers_exactly_the_actions_this_systems_code_declares() {
-        use crate::availability::{system_has, SystemFacility};
-        let lacking: Vec<SystemFacility> = SystemFacility::ALL.iter().copied().filter(|f| !system_has(*f)).collect();
-        let _as_here = crate::availability::unavailable_in_test(&lacking);
         let app = Shown::headless(crate::settings::Settings::default(), tree_sample());
         let view = process_view_items(&app.settings);
         let p = ProcRow { exe: "C:/Code/Code.exe".into(), ..proc(7, "Code.exe", "spata", 0.0, 0) };
-        let entries = menu_entries(&p, &[&p], &no_view_state(&view));
+        let entries = menu_entries(&p, &[&p], &MenuState { availability: Availability::this_system(), ..no_view_state(&view) });
         let menu = labels(&entries);
         let items = [
             ("Efficiency mode", SystemFacility::ProcessEfficiency, crate::process_actions::FACILITIES),
@@ -3202,7 +3201,7 @@ pub(crate) mod tests {
         // An addition: hidden until the user shows it, and nothing read meanwhile.
         let spots = draw(&mut app);
         assert!(!spots.iter().any(|(t, _)| t == "Connections"), "hidden by default");
-        let cols = columns_with(&app.addons.borrow_mut().process_columns());
+        let cols = columns_with(&app.addons.borrow_mut().process_columns(), app.availability);
         let choices = column_choices_in(&cols, &app.settings.process_table);
         assert_eq!(choices.last().map(|c| (c.title, c.shown)), Some(("Connections", false)), "last in the chooser, unticked");
         std::thread::sleep(std::time::Duration::from_millis(30));
@@ -3261,11 +3260,11 @@ pub(crate) mod tests {
         };
         assert_eq!(links(&mut app), [("Go to connections", Action::ShowProcessIn { addon: "connections", pid: 42 })], "on: the item");
         // The user showed the column while it was on, then turned it off.
-        let cols = columns_with(&app.addons.borrow_mut().process_columns());
+        let cols = columns_with(&app.addons.borrow_mut().process_columns(), app.availability);
         set_column_shown_in(&cols, &mut app.settings.process_table, ProcCol::Addon("connections"), true);
         app.addons.borrow_mut().set_enabled("connections", false);
         assert!(links(&mut app).is_empty(), "off: no item");
-        let cols = columns_with(&app.addons.borrow_mut().process_columns());
+        let cols = columns_with(&app.addons.borrow_mut().process_columns(), app.availability);
         assert!(!column_choices_in(&cols, &app.settings.process_table).iter().any(|c| c.title == "Connections"), "nor a line in the chooser");
         let drawn = headings_drawn(&mut app);
         assert_eq!(drawn, ALL_TITLES, "nor a column");
