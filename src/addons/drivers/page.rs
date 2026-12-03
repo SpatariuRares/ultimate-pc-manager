@@ -2,8 +2,13 @@
 //! redesign canvas): a status band that answers "are my drivers up to
 //! date?" with one main action, then the drivers people actually update
 //! (third-party hardware drivers), grouped by kind with duplicates folded,
-//! and a side panel for the selected driver. Windows built-in drivers and
-//! kernel modules are one click away.
+//! and a side panel for the selected driver. The drivers built into the
+//! system and the kernel modules are one click away.
+//!
+//! The page is the same on every system: it shows exactly the tabs,
+//! actions, settings and columns the system's Drivers adapter offers
+//! ([`Offered`]), and its words that depend on the system come from that
+//! system's module ([`PageWords`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -2903,8 +2908,8 @@ Load index: 7 (Boot Bus Extender)\n\
 Load order group: Boot Bus Extender\n\
 Kernel memory: 152.0 KB\n\
 Location: C:\\Windows\\System32\\Drivers\\acpiex.sys\n\
-Unload: Not offered: Windows loaded it at boot, and the kernel refuses to stop a driver it started itself.\n";
-        assert_eq!(kernel_details(&sample(), true, None, true), expected);
+Unload: ";
+        assert_eq!(kernel_details(&sample(), true, None, true), format!("{expected}{}\n", drivers::words().started_at_boot));
     }
 
     #[test]
@@ -3261,7 +3266,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         let shown = device_menu(&mut screen, &mut page, "Alpha NIC");
         screen.click(&mut page, at_button(&shown, "Roll back driver"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
-        assert!(drawn(&dialog, "Windows goes back to the previous driver it kept for this device."), "{dialog:?}");
+        assert!(drawn(&dialog, drivers::words().rollback_consequence), "{dialog:?}");
         assert!(fake.actions.asked().is_empty(), "nothing starts before the answer");
         screen.click(&mut page, at_button(&dialog, "Roll back driver"), egui::PointerButton::Primary);
         fake.actions.wait_for(1);
@@ -3274,7 +3279,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         let shown = device_menu(&mut screen, &mut page, "Alpha GPU");
         screen.click(&mut page, at_button(&shown, "Roll back driver"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
-        assert!(drawn(&dialog, "This is a display adapter: you may lose your screen or your boot disk until Windows restarts."), "{dialog:?}");
+        assert!(drawn(&dialog, &format!("This is a display adapter: you may lose your screen or your boot disk until {}.", drivers::words().system_restarts)), "{dialog:?}");
         screen.click(&mut page, at_button(&dialog, "Roll back driver"), egui::PointerButton::Primary);
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(fake.actions.asked().is_empty(), "inert before the tick");
@@ -3429,7 +3434,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         screen.click(&mut page, at_button(&shown, "Disable device"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
         assert!(
-            drawn(&dialog, "This is a display adapter: you may lose your screen or your boot disk until Windows restarts."),
+            drawn(&dialog, &format!("This is a display adapter: you may lose your screen or your boot disk until {}.", drivers::words().system_restarts)),
             "{dialog:?}"
         );
         // The button is off until the box is ticked: a click launches nothing.

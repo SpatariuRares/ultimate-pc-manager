@@ -2,10 +2,6 @@
 //! never a script's raw output. Each system's adapter fills them in its own
 //! words; the shared engine turns them into the page's state.
 
-// The engine still runs its own jobs: these are read only by tests until
-// it asks the adapter for its actions (spec #201).
-#![cfg_attr(not(test), allow(dead_code))]
-
 use super::engine::DriverUpdate;
 use super::store::PackageRun;
 
@@ -42,6 +38,7 @@ pub struct Offered {
 
 impl Offered {
     /// Nothing: no driver action, no driver store and no filter drivers.
+    #[cfg_attr(windows, allow(dead_code))] // the Windows adapter offers every action
     pub const NONE: Offered = Offered {
         search_updates: false,
         install_updates: false,
@@ -55,6 +52,7 @@ impl Offered {
         reads_filters: false,
     };
     /// Every action family, the driver store and the filter drivers.
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     pub const ALL: Offered = Offered {
         search_updates: true,
         install_updates: true,
@@ -73,10 +71,13 @@ impl Offered {
 #[derive(Clone, Debug)]
 pub enum Search {
     /// The updates the system offers (none is an empty list).
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Found(Vec<DriverUpdate>),
     /// The search failed or was stopped: why.
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Failed(String),
     /// This system has no update search.
+    #[cfg_attr(windows, allow(dead_code))] // the Windows adapter offers every action
     Unsupported,
 }
 
@@ -84,15 +85,20 @@ pub enum Search {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome<T> {
     /// The action ran; what it reported (which may be its own failure).
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Ran(Ran<T>),
     /// The action could not be started: why.
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Failed(String),
     /// The administrator prompt was dismissed, so nothing ran: what to tell.
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     Cancelled(String),
     /// The restore point asked for could not be made, so the change did not
     /// run: why (the page asks whether to go on without one).
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter answers it today
     RestoreRefused(String),
     /// This system has no such action.
+    #[cfg_attr(windows, allow(dead_code))] // the Windows adapter offers every action
     Unsupported,
 }
 

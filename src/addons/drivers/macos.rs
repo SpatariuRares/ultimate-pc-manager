@@ -142,6 +142,20 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
     restart_to_finish: "Restart the Mac to finish installing drivers.",
 };
 
+/// The engine's words on macOS. A Mac offers no driver action here: only
+/// the unload note can be drawn, and none names another system.
+pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
+    searching: "Checking for driver updates\u{2026}",
+    search_failed: "Could not check for driver updates",
+    confirm_prompt: "confirm the administrator prompt",
+    started_at_boot: "Not offered: macOS loaded it at boot, and the kernel refuses to stop a driver it started itself.",
+    unload_asks_rights: "Needs administrator rights (macOS will ask); most drivers refuse the request while the system runs.",
+    enable_consequence: "macOS starts the device again.",
+    rollback_consequence: "macOS goes back to the previous driver it kept for this device.",
+    system_restarts: "the Mac restarts",
+    ships_with_system: "it ships with macOS",
+};
+
 /// The Security band: System Integrity Protection and Gatekeeper.
 pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
     first: "System Integrity Protection",
@@ -425,6 +439,16 @@ mod tests {
         let w = WORDS;
         for text in [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish] {
             for windows in ["Windows", "Microsoft", "service control manager"] {
+                assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_engine_words_name_no_windows_facility() {
+        let e = ENGINE;
+        for text in [e.searching, e.search_failed, e.confirm_prompt, e.started_at_boot, e.unload_asks_rights, e.enable_consequence, e.rollback_consequence, e.system_restarts, e.ships_with_system] {
+            for windows in ["Windows", "Microsoft", "UAC", "PowerShell"] {
                 assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");
             }
         }

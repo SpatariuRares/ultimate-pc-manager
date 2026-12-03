@@ -137,6 +137,19 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
     restart_to_finish: "Restart Windows to finish installing drivers.",
 };
 
+/// The engine's words on Windows.
+pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
+    searching: "Checking Windows Update for driver updates\u{2026}",
+    search_failed: "Could not check Windows Update",
+    confirm_prompt: "confirm the Windows prompt",
+    started_at_boot: "Not offered: Windows loaded it at boot, and the kernel refuses to stop a driver it started itself.",
+    unload_asks_rights: "Needs administrator rights (Windows will ask); most drivers refuse the request while the system runs.",
+    enable_consequence: "Windows starts the device again.",
+    rollback_consequence: "Windows goes back to the previous driver it kept for this device.",
+    system_restarts: "Windows restarts",
+    ships_with_system: "it ships with Windows",
+};
+
 /// The name of the first setting.
 pub const MEMORY_INTEGRITY: &str = "Memory integrity";
 /// The name of the second setting.
@@ -699,6 +712,20 @@ mod words_tests {
         assert_eq!(w.shipped_with_system, Some("With Windows"));
         assert_eq!(w.update_column, "Windows Update");
         assert_eq!(w.restart_to_finish, "Restart Windows to finish installing drivers.");
+    }
+
+    #[test]
+    fn the_engine_reads_as_it_did_on_windows() {
+        let e = ENGINE;
+        assert_eq!(e.searching, "Checking Windows Update for driver updates\u{2026}");
+        assert_eq!(e.search_failed, "Could not check Windows Update");
+        assert_eq!(e.confirm_prompt, "confirm the Windows prompt");
+        assert_eq!(e.started_at_boot, "Not offered: Windows loaded it at boot, and the kernel refuses to stop a driver it started itself.");
+        assert_eq!(e.unload_asks_rights, "Needs administrator rights (Windows will ask); most drivers refuse the request while the system runs.");
+        assert_eq!(e.enable_consequence, "Windows starts the device again.");
+        assert_eq!(e.rollback_consequence, "Windows goes back to the previous driver it kept for this device.");
+        assert_eq!(e.system_restarts, "Windows restarts");
+        assert_eq!(e.ships_with_system, "it ships with Windows");
     }
 
     #[test]

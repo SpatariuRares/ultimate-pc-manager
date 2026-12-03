@@ -11,7 +11,7 @@
 //! checked on every system; only the Windows adapter (`windows.rs`) uses them.
 
 use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
-use crate::addons::drivers::engine::{DeviceAction, DriverUpdate, RESTORE_STEP};
+use crate::addons::drivers::engine::{DeviceAction, DriverUpdate};
 use crate::addons::drivers::store;
 use crate::addons::plural;
 use crate::platform::ProcessRunner;
@@ -22,6 +22,29 @@ pub const CANCELLED_TEXT: &str = "Cancelled at the Windows prompt: nothing was c
 
 /// The restore point step's name in a job's `Steps` argument and result.
 const RESTORE_POINT: &str = "restore-point";
+
+/// Creates a restore point of the device-driver-install type in front of
+/// the change; one that could not be made ends the job with `ran = false`,
+/// before anything is changed.
+const RESTORE_STEP: &str = r#"if (($Steps -split ',') -contains 'restore-point') {
+  $rp = [ordered]@{ state = 'failed'; drive = $env:SystemDrive; error = '' }
+  try {
+    $since = (Get-Date).AddMinutes(-1)
+    Checkpoint-Computer -Description 'Ultimate PC Manager: driver change' -RestorePointType DEVICE_DRIVER_INSTALL -WarningAction SilentlyContinue -WarningVariable rpWarn -ErrorAction Stop
+    $made = @(Get-ComputerRestorePoint | Where-Object { $_.ConvertToDateTime($_.CreationTime) -ge $since }).Count -gt 0
+    if ($made) { $rp.state = 'created' }
+    elseif (($rpWarn | Out-String) -match '1440|already been created|within the past') { $rp.state = 'recent' }
+    else { $rp.error = 'Windows reported no new restore point.' }
+  } catch {
+    $m = $_.Exception.Message
+    if ($m -match 'disabled|turned off|not enabled') { $rp.state = 'off' } else { $rp.error = $m }
+  }
+  $stepResults['restore-point'] = $rp
+  if ($rp.state -ne 'created') {
+    ConvertTo-Json -InputObject ([ordered]@{ ok = $true; ran = $false; steps = $stepResults }) -Depth 5 | Out-File -FilePath $Out -Encoding utf8
+    return
+  }
+}"#;
 
 /// Searches Windows Update for driver updates through its COM API and
 /// writes what it found (or why it failed) as JSON to `$Out`.

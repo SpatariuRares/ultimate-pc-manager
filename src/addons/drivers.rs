@@ -1,19 +1,38 @@
-//! The Drivers add-on: installed device and kernel drivers, Windows
-//! Update's driver updates and installing them. Each system's Drivers
-//! adapter ([`DriversAdapter`], in its `windows`, `macos` or `linux`
-//! submodule) reads the lists and answers each driver action with a typed
-//! outcome ([`action`]), handed the program runner it needs from the
-//! add-on context. Reading the list, checking
-//! Windows Update, scanning for hardware and unloading a driver are dropped
-//! at once when the add-on is turned off; a driver install (Windows Update
-//! or an INF package) that is running is not cut short: the add-on turns
-//! off when it ends.
+//! The Drivers add-on: the devices and their drivers, the kernel drivers,
+//! the driver store, the filter drivers, the driver security settings and
+//! signatures, driver updates and the changes made to drivers.
+//!
+//! The concern is shared; each supported system answers it through its
+//! Drivers adapter ([`DriversAdapter`], in its `windows`, `macos` or
+//! `linux` submodule, ADR-0001), handed the program runner it needs from
+//! the add-on context:
+//!
+//! - Reads: devices, kernel drivers, security settings, driver store,
+//!   filter drivers and signatures. Windows reads them all (configuration
+//!   manager, service control manager, registry, `pnputil`, Filter
+//!   Manager, WinVerifyTrust); macOS reads the devices (hardware profile),
+//!   the kernel and system extensions, System Integrity Protection and
+//!   Gatekeeper, and answers the driver store and filter drivers as
+//!   unavailable; Linux answers every list as unavailable for now.
+//! - Action families ([`action::Offered`]): searching for and installing
+//!   driver updates, installing a driver package, removing and backing up
+//!   store packages, the device actions, scanning for hardware changes and
+//!   unloading a driver. Windows offers them all (Windows Update, `pnputil`,
+//!   `sc`, elevated through UAC, with an optional restore point); macOS and
+//!   Linux offer none, and the page hides what is not offered.
+//!
+//! Each action answers a typed outcome ([`action`]); the shared engine
+//! ([`engine`]) runs no program of its own. Reading the lists, searching
+//! for updates, scanning for hardware and unloading a driver are dropped at
+//! once when the add-on is turned off; a driver install (updates or a
+//! package) that is running is not cut short: the add-on turns off when it
+//! ends.
 
 /// The typed outcomes of the Drivers adapter's actions.
 pub mod action;
 /// The add-on's command-line flags (`--drivers-scope`).
 pub mod cli;
-/// Reading drivers and Windows Update, and installing.
+/// The shared engine: the page's state, filled through the adapter.
 pub mod engine;
 /// The tests' recording Drivers adapter fake.
 #[cfg(test)]
@@ -81,14 +100,15 @@ pub trait DriversAdapter: Send + Sync {
     /// The kernel driver services, or why they could not be read.
     fn kernel(&self) -> Result<Vec<KernelDriver>, String>;
     /// The system's two driver security settings (memory integrity and the
-    /// vulnerable-driver blocklist on Windows), read-only and with normal
-    /// rights. A system that cannot read them says so.
+    /// vulnerable-driver blocklist on Windows, System Integrity Protection
+    /// and Gatekeeper on macOS), read-only and with normal rights. A system
+    /// that cannot read them says so.
     fn security(&self) -> engine::SecurityReading;
     /// The driver packages the system keeps, read with normal rights, or
     /// why they could not be read (unavailable where there is no store).
     fn store(&self) -> Result<Vec<store::StorePackage>, String>;
     /// The loaded file-system filter drivers, read-only and with normal
-    /// rights; Windows may refuse without administrator rights.
+    /// rights; a system may refuse without administrator rights.
     fn filters(&self) -> filters::FilterRead;
     /// The signature of the driver file at `path`, read with normal rights.
     /// Called on a background thread, one file at a time.
@@ -103,8 +123,6 @@ pub trait DriversAdapter: Send + Sync {
     // an elevated one says when its administrator prompt was dismissed and,
     // with `restore_point`, when the restore point could not be made (then
     // nothing was changed). Each runs on a background thread and waits.
-    // An action the engine does not ask for yet is asked only by tests
-    // until it moves to the adapter (spec #201).
 
     /// Searches for driver updates for this PC; a set `halt` (the add-on
     /// turned off) ends the search at once.
@@ -660,6 +678,47 @@ mod tests {
         for (file, src) in sources {
             for word in [concat!("drivers", "::"), concat!("page_", "drivers"), concat!("drv", "_ui"), concat!("self.", "drv")] {
                 assert!(!src.contains(word), "{file} still has Drivers code ({word})");
+            }
+        }
+    }
+
+    /// The shipped code of a source file: before its tests, without comments.
+    fn shipped_code(src: &str) -> String {
+        let shipped = src.split(concat!("#[cfg(test)]\n", "mod tests")).next().unwrap_or(src);
+        shipped.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn the_shared_engine_runs_no_script_and_says_no_windows_word() {
+        let engine = shipped_code(include_str!("drivers/engine.rs"));
+        let words = [
+            concat!("Power", "Shell"),
+            concat!("power", "shell("),
+            concat!("pnp", "util"),
+            concat!("Win", "dows"),
+            concat!("Micro", "soft"),
+            concat!("U", "AC"),
+            concat!("param([", "string]"),
+            concat!("$", "Out"),
+            concat!("ELEVATION_", "CANCELLED"),
+        ];
+        for word in words {
+            assert!(!engine.contains(word), "the shared engine still has {word:?}");
+        }
+    }
+
+    #[test]
+    fn the_add_on_asks_the_availability_module_about_neither_powershell_nor_the_device_setup_api() {
+        let sources = [
+            ("drivers.rs", shipped_code(include_str!("drivers.rs"))),
+            ("engine.rs", shipped_code(include_str!("drivers/engine.rs"))),
+            ("page.rs", shipped_code(include_str!("drivers/page.rs"))),
+            ("store.rs", shipped_code(include_str!("drivers/store.rs"))),
+            ("action.rs", shipped_code(include_str!("drivers/action.rs"))),
+        ];
+        for (file, src) in &sources {
+            for word in [concat!("Feature::", "PowerShell"), concat!("Feature::", "DeviceSetupApi"), concat!("avail", "ability::")] {
+                assert!(!src.contains(word), "{file} asks the availability module ({word})");
             }
         }
     }
@@ -1364,15 +1423,15 @@ mod reader_tests {
     }
 
     #[test]
-    fn an_unavailable_listing_shows_as_unavailable_and_never_as_an_empty_list() {
-        use crate::availability::{unavailable_in_test, Feature};
-        let _unavailable = unavailable_in_test(&[Feature::DeviceSetupApi]);
-        let reader = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
+    fn an_adapter_that_answers_unavailable_shows_as_unavailable_and_never_as_an_empty_list() {
+        // The add-on asks no availability facility: the adapter answers why.
+        let unavailable = "Not available on this system.".to_string();
+        let reader = Fake::answering(vec![Err(unavailable.clone())], vec![Err(unavailable)]);
         let mut host = on(&reader);
         until("the unavailable state is shown", || shown(&mut host).contains("Not available on this system."));
         let page = shown(&mut host);
-        assert!(!page.contains("No drivers were reported") && !page.contains("Alpha GPU"), "not an empty list: {page}");
-        assert_eq!((reader.devices_asked(), reader.kernel_asked()), (0, 0), "nothing is read from a system without drivers");
+        assert!(!page.contains("No drivers were reported"), "not an empty list: {page}");
+        assert_eq!((reader.devices_asked(), reader.kernel_asked()), (1, 1), "the adapter is asked, and it answers");
     }
 
     #[test]

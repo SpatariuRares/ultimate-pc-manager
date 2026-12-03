@@ -339,7 +339,7 @@ pub fn plan_removal(packages: &[StorePackage], names: &[String], force: bool) ->
     for name in names.iter().filter(|n| seen.insert(n.as_str())) {
         match packages.iter().find(|p| &p.published == name) {
             None => plan.refused.push((name.clone(), "it is not in the driver store".into())),
-            Some(p) if p.inbox() => plan.refused.push((name.clone(), "it ships with Windows".into())),
+            Some(p) if p.inbox() => plan.refused.push((name.clone(), super::engine::words().ships_with_system.into())),
             Some(p) if p.in_use() && !force => plan.refused.push((name.clone(), IN_USE_REASON.into())),
             Some(_) => plan.run.push(name.clone()),
         }
@@ -808,7 +808,7 @@ mod removal_tests {
             plan.refused,
             [
                 ("oem3.inf".to_string(), "a device uses it".to_string()),
-                ("oem4.inf".to_string(), "it ships with Windows".to_string()),
+                ("oem4.inf".to_string(), super::super::engine::words().ships_with_system.to_string()),
                 ("oem9.inf".to_string(), "it is not in the driver store".to_string())
             ]
         );

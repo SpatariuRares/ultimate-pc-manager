@@ -105,6 +105,20 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
     restart_to_finish: "Restart the computer to finish installing drivers.",
 };
 
+/// The engine's words on Linux: they name no system's facility. Linux
+/// offers no driver action here, so most are never shown.
+pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
+    searching: "Checking for driver updates\u{2026}",
+    search_failed: "Could not check for driver updates",
+    confirm_prompt: "confirm the administrator prompt",
+    started_at_boot: "Not offered: the system loaded it at boot, and the kernel refuses to stop a driver it started itself.",
+    unload_asks_rights: "Needs administrator rights (the system will ask); most drivers refuse the request while the system runs.",
+    enable_consequence: "The system starts the device again.",
+    rollback_consequence: "The system goes back to the previous driver it kept for this device.",
+    system_restarts: "the computer restarts",
+    ships_with_system: "it ships with the system",
+};
+
 /// The Security band: nothing is read yet and there is no settings page to
 /// open, so it has no link.
 pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
@@ -144,6 +158,16 @@ mod tests {
         let w = WORDS;
         for text in [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish] {
             for windows in ["Windows", "Microsoft", "service control manager"] {
+                assert!(!text.contains(windows), "no {windows:?} on Linux: {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_engine_words_name_no_windows_facility() {
+        let e = ENGINE;
+        for text in [e.searching, e.search_failed, e.confirm_prompt, e.started_at_boot, e.unload_asks_rights, e.enable_consequence, e.rollback_consequence, e.system_restarts, e.ships_with_system] {
+            for windows in ["Windows", "Microsoft", "UAC", "PowerShell"] {
                 assert!(!text.contains(windows), "no {windows:?} on Linux: {text}");
             }
         }
