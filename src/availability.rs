@@ -91,8 +91,6 @@ system_facilities! {
     StartupEntries,
     /// The system's power options panel.
     PowerOptionsPanel,
-    /// The counters and drivers the sensor providers read.
-    HardwareSensors,
     /// The device setup API the driver listing is read from (on macOS the
     /// hardware profile and the extension tools).
     DeviceSetupApi,
@@ -294,8 +292,15 @@ pub fn is_available(facility: SystemFacility) -> bool {
 pub fn unavailable_error(facility: SystemFacility) -> String {
     match reason(facility) {
         Some(reason) => format!("Not available on this system: {reason}."),
-        None => "Not available on this system.".to_string(),
+        None => not_read_on_this_system(),
     }
+}
+
+/// What a reader that is a stand-in on this system says when no system
+/// facility names what it lacks: the plain "not available on this system"
+/// sentence, worded only here. A reader that works words its own failure.
+pub fn not_read_on_this_system() -> String {
+    "Not available on this system.".to_string()
 }
 
 /// What a page shows in place of the facility: `None` when it is available,
@@ -441,7 +446,7 @@ mod tests {
     #[test]
     fn the_wording_is_one_sentence_with_or_without_a_reason() {
         assert_eq!(unavailable_error(SystemFacility::Notifications), "Not available on this system.");
-        assert_eq!(unavailable_error(SystemFacility::HardwareSensors), "Not available on this system.");
+        assert_eq!(not_read_on_this_system(), "Not available on this system.");
         assert_eq!(unavailable_error(SystemFacility::Homebrew), "Not available on this system: needs Homebrew.");
     }
 

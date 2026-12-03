@@ -25,7 +25,6 @@
 
 use std::time::Instant;
 
-use crate::availability::{unavailable_error, Feature};
 use crate::fs_root::FsRoot;
 use crate::linux_disks::{self, Tally};
 use crate::perfdata::counter;
@@ -63,7 +62,7 @@ impl Counters {
         if self.root.probe("proc/stat") {
             Ok(())
         } else {
-            Err(unavailable_error(Feature::HardwareSensors))
+            Err("/proc/stat can't be read on this PC".into())
         }
     }
 

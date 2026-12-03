@@ -12,7 +12,6 @@
 //! The accelerators are numbered in the order I/O Kit lists them; the number
 //! plays the part of Windows' adapter id, as the card number does on Linux.
 
-use crate::availability::{unavailable_error, Feature};
 use crate::mac_iokit::{self, Dict};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
@@ -30,7 +29,7 @@ impl Counters {
 
     pub fn availability(&self) -> Result<(), String> {
         if statistics().is_empty() {
-            return Err(unavailable_error(Feature::HardwareSensors));
+            return Err("no graphics card reports its statistics".into());
         }
         Ok(())
     }

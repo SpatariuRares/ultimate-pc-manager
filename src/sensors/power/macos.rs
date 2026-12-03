@@ -15,7 +15,6 @@
 use std::ffi::{c_char, c_int, CStr};
 use std::time::Instant;
 
-use crate::availability::{unavailable_error, Feature};
 use crate::mac_iokit::{self, Dict, Value};
 use crate::sensors::model::{Device, DeviceKind, Group, Reading, Unit};
 
@@ -165,7 +164,7 @@ impl Reader {
     pub fn availability(&self) -> Result<(), String> {
         match self.token {
             Some(_) => Ok(()),
-            None => Err(unavailable_error(Feature::HardwareSensors)),
+            None => Err("the thermal state can't be read on this Mac".into()),
         }
     }
 

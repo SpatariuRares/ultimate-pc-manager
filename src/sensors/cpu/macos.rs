@@ -1,8 +1,7 @@
 //! macOS: the processor's utilisation from the Mach host processor
 //! information (see `mac_cpu`). Its clocks need root (`powermetrics`), so the
-//! sample has none and the pages hide them (`Feature::CpuClocks`).
+//! sample has none and the pages hide them (`SystemFacility::CpuClocks`).
 
-use crate::availability::{unavailable_error, Feature};
 use crate::sensors::cpu::{CoreSample, CpuSample};
 use crate::sensors::model::CounterSet;
 use crate::sensors::proc_stat::Stat;
@@ -27,7 +26,7 @@ impl Counters {
     pub fn availability(&self) -> Result<(), String> {
         match crate::mac_cpu::read_ticks() {
             Some(_) => Ok(()),
-            None => Err(unavailable_error(Feature::HardwareSensors)),
+            None => Err("the processor tallies can't be read on this Mac".into()),
         }
     }
 
