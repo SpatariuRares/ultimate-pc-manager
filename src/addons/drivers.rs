@@ -500,7 +500,7 @@ mod tests {
             let mut addon = on(&ctx);
             runner.hold();
             let h = hub(&mut addon);
-            let package = |name: &str| store::StorePackage { published: name.into(), original: "a.inf".into(), provider: "Acme".into(), ..Default::default() };
+            let package = |name: &str| store::StorePackage { published: name.into(), original: "a.inf".into(), provider: "Acme".into(), third_party: true, ..Default::default() };
             h.lock().store = vec![package("oem1.inf"), package("oem2.inf")].into();
             start(&h);
             runner.wait_for(1);
@@ -1128,7 +1128,7 @@ mod reader_tests {
     }
 
     fn device(name: &str) -> DeviceDriver {
-        DeviceDriver { instance_id: name.into(), name: name.into(), class: "Display".into(), provider: "Acme".into(), present: true, ..Default::default() }
+        DeviceDriver { instance_id: name.into(), name: name.into(), class: "Display".into(), provider: "Acme".into(), present: true, third_party: true, ..Default::default() }
     }
 
     fn host_with(reader: &Arc<Fake>, section: serde_json::Value) -> (AddonHost, Arc<crate::platform::RecordingRunner>) {
@@ -1178,6 +1178,19 @@ mod reader_tests {
         shown(&mut host);
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert_eq!((reader.devices_asked(), reader.kernel_asked()), (1, 1), "drawing the page again reads nothing more");
+    }
+
+    #[test]
+    fn the_tabs_follow_the_adapters_third_party_answer_not_the_makers_name() {
+        // Apple's own on a Mac, Microsoft's dock a third-party one there.
+        let rows = || vec![DeviceDriver { provider: "Apple".into(), third_party: false, ..device("Own Bus") }, DeviceDriver { provider: "Microsoft Corporation".into(), ..device("Surface Dock") }];
+        let (mut hardware, _) = host_with(&Fake::devices(vec![Ok(rows())]), json!({ "enabled": true, "settings": { "scope": "hardware" } }));
+        until("the third-party row is shown", || shown(&mut hardware).contains("Surface Dock"));
+        assert!(!shown(&mut hardware).contains("Own Bus"), "the system's own device is not third party");
+        let (mut builtin, _) = host_with(&Fake::devices(vec![Ok(rows())]), json!({ "enabled": true, "settings": { "scope": "builtin" } }));
+        until("the built-in row is shown with its maker", || shown(&mut builtin).contains("Own Bus"));
+        assert!(shown(&mut builtin).contains("Apple"), "its maker is shown");
+        assert!(!shown(&mut builtin).contains("Surface Dock"));
     }
 
     #[test]
