@@ -1004,9 +1004,9 @@ pub const PROC_COLUMNS: [ProcColumn; 19] = [
     addition(ProcCol::Description, "description", "Description", 160.0),
 ];
 
-/// The system feature a standard column needs, if it needs one; a column
-/// whose feature the system lacks is not offered at all.
-fn column_feature(col: ProcCol) -> Option<SystemFacility> {
+/// The system facility a standard column needs, if it needs one; a column
+/// whose facility the system lacks is not offered at all.
+fn column_facility(col: ProcCol) -> Option<SystemFacility> {
     match col {
         ProcCol::Gpu => Some(SystemFacility::ProcessGpuUsage),
         ProcCol::Handles => Some(SystemFacility::ProcessHandleCounts),
@@ -1044,7 +1044,7 @@ const ADDON_COLUMN_WIDTH: f32 = 90.0;
 pub fn columns_with(addons: &[(&'static str, crate::addons::ProcessColumn)], availability: Availability) -> Vec<ProcColumn> {
     PROC_COLUMNS
         .iter()
-        .filter(|c| column_feature(c.col).is_none_or(|f| availability.is_available(f)))
+        .filter(|c| column_facility(c.col).is_none_or(|f| availability.is_available(f)))
         .map(|c| ProcColumn { ..*c })
         .chain(addons.iter().map(|(id, c)| ProcColumn { col: ProcCol::Addon(id), key: id, title: c.title, width: ADDON_COLUMN_WIDTH, hidden: true }))
         .collect()
@@ -2477,13 +2477,13 @@ pub(crate) mod tests {
     const WINDOWS_ONLY_COLUMNS: [&str; 5] = ["GPU", "Handles", "Architecture", "Publisher", "Description"];
 
     /// Every system facility except the Windows-only ones of Processes.
-    fn without_windows_only_features() -> Availability {
+    fn without_windows_only_facilities() -> Availability {
         use SystemFacility::*;
         Availability::everything_without(&[ProcessEfficiency, ProcessWaitChain, ProcessUacVirtualization, ProcessDump, ProcessGpuUsage, ProcessHandleCounts, ProcessArchitecture, FileSignatures, FileVersionInfo])
     }
 
     #[test]
-    fn without_the_windows_only_features_their_menu_items_are_hidden_and_the_rest_stays() {
+    fn without_the_windows_only_facilities_their_menu_items_are_hidden_and_the_rest_stays() {
         let app = Shown::headless(crate::settings::Settings::default(), tree_sample());
         let view = process_view_items(&app.settings);
         let mut p = proc(7, "Code.exe", "spata", 0.0, 0);
@@ -2491,7 +2491,7 @@ pub(crate) mod tests {
         let entries = menu_entries(&p, &[&p], &no_view_state(&view));
         let with = labels(&entries);
         assert!(WINDOWS_ONLY_ITEMS.iter().all(|i| with.contains(i)), "available: every item shows, as before");
-        let state = MenuState { availability: without_windows_only_features(), ..no_view_state(&view) };
+        let state = MenuState { availability: without_windows_only_facilities(), ..no_view_state(&view) };
         let entries = menu_entries(&p, &[&p], &state);
         let without = labels(&entries);
         assert!(WINDOWS_ONLY_ITEMS.iter().all(|i| !without.contains(i)), "{without:?}");
@@ -2511,7 +2511,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn without_the_windows_only_features_their_columns_are_hidden_and_the_others_stay() {
+    fn without_the_windows_only_facilities_their_columns_are_hidden_and_the_others_stay() {
         let mut app = Shown::headless(crate::settings::Settings::default(), disk_sample());
         for c in WINDOWS_ONLY_COLUMNS {
             let col = PROC_COLUMNS.iter().find(|x| x.title == c).unwrap().col;
@@ -2519,11 +2519,11 @@ pub(crate) mod tests {
         }
         let with = headings_drawn(&mut app);
         assert!(WINDOWS_ONLY_COLUMNS.iter().all(|c| with.iter().any(|t| t == c)), "available: shown, as before");
-        app.availability = without_windows_only_features();
+        app.availability = without_windows_only_facilities();
         let without = headings_drawn(&mut app);
         let expected: Vec<&String> = with.iter().filter(|t| !WINDOWS_ONLY_COLUMNS.contains(&t.as_str())).collect();
         assert_eq!(without.iter().collect::<Vec<_>>(), expected, "only the Windows-only columns go");
-        let cols = columns_with(&[], without_windows_only_features());
+        let cols = columns_with(&[], without_windows_only_facilities());
         let choices = column_choices_in(&cols, &app.settings.process_table);
         assert!(choices.iter().all(|c| !WINDOWS_ONLY_COLUMNS.contains(&c.title)), "nor a line in the chooser");
         assert!(app.settings.process_table.column_order.iter().any(|k| k == "handles"), "the saved slot is kept");
@@ -2550,7 +2550,7 @@ pub(crate) mod tests {
     }
 
     /// On a Mac: the facts macOS gives fill their columns, and the Windows-only
-    /// columns and menu items are hidden (every feature the system lacks is).
+    /// columns and menu items are hidden (every facility the system lacks is).
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_process_facts_fill_their_columns_and_the_windows_only_items_are_hidden() {

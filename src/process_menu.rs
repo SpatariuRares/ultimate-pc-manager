@@ -117,9 +117,9 @@ pub enum MenuSlot {
 }
 
 impl MenuSlot {
-    /// The system feature the item needs, if it needs one; an item whose
-    /// feature the system lacks is hidden.
-    fn feature(self) -> Option<SystemFacility> {
+    /// The system facility the item needs, if it needs one; an item whose
+    /// facility the system lacks is hidden.
+    fn facility(self) -> Option<SystemFacility> {
         match self {
             // Ending, suspending, resuming and priorities send signals.
             MenuSlot::End(_) | MenuSlot::Restart | MenuSlot::Suspend | MenuSlot::Resume | MenuSlot::SetPriority => Some(SystemFacility::ProcessControl),
@@ -281,7 +281,7 @@ pub fn menu_entries(p: &ProcRow, rows: &[&ProcRow], state: &MenuState) -> Vec<Me
             }
             MenuLine::Item(slot) => *slot,
         };
-        if slot.feature().is_some_and(|f| !state.availability.is_available(f)) {
+        if slot.facility().is_some_and(|f| !state.availability.is_available(f)) {
             continue;
         }
         let entry = match slot {

@@ -65,7 +65,7 @@ mod linux {
     pub const DESCRIPTION: &str = "Install, update and remove programs from a package catalog.";
 
     /// The source the app would use; Linux does not have it, so the page
-    /// says the feature is not available on this system.
+    /// says Package Manager is not available on this system.
     pub const SOURCE: SystemFacility = SystemFacility::Winget;
 
     pub const FACILITIES: &[SystemFacility] = &[];
