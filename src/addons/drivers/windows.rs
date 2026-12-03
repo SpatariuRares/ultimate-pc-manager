@@ -1,16 +1,25 @@
-//! The Windows reader: today's SetupDi, service-manager and file-version
+//! The Windows Drivers adapter: today's SetupDi, service-manager and file-version
 //! code, moved unchanged.
 
 use super::engine::{DeviceDriver, KernelDriver, SecurityReading};
 use super::store::StorePackage;
 use super::filters::FilterRead;
-use super::ListingReader;
+use super::DriversAdapter;
 
-/// The Drivers add-on's reader on a real PC.
+/// The Drivers adapter on Windows: it reads through the system's own
+/// interfaces (SetupDi, the service manager, the filter manager) and
+/// `pnputil`, so it needs no program runner from the add-on context.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct SystemListing;
+pub struct SystemAdapter;
 
-impl ListingReader for SystemListing {
+impl SystemAdapter {
+    /// The adapter for the add-on context (whose runner it does not need).
+    pub fn from_context(_ctx: &crate::platform::AddonContext) -> Self {
+        SystemAdapter
+    }
+}
+
+impl DriversAdapter for SystemAdapter {
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
         imp::list_devices()
     }
@@ -569,7 +578,7 @@ mod pc_tests {
     #[test]
     #[ignore = "reads this PC's service control manager"]
     fn this_pc_reports_states_kinds_groups_and_dependencies() {
-        let list = SystemListing.kernel().expect("kernel drivers");
+        let list = SystemAdapter.kernel().expect("kernel drivers");
         assert!(list.iter().all(|d| d.state_code.is_some()), "every state was read");
         assert!(list.iter().any(|d| d.state_label() == "Running"));
         assert!(list.iter().any(|d| d.kind.label() == "File system"));

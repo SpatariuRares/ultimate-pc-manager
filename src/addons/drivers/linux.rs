@@ -1,16 +1,24 @@
-//! The Linux reader and words: not available yet, so every list says so.
+//! The Linux Drivers adapter and words: not available yet, so every list says so.
 
 use super::engine::{DeviceDriver, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
 use super::store::StorePackage;
-use super::ListingReader;
+use super::DriversAdapter;
 use crate::availability::{unavailable_error, Feature};
 
-/// The Drivers add-on's reader on a real PC.
+/// The Drivers adapter on Linux: every read answers "not available yet"
+/// explicitly, so it runs nothing and needs no program runner.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct SystemListing;
+pub struct SystemAdapter;
 
-impl ListingReader for SystemListing {
+impl SystemAdapter {
+    /// The adapter for the add-on context (whose runner it does not need yet).
+    pub fn from_context(_ctx: &crate::platform::AddonContext) -> Self {
+        SystemAdapter
+    }
+}
+
+impl DriversAdapter for SystemAdapter {
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
         Err(unavailable_error(Feature::DeviceSetupApi))
     }
@@ -59,3 +67,22 @@ pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords 
     link: None,
     read_only: "Read-only: this page never changes them.",
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_list_says_not_available_yet_and_nothing_is_run() {
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        let adapter = SystemAdapter::from_context(&ctx);
+        let not_yet = unavailable_error(Feature::DeviceSetupApi);
+        assert_eq!(adapter.devices().unwrap_err(), not_yet);
+        assert_eq!(adapter.kernel().unwrap_err(), not_yet);
+        assert_eq!(adapter.store().unwrap_err(), not_yet);
+        assert!(matches!(adapter.filters(), FilterRead::Failed(e) if e == not_yet));
+        let s = adapter.security();
+        assert!(matches!(s.memory_integrity, super::super::engine::Reading::Failed(_)), "never guessed");
+        assert!(runner.launches().is_empty());
+    }
+}

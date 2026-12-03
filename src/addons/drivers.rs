@@ -1,5 +1,8 @@
 //! The Drivers add-on: installed device and kernel drivers, Windows
-//! Update's driver updates and installing them. Reading the list, checking
+//! Update's driver updates and installing them. Each system's Drivers
+//! adapter ([`DriversAdapter`], in its `windows`, `macos` or `linux`
+//! submodule) reads the lists, handed the program runner it needs from the
+//! add-on context. Reading the list, checking
 //! Windows Update, scanning for hardware and unloading a driver are dropped
 //! at once when the add-on is turned off; a driver install (Windows Update
 //! or an INF package) that is running is not cut short: the add-on turns
@@ -19,7 +22,7 @@ pub mod problems;
 pub mod signature;
 /// The driver store: reading and classifying the packages.
 pub mod store;
-// The reader of the listing: one module per system.
+// The Drivers adapter: one module per system.
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -33,7 +36,7 @@ use linux as system;
 use macos as system;
 #[cfg(windows)]
 use windows as system;
-pub use system::SystemListing;
+pub use system::SystemAdapter;
 // What the add-on says on this system: its line, its needs and the tab of
 // the drivers that come with the system (the Security band's words are
 // read by `engine::security_words`).
@@ -51,40 +54,37 @@ use page::{DriversPage, Scope, DEFAULT_OLD_YEARS};
 const ID: &str = "drivers";
 const NAME: &str = "Drivers";
 
-/// Where the add-on reads the installed devices and kernel drivers from:
-/// the Windows reader in the app, a fake in tests. Owned by the add-on, not
-/// by the shared add-on context.
-pub trait ListingReader: Send + Sync {
+/// The Drivers adapter: how this system reads its devices, kernel drivers,
+/// security settings, driver store, filter drivers and signatures. Each
+/// system's submodule answers every read explicitly (ADR-0001), so a read a
+/// system forgets is a compile error there; tests use a fake. Owned by the
+/// add-on, not by the shared add-on context.
+pub trait DriversAdapter: Send + Sync {
     /// The devices with a driver, or why they could not be read.
     fn devices(&self) -> Result<Vec<DeviceDriver>, String>;
     /// The kernel driver services, or why they could not be read.
     fn kernel(&self) -> Result<Vec<KernelDriver>, String>;
-    /// Memory integrity and the vulnerable-driver blocklist, read-only and
-    /// with normal rights. A reader that cannot read them says so.
-    fn security(&self) -> engine::SecurityReading {
-        engine::SecurityReading::unreadable("this reader does not read the security settings")
-    }
-    /// The driver packages Windows keeps, read with normal rights, or why
-    /// they could not be read.
-    fn store(&self) -> Result<Vec<store::StorePackage>, String> {
-        Err("this reader does not read the driver store".into())
-    }
-    /// The loaded file-system minifilters, read-only and with normal
+    /// The system's two driver security settings (memory integrity and the
+    /// vulnerable-driver blocklist on Windows), read-only and with normal
+    /// rights. A system that cannot read them says so.
+    fn security(&self) -> engine::SecurityReading;
+    /// The driver packages the system keeps, read with normal rights, or
+    /// why they could not be read (unavailable where there is no store).
+    fn store(&self) -> Result<Vec<store::StorePackage>, String>;
+    /// The loaded file-system filter drivers, read-only and with normal
     /// rights; Windows may refuse without administrator rights.
-    fn filters(&self) -> filters::FilterRead {
-        filters::FilterRead::Failed("this reader does not list filters".into())
-    }
+    fn filters(&self) -> filters::FilterRead;
     /// The signature of the driver file at `path`, read with normal rights.
     /// Called on a background thread, one file at a time.
-    fn signature(&self, _path: &str) -> signature::Signature {
-        signature::Signature::CouldNotCheck("this reader does not check signatures".into())
-    }
+    fn signature(&self, path: &str) -> signature::Signature;
 }
 
 /// The add-on: its page while it is on, and while it waits to turn off.
+#[derive(Default)]
 pub struct Drivers {
-    /// Asked for the listing each time the page reads it.
-    reader: Arc<dyn ListingReader>,
+    /// The adapter a test hands in; none means this system's adapter,
+    /// built over the add-on context's runner when the add-on starts.
+    reader: Option<Arc<dyn DriversAdapter>>,
     /// The page and its background work, while the add-on is on. Turned
     /// off during a driver install, the page stays (its hub stopped) to
     /// follow that install until it ends.
@@ -182,17 +182,11 @@ impl Prefs {
     }
 }
 
-impl Default for Drivers {
-    fn default() -> Self {
-        Drivers { reader: Arc::new(SystemListing), page: None, prefs: Prefs::default(), from_command_line: None, scope_error: None }
-    }
-}
-
 impl Drivers {
     /// The add-on reading its listing from `reader`.
     #[cfg(test)]
-    pub fn with_reader(reader: Arc<dyn ListingReader>) -> Self {
-        Drivers { reader, ..Drivers::default() }
+    pub fn with_reader(reader: Arc<dyn DriversAdapter>) -> Self {
+        Drivers { reader: Some(reader), ..Drivers::default() }
     }
 
     /// The add-on with a reader that finds no drivers, for tests about
@@ -200,12 +194,24 @@ impl Drivers {
     #[cfg(test)]
     pub fn with_no_drivers() -> Self {
         struct Nothing;
-        impl ListingReader for Nothing {
+        impl DriversAdapter for Nothing {
             fn devices(&self) -> Result<Vec<engine::DeviceDriver>, String> {
                 Ok(Vec::new())
             }
             fn kernel(&self) -> Result<Vec<engine::KernelDriver>, String> {
                 Ok(Vec::new())
+            }
+            fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
+                crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+            }
+            fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+                Err("this reader does not read the driver store".into())
+            }
+            fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
+                crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+            }
+            fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+                crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
             }
         }
         Drivers::with_reader(Arc::new(Nothing))
@@ -277,7 +283,8 @@ impl Addon for Drivers {
     fn start(&mut self, context: &AddonContext) {
         self.prefs = self.current();
         self.from_command_line = None;
-        let mut page = DriversPage::new(Hub::new(context.clone(), Arc::clone(&self.reader)), context.clone());
+        let adapter = self.reader.clone().unwrap_or_else(|| Arc::new(SystemAdapter::from_context(context)));
+        let mut page = DriversPage::new(Hub::new(context.clone(), adapter), context.clone());
         self.prefs.apply_to(&mut page);
         self.page = Some(page);
     }
@@ -1055,7 +1062,7 @@ mod reader_tests {
         }
     }
 
-    impl ListingReader for Fake {
+    impl DriversAdapter for Fake {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             self.devices_asked.fetch_add(1, Ordering::SeqCst);
             next(&self.devices)
@@ -1064,6 +1071,18 @@ mod reader_tests {
             self.kernel_asked.fetch_add(1, Ordering::SeqCst);
             next(&self.kernel)
         }
+        fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
+            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+        }
+        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+            Err("this reader does not read the driver store".into())
+        }
+        fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
+            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+        }
+        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+        }
     }
 
     fn device(name: &str) -> DeviceDriver {
@@ -1071,7 +1090,7 @@ mod reader_tests {
     }
 
     fn host_with(reader: &Arc<Fake>, section: serde_json::Value) -> (AddonHost, Arc<crate::platform::RecordingRunner>) {
-        let reader: Arc<dyn ListingReader> = reader.clone();
+        let reader: Arc<dyn DriversAdapter> = reader.clone();
         let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": section }))
     }
@@ -1212,7 +1231,7 @@ mod reader_tests {
     /// A reader whose security band answers `security`.
     struct Secure(engine::SecurityReading);
 
-    impl ListingReader for Secure {
+    impl DriversAdapter for Secure {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             Ok(vec![device("Alpha GPU")])
         }
@@ -1222,10 +1241,19 @@ mod reader_tests {
         fn security(&self) -> engine::SecurityReading {
             self.0.clone()
         }
+        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+            Err("this reader does not read the driver store".into())
+        }
+        fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
+            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+        }
+        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+        }
     }
 
     fn secure_host(memory: engine::Reading, blocklist: engine::Reading) -> AddonHost {
-        let reader: Arc<dyn ListingReader> = Arc::new(Secure(engine::SecurityReading { memory_integrity: memory, blocklist }));
+        let reader: Arc<dyn DriversAdapter> = Arc::new(Secure(engine::SecurityReading { memory_integrity: memory, blocklist }));
         let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true } })).0
     }
@@ -1287,7 +1315,7 @@ mod reader_tests {
     /// A reader whose Filter Manager read answers `filters`.
     struct Filtered(filters::FilterRead);
 
-    impl ListingReader for Filtered {
+    impl DriversAdapter for Filtered {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             Ok(vec![device("Alpha GPU")])
         }
@@ -1297,10 +1325,19 @@ mod reader_tests {
         fn filters(&self) -> filters::FilterRead {
             self.0.clone()
         }
+        fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
+            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+        }
+        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+            Err("this reader does not read the driver store".into())
+        }
+        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
+        }
     }
 
     fn filters_host(read: filters::FilterRead) -> AddonHost {
-        let reader: Arc<dyn ListingReader> = Arc::new(Filtered(read));
+        let reader: Arc<dyn DriversAdapter> = Arc::new(Filtered(read));
         let entries = vec![Entry::Addon(Box::new(Drivers::with_reader(reader)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true, "settings": { "scope": "filters" } } })).0
     }

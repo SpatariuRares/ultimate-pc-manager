@@ -1,4 +1,4 @@
-//! The macOS reader: what extends the system.
+//! The macOS Drivers adapter: what extends the system.
 //!
 //! - Devices: the hardware profile (`system_profiler -json`) of the USB,
 //!   Thunderbolt and PCI buses. The Mac's own buses and controllers are
@@ -12,36 +12,49 @@
 //! - Signatures: the Security framework's static-code check of the bundle.
 //!
 //! The driver store and the file-system minifilters are Windows facilities:
-//! they are hidden through availability, and asked anyway they say so.
+//! the adapter answers them explicitly as unavailable, which the page hides.
 //!
-//! Every tool runs through the process runner, read-only and with normal
-//! rights, so the conversions are tested on captured output.
+//! Every tool runs through the program runner taken from the add-on
+//! context, read-only and with normal rights, so the conversions are tested
+//! on captured output.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::engine::{DeviceDriver, KernelDriver, KernelKind, Reading, SecurityReading};
 use super::filters::FilterRead;
 use super::signature::Signature;
 use super::store::StorePackage;
-use super::ListingReader;
+use super::DriversAdapter;
 use crate::availability::{unavailable_error, Feature};
 use crate::mac_facts::run_text;
-use crate::platform::ProcessRunner;
+use crate::platform::{AddonContext, ProcessRunner};
 
-/// The Drivers add-on's reader on a real Mac.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SystemListing;
+/// The Drivers adapter on a Mac: it runs its tools through the runner it
+/// is handed, the add-on context's in the app.
+pub struct SystemAdapter {
+    runner: Arc<dyn ProcessRunner>,
+}
 
-impl ListingReader for SystemListing {
+impl SystemAdapter {
+    /// The adapter over the add-on context's program runner.
+    pub fn from_context(ctx: &AddonContext) -> Self {
+        SystemAdapter { runner: ctx.runner() }
+    }
+}
+
+impl DriversAdapter for SystemAdapter {
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
-        read_devices(&crate::platform::SystemRunner)
+        read_devices(self.runner.as_ref())
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-        read_kernel(&crate::platform::SystemRunner, &Folders::system())
+        read_kernel(self.runner.as_ref(), &Folders::system())
     }
     fn security(&self) -> SecurityReading {
-        read_security(&crate::platform::SystemRunner)
+        read_security(self.runner.as_ref())
     }
+    // A Mac has no driver store and no file-system minifilters: both are
+    // answered as unavailable, which the page already hides.
     fn store(&self) -> Result<Vec<StorePackage>, String> {
         Err(unavailable_error(Feature::DriverStore))
     }
@@ -586,17 +599,46 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
     }
 
     #[test]
+    fn the_adapter_runs_its_tools_through_the_add_on_contexts_runner() {
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        runner.prepare(When::Arg("SPUSBHostDataType".into()), 0, PROFILE);
+        runner.prepare(When::Arg("showloaded".into()), 0, KMUTIL);
+        runner.prepare(When::Arg("list".into()), 0, SYSEXT);
+        runner.prepare(When::Arg("status".into()), 0, "System Integrity Protection status: enabled.\n");
+        runner.prepare(When::Arg("--status".into()), 0, "assessments enabled\n");
+        let adapter = SystemAdapter::from_context(&ctx);
+        assert_eq!(adapter.devices().unwrap().len(), 4);
+        assert!(adapter.kernel().unwrap().len() >= 7, "kernel then system extensions");
+        let s = adapter.security();
+        assert_eq!((s.memory_integrity, s.blocklist), (Reading::Value(1), Reading::Value(1)));
+        assert_eq!(
+            command_lines(&runner),
+            [
+                "system_profiler -json SPUSBHostDataType SPThunderboltDataType SPPCIDataType",
+                "kmutil showloaded --list-only --no-kernel-components",
+                "systemextensionsctl list",
+                "csrutil status",
+                "spctl --status"
+            ]
+        );
+    }
+
+    #[test]
     fn the_store_and_the_filters_are_unavailable_on_a_mac() {
-        assert!(SystemListing.store().is_err());
-        assert!(matches!(SystemListing.filters(), FilterRead::Failed(_)));
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        let adapter = SystemAdapter::from_context(&ctx);
+        assert_eq!(adapter.store().unwrap_err(), unavailable_error(Feature::DriverStore));
+        assert!(matches!(adapter.filters(), FilterRead::Failed(e) if e == unavailable_error(Feature::FilterDrivers)));
+        assert!(runner.launches().is_empty(), "nothing is run for them");
     }
 
     #[test]
     fn real_mac_lists_loaded_apple_kernel_extensions_devices_and_security() {
-        let kernel = SystemListing.kernel().expect("the extension tools run with normal rights");
+        let real = SystemAdapter { runner: Arc::new(crate::platform::SystemRunner) };
+        let kernel = real.kernel().expect("the extension tools run with normal rights");
         assert!(kernel.iter().any(|k| k.service.starts_with("com.apple.") && k.is_loaded()), "{kernel:?}");
-        SystemListing.devices().expect("the hardware profile is readable");
-        let s = SystemListing.security();
+        real.devices().expect("the hardware profile is readable");
+        let s = real.security();
         assert!(matches!(s.memory_integrity, Reading::Value(_)), "csrutil status is readable: {s:?}");
     }
 }

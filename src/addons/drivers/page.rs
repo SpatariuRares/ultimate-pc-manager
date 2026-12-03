@@ -2418,12 +2418,24 @@ mod tests {
 
     /// A reader that has nothing: the tests fill the hub's lists by hand.
     struct NoReader;
-    impl crate::addons::drivers::ListingReader for NoReader {
+    impl crate::addons::drivers::DriversAdapter for NoReader {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             Ok(Vec::new())
         }
         fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
             Ok(Vec::new())
+        }
+        fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
+            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+        }
+        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+            Err("this reader does not read the driver store".into())
+        }
+        fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
+            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+        }
+        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
     }
 
@@ -3529,12 +3541,24 @@ mod store_tests {
     const FIXTURE: &str = include_str!("fixtures/pnputil-enum-drivers.xml");
 
     struct NoReader;
-    impl crate::addons::drivers::ListingReader for NoReader {
+    impl crate::addons::drivers::DriversAdapter for NoReader {
         fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
             Ok(Vec::new())
         }
         fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
             Ok(Vec::new())
+        }
+        fn security(&self) -> crate::addons::drivers::engine::SecurityReading {
+            crate::addons::drivers::engine::SecurityReading::unreadable("this reader does not read the security settings")
+        }
+        fn store(&self) -> Result<Vec<crate::addons::drivers::store::StorePackage>, String> {
+            Err("this reader does not read the driver store".into())
+        }
+        fn filters(&self) -> crate::addons::drivers::filters::FilterRead {
+            crate::addons::drivers::filters::FilterRead::Failed("this reader does not list filters".into())
+        }
+        fn signature(&self, _path: &str) -> crate::addons::drivers::signature::Signature {
+            crate::addons::drivers::signature::Signature::CouldNotCheck("this reader does not check signatures".into())
         }
     }
 

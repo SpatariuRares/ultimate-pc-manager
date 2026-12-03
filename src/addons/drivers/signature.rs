@@ -210,8 +210,8 @@ mod tests {
     #[test]
     #[ignore = "checks this PC's driver files"]
     fn this_pc_checks_every_kernel_driver() {
-        use crate::addons::drivers::ListingReader;
-        let list = crate::addons::drivers::SystemListing.kernel().expect("kernel drivers");
+        use crate::addons::drivers::DriversAdapter;
+        let list = crate::addons::drivers::SystemAdapter.kernel().expect("kernel drivers");
         let (mut whql, mut signed, mut unsigned, mut failed) = (0, 0, 0, 0);
         for d in list.iter().filter(|d| std::path::Path::new(&d.path).is_file()) {
             match check(&d.path) {

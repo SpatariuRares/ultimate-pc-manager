@@ -717,6 +717,13 @@ impl AddonContext {
         &self.leases
     }
 
+    /// The program runner add-ons launch their tools through: the system's
+    /// in the app, a recording one in tests.
+    #[cfg(target_os = "macos")]
+    pub fn runner(&self) -> Arc<dyn ProcessRunner> {
+        Arc::clone(&self.runner)
+    }
+
     /// The app's install queue: every install, update or uninstall job
     /// enters it, so only one runs at a time in the whole app.
     pub fn install_queue(&self) -> &install_queue::InstallQueue {
