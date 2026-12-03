@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::addons::plural;
-use crate::availability::{unavailable_text, SystemFacility};
+use crate::availability::SystemFacility;
 use crate::platform::uninstaller::expand_env;
 use crate::platform::uninstaller::{not_registered, Target, Uninstaller};
 use crate::platform::winget::{describe, last_lines, match_rows, uninstall_summary, update_summary, InstalledEntry};
@@ -412,7 +412,7 @@ impl Hub {
             }
             // A system without the listing says so; it never reads as "no apps".
             // The `true` of a message marks an error.
-            if let Some(why) = unavailable_text(SystemFacility::UninstallRegistry) {
+            if let Some(why) = self.ctx.availability().unavailable_text(SystemFacility::UninstallRegistry) {
                 st.apps.clear();
                 st.listed_at = crate::platform::clock_now();
                 st.message = Some((why, true));

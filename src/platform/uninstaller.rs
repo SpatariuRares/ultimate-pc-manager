@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use super::{AddonContext, Waited};
-use crate::availability::{unavailable_text, Feature};
+use crate::availability::SystemFacility;
 
 /// An installed program as Windows lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +69,7 @@ impl Uninstaller {
         // is gone (or list the program at all): say so for every kind of
         // target, instead of running an uninstaller and reporting it "still
         // installed".
-        if let Some(why) = unavailable_text(Feature::UninstallRegistry) {
+        if let Some(why) = self.ctx.availability().unavailable_text(SystemFacility::UninstallRegistry) {
             return Err(why);
         }
         let (key, command, msi_code) = match target {
@@ -239,12 +239,17 @@ use windows as system;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::availability::unavailable_in_test;
+    use crate::availability::Availability;
     use crate::platform::Launch;
 
     /// The uninstaller of the windowless add-on host, and its test executor.
     fn through_the_host() -> (Uninstaller, Arc<crate::platform::RecordingRunner>) {
-        let (host, runner) = crate::addons::AddonHost::for_tests(&serde_json::json!({}));
+        through_the_host_on(Availability::everything())
+    }
+
+    /// [`through_the_host`] on a system with `availability`.
+    fn through_the_host_on(availability: Availability) -> (Uninstaller, Arc<crate::platform::RecordingRunner>) {
+        let (host, runner) = crate::addons::AddonHost::for_tests_having(crate::addons::registry(), &serde_json::json!({}), availability);
         (Uninstaller::new(host.context().clone()), runner)
     }
 
@@ -258,8 +263,7 @@ mod tests {
 
     #[test]
     fn an_unavailable_uninstall_registry_is_reported_and_nothing_is_started() {
-        let _unavailable = unavailable_in_test(&[Feature::UninstallRegistry]);
-        let (u, runner) = through_the_host();
+        let (u, runner) = through_the_host_on(Availability::everything_without(&[SystemFacility::UninstallRegistry]));
         let store = Target::Msix { package: "Calc_1.0_x64__abc".into() };
         for target in [registry("uninst.exe /S", ""), store] {
             let mut told = Vec::new();

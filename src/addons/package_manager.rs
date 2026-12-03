@@ -58,6 +58,7 @@ use egui::{RichText, Ui};
 use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Requirements, CloseWait, Asked, Capability};
 use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
+use crate::availability::Availability;
 use crate::platform::{lock_state, AddonContext, Generation, Job, PageContext, Ran};
 
 use batch::{Item, Kind, Status};
@@ -596,6 +597,12 @@ impl Default for PackageManager {
 }
 
 impl PackageManager {
+    /// The system facilities it may use: its context's, else (not started)
+    /// this system's.
+    fn availability(&self) -> Availability {
+        self.context.as_ref().map_or(*Availability::at_start_up(), AddonContext::availability)
+    }
+
     /// What the page shows now.
     pub fn state(&self) -> State {
         lock_state(&self.state).clone()
@@ -1111,7 +1118,7 @@ impl Addon for PackageManager {
         // Reading a small folder: no program runs, and a broken journal is
         // passed over. Without the package source nothing could continue it,
         // so it is not read.
-        if crate::availability::is_available(words::SOURCE) {
+        if self.availability().is_available(words::SOURCE) {
             lock_state(&self.state).interrupted = journal::interrupted(&self.journals);
         }
     }
@@ -1145,7 +1152,7 @@ impl Addon for PackageManager {
     /// never opened since the app started). Nothing without the package
     /// source, which the page would only say is not available.
     fn status_bar(&mut self, ui: &mut Ui, page: &mut PageContext) {
-        if !crate::availability::is_available(words::SOURCE) {
+        if !self.availability().is_available(words::SOURCE) {
             return;
         }
         let Some(i) = self.state().interrupted else { return };
@@ -1155,12 +1162,12 @@ impl Addon for PackageManager {
         }
     }
     fn refresh(&mut self) {
-        if !self.state().busy() && crate::availability::is_available(words::SOURCE) {
+        if !self.state().busy() && self.availability().is_available(words::SOURCE) {
             self.begin_check();
         }
     }
     fn ui(&mut self, ui: &mut Ui, _page: &mut PageContext) {
-        if let Some(why) = crate::availability::unavailable_text(words::SOURCE) {
+        if let Some(why) = self.availability().unavailable_text(words::SOURCE) {
             crate::widgets::note_text(ui, crate::widgets::Tone::Neutral, &why);
             return;
         }
@@ -1203,9 +1210,14 @@ mod tests {
 
     /// A host holding only Package Manager (on), with a view of its state.
     fn host() -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>) {
+        host_on(Availability::everything())
+    }
+
+    /// [`host`] on a system with `availability`.
+    fn host_on(availability: Availability) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>) {
         let pm = PackageManager::default();
         let view = pm.view();
-        let (host, runner) = AddonHost::for_tests_with(vec![Entry::Addon(Box::new(pm))], &json!({ ID: { "enabled": true } }));
+        let (host, runner) = AddonHost::for_tests_having(vec![Entry::Addon(Box::new(pm))], &json!({ ID: { "enabled": true } }), availability);
         (host, runner, view)
     }
 
@@ -1244,8 +1256,7 @@ mod tests {
 
     #[test]
     fn without_its_source_the_page_says_it_is_not_available_and_runs_nothing() {
-        let _lacking = crate::availability::unavailable_in_test(&[words::SOURCE]);
-        let (mut host, runner, _) = host();
+        let (mut host, runner, _) = host_on(Availability::everything_without(&[words::SOURCE]));
         let text = crate::test_ui::page_text(|ui, pc| host.ui(ID, ui, pc));
         assert_eq!(text.trim(), crate::availability::unavailable_error(words::SOURCE), "only the availability wording");
         host.refresh(ID);
@@ -1431,11 +1442,16 @@ mod tests {
     /// A host holding only Package Manager (on, its logs in `logs`), with
     /// a view of its state and the line its page's actions go through.
     fn host_with_logs(logs: &std::path::Path) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>, Commands) {
+        host_with_logs_on(logs, Availability::everything())
+    }
+
+    /// [`host_with_logs`] on a system with `availability`.
+    fn host_with_logs_on(logs: &std::path::Path, availability: Availability) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>, Commands) {
         let mut pm = PackageManager::default();
         pm.logs = logs.to_path_buf();
         pm.journals = logs.join("journal");
         let (view, commands) = (pm.view(), pm.commands());
-        let (host, runner) = AddonHost::for_tests_with(vec![Entry::Addon(Box::new(pm))], &json!({ ID: { "enabled": true } }));
+        let (host, runner) = AddonHost::for_tests_having(vec![Entry::Addon(Box::new(pm))], &json!({ ID: { "enabled": true } }), availability);
         (host, runner, view, commands)
     }
 
@@ -2249,10 +2265,15 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
 
     /// A host started with an interrupted journal from an earlier run.
     fn host_after_an_interrupted_run(tag: &str) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>, Commands, std::path::PathBuf) {
+        host_after_an_interrupted_run_on(tag, Availability::everything())
+    }
+
+    /// [`host_after_an_interrupted_run`] on a system with `availability`.
+    fn host_after_an_interrupted_run_on(tag: &str, availability: Availability) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>, Commands, std::path::PathBuf) {
         let logs = scratch(tag);
         std::fs::create_dir_all(logs.join("journal")).unwrap();
         std::fs::write(logs.join("journal").join("run-000000000000001-000000.json"), INTERRUPTED).unwrap();
-        let (host, runner, view, commands) = host_with_logs(&logs);
+        let (host, runner, view, commands) = host_with_logs_on(&logs, availability);
         (host, runner, view, commands, logs)
     }
 
@@ -2311,8 +2332,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
 
     #[test]
     fn without_its_source_an_interrupted_run_is_neither_read_nor_offered() {
-        let _lacking = crate::availability::unavailable_in_test(&[words::SOURCE]);
-        let (mut host, runner, view, _commands, _logs) = host_after_an_interrupted_run("nosource");
+        let (mut host, runner, view, _commands, _logs) = host_after_an_interrupted_run_on("nosource", Availability::everything_without(&[words::SOURCE]));
         assert!(lock_state(&view).interrupted.is_none(), "the journal is not read");
         assert!(!status_bar_text(&mut host).contains(INTERRUPTED_NOTICE));
         assert!(runner.launches().is_empty());

@@ -20,7 +20,7 @@ pub use pins::{pinned_lines, NOT_ON_THIS_PC, PIN, PINS_TIER_ID, UNPIN};
 use egui::{vec2, Align, Color32, Layout, RichText, Ui};
 
 use crate::addons::{read_settings, Addon, Consumption, Recording, Requirements, Tier};
-use crate::availability::{is_available, Feature};
+use crate::availability::{Availability, SystemFacility};
 use crate::platform::{Action, AddonContext, PageContext};
 use crate::sensors::cpu::{BASE_HZ, CORE_AVERAGE, LIMIT_REASONS, NO_LIMIT};
 use std::collections::BTreeSet;
@@ -564,6 +564,12 @@ pub fn record_action(recording: Recording) -> RecordAction {
 }
 
 impl PowerFreq {
+    /// The system facilities it may offer: its context's, else (not
+    /// started) this system's.
+    fn availability(&self) -> Availability {
+        self.context.as_ref().map_or(*Availability::at_start_up(), AddonContext::availability)
+    }
+
     /// "Restart as administrator": this app again, elevated, on this page.
     pub fn restart_as_administrator(&self) -> Result<(), String> {
         let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
@@ -742,7 +748,7 @@ impl Addon for PowerFreq {
                 }
             });
         });
-        if alerts_ui::alerts_here() {
+        if self.alerts_here() {
             self.alerts_section(ui, page);
         }
     }
@@ -872,7 +878,7 @@ impl PowerFreq {
         let admin = self.context.as_ref().is_some_and(|c| c.is_admin());
         let mut lines = notice::notice(frame, admin).map(|n| n.lines()).unwrap_or_default();
         // A system that cannot restart elevated offers no restart.
-        lines.retain(|(offer, _)| *offer != notice::Offer::Restart || is_available(Feature::Elevation));
+        lines.retain(|(offer, _)| *offer != notice::Offer::Restart || self.availability().is_available(SystemFacility::Elevation));
         let mark = Mark::Dot(if lines.is_empty() { t.green } else { t.amber });
         let sub = top.details.join("  ·  ");
         let mut clicked = None;
@@ -1217,7 +1223,7 @@ impl PowerFreq {
                 if self.pins_offered() && frame.reading(&id).is_some() && ui.link(RichText::new(self.pin_label(&id)).size(12.5)).clicked() {
                     self.toggle_pin(&id);
                 }
-                if is_available(Feature::PowerOptionsPanel) && ui.link(RichText::new(words::POWER_OPTIONS_LABEL).size(12.5)).clicked() {
+                if self.availability().is_available(SystemFacility::PowerOptionsPanel) && ui.link(RichText::new(words::POWER_OPTIONS_LABEL).size(12.5)).clicked() {
                     page.actions.push(Action::OpenPowerOptions);
                 }
             });
@@ -1243,7 +1249,7 @@ impl PowerFreq {
                 }
             });
             // Efficiency mode is a Windows facility: no pointer to it elsewhere.
-            if is_available(Feature::ProcessEfficiency) {
+            if self.availability().is_available(SystemFacility::ProcessEfficiency) {
                 neutral_note(ui, panel::ECOQOS_NOTE);
             }
         });
@@ -1283,10 +1289,12 @@ mod tests {
 
     #[test]
     fn alerts_and_pins_follow_their_tier_lines() {
-        let shipped = PowerFreq::default();
+        let (ctx, _) = AddonContext::recording();
+        let mut shipped = PowerFreq::default();
+        shipped.start(&ctx);
         assert_eq!(shipped.alerts_offered(), crate::addons::tier_of("power-freq.alerts") == Tier::Free);
         assert_eq!(shipped.pins_offered(), crate::addons::tier_of("power-freq.pins") == Tier::Free);
-        let (ctx, _) = AddonContext::recording();
+        shipped.stop();
         let mut p = PowerFreq { tiers: Tiers(paid_features), ..PowerFreq::default() };
         p.load_settings(&serde_json::json!({ "alerts": [always_triggered()], "pinned": [BASE_HZ] }));
         p.start(&ctx);
@@ -1704,14 +1712,16 @@ mod tests {
 
     /// The words of one frame of the side panel and of the status band, with
     /// a Ryzen sensor that needs administrator rights.
-    fn side_and_band_words() -> Vec<String> {
+    fn side_and_band_words(availability: Availability) -> Vec<String> {
         use crate::sensors::model::SourceStatus;
         use crate::sensors::amd_addon::{NEEDS_ADMIN, SOURCE};
         let cpu = Device::cpu("AMD Ryzen 5 7600X");
         let rows = vec![Reading::measure(PACKAGE_TEMPERATURE, cpu, Group::Temperatures, "CPU Package", Unit::Celsius, SOURCE, Instant::now()).with(None, NEEDS_ADMIN)];
         let sources = vec![SourceStatus { name: SOURCE, problem: Some(NEEDS_ADMIN.into()) }];
         let frame = Frame::build(1, &[rows, made_up_frame().readings().cloned().collect()], sources);
+        let (context, _) = AddonContext::recording();
         let mut p = PowerFreq::default();
+        p.start(&context.on(availability));
         let (settings, snap) = (Settings::default(), Snapshot::default());
         let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
         let out = crate::test_ui::run(&ctx, (1000.0, 900.0), vec![], |ui| {
@@ -1719,18 +1729,17 @@ mod tests {
             p.status_band(ui, Some((&frame, &top)), crate::theme::of_ui(ui).primary);
             p.side_panel(ui, Some(&frame), &mut PageContext::new(&settings, &snap));
         });
+        p.stop();
         crate::test_ui::texts(&out)
     }
 
     #[test]
     fn an_unavailable_feature_is_hidden_while_the_power_and_freq_page_stays() {
-        use crate::availability::unavailable_in_test;
         let link = words::POWER_OPTIONS_LABEL;
         let offers = |words: &[String]| (words.iter().any(|w| w.contains("Restart as administrator")), words.iter().any(|w| w == link));
-        let on_this_system = side_and_band_words();
-        assert_eq!(offers(&on_this_system), (is_available(Feature::Elevation), is_available(Feature::PowerOptionsPanel)), "{on_this_system:?}");
-        let _unavailable = unavailable_in_test(&[Feature::Elevation, Feature::PowerOptionsPanel]);
-        let words = side_and_band_words();
+        let everything = side_and_band_words(Availability::everything());
+        assert_eq!(offers(&everything), (true, true), "{everything:?}");
+        let words = side_and_band_words(Availability::everything_without(&[SystemFacility::Elevation, SystemFacility::PowerOptionsPanel]));
         assert_eq!(offers(&words), (false, false), "{words:?}");
         assert!(words.iter().any(|w| w == "Sources on this PC"), "the page stays: {words:?}");
     }
@@ -1745,12 +1754,14 @@ mod tests {
 
     #[test]
     fn without_notifications_the_alerts_are_hidden_and_not_watched() {
-        use crate::availability::unavailable_in_test;
         let shown = |words: &[String]| words.iter().any(|w| w == "Alerts" || w == "Add alert");
-        let words = settings_words(&mut PowerFreq::default());
-        assert!(shown(&words), "offered where the system shows notifications: {words:?}");
-        let _off = unavailable_in_test(&[Feature::Notifications]);
         let (ctx, _) = AddonContext::recording();
+        let mut everything = PowerFreq::default();
+        everything.start(&ctx);
+        let words = settings_words(&mut everything);
+        everything.stop();
+        assert!(shown(&words), "offered where the system shows notifications: {words:?}");
+        let ctx = ctx.on(Availability::everything_without(&[SystemFacility::Notifications]));
         let mut p = PowerFreq::default();
         p.load_settings(&serde_json::json!({ "alerts": [always_triggered()] }));
         p.start(&ctx);
@@ -1776,7 +1787,7 @@ mod tests {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (true, false, None), "administrator for some sensors, no internet");
         assert_eq!(r.programs, ["the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"]);
-        assert!(side_and_band_words().iter().any(|w| w == "Open Windows power options"));
+        assert!(side_and_band_words(Availability::this_system()).iter().any(|w| w == "Open Windows power options"));
     }
 
     #[cfg(target_os = "linux")]
@@ -1785,7 +1796,9 @@ mod tests {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (false, false, None), "the app asks for no administrator rights on Linux");
         assert_eq!(r.programs, ["NVIDIA's management library (NVML) if installed"], "no Windows vendor library");
-        let words = side_and_band_words();
+        // Linux has no power settings panel yet (the link is hidden there);
+        // its words, where a system has one, are Linux's.
+        let words = side_and_band_words(Availability::everything());
         assert!(words.iter().any(|w| w == "Open power settings"), "{words:?}");
     }
 
@@ -1796,7 +1809,7 @@ mod tests {
         assert!(!r.admin, "no sensor asks for administrator on a Mac");
         assert_eq!((r.network, r.programs), (false, &["pmset"][..]));
         assert_eq!(r.note, Some("Clocks, temperatures, fans and CPU and GPU power need root on macOS: they are not shown."));
-        assert!(side_and_band_words().iter().any(|w| w == "Open power settings"));
+        assert!(side_and_band_words(Availability::this_system()).iter().any(|w| w == "Open power settings"));
     }
 
     #[test]
@@ -2289,8 +2302,10 @@ mod tests {
 
     #[test]
     fn alerts_are_listed_edited_deleted_and_saved_under_alerts() {
+        let (ctx, _) = AddonContext::recording();
         let mut p = PowerFreq::default();
         p.load_settings(&serde_json::json!({ "other": 1 }));
+        p.start(&ctx);
         p.add_alert();
         p.add_alert();
         p.alerts[1].comparison = alerts::Comparison::Below;
@@ -2309,6 +2324,7 @@ mod tests {
         let saved = again.settings();
         assert!(saved.get("alerts").is_none(), "no alert left: the key goes");
         assert_eq!(saved["other"], 1);
+        p.stop();
     }
 
     #[test]
