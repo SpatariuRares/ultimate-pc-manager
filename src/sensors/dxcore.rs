@@ -50,6 +50,11 @@ impl Provider for DxCore {
 /// The video cards of this PC, in DXCore's order.
 pub use imp::adapters;
 
+/// How the provider list builds DXCore (only Windows builds this module).
+pub fn factory() -> Option<super::provider::Factory> {
+    Some(std::sync::Arc::new(|| Box::new(DxCore::new())))
+}
+
 mod windows;
 use windows as imp;
 

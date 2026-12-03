@@ -16,6 +16,9 @@ use super::provider::Provider;
 /// decides the processor's clocks (Frequency Driver): each system names
 /// its own.
 pub use imp::{FREQUENCY_DRIVER, SOURCE};
+/// Whether this system reads the power plan (its submodule declares it);
+/// where it does not, the provider is not offered.
+pub use imp::READ_HERE;
 /// The metric of the active plan's name ("Governor").
 pub const GOVERNOR: &str = "cpu.power.governor";
 #[cfg(any(windows, target_os = "linux", test))]

@@ -20,6 +20,8 @@ use crate::sensors::model::{Device, DeviceKind, Group, Reading, Unit};
 
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "macOS power sources";
+/// The power status is read here.
+pub const READ_HERE: bool = true;
 
 /// The words of the macOS thermal state, worst last (`NSProcessInfoThermalState`).
 pub const THERMAL_STATES: &[&str] = &["nominal", "fair", "serious", "critical"];

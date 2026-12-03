@@ -83,41 +83,53 @@ pub type Factory = Arc<dyn Fn() -> Box<dyn Provider> + Send + Sync>;
 /// out too, so its section is hidden; the providers that ask it on their
 /// worker threads (the processor clocks, the machine's facts) are given it.
 pub fn standard(availability: Availability) -> Vec<(ProviderGroup, Factory)> {
-    built(availability).into_iter().filter(|(needs, _)| needs.is_none_or(|f| availability.is_available(f))).map(|(_, p)| p).collect()
+    built(availability)
+        .into_iter()
+        .filter(|(needs, _, _)| needs.is_none_or(|f| availability.is_available(f)))
+        .filter_map(|(_, group, factory)| Some((group, factory?)))
+        .collect()
 }
 
-/// Every provider built on this system, each with the system facility it
-/// needs, when it needs one, before the missing facilities are left out.
-fn built(availability: Availability) -> Vec<(Option<SystemFacility>, (ProviderGroup, Factory))> {
+/// One provider of the list: the system facility it needs, when it needs
+/// one, its group, and how to build it (`None` where this system does not
+/// build it).
+type Listed = (Option<SystemFacility>, ProviderGroup, Option<Factory>);
+
+/// Every provider of the list, before the missing facilities are left out.
+/// A provider whose module says this system does not build it (or reads
+/// nothing with it) is listed without a factory, so what it needs is still
+/// known here.
+fn built(availability: Availability) -> Vec<Listed> {
     use ProviderGroup::{Counters, Hardware};
-    let mut all: Vec<(Option<SystemFacility>, (ProviderGroup, Factory))> = Vec::new();
-    let mut add = |needs: Option<SystemFacility>, group: ProviderGroup, factory: Factory| all.push((needs, (group, factory)));
-    add(None, Counters, Arc::new(move || Box::new(super::cpu::CpuCounters::new(availability))));
+    let mut all: Vec<Listed> = Vec::new();
+    let mut add = |needs: Option<SystemFacility>, group: ProviderGroup, factory: Option<Factory>| all.push((needs, group, factory));
+    add(None, Counters, Some(Arc::new(move || Box::new(super::cpu::CpuCounters::new(availability)))));
+    add(Some(SystemFacility::CpuPower), Counters, super::energy::factory());
     #[cfg(windows)]
-    add(Some(SystemFacility::CpuPower), Counters, Arc::new(|| Box::new(super::energy::EnergyMeter::new())));
-    #[cfg(windows)]
-    add(Some(SystemFacility::VendorLibraries), Hardware, Arc::new(|| Box::new(super::ryzen::RyzenMaster::new())));
-    add(None, Hardware, Arc::new(|| Box::new(super::power_plan::PowerPlan::new())));
-    add(Some(SystemFacility::DiskCounters), Counters, Arc::new(|| Box::new(super::disk::DiskCounters::new())));
-    add(None, Counters, Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new())));
-    add(None, Counters, Arc::new(|| Box::new(super::system_counters::SystemCounters::new())));
-    add(None, Counters, Arc::new(move || Box::new(super::machine::MachineFacts::new(availability))));
-    add(None, Hardware, Arc::new(|| Box::new(super::power::PowerStatusProvider::new())));
+    add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::ryzen::RyzenMaster::new()))));
+    add(None, Hardware, super::power_plan::READ_HERE.then(|| -> Factory { Arc::new(|| Box::new(super::power_plan::PowerPlan::new())) }));
+    add(Some(SystemFacility::DiskCounters), Counters, Some(Arc::new(|| Box::new(super::disk::DiskCounters::new()))));
+    add(None, Counters, Some(Arc::new(|| Box::new(super::gpu_counters::GpuCounters::new()))));
+    add(None, Counters, Some(Arc::new(|| Box::new(super::system_counters::SystemCounters::new()))));
+    add(None, Counters, Some(Arc::new(move || Box::new(super::machine::MachineFacts::new(availability)))));
+    add(None, Hardware, super::power::READ_HERE.then(|| -> Factory { Arc::new(|| Box::new(super::power::PowerStatusProvider::new())) }));
     // Vendor GPU providers before DXCore: their values and reasons win
     // over DXCore's grey rows for the same card.
-    add(Some(SystemFacility::VendorLibraries), Hardware, Arc::new(|| Box::new(super::nvml::Nvml::new())));
+    add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::nvml::Nvml::new()))));
     #[cfg(windows)]
-    add(Some(SystemFacility::VendorLibraries), Hardware, Arc::new(|| Box::new(super::adlx::provider())));
+    add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::adlx::provider()))));
     #[cfg(windows)]
-    add(Some(SystemFacility::VendorLibraries), Hardware, Arc::new(|| Box::new(super::igcl::provider())));
+    add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::igcl::provider()))));
+    add(Some(SystemFacility::GraphicsAdapters), Hardware, super::dxcore::factory());
+    add(None, Hardware, Some(Arc::new(|| Box::new(super::board::FirmwareTables::new()))));
     #[cfg(windows)]
-    add(Some(SystemFacility::GraphicsAdapters), Hardware, Arc::new(|| Box::new(super::dxcore::DxCore::new())));
-    add(None, Hardware, Arc::new(|| Box::new(super::board::FirmwareTables::new())));
-    #[cfg(windows)]
-    add(Some(SystemFacility::VendorLibraries), Hardware, Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new())));
+    add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new()))));
     // A new provider: one line here (its module under `sensors/`), in the
-    // group that should wake it, behind `#[cfg(windows)]` when only one
-    // system has it.
+    // group that should wake it. One that only some systems build gives
+    // its factory from its module (`None` elsewhere), so the facility it
+    // needs is known on every system; the hardware makers' Windows
+    // libraries stay behind `#[cfg(windows)]`, since NVML needs their
+    // facility on every system.
     all
 }
 
@@ -190,15 +202,29 @@ mod tests {
         assert!(on_a_worker(without, machine::SOURCE, |p| p.machine().is_none()), "no blank facts from the worker");
     }
 
-    /// Every system facility a sensor provider needs, on any system.
-    const PROVIDER_FACILITIES: [SystemFacility; 4] = [SystemFacility::CpuPower, SystemFacility::VendorLibraries, SystemFacility::DiskCounters, SystemFacility::GraphicsAdapters];
-
     #[test]
     fn every_facility_this_system_declares_for_a_provider_has_a_provider_built_here() {
         let this_system = Availability::this_system();
-        let needed: Vec<SystemFacility> = super::built(this_system).into_iter().filter_map(|(needs, _)| needs).collect();
-        for facility in PROVIDER_FACILITIES.into_iter().filter(|f| this_system.is_available(*f)) {
-            assert!(needed.contains(&facility), "{facility:?} is declared on this system but no provider built here needs it");
+        let listed = super::built(this_system);
+        let gating: Vec<SystemFacility> = listed.iter().filter_map(|(needs, _, _)| *needs).collect();
+        assert!(gating.contains(&SystemFacility::CpuPower), "the list names what a provider needs on every system: {gating:?}");
+        for facility in gating.into_iter().filter(|f| this_system.is_available(*f)) {
+            let built_here = listed.iter().any(|(needs, _, factory)| *needs == Some(facility) && factory.is_some());
+            assert!(built_here, "{facility:?} is declared on this system but no provider built here needs it");
+        }
+    }
+
+    #[test]
+    fn no_provider_listed_on_this_system_is_a_stand_in_that_reads_nothing() {
+        let stand_in = crate::availability::not_read_on_this_system();
+        for (_, factory) in super::standard(Availability::this_system()) {
+            let (name, answer) = std::thread::spawn(move || {
+                let mut provider = factory();
+                (provider.name(), provider.availability())
+            })
+            .join()
+            .unwrap();
+            assert_ne!(answer.err().as_deref(), Some(stand_in.as_str()), "{name} is listed but is a stand-in on this system");
         }
     }
 

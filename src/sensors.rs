@@ -21,6 +21,10 @@ pub mod energy;
 pub mod energy {
     /// The system facilities the Energy Meter implements here: none.
     pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+    /// The provider list does not build it here.
+    pub fn factory() -> Option<super::provider::Factory> {
+        None
+    }
 }
 /// AMD's add-on as the app names it: source, link and reasons (every system).
 pub mod amd_addon;
@@ -54,6 +58,10 @@ pub mod dxcore;
 pub mod dxcore {
     /// The system facilities DXCore implements here: none.
     pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+    /// The provider list does not build it here.
+    pub fn factory() -> Option<super::provider::Factory> {
+        None
+    }
 }
 /// A video-card provider over a vendor library (ADLX, IGCL).
 #[cfg(windows)]
