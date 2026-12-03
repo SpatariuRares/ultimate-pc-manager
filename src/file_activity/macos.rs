@@ -2,6 +2,11 @@
 
 use crate::file_activity::{Feed, Stopper, TraceMsg};
 use std::sync::Arc;
+use crate::availability::SystemFacility;
+
+/// The system facilities the file activity tracing implements here: none, it is not
+/// available yet.
+pub const FACILITIES: &[SystemFacility] = &[];
 
 /// Stops the trace session: there is none.
 pub fn stop_session(_: u64) {}

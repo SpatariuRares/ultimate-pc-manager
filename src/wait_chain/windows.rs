@@ -8,6 +8,10 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     CloseThreadWaitChainSession, GetThreadWaitChain, OpenThreadWaitChainSession, WctStatusBlocked, WctStatusNoAccess, WctThreadType, WAITCHAIN_NODE_INFO,
     WCT_MAX_NODE_COUNT, WCT_OUT_OF_PROC_FLAG,
 };
+use crate::availability::SystemFacility;
+
+/// The system facilities the wait chain analysis implements on Windows.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessWaitChain];
 
 /// A synchronous Wait Chain Traversal session, closed on drop.
 struct Session(*mut c_void);

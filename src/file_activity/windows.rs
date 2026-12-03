@@ -38,6 +38,10 @@ const NAMES_CAP: usize = 200_000;
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
 use crate::win_ffi::wide;
+use crate::availability::SystemFacility;
+
+/// The system facilities the file activity tracing implements on Windows.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessFileActivity];
 
 /// An EVENT_TRACE_PROPERTIES with room for a session and a file name
 /// after it, aligned for the structure.

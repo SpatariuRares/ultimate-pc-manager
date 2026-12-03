@@ -205,6 +205,13 @@ enum Owner {
     /// The hardware makers' libraries (NVML is the one read on every system
     /// that reads any).
     VendorLibraries,
+    /// The process actions: signals and priorities, efficiency mode,
+    /// affinity, UAC virtualisation and memory dumps.
+    ProcessActions,
+    /// The wait chain analysis of a process's threads.
+    WaitChain,
+    /// The tracing of a process's file activity.
+    FileActivity,
 }
 
 /// The one system-independent table from each system facility to the concern
@@ -215,6 +222,13 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
+        SystemFacility::ProcessControl
+        | SystemFacility::ProcessEfficiency
+        | SystemFacility::ProcessAffinity
+        | SystemFacility::ProcessUacVirtualization
+        | SystemFacility::ProcessDump => Owner::ProcessActions,
+        SystemFacility::ProcessWaitChain => Owner::WaitChain,
+        SystemFacility::ProcessFileActivity => Owner::FileActivity,
         _ => Owner::CentralList,
     }
 }
@@ -227,6 +241,9 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
         Owner::DiskCounters => crate::sensors::disk::FACILITIES,
         Owner::GraphicsAdapters => crate::sensors::dxcore::FACILITIES,
         Owner::VendorLibraries => crate::sensors::nvml::FACILITIES,
+        Owner::ProcessActions => crate::process_actions::FACILITIES,
+        Owner::WaitChain => crate::wait_chain::FACILITIES,
+        Owner::FileActivity => crate::file_activity::FACILITIES,
     }
 }
 
@@ -246,8 +263,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
     // Homebrew is the package manager of macOS.
     #[cfg(windows)]
     return !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew);
-    // Linux: signals, nice values and affinity work through kill, renice and taskset;
-    // the startup entries are read from the XDG autostart folders and the user's
+    // Linux: the startup entries are read from the XDG autostart folders and the user's
     // systemd units; the service list and its control come from its sources (they
     // say when no service manager is there); the open-file count and the
     // architecture are read from /proc (the program's ELF header); the owning
@@ -260,8 +276,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
     #[cfg(target_os = "linux")]
     return matches!(
         facility,
-        SystemFacility::ProcessControl
-            | SystemFacility::StartupEntries
+        SystemFacility::StartupEntries
             | SystemFacility::ServiceListing
             | SystemFacility::ServiceControl
             | SystemFacility::ProcessHandleCounts
@@ -273,14 +288,10 @@ fn central_list_has(facility: SystemFacility) -> bool {
             | SystemFacility::ProcessGpuUsage
             | SystemFacility::MoveToTrash
             | SystemFacility::CpuClocks
-            | SystemFacility::ProcessAffinity
-            | SystemFacility::ProcessFileActivity
             | SystemFacility::CommitCharge
             | SystemFacility::FirmwareDetails
     );
-    // macOS: processes are signalled and reniced (through the authorisation
-    // prompt for another user's process or a raised priority), programs are
-    // started directly, the app restarts as administrator
+    // macOS: programs are started directly, the app restarts as administrator
     // through the authorisation prompt, notifications go to Notification
     // Center, the trash is the Finder's, and the power settings open in
     // System Settings. The processor's facts come from sysctl; its clocks
@@ -288,8 +299,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
     // read from the program's Mach-O header and the open files and sockets
     // from libproc's file descriptors. The publisher comes from the Security
     // framework's static-code check and the description from the bundle's
-    // display name. Affinity, file activity, efficiency
-    // mode, UAC virtualisation, wait chains, dumps, the graphics usage of each
+    // display name. The graphics usage of each
     // process and handle counts are Windows facilities. There is no commit
     // charge. The services are launchd's jobs; the startup entries are the
     // LaunchAgents and LaunchDaemons that run at load or are kept alive.
@@ -303,8 +313,7 @@ fn central_list_has(facility: SystemFacility) -> bool {
     #[cfg(target_os = "macos")]
     return matches!(
         facility,
-        SystemFacility::ProcessControl
-            | SystemFacility::ProgramLaunch
+        SystemFacility::ProgramLaunch
             | SystemFacility::Elevation
             | SystemFacility::Notifications
             | SystemFacility::MoveToTrash
@@ -416,7 +425,6 @@ mod tests {
     #[test]
     fn on_macos_every_system_facility_with_a_macos_implementation_is_in_the_system_so_far() {
         let here = [
-            SystemFacility::ProcessControl,
             SystemFacility::ProgramLaunch,
             SystemFacility::Elevation,
             SystemFacility::Notifications,
@@ -445,7 +453,6 @@ mod tests {
     #[test]
     fn on_linux_every_system_facility_with_a_linux_reader_is_in_the_system_so_far() {
         let here = [
-            SystemFacility::ProcessControl,
             SystemFacility::StartupEntries,
             SystemFacility::ServiceListing,
             SystemFacility::ServiceControl,
@@ -458,8 +465,6 @@ mod tests {
             SystemFacility::ProcessGpuUsage,
             SystemFacility::MoveToTrash,
             SystemFacility::CpuClocks,
-            SystemFacility::ProcessAffinity,
-            SystemFacility::ProcessFileActivity,
             SystemFacility::CommitCharge,
             SystemFacility::FirmwareDetails,
         ];
