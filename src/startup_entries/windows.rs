@@ -1,5 +1,9 @@
 //! Startup entries on Windows: the Run keys and the Startup folder.
 
+/// The system facilities the startup entries implement on Windows: the Run
+/// keys and the Startup folder.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::StartupEntries];
+
 use super::StartupEntry;
 use winreg::enums::*;
 use winreg::RegKey;

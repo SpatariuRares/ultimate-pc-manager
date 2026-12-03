@@ -22,6 +22,9 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as system;
 
+/// The system facilities the startup entries implement, declared by each system's code.
+pub use system::FACILITIES;
+
 // The launchd jobs (macOS; tested on every system).
 #[cfg(any(target_os = "macos", test))]
 mod launch_jobs;

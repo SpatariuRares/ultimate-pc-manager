@@ -134,8 +134,7 @@ system_facilities! {
 /// specific one: a package source's own, or one the system states.
 fn reason(facility: SystemFacility) -> Option<&'static str> {
     match facility {
-        SystemFacility::Homebrew => Some("needs Homebrew"),
-        SystemFacility::CpuClocks => Some("needs root"),
+        SystemFacility::Homebrew => Some(crate::addons::package_manager::words::HOMEBREW_MISSING),
         _ => reasons(owner(facility)).iter().find(|(f, _)| *f == facility).map(|(_, r)| *r).or_else(|| system::reason(facility)),
     }
 }
@@ -149,16 +148,13 @@ use macos as system;
 #[cfg(windows)]
 use windows as system;
 
-/// Windows: its power options panel. It has no other reason to name.
+/// Windows: no reason left to name here.
 #[cfg(windows)]
 mod windows {
     use super::SystemFacility;
 
-    pub fn reason(facility: SystemFacility) -> Option<&'static str> {
-        match facility {
-            SystemFacility::PowerOptionsPanel => Some("a Windows panel"),
-            _ => None,
-        }
+    pub fn reason(_facility: SystemFacility) -> Option<&'static str> {
+        None
     }
 }
 
@@ -188,6 +184,8 @@ mod macos {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Owner {
     /// Not declared by its owner yet: answered from [`central_list_has`].
+    /// Every facility has its owner now; #226 removes this and the lists.
+    #[allow(dead_code)]
     CentralList,
     /// The CPU power reader (the Energy Meter, built only on Windows).
     EnergyMeter,
@@ -204,6 +202,12 @@ enum Owner {
     Notifications,
     /// Disk Space's trash action (its part of [`SystemFacility::MoveToTrash`]).
     DiskSpaceTrash,
+    /// The Drivers adapter.
+    Drivers,
+    /// The installed programs' list of the Installed Apps add-on.
+    InstalledApps,
+    /// The Package Manager's package sources.
+    PackageManager,
     /// The process actions: signals and priorities, efficiency mode,
     /// affinity, UAC virtualisation and memory dumps.
     ProcessActions,
@@ -219,6 +223,18 @@ enum Owner {
     Signatures,
     /// The files' version details reader.
     VersionInfo,
+    /// The services: their list and their control.
+    Services,
+    /// The programs that start with the system.
+    StartupEntries,
+    /// The machine's fixed facts and its firmware details.
+    MachineFacts,
+    /// The processor reader (its clocks).
+    Cpu,
+    /// The system counters (the commit charge).
+    SystemCounters,
+    /// The openers (the power options panel).
+    RunOpen,
 }
 
 /// The one system-independent table from each system facility to the concern
@@ -232,6 +248,9 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::ProgramLaunch | SystemFacility::Elevation | SystemFacility::PowerShell | SystemFacility::Winget => Owner::Platform,
         SystemFacility::MoveToTrash => Owner::DiskSpaceTrash,
         SystemFacility::Notifications => Owner::Notifications,
+        SystemFacility::DeviceSetupApi | SystemFacility::DriverStore | SystemFacility::FilterDrivers => Owner::Drivers,
+        SystemFacility::UninstallRegistry => Owner::InstalledApps,
+        SystemFacility::Homebrew => Owner::PackageManager,
         SystemFacility::ProcessControl
         | SystemFacility::ProcessEfficiency
         | SystemFacility::ProcessAffinity
@@ -246,7 +265,12 @@ fn owner(facility: SystemFacility) -> Owner {
         | SystemFacility::ProcessRegistryKeys => Owner::ProcessFacts,
         SystemFacility::FileSignatures | SystemFacility::MicrosoftSignatures => Owner::Signatures,
         SystemFacility::FileVersionInfo => Owner::VersionInfo,
-        _ => Owner::CentralList,
+        SystemFacility::ServiceListing | SystemFacility::ServiceControl => Owner::Services,
+        SystemFacility::StartupEntries => Owner::StartupEntries,
+        SystemFacility::MachineInformation | SystemFacility::FirmwareDetails => Owner::MachineFacts,
+        SystemFacility::CpuClocks => Owner::Cpu,
+        SystemFacility::CommitCharge => Owner::SystemCounters,
+        SystemFacility::PowerOptionsPanel => Owner::RunOpen,
     }
 }
 
@@ -261,6 +285,9 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
         Owner::Platform => crate::platform::FACILITIES,
         Owner::Notifications => crate::platform::toast::FACILITIES,
         Owner::DiskSpaceTrash => crate::addons::disk_space::actions::FACILITIES,
+        Owner::Drivers => crate::addons::drivers::FACILITIES,
+        Owner::InstalledApps => crate::addons::installed_apps::apps::FACILITIES,
+        Owner::PackageManager => crate::addons::package_manager::words::FACILITIES,
         Owner::ProcessActions => crate::process_actions::FACILITIES,
         Owner::WaitChain => crate::wait_chain::FACILITIES,
         Owner::FileActivity => crate::file_activity::FACILITIES,
@@ -268,6 +295,12 @@ fn declared(owner: Owner) -> &'static [SystemFacility] {
         Owner::ProcessFacts => crate::proc_info::FACILITIES,
         Owner::Signatures => crate::signature::FACILITIES,
         Owner::VersionInfo => crate::version_info::FACILITIES,
+        Owner::Services => crate::services::FACILITIES,
+        Owner::StartupEntries => crate::startup_entries::FACILITIES,
+        Owner::MachineFacts => crate::sensors::machine::FACILITIES,
+        Owner::Cpu => crate::sensors::cpu::FACILITIES,
+        Owner::SystemCounters => crate::sensors::system_counters::FACILITIES,
+        Owner::RunOpen => crate::run_open::FACILITIES,
     }
 }
 
@@ -276,6 +309,8 @@ fn reasons(owner: Owner) -> &'static [(SystemFacility, &'static str)] {
     match owner {
         Owner::Platform => crate::platform::REASONS,
         Owner::DiskSpaceTrash => crate::addons::disk_space::actions::REASONS,
+        Owner::Cpu => crate::sensors::cpu::REASONS,
+        Owner::RunOpen => crate::run_open::REASONS,
         _ => &[],
     }
 }
@@ -303,47 +338,24 @@ pub(crate) fn system_has(facility: SystemFacility) -> bool {
 /// The central per-system lists, for the facilities whose owners have not
 /// declared yet (spec #202 moves them to their owners one by one).
 fn central_list_has(facility: SystemFacility) -> bool {
-    // Homebrew is the package manager of macOS.
+    // Every facility still on these lists is present on Windows.
     #[cfg(windows)]
-    return !matches!(facility, SystemFacility::Homebrew);
-    // Linux: the startup entries are read from the XDG autostart folders and the user's
-    // systemd units; the service list and its control come from its sources (they
-    // say when no service manager is there); the machine's fixed facts come
-    // from /proc, /sys and the firmware tables.
+    {
+        let _ = facility;
+        return true;
+    }
+    // Linux: none of the facilities still on these lists.
     #[cfg(target_os = "linux")]
-    return matches!(
-        facility,
-        SystemFacility::StartupEntries
-            | SystemFacility::ServiceListing
-            | SystemFacility::ServiceControl
-            | SystemFacility::MachineInformation
-            | SystemFacility::CpuClocks
-            | SystemFacility::CommitCharge
-            | SystemFacility::FirmwareDetails
-    );
-    // macOS: the power settings open in
-    // System Settings. The processor's facts come from sysctl; its clocks
-    // need root (`powermetrics`), so they stay hidden. There is no commit
-    // charge. The services are launchd's jobs; the startup entries are the
-    // LaunchAgents and LaunchDaemons that run at load or are kept alive.
-    // Packages come from Homebrew (the Package Manager says when it is not
-    // installed). A Mac has no SMBIOS memory details and no Fast Startup.
-    // The installed programs are the application folders' bundles and
-    // Homebrew's casks.
-    // The Drivers add-on lists the devices, kernel and system extensions; it
-    // has no driver store nor minifilters.
+    {
+        let _ = facility;
+        return false;
+    }
+    // macOS: none of the facilities still on these lists.
     #[cfg(target_os = "macos")]
-    return matches!(
-        facility,
-        SystemFacility::PowerOptionsPanel
-            | SystemFacility::MachineInformation
-            | SystemFacility::ServiceListing
-            | SystemFacility::ServiceControl
-            | SystemFacility::StartupEntries
-            | SystemFacility::Homebrew
-            | SystemFacility::UninstallRegistry
-            | SystemFacility::DeviceSetupApi
-    );
+    {
+        let _ = facility;
+        false
+    }
 }
 
 /// Is the facility available on this system.
@@ -426,9 +438,11 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn every_current_system_facility_is_available_on_windows_but_the_trash_of_disk_space_and_homebrew() {
+    fn every_current_system_facility_is_available_on_windows_but_the_trash_of_disk_space() {
+        for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
+            assert_eq!(system_has(facility), facility != SystemFacility::MoveToTrash, "{facility:?}");
+        }
         for &facility in SystemFacility::ALL {
-            assert_eq!(system_has(facility), !matches!(facility, SystemFacility::MoveToTrash | SystemFacility::Homebrew), "{facility:?}");
             assert!(is_available(facility), "{facility:?}");
             assert_eq!(unavailable_text(facility), None);
         }
@@ -438,36 +452,48 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_every_system_facility_with_a_macos_implementation_is_in_the_system_so_far() {
-        let here = [
-            SystemFacility::PowerOptionsPanel,
-            SystemFacility::MachineInformation,
-            SystemFacility::ServiceListing,
-            SystemFacility::ServiceControl,
-            SystemFacility::StartupEntries,
-            SystemFacility::Homebrew,
-            SystemFacility::UninstallRegistry,
-            SystemFacility::DeviceSetupApi,
-        ];
+        let here: [SystemFacility; 0] = [];
         for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
             assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
         }
-        assert!(!system_has(SystemFacility::DriverStore) && !system_has(SystemFacility::FilterDrivers), "Windows facilities");
-        assert_eq!(unavailable_error(SystemFacility::CpuClocks), "Not available on this system: needs root.");
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_every_system_facility_with_a_linux_reader_is_in_the_system_so_far() {
-        let here = [
-            SystemFacility::StartupEntries,
-            SystemFacility::ServiceListing,
-            SystemFacility::ServiceControl,
-            SystemFacility::MachineInformation,
-            SystemFacility::CpuClocks,
-            SystemFacility::CommitCharge,
-            SystemFacility::FirmwareDetails,
-        ];
+        let here: [SystemFacility; 0] = [];
         for facility in SystemFacility::ALL.iter().copied().filter(|f| owner(*f) == Owner::CentralList) {
+            assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
+        }
+    }
+
+    #[test]
+    fn the_add_ons_adapters_answer_for_the_drivers_the_uninstall_registry_and_homebrew() {
+        let owned = [
+            (SystemFacility::DeviceSetupApi, Owner::Drivers),
+            (SystemFacility::DriverStore, Owner::Drivers),
+            (SystemFacility::FilterDrivers, Owner::Drivers),
+            (SystemFacility::UninstallRegistry, Owner::InstalledApps),
+            (SystemFacility::Homebrew, Owner::PackageManager),
+        ];
+        for (facility, by) in owned {
+            assert_eq!(owner(facility), by, "{facility:?}");
+            assert_eq!(system_has(facility), declared(by).contains(&facility), "{facility:?}");
+        }
+    }
+
+    #[test]
+    fn services_startup_and_machine_readers_declare_their_facilities_on_each_system() {
+        use SystemFacility::*;
+        let theirs = [ServiceListing, ServiceControl, StartupEntries, MachineInformation, CpuClocks, CommitCharge, FirmwareDetails, PowerOptionsPanel];
+        #[cfg(windows)]
+        let here = theirs;
+        #[cfg(target_os = "linux")]
+        let here = [ServiceListing, ServiceControl, StartupEntries, MachineInformation, CpuClocks, CommitCharge, FirmwareDetails];
+        #[cfg(target_os = "macos")]
+        let here = [ServiceListing, ServiceControl, StartupEntries, MachineInformation, PowerOptionsPanel];
+        for facility in theirs {
+            assert_ne!(owner(facility), Owner::CentralList, "{facility:?} is declared by its owner");
             assert_eq!(system_has(facility), here.contains(&facility), "{facility:?}");
         }
     }
@@ -516,6 +542,7 @@ mod tests {
     fn on_macos_the_finder_moves_to_the_trash_without_gio() {
         assert_eq!(unavailable_error(SystemFacility::Winget), "Not available on this system.", "winget is a Windows facility");
         assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
+        assert_eq!(unavailable_error(SystemFacility::CpuClocks), "Not available on this system: needs root.", "powermetrics needs root");
     }
 
     #[test]

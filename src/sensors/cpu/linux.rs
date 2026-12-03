@@ -2,6 +2,13 @@
 //! cpufreq (`/sys/devices/system/cpu/cpuN/cpufreq`), read through an
 //! [`FsRoot`]. A processor without cpufreq shows no clock, never a zero.
 
+/// The system facilities the processor reader implements on Linux: the
+/// clocks, from cpufreq.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::CpuClocks];
+
+/// The reasons the processor reader states for these facilities on this system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
+
 use crate::fs_root::FsRoot;
 use crate::sensors::cpu::{CoreSample, CpuCounters, CpuSample};
 use crate::sensors::model::{CounterSet, Instance};

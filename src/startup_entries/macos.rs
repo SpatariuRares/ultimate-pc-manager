@@ -3,6 +3,11 @@
 //! LaunchAgents and the LaunchDaemons (see [`super::launch_jobs`]), each a
 //! source of its own, listed together.
 
+/// The system facilities the startup entries implement on macOS: the Login
+/// Items and the LaunchAgents and LaunchDaemons that run at load or are kept
+/// alive.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::StartupEntries];
+
 use std::sync::Arc;
 
 use super::launch_jobs::{Kind, LaunchJobs, AGENTS, DAEMONS, USER_AGENTS};

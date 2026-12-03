@@ -1,7 +1,14 @@
 //! Opening things on Linux: the file manager and the shell, each
 //! built as a launch (program and arguments) that [`super::spawn`] starts.
 
-use crate::availability::{unavailable_error, Feature};
+/// The system facilities the openers implement on Linux: none, no power
+/// settings are opened yet.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+
+/// The reasons the openers state for these facilities on this system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
+
+use crate::availability::{unavailable_error, SystemFacility};
 
 /// The launch that shows the folder holding `path`.
 fn file_manager_launch(path: &str) -> Vec<String> {
@@ -26,7 +33,7 @@ pub fn reveal_in_explorer(path: &std::path::Path) -> Result<(), String> {
 
 /// There is no Power Options panel here: an error.
 pub fn open_power_options() -> Result<(), String> {
-    Err(unavailable_error(Feature::PowerOptionsPanel))
+    Err(unavailable_error(SystemFacility::PowerOptionsPanel))
 }
 
 /// Starts `cmdline` through the shell.

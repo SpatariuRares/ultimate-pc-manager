@@ -89,6 +89,9 @@ use linux as imp;
 #[cfg(target_os = "macos")]
 use macos as imp;
 
+/// The system facilities the machine's facts reader implements, declared by each system's code.
+pub use imp::FACILITIES;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -7,6 +7,10 @@
 use super::*;
 use crate::fs_root::FsRoot;
 
+/// The application folders' bundles and Homebrew's casks stand for the
+/// uninstall registry on a Mac.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
+
 /// This Mac's apps (their signers are checked after the list is shown).
 /// In the app's tests it is empty: a page test would otherwise measure
 /// every app on the Mac running them. The reader is tested on fixture
