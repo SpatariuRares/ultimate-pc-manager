@@ -72,9 +72,10 @@ impl RecordingRunner {
     }
     /// Prepares the reply (exit code and output) of one later winget,
     /// PowerShell (the output is the script's JSON result),
-    /// [`ProcessRunner::run`], [`ProcessRunner::run_elevated`] (only the
-    /// exit code is used) or [`ProcessRunner::run_and_wait`] request
-    /// (its parameters split at spaces are its arguments): the first one
+    /// [`ProcessRunner::run`], [`ProcessRunner::start_and_wait`],
+    /// [`ProcessRunner::run_elevated`] (only the exit code is used) or
+    /// [`ProcessRunner::run_and_wait`] request (its parameters split at
+    /// spaces are its arguments): the first one
     /// `when` matches gets it, once. Requests nothing matches get the usual
     /// error.
     pub fn prepare(&self, when: When, code: i32, output: &str) {
@@ -99,7 +100,7 @@ impl RecordingRunner {
     /// (counted in [`RecordingRunner::stopped`]), and a winget or run
     /// request may get a prepared reply.
     fn record_until(&self, launch: Launch, stop: &AtomicBool) -> Answer {
-        let answerable = matches!(launch, Launch::Winget(_) | Launch::Run { .. } | Launch::Program { .. } | Launch::PowerShell { .. } | Launch::RunElevated { .. });
+        let answerable = matches!(launch, Launch::Winget(_) | Launch::Run { .. } | Launch::Program { .. } | Launch::StartAndWait { .. } | Launch::PowerShell { .. } | Launch::RunElevated { .. });
         let index = {
             let mut launches = self.launches.lock().unwrap_or_else(|e| e.into_inner());
             launches.push(launch.clone());
@@ -125,7 +126,7 @@ impl RecordingRunner {
     /// request `launch`, the `index`-th one made.
     fn take_prepared(&self, index: usize, launch: &Launch) -> Option<Prepared> {
         let args: Vec<String> = match launch {
-            Launch::Winget(args) | Launch::Run { args, .. } | Launch::RunElevated { args, .. } => args.clone(),
+            Launch::Winget(args) | Launch::Run { args, .. } | Launch::StartAndWait { args, .. } | Launch::RunElevated { args, .. } => args.clone(),
             Launch::Program { params, .. } => params.split_whitespace().map(String::from).collect(),
             _ => Vec::new(),
         };
@@ -221,6 +222,14 @@ impl ProcessRunner for RecordingRunner {
             Answer::Error(e) => Err(e),
         }
     }
+    fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        let launch = Launch::StartAndWait { program: program.into(), args: args.iter().map(|a| a.to_string()).collect() };
+        match self.record_until(launch, stop) {
+            Answer::Stopped => Ok(Waited::Stopped),
+            Answer::Prepared(p) => Ok(Waited::Finished(Some(p.code))),
+            Answer::Error(e) => Err(e),
+        }
+    }
     fn open(&self, target: &str) -> Result<(), String> {
         Err(self.record(Launch::Open(target.into())))
     }
@@ -270,6 +279,49 @@ mod tests {
                 Launch::Program { file: "MsiExec.exe".into(), params: "/X{1234}".into() },
             ]
         );
+    }
+
+    #[test]
+    fn start_and_wait_is_recorded_with_its_program_and_argument_list() {
+        let (ctx, runner) = AddonContext::recording();
+        let waited = ctx.start_and_wait("/Apps/Foo Uninstaller", &["/S", r"C:\Program Files\Foo"], &AtomicBool::new(false));
+        assert_eq!(waited, Err("Not launched: test executor.".into()));
+        assert_eq!(
+            runner.launches(),
+            vec![Launch::StartAndWait { program: "/Apps/Foo Uninstaller".into(), args: vec!["/S".into(), r"C:\Program Files\Foo".into()] }]
+        );
+    }
+
+    #[test]
+    fn a_prepared_reply_answers_start_and_wait_by_a_whole_argument() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg(r"C:\Program Files\Foo".into()), 3, "");
+        assert!(ctx.start_and_wait("uninst.exe", &["/S"], &AtomicBool::new(false)).is_err());
+        assert_eq!(ctx.start_and_wait("uninst.exe", &["/S", r"C:\Program Files\Foo"], &AtomicBool::new(false)), Ok(Waited::Finished(Some(3))));
+    }
+
+    #[test]
+    fn a_prepared_reply_answers_start_and_wait_by_position() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Nth(1), 0, "");
+        assert!(ctx.start_and_wait("a.exe", &[], &AtomicBool::new(false)).is_err());
+        assert_eq!(ctx.start_and_wait("b.exe", &[], &AtomicBool::new(false)), Ok(Waited::Finished(Some(0))));
+    }
+
+    #[test]
+    fn stopping_a_held_start_and_wait_stops_waiting() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.hold();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (ctx, stop) = (ctx.clone(), stop.clone());
+            std::thread::spawn(move || ctx.start_and_wait("uninst.exe", &["/S"], &stop))
+        };
+        runner.wait_for(1);
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(worker.join().unwrap(), Ok(Waited::Stopped));
+        assert_eq!(runner.stopped(), 1);
+        runner.release();
     }
 
     #[test]

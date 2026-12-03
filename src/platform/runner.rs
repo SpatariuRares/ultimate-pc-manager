@@ -36,6 +36,9 @@ pub enum Launch {
     Run { program: String, args: Vec<String>, output: std::path::PathBuf },
     /// A program started through the shell and waited for.
     Program { file: String, params: String },
+    /// A program started with this argument list and waited for, with
+    /// every process it starts (see [`ProcessRunner::start_and_wait`]).
+    StartAndWait { program: String, args: Vec<String> },
     /// A program, document or console opened without waiting ("Run new task").
     Open(String),
     /// This app started again as administrator (UAC asks) with these arguments.
@@ -51,14 +54,10 @@ pub enum Launch {
     RunElevated { program: String, args: Vec<String> },
 }
 
-/// The error an elevated launch returns when the UAC prompt was dismissed
-/// (callers compare with it to tell "nothing was changed" from a failure).
-#[cfg(not(target_os = "macos"))]
-pub const ELEVATION_CANCELLED: &str = "Cancelled: Windows did not get administrator permission.";
 /// The error an elevated launch returns when the administrator prompt was
-/// dismissed (callers compare with it to tell "nothing was changed" from a failure).
-#[cfg(target_os = "macos")]
-pub const ELEVATION_CANCELLED: &str = "Cancelled: macOS did not get administrator permission.";
+/// dismissed (callers compare with it to tell "nothing was changed" from a
+/// failure), in the running system's words.
+pub use crate::action_elevation::words::ELEVATION_CANCELLED;
 
 /// Launches external programs. The real one runs them; the test one records.
 pub trait ProcessRunner: Send + Sync {
@@ -81,6 +80,13 @@ pub trait ProcessRunner: Send + Sync {
     /// Starts a program (Windows asks for permission when it needs it) and
     /// waits for it and every process it starts, until `stop` is set.
     fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String>;
+    /// Starts `program` with `args` (each passed as one argument; Windows
+    /// asks for permission when it needs it) and waits for it and every
+    /// process it starts, at most an hour, until `stop` is set. Errors may
+    /// hold "%1" for the caller to replace with the app's name.
+    // Callers move to it from `run_and_wait` in later changes.
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String>;
     /// Opens a program, document or console (e.g. `devmgmt.msc`) without waiting.
     fn open(&self, target: &str) -> Result<(), String>;
     /// Starts this app again as administrator (UAC asks) with `args`,
@@ -144,6 +150,9 @@ impl ProcessRunner for SystemRunner {
     }
     fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
         system::run_and_wait(file, params, stop)
+    }
+    fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        system::start_and_wait(program, args, stop)
     }
     fn open(&self, target: &str) -> Result<(), String> {
         crate::run_open::run_new_task(target)
@@ -333,12 +342,6 @@ mod tests {
         runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
         let restarted = crate::action_elevation::restart("/Apps/pcm", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
         assert_eq!(restarted, Err(ELEVATION_CANCELLED.to_string()));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn on_macos_the_cancel_names_macos() {
-        assert_eq!(ELEVATION_CANCELLED, "Cancelled: macOS did not get administrator permission.");
     }
 
     #[test]
