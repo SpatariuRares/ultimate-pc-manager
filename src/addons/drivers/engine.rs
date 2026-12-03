@@ -1268,19 +1268,19 @@ pub enum Reading {
 /// The two settings the Security band shows, as the adapter read them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SecurityReading {
-    /// The first setting (Memory integrity on Windows, System Integrity
-    /// Protection on macOS).
-    pub memory_integrity: Reading,
-    /// The second setting (the vulnerable driver blocklist on Windows,
-    /// Gatekeeper on macOS).
-    pub blocklist: Reading,
+    /// The first setting: what keeps unsafe code out of the kernel (Memory
+    /// integrity on Windows, System Integrity Protection on macOS).
+    pub kernel_isolation: Reading,
+    /// The second setting: what decides which drivers or code may load (the
+    /// vulnerable driver blocklist on Windows, Gatekeeper on macOS).
+    pub signing_policy: Reading,
 }
 
 impl SecurityReading {
     /// Both settings could not be read, for `why`.
     #[cfg(any(target_os = "linux", test))]
     pub fn unreadable(why: &str) -> Self {
-        SecurityReading { memory_integrity: Reading::Failed(why.into()), blocklist: Reading::Failed(why.into()) }
+        SecurityReading { kernel_isolation: Reading::Failed(why.into()), signing_policy: Reading::Failed(why.into()) }
     }
 }
 
@@ -1362,7 +1362,7 @@ fn security_view_with(w: &SecurityWords, reading: Option<&SecurityReading>) -> S
     };
     // A value left missing is filled in by the system's adapter with that
     // system's default before it gets here.
-    let (first, second) = (setting_of(&r.memory_integrity), setting_of(&r.blocklist));
+    let (first, second) = (setting_of(&r.kernel_isolation), setting_of(&r.signing_policy));
     let mut notes: Vec<&str> = Vec::new();
     match (first, second) {
         (Setting::Unreadable, Setting::Unreadable) => notes.push(w.both_unreadable),
@@ -2882,7 +2882,7 @@ mod security_tests {
     }
 
     fn reading(memory: Reading, blocklist: Reading) -> SecurityReading {
-        SecurityReading { memory_integrity: memory, blocklist }
+        SecurityReading { kernel_isolation: memory, signing_policy: blocklist }
     }
 
     /// Words that name no system, so the band's rules are checked on every
@@ -3107,11 +3107,11 @@ mod security_tests {
     #[ignore]
     fn reads_the_security_values_of_this_pc() {
         let r = SystemAdapter::from_context(&AddonContext::system()).security();
-        println!("memory integrity: {:?} -> {:?}", r.memory_integrity, setting_of(&r.memory_integrity));
-        println!("blocklist: {:?} -> {:?}", r.blocklist, setting_of(&r.blocklist));
+        println!("memory integrity: {:?} -> {:?}", r.kernel_isolation, setting_of(&r.kernel_isolation));
+        println!("blocklist: {:?} -> {:?}", r.signing_policy, setting_of(&r.signing_policy));
         println!("{:?}", security_view(Some(&r)));
-        assert!(!matches!(r.memory_integrity, Reading::Failed(_)), "read with normal rights: {:?}", r.memory_integrity);
-        assert!(!matches!(r.blocklist, Reading::Failed(_)), "read with normal rights: {:?}", r.blocklist);
+        assert!(!matches!(r.kernel_isolation, Reading::Failed(_)), "read with normal rights: {:?}", r.kernel_isolation);
+        assert!(!matches!(r.signing_policy, Reading::Failed(_)), "read with normal rights: {:?}", r.signing_policy);
     }
 }
 

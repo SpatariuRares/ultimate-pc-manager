@@ -1501,7 +1501,7 @@ mod adapter_tests {
     }
 
     fn secure_host(memory: engine::Reading, blocklist: engine::Reading) -> AddonHost {
-        let adapter: Arc<dyn DriversAdapter> = Arc::new(Secure(engine::SecurityReading { memory_integrity: memory, blocklist }));
+        let adapter: Arc<dyn DriversAdapter> = Arc::new(Secure(engine::SecurityReading { kernel_isolation: memory, signing_policy: blocklist }));
         let entries = vec![Entry::Addon(Box::new(Drivers::with_adapter(adapter)))];
         AddonHost::for_tests_with(entries, &json!({ "drivers": { "enabled": true } })).0
     }

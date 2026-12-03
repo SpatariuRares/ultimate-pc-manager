@@ -169,7 +169,7 @@ mod tests {
         assert_eq!(adapter.store().unwrap_err(), not_yet);
         assert!(matches!(adapter.filters(), FilterRead::Failed(e) if e == not_yet));
         let s = adapter.security();
-        assert!(matches!(s.memory_integrity, super::super::engine::Reading::Failed(_)), "never guessed");
+        assert!(matches!(s.kernel_isolation, super::super::engine::Reading::Failed(_)), "never guessed");
         assert!(runner.launches().is_empty());
     }
 

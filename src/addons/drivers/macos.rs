@@ -232,7 +232,7 @@ pub fn read_security(runner: &dyn ProcessRunner) -> SecurityReading {
         Some(false) => Reading::Value(0),
         None => Reading::Failed(format!("{tool} did not say whether it is on")),
     };
-    SecurityReading { memory_integrity: reading(status.sip, "csrutil"), blocklist: reading(status.gatekeeper, "spctl") }
+    SecurityReading { kernel_isolation: reading(status.sip, "csrutil"), signing_policy: reading(status.gatekeeper, "spctl") }
 }
 
 /// The hardware profile's devices: every entry under the USB, Thunderbolt
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn the_band_names_sip_and_gatekeeper_and_says_what_off_means() {
         use super::super::engine::{security_view, Reading, Setting};
-        let view = |sip: Reading, gatekeeper: Reading| security_view(Some(&SecurityReading { memory_integrity: sip, blocklist: gatekeeper }));
+        let view = |sip: Reading, gatekeeper: Reading| security_view(Some(&SecurityReading { kernel_isolation: sip, signing_policy: gatekeeper }));
         let v = view(Reading::Value(1), Reading::Value(1));
         assert_eq!(v.items, [("System Integrity Protection", Some(Setting::On)), ("Gatekeeper", Some(Setting::On))]);
         assert_eq!(v.note, "");
@@ -663,10 +663,10 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         runner.prepare(When::Arg("status".into()), 0, "System Integrity Protection status: enabled.\n");
         runner.prepare(When::Arg("--status".into()), 1, "assessments disabled\n");
         let r = read_security(&runner);
-        assert_eq!((r.memory_integrity, r.blocklist), (Reading::Value(1), Reading::Value(0)));
+        assert_eq!((r.kernel_isolation, r.signing_policy), (Reading::Value(1), Reading::Value(0)));
         assert_eq!(command_lines(&runner), ["csrutil status", "spctl --status"]);
         let r = read_security(&RecordingRunner::default());
-        assert!(matches!(r.memory_integrity, Reading::Failed(_)) && matches!(r.blocklist, Reading::Failed(_)), "never guessed");
+        assert!(matches!(r.kernel_isolation, Reading::Failed(_)) && matches!(r.signing_policy, Reading::Failed(_)), "never guessed");
     }
 
     #[test]
@@ -730,7 +730,7 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         assert_eq!(adapter.devices().unwrap().len(), 4);
         assert!(adapter.kernel().unwrap().len() >= 7, "kernel then system extensions");
         let s = adapter.security();
-        assert_eq!((s.memory_integrity, s.blocklist), (Reading::Value(1), Reading::Value(1)));
+        assert_eq!((s.kernel_isolation, s.signing_policy), (Reading::Value(1), Reading::Value(1)));
         assert_eq!(
             command_lines(&runner),
             [
@@ -766,6 +766,6 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         assert!(kernel.iter().any(|k| k.service.starts_with("com.apple.") && k.is_loaded()), "{kernel:?}");
         real.devices().expect("the hardware profile is readable");
         let s = real.security();
-        assert!(matches!(s.memory_integrity, Reading::Value(_)), "csrutil status is readable: {s:?}");
+        assert!(matches!(s.kernel_isolation, Reading::Value(_)), "csrutil status is readable: {s:?}");
     }
 }

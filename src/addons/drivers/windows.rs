@@ -225,10 +225,10 @@ mod imp {
     /// Memory integrity and the vulnerable-driver blocklist.
     pub fn read_security() -> SecurityReading {
         SecurityReading {
-            memory_integrity: memory_integrity_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled")),
+            kernel_isolation: memory_integrity_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled")),
             // Microsoft turns the blocklist on by default from build 22621,
             // so a missing value is read together with the build.
-            blocklist: blocklist_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\CI\Config", "VulnerableDriverBlocklistEnable"), read_build),
+            signing_policy: blocklist_reading(read_dword(r"SYSTEM\CurrentControlSet\Control\CI\Config", "VulnerableDriverBlocklistEnable"), read_build),
         }
     }
 
@@ -793,7 +793,7 @@ mod words_tests {
     }
 
     fn view(memory: Reading, blocklist: Reading) -> super::super::engine::SecurityView {
-        security_view(Some(&SecurityReading { memory_integrity: memory, blocklist }))
+        security_view(Some(&SecurityReading { kernel_isolation: memory, signing_policy: blocklist }))
     }
 
     #[test]
