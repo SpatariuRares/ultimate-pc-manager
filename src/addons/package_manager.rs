@@ -1285,7 +1285,9 @@ mod tests {
     fn on_this_system_the_page_says_it_is_not_available_exactly_where_its_source_is_not_declared() {
         let (mut host, _, _) = host_on(Availability::this_system());
         let text = crate::test_ui::page_text(|ui, pc| host.ui(ID, ui, pc));
-        let declared = words::FACILITIES.contains(&words::SOURCE);
+        // Its source may be another owner's facility (winget is the platform's), so what counts is
+        // whether this system has it, not whether the Package Manager declares it.
+        let declared = Availability::this_system().is_available(words::SOURCE);
         assert_eq!(text.trim() == crate::availability::unavailable_error(words::SOURCE), !declared, "{text}");
     }
 

@@ -447,7 +447,8 @@ mod tests {
 
     #[test]
     fn only_a_passed_value_answers_and_no_test_branch_or_old_name_remains() {
-        let src = include_str!("availability.rs");
+        // A Windows checkout has CRLF line ends: read the source with LF ones.
+        let src = include_str!("availability.rs").replace("\r\n", "\n");
         let shipped = &src[..src.find(concat!("#[cfg(test)]\n", "mod tests")).expect("the tests module")];
         for word in [
             concat!("pub fn ", "is_available(facility"),

@@ -246,10 +246,13 @@ fn the_scanned_folder_is_never_moved_to_the_trash() {
 
 #[test]
 fn where_the_system_has_no_trash_the_action_says_so_through_availability() {
-    use crate::availability::{unavailable_error, Availability, SystemFacility};
-    let (_t, mut d, runner, key) = trash_fixture_on("addon-trash-hidden", Availability::everything_without(&[SystemFacility::MoveToTrash]));
+    use crate::availability::{Availability, SystemFacility};
+    let value = Availability::everything_without(&[SystemFacility::MoveToTrash]);
+    let (_t, mut d, runner, key) = trash_fixture_on("addon-trash-hidden", value);
     let said = said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &key, page));
-    assert!(matches!(&said[..], [Action::Say(s)] if *s == unavailable_error(SystemFacility::MoveToTrash)), "{said:?}");
+    // Program launch is in the value, so the reason is the trash's own, as this value words it.
+    let why = value.unavailable_text(SystemFacility::MoveToTrash).expect("not available");
+    assert!(matches!(&said[..], [Action::Say(s)] if *s == why), "{said:?}");
     assert!(d.trash_question().is_none() && runner.launches().is_empty());
 }
 

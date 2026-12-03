@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(failed, Err("Couldn't move the item to the trash. gio: /home/a/movie.mkv: Unable to trash file: Permission denied".to_string()));
         let (ctx, _) = AddonContext::recording();
         let missing = move_to_trash(&ctx, path).unwrap_err();
-        assert!(missing.contains("gio") && !missing.contains("cancel"), "the tool could not be started: {missing}");
+        assert_eq!(missing, format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash)), "the tool could not be started");
     }
 
     #[cfg(target_os = "macos")]
