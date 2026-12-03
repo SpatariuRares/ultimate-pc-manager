@@ -12,7 +12,7 @@
 use std::sync::atomic::AtomicBool;
 
 use crate::action_elevation::Spawned;
-use crate::availability::{unavailable_error, Feature};
+use crate::availability::{unavailable_error, SystemFacility};
 use crate::platform::{ProcessRunner, Ran};
 use crate::system_lists::{ServiceKey, ServiceRow};
 
@@ -136,7 +136,7 @@ pub fn list_all(sources: &[Box<dyn ServiceSource>], runner: &dyn ProcessRunner) 
         }
     }
     if present == 0 {
-        return Err(unavailable_error(Feature::ServiceListing));
+        return Err(unavailable_error(SystemFacility::ServiceListing));
     }
     if listed == 0 {
         return Err(failures.join("; "));
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn with_no_source_present_the_list_is_not_available() {
         let sources = boxed(vec![Fixed("a", Err(SourceError::Absent))]);
-        assert_eq!(list_all(&sources, &RecordingRunner::default()).unwrap_err(), unavailable_error(Feature::ServiceListing));
+        assert_eq!(list_all(&sources, &RecordingRunner::default()).unwrap_err(), unavailable_error(SystemFacility::ServiceListing));
     }
 
     #[test]

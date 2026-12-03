@@ -13,6 +13,9 @@ use super::provider::Provider;
 /// The provider's name in "Sources on this PC" / "Read from": each system
 /// names its own.
 pub use imp::SOURCE;
+/// Whether this system reads the power status (its submodule declares it);
+/// where it does not, the provider is not offered.
+pub use imp::READ_HERE;
 #[cfg(any(windows, target_os = "linux", test))]
 /// Shown under ACPI Thermal Zones when the counter has no instance.
 pub const NO_ZONES: &str = "firmware publishes no ACPI thermal zones";

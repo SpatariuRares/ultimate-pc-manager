@@ -28,9 +28,17 @@ use super::filters::FilterRead;
 use super::signature::Signature;
 use super::store::StorePackage;
 use super::DriversAdapter;
-use crate::availability::{unavailable_error, Feature};
+use crate::availability::{declares, unavailable_error, SystemFacility};
 use crate::mac_facts::run_text;
 use crate::platform::{AddonContext, ProcessRunner};
+
+/// The system facilities the Drivers adapter implements on a Mac: none (it
+/// lists the devices from the hardware profile, which every Mac has; a Mac
+/// has no driver store and no file-system minifilters).
+pub const FACILITIES: &[SystemFacility] = &[];
+
+/// The reasons the adapter names for a missing system facility here: none.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
 
 /// The Drivers adapter on a Mac: it runs its tools through the runner it
 /// is handed, the add-on context's in the app.
@@ -39,9 +47,13 @@ pub struct SystemAdapter {
 }
 
 impl SystemAdapter {
-    /// A Mac offers no driver action and has no driver store nor
-    /// file-system minifilters.
-    pub const OFFERED: Offered = Offered::NONE;
+    /// A Mac offers no driver action, and reads the driver store and the
+    /// file-system minifilters only where [`FACILITIES`] declares them.
+    pub const OFFERED: Offered = Offered {
+        reads_store: declares(FACILITIES, SystemFacility::DriverStore),
+        reads_filters: declares(FACILITIES, SystemFacility::FilterDrivers),
+        ..Offered::NONE
+    };
 
     /// The adapter over the add-on context's program runner.
     pub fn from_context(ctx: &AddonContext) -> Self {
@@ -65,10 +77,10 @@ impl DriversAdapter for SystemAdapter {
     // A Mac has no driver store and no file-system minifilters: both are
     // answered as unavailable, which the page already hides.
     fn store(&self) -> Result<Vec<StorePackage>, String> {
-        Err(unavailable_error(Feature::DriverStore))
+        Err(unavailable_error(SystemFacility::DriverStore))
     }
     fn filters(&self) -> FilterRead {
-        FilterRead::Failed(unavailable_error(Feature::FilterDrivers))
+        FilterRead::Failed(unavailable_error(SystemFacility::FilterDrivers))
     }
     fn signature(&self, path: &str) -> Signature {
         super::signature::check(path)
@@ -747,8 +759,8 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
     fn the_store_and_the_filters_are_unavailable_on_a_mac() {
         let (ctx, runner) = crate::platform::AddonContext::recording();
         let adapter = SystemAdapter::from_context(&ctx);
-        assert_eq!(adapter.store().unwrap_err(), unavailable_error(Feature::DriverStore));
-        assert!(matches!(adapter.filters(), FilterRead::Failed(e) if e == unavailable_error(Feature::FilterDrivers)));
+        assert_eq!(adapter.store().unwrap_err(), unavailable_error(SystemFacility::DriverStore));
+        assert!(matches!(adapter.filters(), FilterRead::Failed(e) if e == unavailable_error(SystemFacility::FilterDrivers)));
         assert!(runner.launches().is_empty(), "nothing is run for them");
     }
 

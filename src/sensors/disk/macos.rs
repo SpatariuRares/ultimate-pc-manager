@@ -2,9 +2,13 @@
 
 use std::time::Instant;
 
-use crate::availability::{unavailable_error, Feature};
+use crate::availability::{unavailable_error, SystemFacility};
 use crate::sensors::disk::{DiskSample, DiskSmart};
 use crate::sensors::model::CounterSet;
+
+/// The system facilities this reader implements on macOS: none, the disks'
+/// counters are not read yet.
+pub const FACILITIES: &[SystemFacility] = &[];
 
 /// The disk counters query: none, not available yet.
 pub struct Counters;
@@ -15,7 +19,7 @@ impl Counters {
     }
 
     pub fn availability(&self) -> Result<(), String> {
-        Err(unavailable_error(Feature::HardwareSensors))
+        Err(unavailable_error(SystemFacility::DiskCounters))
     }
 
     /// No disk is read.

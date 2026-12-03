@@ -6,6 +6,7 @@
 //! The cards sit behind the [`Driver`] seam so the reading path is tested
 //! with a fake; [`Library`] is the real one.
 
+use crate::availability::SystemFacility;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::mem::transmute_copy;
 use std::time::Instant;
@@ -14,6 +15,10 @@ use crate::fs_root::FsRoot;
 use crate::sensors::gpu::{self, Adapter, GpuSample};
 use crate::sensors::model::Reading;
 use crate::sensors::nvml::{Extras, NOT_REPORTED, SOURCE};
+
+/// The system facilities this reader implements on Linux: the hardware makers'
+/// libraries (NVML, the only one read on Linux).
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::VendorLibraries];
 
 /// The library's file name (its SONAME).
 const LIBRARY: &CStr = c"libnvidia-ml.so.1";

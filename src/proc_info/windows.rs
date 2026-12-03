@@ -1,6 +1,12 @@
 //! Windows: NtQuerySystemInformation and the process's PEB, window walk,
 //! handle list and priority class.
 
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the handle counts, the
+/// architecture, and the open handles and registry keys a process holds.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessHandleCounts, SystemFacility::ProcessArchitecture, SystemFacility::OpenHandles, SystemFacility::ProcessRegistryKeys];
+
 /// The NT names of the drives ("\Device\HarddiskVolume3" → "C:"), for
 /// [`dos_path`].
 pub fn drive_devices() -> Vec<(String, String)> {

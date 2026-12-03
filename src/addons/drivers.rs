@@ -74,6 +74,9 @@ pub use system::SystemAdapter;
 // the drivers that come with the system (the Security band's words are
 // read by `engine::security_words`).
 pub use system::{requirements, BUILTIN_TAB, DESCRIPTION};
+// The system facilities its adapter implements on this system, declared
+// next to the adapter's code (spec #202).
+pub use system::{FACILITIES, REASONS};
 
 use crate::addons::{checked_tile_lines, is_default, plural, read_settings, summary_tile, write_settings, Addon, Consumption, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
@@ -720,10 +723,18 @@ mod tests {
             ("action.rs", shipped_code(include_str!("drivers/action.rs"))),
         ];
         for (file, src) in &sources {
-            for word in [concat!("Feature::", "PowerShell"), concat!("Feature::", "DeviceSetupApi"), concat!("avail", "ability::")] {
+            for word in [concat!("SystemFacility::", "PowerShell"), concat!("SystemFacility::", "DeviceSetupApi"), concat!("avail", "ability::")] {
                 assert!(!src.contains(word), "{file} asks the availability module ({word})");
             }
         }
+    }
+
+    #[test]
+    fn the_store_and_filters_tabs_are_shown_exactly_where_the_adapter_declares_them() {
+        use crate::availability::SystemFacility;
+        let offered = SystemAdapter::OFFERED;
+        assert_eq!(Scope::Store.shown(offered), FACILITIES.contains(&SystemFacility::DriverStore));
+        assert_eq!(Scope::Filters.shown(offered), FACILITIES.contains(&SystemFacility::FilterDrivers));
     }
 
     #[test]

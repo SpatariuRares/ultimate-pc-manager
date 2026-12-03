@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use egui::{vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
 
 use crate::app::{PerfItem, TaskApp};
-use crate::availability::{is_available, unavailable_text, Feature};
+use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{CorePage, PageCtx, PerfHistory};
 use crate::platform::Action;
 use crate::settings::Settings;
@@ -283,7 +283,7 @@ impl PerformancePage {
     }
 
     fn frame<'a>(&self, ctx: &'a PageCtx) -> Frame<'a> {
-        Frame { ph: ctx.histories.perf, settings: ctx.settings, snap: ctx.snapshot, machine: machine_of(ctx.snapshot, None), perf: self.selected(ctx.settings) }
+        Frame { ph: ctx.histories.perf, settings: ctx.settings, snap: ctx.snapshot, machine: machine_of(ctx.snapshot, None), perf: self.selected(ctx.settings), availability: ctx.availability }
     }
 
     /// The "Performance" menu added to the menu bar on this page.
@@ -351,6 +351,8 @@ struct Frame<'a> {
     snap: &'a Snapshot,
     machine: &'a StaticInfo,
     perf: PerfItem,
+    /// The system facilities this system has.
+    availability: Availability,
 }
 
 /// The machine's facts: `fixed` when set (tests), else the sample's, else
@@ -362,15 +364,15 @@ pub(crate) fn machine_of<'a>(snap: &'a Snapshot, fixed: Option<&'a StaticInfo>) 
 
 /// The device list Performance shows and Summary's tiles are mapped from
 /// (one source, so the two pages never disagree).
-pub(crate) fn devices(settings: &Settings, snap: &Snapshot, machine: &StaticInfo, ph: &PerfHistory) -> Vec<Dev> {
-    Frame { ph, settings, snap, machine, perf: PerfItem::Cpu }.devices()
+pub(crate) fn devices(settings: &Settings, snap: &Snapshot, machine: &StaticInfo, ph: &PerfHistory, availability: Availability) -> Vec<Dev> {
+    Frame { ph, settings, snap, machine, perf: PerfItem::Cpu, availability }.devices()
 }
 
 #[cfg(test)]
 impl TaskApp {
     /// The figures under the graphs of `item`, from the latest sample.
     pub(crate) fn stats(&self, item: PerfItem) -> Stats {
-        Frame { ph: &self.ph, settings: &self.settings, snap: &self.snap, machine: self.machine(), perf: item }.stats(item)
+        Frame { ph: &self.ph, settings: &self.settings, snap: &self.snap, machine: self.machine(), perf: item, availability: self.availability }.stats(item)
     }
 }
 
@@ -807,7 +809,7 @@ impl<'a> Frame<'a> {
         let s = &self.snap;
         let info = self.machine();
         let pf = &s.perf;
-        let mut st = Stats { facts_unavailable: unavailable_text(Feature::MachineInformation), ..Default::default() };
+        let mut st = Stats { facts_unavailable: self.availability.unavailable_text(SystemFacility::MachineInformation), ..Default::default() };
         let dash = "\u{2014}";
         match item {
             PerfItem::Cpu => {
@@ -816,7 +818,7 @@ impl<'a> Frame<'a> {
                 let speed = crate::metrics::cpu_speed_mhz(self.base_mhz(), Some(pf.cpu_perf_pct as f64));
                 // Without the clocks (macOS needs root for them) the speed
                 // figures are left out, not shown as a dash.
-                let clocks = crate::availability::is_available(Feature::CpuClocks);
+                let clocks = self.availability.is_available(SystemFacility::CpuClocks);
                 st.top("Utilization", pct1(s.cpu_total));
                 if clocks {
                     st.top("Speed", speed.map_or_else(|| dash.into(), |mhz| crate::metrics::fmt_ghz(mhz as f32)));
@@ -826,7 +828,7 @@ impl<'a> Frame<'a> {
                 st.top("Up time", fmt_uptime(s.uptime));
                 let yes_no = |b: bool| if b { "Yes" } else { "No" };
                 // Without the firmware details (a Mac) their rows are left out, not dashed.
-                let firmware = crate::availability::is_available(Feature::FirmwareDetails);
+                let firmware = self.availability.is_available(SystemFacility::FirmwareDetails);
                 if firmware {
                     st.fact_row("Fast Startup:", c.fast_startup.map(yes_no).unwrap_or(dash));
                 }
@@ -850,7 +852,7 @@ impl<'a> Frame<'a> {
                     st.fact_row("Frequency governor:", if c.plan.is_empty() { dash.to_string() } else { c.plan.clone() });
                     st.fact_row("Power preference:", if c.overlay.is_empty() { dash.to_string() } else { c.overlay.clone() });
                 }
-                if is_available(Feature::ProcessHandleCounts) {
+                if self.availability.is_available(SystemFacility::ProcessHandleCounts) {
                     st.row(words::HANDLES, pf.handles.to_string());
                 }
                 pressure_row(&mut st, pf.cpu_pressure);
@@ -859,13 +861,13 @@ impl<'a> Frame<'a> {
                 let m = &info.mem;
                 st.top("In use", fmt_size(s.mem_used));
                 st.top("Available", fmt_size(s.mem_avail));
-                if is_available(Feature::CommitCharge) {
+                if self.availability.is_available(SystemFacility::CommitCharge) {
                     st.top("Committed", fmt_size(pf.commit));
                 }
                 st.top("Cached", fmt_size(pf.cached));
                 st.top("Swap used", fmt_size(s.swap_used));
                 st.top("Swap available", fmt_size(s.swap_total.saturating_sub(s.swap_used)));
-                if crate::availability::is_available(Feature::FirmwareDetails) {
+                if self.availability.is_available(SystemFacility::FirmwareDetails) {
                     st.fact_top("Speed", m.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_else(|| dash.into()));
                     st.fact_top("Slots used", if m.slots > 0 { format!("{} of {}", m.used_slots, m.slots) } else { dash.into() });
                     st.fact_top("Form factor", m.form.unwrap_or(dash));
@@ -1218,7 +1220,7 @@ fn paint_icon(p: &Painter, c: Pos2, icon: Icon) {
 mod tests {
     use super::*;
 
-    use crate::core_page::testing::draw;
+    use crate::core_page::testing::{draw, draw_as};
 
     const HARD_FAULTS: &str = "Hard faults, pages read from disk (file-backed paging included)";
 
@@ -1283,10 +1285,11 @@ mod tests {
     #[test]
     fn unavailable_machine_facts_show_the_unavailable_wording_and_no_blank_facts() {
         let facts = ["Sockets:", "Physical cores:", "Base speed:", "L1 cache:", "Virtual machine:"];
-        let on_this_system = draw(&mut PerformancePage::default(), &Settings::default(), &Snapshot::default()).texts;
-        assert_eq!(shows(&on_this_system, "Sockets:"), unavailable_text(Feature::MachineInformation).is_none(), "{on_this_system:?}");
-        let _unavailable = crate::availability::unavailable_in_test(&[Feature::MachineInformation]);
-        let drawn = draw(&mut PerformancePage::default(), &Settings::default(), &Snapshot::default());
+        let here = Availability::this_system();
+        let on_this_system = draw_as(&mut PerformancePage::default(), &Settings::default(), &Snapshot::default(), here).texts;
+        assert_eq!(shows(&on_this_system, "Sockets:"), here.is_available(SystemFacility::MachineInformation), "{on_this_system:?}");
+        let without_facts = Availability::everything_without(&[SystemFacility::MachineInformation]);
+        let drawn = draw_as(&mut PerformancePage::default(), &Settings::default(), &Snapshot::default(), without_facts);
         assert!(shows(&drawn.texts, "Not available on this system."), "{:?}", drawn.texts);
         assert!(shows(&drawn.texts, "Performance") && shows(&drawn.texts, "CPU"), "the page stays: {:?}", drawn.texts);
         for fact in facts {
@@ -1370,7 +1373,7 @@ mod tests {
     fn a_custom_cpu_colour_reaches_performance() {
         let (settings, cpu) = crate::test_ui::custom_cpu();
         let snap = Snapshot::default();
-        assert_eq!(devices(&settings, &snap, machine_of(&snap, None), &PerfHistory::new())[0].color, cpu, "the CPU tile");
+        assert_eq!(devices(&settings, &snap, machine_of(&snap, None), &PerfHistory::new(), Availability::everything())[0].color, cpu, "the CPU tile");
         let ctx = crate::test_ui::context(Mode::Dark);
         let (_, _, out) = frame_with(&ctx, &mut PerformancePage::default(), &settings, &snap, &PerfHistory::new(), vec![]);
         let drawn = crate::test_ui::colours(&out);
@@ -1399,9 +1402,18 @@ mod tests {
 
     /// The CPU panel's figures and table of a 10-core Apple M4 snapshot (4
     /// performance and 6 efficiency cores), as the macOS facts give it.
-    fn apple_m4_stats() -> (Vec<(String, String)>, Vec<(String, String)>) {
+    fn apple_m4_stats() -> (Figures, Figures) {
+        apple_m4_stats_as(Availability::everything())
+    }
+
+    /// A panel's figures or table: `(name, value)` lines.
+    type Figures = Vec<(String, String)>;
+
+    /// The same on a system with only the facilities `availability` has.
+    fn apple_m4_stats_as(availability: Availability) -> (Figures, Figures) {
         let snap = Snapshot { seq: 1, cpu_per_core: vec![5.0; 10], ..Default::default() };
         let mut app = TaskApp::headless(crate::settings::Settings::default(), snap);
+        app.availability = availability;
         let cpu = crate::perfdata::CpuInfo { sockets: 1, cores: 10, performance_cores: 4, efficiency_cores: 6, l1: 1_966_080, l2: 20 << 20, ..Default::default() };
         app.machine_info = Some(crate::perfdata::StaticInfo { cpu, ..Default::default() });
         let stats = app.stats(PerfItem::Cpu);
@@ -1411,7 +1423,13 @@ mod tests {
     /// The Memory panel's figures of a Mac with LPDDR5 memory whose
     /// modules say nothing else.
     fn mac_memory_top() -> Vec<(String, String)> {
+        mac_memory_top_as(Availability::everything())
+    }
+
+    /// The same on a system with only the facilities `availability` has.
+    fn mac_memory_top_as(availability: Availability) -> Vec<(String, String)> {
         let mut app = TaskApp::headless(crate::settings::Settings::default(), Snapshot { seq: 1, ..Default::default() });
+        app.availability = availability;
         let mem = crate::perfdata::MemInfo { kind: Some("LPDDR5"), ..Default::default() };
         app.machine_info = Some(crate::perfdata::StaticInfo { mem, ..Default::default() });
         app.stats(PerfItem::Memory).top
@@ -1419,10 +1437,10 @@ mod tests {
 
     #[test]
     fn without_the_firmware_details_the_rows_they_fill_are_left_out_not_dashed() {
-        let _hidden = crate::availability::unavailable_in_test(&[Feature::FirmwareDetails]);
-        let (_, table) = apple_m4_stats();
+        let without_firmware = Availability::everything_without(&[SystemFacility::FirmwareDetails]);
+        let (_, table) = apple_m4_stats_as(without_firmware);
         assert!(!table.iter().any(|(k, _)| k == "Fast Startup:"), "{table:?}");
-        let top = mac_memory_top();
+        let top = mac_memory_top_as(without_firmware);
         for gone in ["Speed", "Slots used", "Form factor"] {
             assert!(!top.iter().any(|(k, _)| k == gone), "{gone} is left out: {top:?}");
         }
@@ -1434,8 +1452,7 @@ mod tests {
     fn without_handle_counts_the_cpu_panel_has_no_handles_row() {
         let (_, table) = apple_m4_stats();
         assert!(table.iter().any(|(k, _)| k == words::HANDLES), "kept where the system counts handles: {table:?}");
-        let _hidden = crate::availability::unavailable_in_test(&[Feature::ProcessHandleCounts]);
-        let (_, table) = apple_m4_stats();
+        let (_, table) = apple_m4_stats_as(Availability::everything_without(&[SystemFacility::ProcessHandleCounts]));
         assert!(!table.iter().any(|(k, _)| k == words::HANDLES), "{table:?}");
     }
 
@@ -1468,8 +1485,7 @@ mod tests {
 
     #[test]
     fn without_the_processor_clocks_the_speed_figures_are_left_out_not_dashed() {
-        let _hidden = crate::availability::unavailable_in_test(&[Feature::CpuClocks]);
-        let (top, table) = apple_m4_stats();
+        let (top, table) = apple_m4_stats_as(Availability::everything_without(&[SystemFacility::CpuClocks]));
         assert!(!top.iter().any(|(k, _)| k == "Speed"), "{top:?}");
         for gone in ["Base speed:", "Frequency driver:", "Frequency governor:", "Power preference:"] {
             assert!(!table.iter().any(|(k, _)| k == gone), "{gone} is left out: {table:?}");
@@ -1491,7 +1507,7 @@ mod tests {
             performance_percent: Some(perf_pct as f64),
             ..Default::default()
         };
-        let frame = crate::sensors::model::Frame::build(1, &[sample.readings(std::time::Instant::now())], Vec::new());
+        let frame = crate::sensors::model::Frame::build(1, &[sample.readings(std::time::Instant::now(), crate::availability::Availability::everything())], Vec::new());
         frame.reading(crate::sensors::cpu::CORE_AVERAGE).and_then(|r| r.value)
     }
     /// The same inputs through the app: one fake processor provider, read
@@ -1545,7 +1561,7 @@ mod tests {
     fn network_device(net: Vec<crate::sampler::NetRow>) -> Dev {
         let mut app = TaskApp::headless(crate::settings::Settings::default(), Snapshot { seq: 1, net, ..Default::default() });
         app.settings.bits_per_second = false;
-        devices(&app.settings, &app.snap, app.machine(), &app.ph).into_iter().find(|d| d.item == PerfItem::Network).expect("a Network device")
+        devices(&app.settings, &app.snap, app.machine(), &app.ph, app.availability).into_iter().find(|d| d.item == PerfItem::Network).expect("a Network device")
     }
 
     #[test]

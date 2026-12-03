@@ -12,10 +12,14 @@
 //! The accelerators are numbered in the order I/O Kit lists them; the number
 //! plays the part of Windows' adapter id, as the card number does on Linux.
 
-use crate::availability::{unavailable_error, Feature};
 use crate::mac_iokit::{self, Dict};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: none, the accelerators'
+/// statistics are not per process.
+pub const FACILITIES: &[SystemFacility] = &[];
 
 /// The I/O Kit class of the GPUs.
 const ACCELERATOR: &str = "IOAccelerator";
@@ -30,7 +34,7 @@ impl Counters {
 
     pub fn availability(&self) -> Result<(), String> {
         if statistics().is_empty() {
-            return Err(unavailable_error(Feature::HardwareSensors));
+            return Err("no graphics card reports its statistics".into());
         }
         Ok(())
     }

@@ -178,14 +178,14 @@ impl crate::app::TaskApp {
     pub(crate) fn rebuild_summary(&mut self) {
         let snap = self.snapshot_with_machine();
         let histories = crate::core_page::Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
-        self.pages.summary.on_sample(&PageCtx { settings: &self.settings, snapshot: &snap, histories, system: &*self.system, processes: crate::page_processes::ProcessInputs::new(&self.signatures, &*self.actions) });
+        self.pages.summary.on_sample(&PageCtx { settings: &self.settings, snapshot: &snap, histories, system: &*self.system, processes: crate::page_processes::ProcessInputs::new(&self.signatures, &*self.actions), availability: self.availability });
     }
 
     /// Summary's view as it would be drawn now.
     pub(crate) fn summary_view(&mut self) -> &SummaryView {
         let snap = self.snapshot_with_machine();
         let histories = crate::core_page::Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
-        self.pages.summary.view(&PageCtx { settings: &self.settings, snapshot: &snap, histories, system: &*self.system, processes: crate::page_processes::ProcessInputs::new(&self.signatures, &*self.actions) })
+        self.pages.summary.view(&PageCtx { settings: &self.settings, snapshot: &snap, histories, system: &*self.system, processes: crate::page_processes::ProcessInputs::new(&self.signatures, &*self.actions), availability: self.availability })
     }
 
     /// Draws Summary once, so that it asks the host for its sensors.

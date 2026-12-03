@@ -11,8 +11,13 @@
 //! every elevated command line and signal no real process.
 
 use super::{Affinity, DUMP_FAILED, PRIORITIES, UAC_FAILED};
-use crate::availability::{unavailable_error, Feature};
+use crate::availability::{unavailable_error, SystemFacility};
 use crate::platform::ProcessRunner;
+
+/// The system facilities the process actions implement on macOS: signals and
+/// nice values. Affinity, efficiency mode, UAC virtualisation and memory dumps
+/// are Windows facilities.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessControl];
 
 /// The nice value each entry of [`PRIORITIES`] sets, in the same order.
 const NICE_OF: [i32; 6] = [-20, -10, -5, 0, 5, 19];
@@ -145,7 +150,7 @@ pub fn get_affinity(_: u32) -> Option<Affinity> {
 
 /// Affinity is not a macOS facility: an error.
 pub fn set_affinity(_: u32, _: u64) -> Result<(), String> {
-    Err(unavailable_error(Feature::ProcessAffinity))
+    Err(unavailable_error(SystemFacility::ProcessAffinity))
 }
 
 /// Suspends a process (SIGSTOP).
@@ -160,7 +165,7 @@ pub fn resume_process(pid: u32) -> Result<(), String> {
 
 /// Efficiency mode is a Windows facility: an error.
 pub fn set_efficiency(_: u32) -> Result<(), String> {
-    Err(unavailable_error(Feature::ProcessEfficiency))
+    Err(unavailable_error(SystemFacility::ProcessEfficiency))
 }
 
 // ---- The rules ----

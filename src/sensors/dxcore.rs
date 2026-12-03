@@ -50,8 +50,19 @@ impl Provider for DxCore {
 /// The video cards of this PC, in DXCore's order.
 pub use imp::adapters;
 
+/// How the provider list builds DXCore (only Windows builds this module).
+pub fn factory() -> Option<super::provider::Factory> {
+    Some(std::sync::Arc::new(|| Box::new(DxCore::new())))
+}
+
 mod windows;
 use windows as imp;
+
+/// The system facilities DXCore implements, declared by its Windows code
+/// (the only system that builds it).
+pub use imp::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 #[cfg(test)]
 mod tests {

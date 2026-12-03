@@ -20,6 +20,8 @@ use windows_sys::Win32::System::IO::DeviceIoControl;
 
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "Windows power status";
+/// The power status is read here.
+pub const READ_HERE: bool = true;
 
 /// The power source, battery charge and battery saver as
 /// `GetSystemPowerStatus` gives them; `None` when the call fails.

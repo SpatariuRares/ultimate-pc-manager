@@ -4,6 +4,11 @@
 //! bundle (`/bin/ls`) has none.
 
 use std::ffi::c_void;
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the display name of the
+/// program's bundle.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::FileVersionInfo];
 
 /// The bundle a program file runs from: the folder above its
 /// `Contents/MacOS` (the innermost one, so a helper app inside another app

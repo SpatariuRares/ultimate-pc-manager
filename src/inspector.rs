@@ -10,7 +10,7 @@ use std::time::Duration;
 use egui::{vec2, Align, Layout, RichText, TextStyle, Ui};
 
 use crate::app::Action;
-use crate::availability::{unavailable_text, Feature};
+use crate::availability::{Availability, SystemFacility};
 use crate::page_perf::fmt_bytes_rate;
 use crate::proc_info::{self, Missing, ProcessWindows, Resource, ResourceKind};
 use crate::sampler::ProcRow;
@@ -238,7 +238,7 @@ impl Inspector {
     /// Draws the window; false once the user closed it. Its content width
     /// opens at `width` and a resize is written back to it (saved with the
     /// Processes table's settings).
-    pub fn show(&mut self, ctx: &egui::Context, procs: &[ProcRow], width: &mut f32, actions: &mut Vec<Action>) -> bool {
+    pub fn show(&mut self, ctx: &egui::Context, procs: &[ProcRow], availability: Availability, width: &mut f32, actions: &mut Vec<Action>) -> bool {
         self.poll();
         if self.reading.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
@@ -257,7 +257,7 @@ impl Inspector {
             .default_height(1000.0)
             .show(ctx, |ui| {
                 drawn = Some(ui.max_rect().width());
-                refresh = self.body(ui, actions);
+                refresh = self.body(ui, availability, actions);
             });
         if let Some(w) = drawn {
             if (w - *width).abs() > 0.5 {
@@ -271,7 +271,7 @@ impl Inspector {
     }
 
     /// The window's content; true when Refresh was clicked.
-    fn body(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) -> bool {
+    fn body(&mut self, ui: &mut Ui, availability: Availability, actions: &mut Vec<Action>) -> bool {
         let t = theme::of_ui(ui);
         let refresh = ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| refresh_button(ui).clicked()).inner).inner;
         if self.exited() {
@@ -312,7 +312,7 @@ impl Inspector {
                 Some(Ok(_)) => two_columns(ui, &t, "inspector-environment", ("Variable", "Value"), shown.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
             }
             heading(ui, &t, "Open resources");
-            if let Some(why) = unavailable_text(Feature::OpenHandles) {
+            if let Some(why) = availability.unavailable_text(SystemFacility::OpenHandles) {
                 soft(ui, &t, &why);
             } else {
                 match self.details.as_ref().map(|d| &d.resources) {
@@ -320,7 +320,7 @@ impl Inspector {
                     Some(Err(m)) => soft(ui, &t, missing_text(*m)),
                     Some(Ok(list)) => {
                         // Registry keys exist only where the system has a registry.
-                        let keys = unavailable_text(Feature::ProcessRegistryKeys).is_none();
+                        let keys = availability.is_available(SystemFacility::ProcessRegistryKeys);
                         let list: Vec<&Resource> = list.iter().filter(|r| keys || r.kind != ResourceKind::Key).collect();
                         let count = |k| list.iter().filter(|r| r.kind == k).count();
                         let sum = if keys {
@@ -383,7 +383,6 @@ fn two_columns<'a>(ui: &mut Ui, t: &Theme, id: &str, titles: (&str, &str), rows:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::availability::unavailable_in_test;
     use crate::theme::Mode;
 
     /// NordVPN.exe as the approved prototype shows it, its parent gone.
@@ -432,14 +431,19 @@ mod tests {
     /// Where each text was drawn by one frame of the window (a window is
     /// only sized on its first frame, so a first one is drawn unseen).
     fn frame(ctx: &egui::Context, inspector: &mut Inspector, width: &mut f32, events: Vec<egui::Event>) -> Vec<(String, egui::Rect)> {
+        frame_as(ctx, inspector, width, events, Availability::everything())
+    }
+
+    /// The same on a system with only the facilities `availability` has.
+    fn frame_as(ctx: &egui::Context, inspector: &mut Inspector, width: &mut f32, events: Vec<egui::Event>, availability: Availability) -> Vec<(String, egui::Rect)> {
         let procs = [nordvpn()];
         if ctx.memory(|m| m.area_rect(window_id(inspector.pid)).is_none()) {
             crate::test_ui::run(ctx, (1400.0, 1400.0), vec![], |ui| {
-                inspector.show(ui.ctx(), &procs, width, &mut Vec::new());
+                inspector.show(ui.ctx(), &procs, availability, width, &mut Vec::new());
             });
         }
         let out = crate::test_ui::run(ctx, (1400.0, 1400.0), events, |ui| {
-            inspector.show(ui.ctx(), &procs, width, &mut Vec::new());
+            inspector.show(ui.ctx(), &procs, availability, width, &mut Vec::new());
         });
         crate::test_ui::flat_shapes(&out)
             .iter()
@@ -452,10 +456,10 @@ mod tests {
 
     #[test]
     fn unavailable_open_resources_show_as_unavailable_not_as_a_list() {
-        let _unavailable = unavailable_in_test(&[Feature::OpenHandles]);
         let ctx = crate::test_ui::context(Mode::Dark);
         let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        let texts: Vec<String> = frame(&ctx, &mut inspector, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
+        let without = Availability::everything_without(&[SystemFacility::OpenHandles]);
+        let texts: Vec<String> = frame_as(&ctx, &mut inspector, &mut 620.0, vec![], without).into_iter().map(|x| x.0).collect();
         assert!(texts.iter().any(|t| t == "Open resources"), "the section stays: {texts:?}");
         assert!(texts.iter().any(|t| t == "Not available on this system."), "{texts:?}");
         assert!(!texts.iter().any(|t| t == "Open file" || t.contains("0 files")), "no list, not even an empty one: {texts:?}");
@@ -611,12 +615,23 @@ mod tests {
         assert!(!texts.iter().any(|t| t == "Working folder"), "Windows shows none: {texts:?}");
     }
 
+    /// The open resources are listed on every system; only Windows lists the
+    /// registry keys a process holds.
     #[test]
-    fn registry_keys_are_hidden_where_the_system_has_none_and_the_summary_does_not_count_them() {
-        let _no_registry = unavailable_in_test(&[Feature::ProcessRegistryKeys]);
+    fn on_this_system_the_open_resources_are_listed_and_registry_keys_only_on_windows() {
         let ctx = crate::test_ui::context(Mode::Dark);
         let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        let texts: Vec<String> = frame(&ctx, &mut inspector, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
+        let texts: Vec<String> = frame_as(&ctx, &mut inspector, &mut 620.0, vec![], Availability::this_system()).into_iter().map(|x| x.0).collect();
+        assert!(texts.iter().any(|t| t == "Open file") && !texts.iter().any(|t| t == "Not available on this system."), "{texts:?}");
+        assert_eq!(texts.iter().any(|t| t == "Registry key"), cfg!(windows), "{texts:?}");
+    }
+
+    #[test]
+    fn registry_keys_are_hidden_where_the_system_has_none_and_the_summary_does_not_count_them() {
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
+        let without = Availability::everything_without(&[SystemFacility::ProcessRegistryKeys]);
+        let texts: Vec<String> = frame_as(&ctx, &mut inspector, &mut 620.0, vec![], without).into_iter().map(|x| x.0).collect();
         assert!(texts.iter().any(|t| t == "Open file") && texts.iter().any(|t| t == "Socket"), "{texts:?}");
         assert!(!texts.iter().any(|t| t == "Registry key" || t.contains("HKLM") || t.contains("keys")), "{texts:?}");
         assert!(texts.iter().any(|t| t == "1 files, 1 pipes/sockets"), "{texts:?}");

@@ -15,12 +15,13 @@
 use std::ffi::{c_char, c_int, CStr};
 use std::time::Instant;
 
-use crate::availability::{unavailable_error, Feature};
 use crate::mac_iokit::{self, Dict, Value};
 use crate::sensors::model::{Device, DeviceKind, Group, Reading, Unit};
 
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "macOS power sources";
+/// The power status is read here.
+pub const READ_HERE: bool = true;
 
 /// The words of the macOS thermal state, worst last (`NSProcessInfoThermalState`).
 pub const THERMAL_STATES: &[&str] = &["nominal", "fair", "serious", "critical"];
@@ -165,7 +166,7 @@ impl Reader {
     pub fn availability(&self) -> Result<(), String> {
         match self.token {
             Some(_) => Ok(()),
-            None => Err(unavailable_error(Feature::HardwareSensors)),
+            None => Err("the thermal state can't be read on this Mac".into()),
         }
     }
 

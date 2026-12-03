@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::addons::plural;
-use crate::availability::{unavailable_text, Feature};
+use crate::availability::SystemFacility;
 use crate::platform::uninstaller::expand_env;
 use crate::platform::uninstaller::{not_registered, Target, Uninstaller};
 use crate::platform::winget::{describe, last_lines, match_rows, uninstall_summary, update_summary, InstalledEntry};
@@ -412,7 +412,7 @@ impl Hub {
             }
             // A system without the listing says so; it never reads as "no apps".
             // The `true` of a message marks an error.
-            if let Some(why) = unavailable_text(Feature::UninstallRegistry) {
+            if let Some(why) = self.ctx.availability().unavailable_text(SystemFacility::UninstallRegistry) {
                 st.apps.clear();
                 st.listed_at = crate::platform::clock_now();
                 st.message = Some((why, true));
@@ -1099,6 +1099,12 @@ use macos as system;
 #[cfg(windows)]
 use windows as system;
 
+/// The system facilities the installed programs' list implements on this
+/// system, declared next to each system's reader (spec #202).
+pub const FACILITIES: &[SystemFacility] = system::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1241,14 +1247,14 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
         let t = std::time::Instant::now();
         let mut apps = system::list_registry();
         println!("registry: {} in {:?}", apps.len(), t.elapsed());
-        let (msix, links) = system::list_msix_and_links(&AddonContext::system());
+        let (msix, links) = system::list_msix_and_links(&AddonContext::system(crate::availability::Availability::this_system()));
         println!("msix: {} links: {} in {:?}", msix.len(), links.len(), t.elapsed());
         apps.extend(msix);
         sort_apps(&mut apps);
         let usage = system::user_assist();
         apply_usage(&mut apps, &usage, &links);
         println!("usage entries {}, apps with last use {}", usage.len(), apps.iter().filter(|a| a.last_used.is_some()).count());
-        let (code, text) = AddonContext::system().winget(&["list", "--accept-source-agreements", "--disable-interactivity"]).unwrap();
+        let (code, text) = AddonContext::system(crate::availability::Availability::this_system()).winget(&["list", "--accept-source-agreements", "--disable-interactivity"]).unwrap();
         let rows = parse_winget_table(&text);
         match_winget(&mut apps, &rows);
         println!("winget code {code} rows {} matched {} updates {}", rows.len(), apps.iter().filter(|a| !a.winget_id.is_empty()).count(), apps.iter().filter(|a| a.has_update()).count());

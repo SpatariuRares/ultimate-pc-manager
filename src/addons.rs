@@ -758,15 +758,15 @@ impl AddonHost {
     /// The standard registry with every add-on on.
     #[cfg(test)]
     pub fn standard() -> Self {
-        Self::from_section(&serde_json::Value::Null)
+        Self::from_section(&serde_json::Value::Null, crate::availability::Availability::this_system())
     }
 
     /// The standard registry with each add-on's state read from the
     /// settings' `addons` section (`{ id: { "enabled": bool, "settings":
     /// <opaque>, ... } }`). Add-ons not in the section are on. The add-ons
     /// that are on are started.
-    pub fn from_section(section: &serde_json::Value) -> Self {
-        Self::with_context(registry(), section, AddonContext::system())
+    pub fn from_section(section: &serde_json::Value, availability: crate::availability::Availability) -> Self {
+        Self::with_context(registry(), section, AddonContext::system(availability))
     }
 
     /// Like [`AddonHost::from_section`], for tests: the add-ons get a context
@@ -777,10 +777,11 @@ impl AddonHost {
     }
 
     /// Like [`AddonHost::from_section`] with every add-on on, for tests:
-    /// the registry is `entries` (the standard one with stand-ins).
+    /// the registry is `entries` (the standard one with stand-ins), over the
+    /// real context on a system having `availability`.
     #[cfg(test)]
-    pub fn system_with(entries: Vec<Entry>) -> Self {
-        Self::with_context(entries, &serde_json::json!({}), AddonContext::system())
+    pub fn system_with(entries: Vec<Entry>, availability: crate::availability::Availability) -> Self {
+        Self::with_context(entries, &serde_json::json!({}), AddonContext::system(availability))
     }
 
     /// The standard registry with every add-on on, over a context whose
@@ -796,6 +797,13 @@ impl AddonHost {
     pub fn for_tests_with(entries: Vec<Entry>, section: &serde_json::Value) -> (Self, std::sync::Arc<crate::platform::RecordingRunner>) {
         let (context, runner) = AddonContext::recording();
         (Self::with_context(entries, section, context), runner)
+    }
+
+    /// Like [`AddonHost::for_tests_with`], on a system having `availability`.
+    #[cfg(test)]
+    pub fn for_tests_having(entries: Vec<Entry>, section: &serde_json::Value, availability: crate::availability::Availability) -> (Self, std::sync::Arc<crate::platform::RecordingRunner>) {
+        let (context, runner) = AddonContext::recording();
+        (Self::with_context(entries, section, context.on(availability)), runner)
     }
 
     /// Like [`AddonHost::for_tests_with`], as if the app ran on `system`.
@@ -2411,9 +2419,9 @@ mod tests {
 
     #[test]
     fn without_a_section_every_addon_is_on() {
-        let host = AddonHost::from_section(&serde_json::Value::Null);
+        let host = AddonHost::from_section(&serde_json::Value::Null, crate::availability::Availability::this_system());
         assert_eq!(host.visible(), host.ids());
-        let host = AddonHost::from_section(&serde_json::json!({}));
+        let host = AddonHost::from_section(&serde_json::json!({}), crate::availability::Availability::this_system());
         assert_eq!(host.visible(), host.ids());
     }
 
@@ -2426,7 +2434,7 @@ mod tests {
         assert_eq!(section["benchmarks"]["enabled"], serde_json::json!(false));
         assert_eq!(section["drivers"]["enabled"], serde_json::json!(true));
 
-        let again = AddonHost::from_section(&section);
+        let again = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         assert!(!again.is_enabled("benchmarks"));
         assert!(again.is_enabled("drivers"));
     }
@@ -2437,7 +2445,7 @@ mod tests {
             "drivers": { "enabled": true, "settings": { "sort": "date" } },
             "future-addon": { "enabled": false }
         });
-        let mut host = AddonHost::from_section(&section);
+        let mut host = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         host.set_enabled("drivers", false);
         host.write_section(&mut section);
         assert_eq!(section["drivers"]["enabled"], serde_json::json!(false));
@@ -2449,7 +2457,7 @@ mod tests {
     #[test]
     fn an_addon_reads_and_writes_its_own_settings() {
         let section = json!({ "drivers": { "enabled": true, "settings": { "sort": "date" } } });
-        let mut host = AddonHost::from_section(&section);
+        let mut host = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         assert_eq!(host.settings("drivers"), Some(json!({ "sort": "date" })));
         assert_eq!(host.settings("benchmarks"), Some(serde_json::Value::Null));
 
@@ -2459,7 +2467,7 @@ mod tests {
         assert_eq!(saved["benchmarks"]["settings"], json!({ "size_mb": 256 }));
         assert_eq!(saved["drivers"]["settings"], json!({ "sort": "date" }));
 
-        let again = AddonHost::from_section(&saved);
+        let again = AddonHost::from_section(&saved, crate::availability::Availability::this_system());
         assert_eq!(again.settings("benchmarks"), Some(json!({ "size_mb": 256 })));
     }
 
@@ -2476,7 +2484,7 @@ mod tests {
             "drivers": { "enabled": true, "settings": "garbage" },
             "benchmarks": { "enabled": true, "settings": { "sort": "name", "hide_microsoft": true } }
         });
-        let host = AddonHost::from_section(&section);
+        let host = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         assert_eq!(read_settings::<DriverPrefs>(&host.settings("drivers").unwrap()), DriverPrefs::default());
         assert_eq!(
             read_settings::<DriverPrefs>(&host.settings("benchmarks").unwrap()),
@@ -2536,7 +2544,7 @@ mod tests {
             }
         }"#;
         let mut s = Settings::from_json(text);
-        let host = AddonHost::from_section(&s.addons);
+        let host = AddonHost::from_section(&s.addons, crate::availability::Availability::this_system());
         assert!(host.is_enabled("drivers"));
         assert_eq!(host.settings("drivers"), Some(serde_json::Value::Null));
         assert!(host.is_enabled("benchmarks"), "unreadable enabled means on");
@@ -2563,7 +2571,7 @@ mod tests {
             }
         }"#;
         let mut s = Settings::from_json(text);
-        let mut host = AddonHost::from_section(&s.addons);
+        let mut host = AddonHost::from_section(&s.addons, crate::availability::Availability::this_system());
         host.set_enabled("disk-space", false);
         host.write_section(&mut s.addons);
         let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
@@ -2577,13 +2585,13 @@ mod tests {
     #[test]
     fn turning_an_addon_off_and_on_keeps_its_settings() {
         let section = json!({ "drivers": { "enabled": true, "settings": { "sort": "date" } } });
-        let mut host = AddonHost::from_section(&section);
+        let mut host = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         host.set_enabled("drivers", false);
         let mut saved = section.clone();
         host.write_section(&mut saved);
         assert_eq!(saved["drivers"], json!({ "enabled": false, "settings": { "sort": "date" } }));
 
-        let mut host = AddonHost::from_section(&saved);
+        let mut host = AddonHost::from_section(&saved, crate::availability::Availability::this_system());
         assert_eq!(host.settings("drivers"), Some(json!({ "sort": "date" })));
         host.set_enabled("drivers", true);
         host.write_section(&mut saved);

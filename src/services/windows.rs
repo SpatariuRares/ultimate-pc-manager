@@ -1,5 +1,9 @@
 //! Services on Windows: the Service Control Manager.
 
+/// The system facilities the services implement on Windows: the list and the
+/// control, through the Service Control Manager.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::ServiceListing, crate::availability::SystemFacility::ServiceControl];
+
 use super::{RunningService, ServiceRow};
 use crate::win_ffi::{from_wide, wide};
 use std::ptr::{null, null_mut};

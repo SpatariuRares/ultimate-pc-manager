@@ -1,6 +1,13 @@
 //! Windows: the processor counters (`\Processor Information(*)`) through a
 //! PDH query, the power API's clocks and the registry's processor name.
 
+/// The system facilities the processor reader implements on Windows: the
+/// clocks, from the power API.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::CpuClocks];
+
+/// The reasons the processor reader states for these facilities on this system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
+
 use std::time::{Duration, Instant};
 
 use crate::sensors::cpu::{logical_index, CoreSample, CpuCounters, CpuSample};

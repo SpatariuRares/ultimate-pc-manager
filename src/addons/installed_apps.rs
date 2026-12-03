@@ -276,9 +276,9 @@ mod tests {
 
     #[test]
     fn an_unavailable_listing_reports_it_and_reads_nothing() {
-        use crate::availability::{unavailable_in_test, Feature};
-        let _unavailable = unavailable_in_test(&[Feature::UninstallRegistry]);
+        use crate::availability::{Availability, SystemFacility};
         let (ctx, _) = AddonContext::recording();
+        let ctx = ctx.on(Availability::everything_without(&[SystemFacility::UninstallRegistry]));
         let mut addon = InstalledApps::default();
         addon.start(&ctx);
         let hub = addon.page().unwrap().apps.clone().with_registry(|| vec![tool("a")]);
@@ -288,6 +288,21 @@ mod tests {
         let st = hub.lock();
         assert_eq!(st.message, Some(("Not available on this system.".to_string(), true)), "shown as unavailable");
         assert!(st.apps.is_empty(), "the registry is not read");
+    }
+
+    #[test]
+    fn on_this_system_the_listing_says_not_available_exactly_where_the_list_is_not_declared() {
+        use crate::availability::{Availability, SystemFacility};
+        let (ctx, _) = AddonContext::recording();
+        let mut addon = InstalledApps::default();
+        addon.start(&ctx.on(Availability::this_system()));
+        let hub = addon.page().unwrap().apps.clone().with_registry(|| vec![tool("a")]);
+        addon.page().unwrap().apps = hub.clone();
+        addon.refresh();
+        until("the listing ends", || !hub.lock().listing);
+        let declared = apps::FACILITIES.contains(&SystemFacility::UninstallRegistry);
+        let said_unavailable = hub.lock().message.as_ref().is_some_and(|(m, _)| m == "Not available on this system.");
+        assert_eq!(said_unavailable, !declared);
     }
 
     #[test]

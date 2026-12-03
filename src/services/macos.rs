@@ -2,6 +2,10 @@
 //! user's GUI domain, through [`super::launchd`], with Start, Stop, Restart
 //! and Enable or Disable.
 
+/// The system facilities the services implement on macOS: the list and the
+/// control of launchd's jobs.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::ServiceListing, crate::availability::SystemFacility::ServiceControl];
+
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 

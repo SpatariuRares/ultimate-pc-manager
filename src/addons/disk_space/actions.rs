@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::nav::Key;
-use crate::availability::{is_available, unavailable_error, Feature};
+use crate::availability::{unavailable_error, Availability, SystemFacility};
 use crate::platform::{AddonContext, Owner, Ran};
 
 #[cfg(target_os = "linux")]
@@ -27,6 +27,10 @@ use linux as system;
 use macos as system;
 #[cfg(windows)]
 use windows as system;
+
+/// The system facilities the trash action declares on this system, and the
+/// reasons it names, next to its per-system code.
+pub use system::{FACILITIES, REASONS};
 
 /// Said when the item is no longer where the scan found it.
 pub const MOVED: &str = "This item may have moved or been deleted since the scan.";
@@ -51,10 +55,10 @@ impl Verb {
     pub const ALL: [Verb; 4] = [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath, Verb::MoveToTrash];
 
     /// The actions offered for an item, in order. The trash is offered when
-    /// the system has one ([`Feature::MoveToTrash`]) and `trashable` (see
-    /// [`trashable`]).
-    pub fn offered(trashable: bool) -> Vec<Verb> {
-        Verb::ALL.into_iter().filter(|v| *v != Verb::MoveToTrash || (trashable && is_available(Feature::MoveToTrash))).collect()
+    /// the system has one ([`SystemFacility::MoveToTrash`] in `availability`)
+    /// and `trashable` (see [`trashable`]).
+    pub fn offered(trashable: bool, availability: Availability) -> Vec<Verb> {
+        Verb::ALL.into_iter().filter(|v| *v != Verb::MoveToTrash || (trashable && availability.is_available(SystemFacility::MoveToTrash))).collect()
     }
 
     /// Its words on the button and in the context menu on this system.
@@ -136,10 +140,10 @@ pub fn trash_command(path: &Path) -> Option<(&'static str, Vec<String>)> {
 
 /// Moves `path` to the trash with this system's own command; what to say
 /// afterwards, or why it failed. Where the system has no trash command
-/// nothing is run and the reason is the [`Feature::MoveToTrash`] one.
+/// nothing is run and the reason is the [`SystemFacility::MoveToTrash`] one.
 pub fn move_to_trash(context: &AddonContext, path: &Path) -> Result<String, String> {
     let Some((program, args)) = system::trash_command(path) else {
-        return Err(format!("Couldn't move the item to the trash. {}", unavailable_error(Feature::MoveToTrash)));
+        return Err(format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash)));
     };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // The runner takes a file for the program's output (it has no capture without one); the lines it
@@ -162,7 +166,7 @@ fn trash_result(path: &Path, ran: Ran, said: &[String]) -> Result<String, String
             let why = said.iter().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
             Err(format!("Couldn't move the item to the trash. {why}").trim_end().to_string())
         }
-        Ran::NotStarted(_) => Err(format!("Couldn't move the item to the trash. {}", unavailable_error(Feature::MoveToTrash))),
+        Ran::NotStarted(_) => Err(format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash))),
         Ran::Stopped => Err(TRASH_CANCELLED.to_string()),
     }
 }
@@ -284,10 +288,26 @@ mod tests {
 
     #[test]
     fn the_trash_is_offered_for_an_item_that_can_go_there_and_where_the_system_has_one() {
-        assert_eq!(Verb::offered(true), Verb::ALL);
-        assert_eq!(Verb::offered(false), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "not for the scanned folder or a drive");
-        let _off = crate::availability::unavailable_in_test(&[Feature::MoveToTrash]);
-        assert_eq!(Verb::offered(true), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "hidden where the system has no trash");
+        let everything = Availability::everything();
+        assert_eq!(Verb::offered(true, everything), Verb::ALL);
+        assert_eq!(Verb::offered(false, everything), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "not for the scanned folder or a drive");
+        let no_trash = Availability::everything_without(&[SystemFacility::MoveToTrash]);
+        assert_eq!(Verb::offered(true, no_trash), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "hidden where the system has no trash");
+    }
+
+    #[test]
+    fn without_program_launch_the_trash_is_not_offered() {
+        let no_launch = Availability::everything_without(&[SystemFacility::ProgramLaunch]);
+        assert_eq!(Verb::offered(true, no_launch), [Verb::ShowInExplorer, Verb::OpenFolder, Verb::CopyPath], "the trash command could not be started");
+    }
+
+    #[test]
+    fn on_this_system_the_trash_is_offered_only_on_macos() {
+        assert_eq!(
+            Verb::offered(true, Availability::this_system()).contains(&Verb::MoveToTrash),
+            cfg!(target_os = "macos"),
+            "Linux cannot start gio yet; Windows leaves the Recycle Bin to File Explorer"
+        );
     }
 
     #[test]
@@ -305,7 +325,7 @@ mod tests {
         assert_eq!(trash_result(path, Ran::Stopped, &[]), Err(TRASH_CANCELLED.to_string()));
         assert!(!TRASH_CANCELLED.contains("gio"));
         let missing = trash_result(path, Ran::NotStarted("no such file".into()), &[]).unwrap_err();
-        assert_eq!(missing, format!("Couldn't move the item to the trash. {}", unavailable_error(Feature::MoveToTrash)));
+        assert_eq!(missing, format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash)));
     }
 
     #[test]
@@ -340,7 +360,7 @@ mod tests {
         assert_eq!(failed, Err("Couldn't move the item to the trash. gio: /home/a/movie.mkv: Unable to trash file: Permission denied".to_string()));
         let (ctx, _) = AddonContext::recording();
         let missing = move_to_trash(&ctx, path).unwrap_err();
-        assert!(missing.contains("gio") && !missing.contains("cancel"), "the tool could not be started: {missing}");
+        assert_eq!(missing, format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash)), "the tool could not be started");
     }
 
     #[cfg(target_os = "macos")]
@@ -381,7 +401,7 @@ mod tests {
         assert_eq!(trash_command(path), None);
         let (ctx, runner) = AddonContext::recording();
         let refused = move_to_trash(&ctx, path);
-        assert_eq!(refused, Err(format!("Couldn't move the item to the trash. {}", unavailable_error(Feature::MoveToTrash))));
+        assert_eq!(refused, Err(format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash))));
         assert!(runner.launches().is_empty(), "nothing is launched");
     }
 }

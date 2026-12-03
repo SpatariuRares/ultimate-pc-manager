@@ -84,6 +84,12 @@ pub fn readings(channels: &[(String, f64)], cpu_name: &str, at: Instant) -> Vec<
     out
 }
 
+/// How the provider list builds the Energy Meter (only Windows builds this
+/// module).
+pub fn factory() -> Option<super::provider::Factory> {
+    Some(std::sync::Arc::new(|| Box::new(EnergyMeter::new())))
+}
+
 /// The Energy Meter provider. Built on its worker thread (holds a PDH query).
 pub struct EnergyMeter {
     counters: imp::Counters,
@@ -125,6 +131,12 @@ impl Provider for EnergyMeter {
 
 mod windows;
 use windows as imp;
+
+/// The system facilities the Energy Meter implements, declared by its
+/// Windows code (the only system that builds it).
+pub use imp::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 #[cfg(test)]
 mod tests {

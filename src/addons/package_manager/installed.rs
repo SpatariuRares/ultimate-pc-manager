@@ -983,7 +983,7 @@ mod tests {
     #[test]
     #[ignore = "installs and uninstalls a real package and shows a UAC prompt"]
     fn real_page_uninstall_of_a_machine_wide_msi_falls_back_on_its_prompt() {
-        let context = AddonContext::system();
+        let context = AddonContext::system(crate::availability::Availability::this_system());
         let never = AtomicBool::new(false);
         let source = catalog::source_of("winget").expect("winget is registered");
         let id = "junegunn.fzf";

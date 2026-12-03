@@ -5,11 +5,14 @@
 //! - memory ([`memory`]): the Mach VM statistics, the swap and the pressure level;
 //! - disks (`disk`): the I/O Kit block-storage statistics.
 
+/// The system facilities the system counters implement on macOS: none, there
+/// is no commit charge.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+
 pub(crate) mod memory;
 
 use std::time::Instant;
 
-use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
 use crate::sensors::proc_stat::Stat;
 
@@ -31,7 +34,7 @@ impl Counters {
     pub fn availability(&self) -> Result<(), String> {
         match crate::mac_cpu::read_ticks() {
             Some(_) => Ok(()),
-            None => Err(unavailable_error(Feature::HardwareSensors)),
+            None => Err(crate::sensors::proc_stat::UNREADABLE.into()),
         }
     }
 

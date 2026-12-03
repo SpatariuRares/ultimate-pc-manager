@@ -5,6 +5,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use winreg::enums::*;
 use winreg::RegKey;
 
+/// The uninstall registry is Windows' own.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
+
 const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 const UNINSTALL32: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
 

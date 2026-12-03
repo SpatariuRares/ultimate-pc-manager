@@ -18,6 +18,11 @@ use windows_sys::Win32::Security::WinTrust::{
     WTD_REVOCATION_CHECK_NONE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
 };
 use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the files' signatures and
+/// the Microsoft Windows signature.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::FileSignatures, SystemFacility::MicrosoftSignatures];
 
 /// Runs WinVerifyTrust on `data` (its union already set) and, when the
 /// signature verifies, reads the signer.

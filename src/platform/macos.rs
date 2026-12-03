@@ -5,20 +5,28 @@
 //! this system has its own.
 
 use super::*;
-use crate::availability::{unavailable_error, Feature};
-use std::sync::atomic::Ordering;
+use crate::availability::{not_read_on_this_system, unavailable_error, SystemFacility};
+
+/// The system facilities the platform implements on macOS: programs are
+/// started directly and the app restarts as administrator through the
+/// authorisation prompt; PowerShell and winget are stand-ins.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProgramLaunch, SystemFacility::Elevation];
+
+/// No reason to name: winget is a Windows facility.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 /// PowerShell is not available on this system yet.
 pub fn run_script(_: &str, _: &[(&str, &str)], _: bool) -> Result<serde_json::Value, String> {
-    Err(unavailable_error(Feature::PowerShell))
+    Err(not_read_on_this_system())
 }
 /// PowerShell is not available on this system yet.
 pub fn run_script_until(_: &str, _: &[(&str, &str)], _: &AtomicBool) -> Result<serde_json::Value, String> {
-    Err(unavailable_error(Feature::PowerShell))
+    Err(not_read_on_this_system())
 }
 /// winget is not available on this system yet.
 pub fn winget(_: &[&str]) -> Result<(i32, String), String> {
-    Err(unavailable_error(Feature::Winget))
+    Err(unavailable_error(SystemFacility::Winget))
 }
 /// Runs `program` with its stdout and stderr written to the file `output`;
 /// passes each new line to `on_line` while it runs (and the last unfinished
