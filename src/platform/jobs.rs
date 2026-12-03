@@ -39,8 +39,8 @@ pub fn lock_state<S>(state: &Mutex<S>) -> MutexGuard<'_, S> {
 /// under one [`Generation`]; once that moves on (the user stopped it or
 /// the add-on was turned off) the job is cancelled and publishes nothing.
 pub struct Job<S> {
-    state: Arc<Mutex<S>>,
-    generation: Generation,
+    pub(super) state: Arc<Mutex<S>>,
+    pub(super) generation: Generation,
     born: u64,
 }
 
