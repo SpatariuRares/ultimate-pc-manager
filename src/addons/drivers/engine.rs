@@ -45,11 +45,15 @@ pub struct DeviceDriver {
     pub started: bool,
     /// Configuration manager problem code; 0 = working.
     pub problem: u32,
+    /// Not shipped with the running system, as the Drivers adapter says
+    /// (not Microsoft's on Windows, not Apple's on a Mac).
+    pub third_party: bool,
 }
 
 impl DeviceDriver {
+    /// Not shipped with the running system: the adapter's answer.
     pub fn third_party(&self) -> bool {
-        !self.provider.is_empty() && !self.provider.to_lowercase().starts_with("microsoft")
+        self.third_party
     }
     pub fn status(&self) -> String {
         if !self.present {
@@ -99,6 +103,9 @@ pub struct KernelDriver {
     pub depends_services: Vec<String>,
     /// Load order groups this driver depends on.
     pub depends_groups: Vec<String>,
+    /// Not shipped with the running system, as the Drivers adapter says
+    /// (not Microsoft's on Windows, not Apple's on a Mac).
+    pub third_party: bool,
 }
 
 
@@ -134,8 +141,9 @@ impl KernelDriver {
             None => self.running,
         }
     }
+    /// Not shipped with the running system: the adapter's answer.
     pub fn third_party(&self) -> bool {
-        !self.vendor.is_empty() && !self.vendor.to_lowercase().starts_with("microsoft")
+        self.third_party
     }
     /// Whether "Unload" is offered and, if not, why.
     pub fn unload_note(&self, admin: bool) -> (bool, &'static str) {
@@ -2459,6 +2467,7 @@ mod tests {
             published: published.into(),
             original: original.into(),
             provider: "Acme".into(),
+            third_party: true,
             version: version.into(),
             devices: (0..devices).map(|i| super::store::StoreDevice { instance_id: format!("D{i}"), name: format!("Device {i}") }).collect(),
             size: Some(1_048_576),
@@ -2466,11 +2475,13 @@ mod tests {
         }
     }
 
-    /// oem1 old, oem2 its newer one, oem3 in use, oem4 a Microsoft package.
+    /// oem1 old, oem2 its newer one, oem3 in use, oem4 a package the
+    /// adapter says ships with the system.
     fn store_hub() -> (Hub, Arc<crate::platform::RecordingRunner>, Arc<Counting>) {
         let (hub, runner, reader) = install_hub();
         let mut ms = store_pkg("oem4.inf", "m.inf", "1.0", 0);
         ms.provider = "Microsoft".into();
+        ms.third_party = false;
         hub.lock().store = vec![store_pkg("oem1.inf", "a.inf", "1.0", 0), store_pkg("oem2.inf", "a.inf", "2.0", 0), store_pkg("oem3.inf", "b.inf", "1.0", 1), ms].into();
         (hub, runner, reader)
     }
@@ -2730,6 +2741,8 @@ mod kernel_scope_tests {
         let k = |service: &str, running: bool, vendor: &str, kind: KernelKind, size: Option<u64>| KernelDriver {
             service: service.into(),
             running,
+            // As the Windows adapter reads them.
+            third_party: crate::addons::drivers::windows_listing::third_party_on_windows(vendor),
             vendor: vendor.into(),
             kind,
             image_size: size,
@@ -2788,15 +2801,6 @@ mod kernel_scope_tests {
 
     fn on_disk(service: &str, path: &str, size: u64) -> KernelDriver {
         KernelDriver { service: service.into(), running: true, path: path.into(), image_size: Some(size), ..Default::default() }
-    }
-
-    #[test]
-    fn an_empty_vendor_is_not_third_party_and_microsoft_is_case_insensitive() {
-        let v = |vendor: &str| KernelDriver { vendor: vendor.into(), ..Default::default() }.third_party();
-        assert!(!v(""));
-        assert!(!v("MICROSOFT WINDOWS"));
-        assert!(!v("microsoft corporation"));
-        assert!(v("Oracle Corporation"));
     }
 
     #[test]

@@ -35,13 +35,16 @@ pub struct StorePackage {
     pub devices: Vec<StoreDevice>,
     /// Bytes the package's folder holds; `None` when it could not be found.
     pub size: Option<u64>,
+    /// Not shipped with the running system, as the Drivers adapter says
+    /// (not Microsoft's on Windows).
+    pub third_party: bool,
 }
 
 impl StorePackage {
-    /// Shipped by Microsoft, so never offered for removal. Judged by the
-    /// provider, like the "Third-party" rule of the other tabs.
+    /// Shipped with the system, so never offered for removal or counted
+    /// as third party: the adapter's answer, like the other tabs'.
     pub fn inbox(&self) -> bool {
-        self.provider.trim().to_lowercase().starts_with("microsoft")
+        !self.third_party
     }
 
     /// A device uses it.
@@ -88,6 +91,7 @@ pub fn parse_store(xml: &str) -> Result<Vec<StorePackage>, String> {
         out.push(StorePackage {
             published: published.to_string(),
             original: text("OriginalName"),
+            third_party: !super::windows_listing::shipped_with_windows(&text("ProviderName")),
             provider: text("ProviderName"),
             class: text("ClassName"),
             version,
@@ -780,6 +784,8 @@ mod removal_tests {
             published: published.into(),
             original: original.into(),
             provider: provider.into(),
+            // As the Windows adapter reads it.
+            third_party: !crate::addons::drivers::windows_listing::shipped_with_windows(provider),
             version: version.into(),
             devices: (0..devices).map(|i| StoreDevice { instance_id: format!("D{i}"), name: format!("Device {i}") }).collect(),
             size: Some(1_048_576),
