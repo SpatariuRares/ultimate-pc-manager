@@ -25,7 +25,8 @@ pub enum Action {
     /// failure says "File Explorer could not reveal this item.".
     ShowInExplorer(std::path::PathBuf),
     /// Opens the page of another add-on on the row that owns `path` (see
-    /// [`PageContext::owner_of`]); nothing when that add-on is off.
+    /// [`PageContext::owner_of`](super::PageContext::owner_of)); nothing
+    /// when that add-on is off.
     ShowIn { addon: &'static str, path: std::path::PathBuf },
     /// Opens the page of the add-on with this id (e.g. from its Summary
     /// tile); nothing when that add-on is off.

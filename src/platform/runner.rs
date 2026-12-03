@@ -151,7 +151,8 @@ pub fn open_elevated(cmdline: &str) -> Result<(), String> {
 }
 
 /// Starts this app again as administrator (UAC asks) on the page `page` (a
-/// `--page` value), without waiting: the executor [`AddonContext::restart_elevated`]
+/// `--page` value), without waiting: the executor
+/// [`AddonContext::restart_elevated`](super::AddonContext::restart_elevated)
 /// uses, for core pages that have no add-on context.
 pub fn restart_elevated(page: &str) -> Result<(), String> {
     SystemRunner.restart_elevated(&["--page", page])
@@ -230,7 +231,8 @@ mod runner_tests {
     use super::super::*;
     use crate::action_elevation::{Spawned, PERMISSION_DISMISSED, PERMISSION_REFUSED, PKEXEC_MISSING};
     use crate::system::System;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
     // ---- Per-action elevation ----
 
