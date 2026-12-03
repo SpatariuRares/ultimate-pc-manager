@@ -86,6 +86,8 @@ fn main() -> eframe::Result<()> {
         .and_then(|i| args.get(i + 1).cloned());
 
     settings::move_old_data_folders();
+    // This system's availability, built once here; the free checks answer from it.
+    let _ = availability::Availability::at_start_up();
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Ultimate PC Manager")

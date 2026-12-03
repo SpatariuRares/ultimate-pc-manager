@@ -21,6 +21,10 @@
 //! next to its implementation on each system, maps each facility to that
 //! owner, defines the facilities that need others, and words the reason the
 //! owner names.
+//!
+//! [`Availability`] is the same answer as a value: built once at start-up for
+//! this system, or as "everything" or "everything without these" in tests. The
+//! free checks answer from the start-up value until callers take it as a value.
 
 /// The old name of [`SystemFacility`], kept while callers move to the
 /// glossary's name (spec #202). Transitional: it is removed once no caller
@@ -290,12 +294,85 @@ pub(crate) fn system_has(facility: SystemFacility) -> bool {
     declared(owner(facility)).contains(&facility) && needs(facility).iter().all(|n| system_has(*n))
 }
 
+/// The availability of a system as a value: the system facilities it has.
+/// The app builds this system's once at start-up ([`Availability::at_start_up`]);
+/// tests build "everything" or "everything without these". It is `Copy` (one
+/// word), so it is passed to worker threads and pages by value. The reason a
+/// missing facility gives is its owner's declaration on this system, the same
+/// for every value, so the wording never depends on how the value was built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Availability {
+    /// One bit per system facility, by its place in [`SystemFacility::ALL`].
+    present: u64,
+}
+
+// One bit per facility: the set must fit in the word.
+const _: () = assert!(SystemFacility::ALL.len() <= u64::BITS as usize);
+
+fn bit(facility: SystemFacility) -> u64 {
+    1 << facility as u32
+}
+
+// The constructors and queries a test or a later caller uses, ahead of the
+// tickets that pass the value on (spec #202, step 2).
+#[cfg_attr(not(test), allow(dead_code))]
+impl Availability {
+    /// What this system has: what each facility's owner declares here.
+    pub fn this_system() -> Self {
+        Self::from_present(SystemFacility::ALL.iter().copied().filter(|f| system_has(*f)))
+    }
+
+    /// Every system facility, as on a system that has them all.
+    pub fn everything() -> Self {
+        Self::everything_without(&[])
+    }
+
+    /// Every system facility except the named ones (and, through the
+    /// composite rules, the facilities that need them).
+    pub fn everything_without(missing: &[SystemFacility]) -> Self {
+        Self::from_present(SystemFacility::ALL.iter().copied().filter(|f| !missing.contains(f)))
+    }
+
+    /// This system's availability, built the first time it is asked for
+    /// (at start-up) and the same value ever after.
+    pub fn at_start_up() -> &'static Self {
+        static THIS_SYSTEM: std::sync::OnceLock<Availability> = std::sync::OnceLock::new();
+        THIS_SYSTEM.get_or_init(Self::this_system)
+    }
+
+    fn from_present(present: impl Iterator<Item = SystemFacility>) -> Self {
+        Self { present: present.fold(0, |set, f| set | bit(f)) }
+    }
+
+    /// Is the facility available: present, with every facility it needs.
+    pub fn is_available(&self, facility: SystemFacility) -> bool {
+        self.present & bit(facility) != 0 && needs(facility).iter().all(|n| self.is_available(*n))
+    }
+
+    /// What a page shows in place of the facility: `None` when it is
+    /// available, else the [`unavailable_error`] text.
+    pub fn unavailable_text(&self, facility: SystemFacility) -> Option<String> {
+        (!self.is_available(facility)).then(|| unavailable_error(facility))
+    }
+
+    /// The system facilities this value lacks, in declaration order.
+    pub fn unavailable_facilities(&self) -> Vec<SystemFacility> {
+        SystemFacility::ALL.iter().copied().filter(|f| !self.is_available(*f)).collect()
+    }
+}
+
+/// The value the free checks answer from: the start-up value, or in the app's
+/// own tests every facility except those this thread hides.
+fn current() -> Availability {
+    #[cfg(test)]
+    return Availability::everything_without(&test_override::hidden());
+    #[cfg(not(test))]
+    *Availability::at_start_up()
+}
+
 /// Is the facility available on this system.
 pub fn is_available(facility: SystemFacility) -> bool {
-    #[cfg(test)]
-    return !test_override::hides(facility) && needs(facility).iter().all(|n| is_available(*n));
-    #[cfg(not(test))]
-    system_has(facility)
+    current().is_available(facility)
 }
 
 /// What the user reads when the facility is not here, with the reason the app
@@ -326,7 +403,7 @@ pub fn unavailable_text(facility: SystemFacility) -> Option<String> {
 // no page shows it yet.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn unavailable_facilities() -> Vec<SystemFacility> {
-    SystemFacility::ALL.iter().copied().filter(|f| !is_available(*f)).collect()
+    current().unavailable_facilities()
 }
 
 #[cfg(test)]
@@ -338,8 +415,8 @@ mod test_override {
         static HIDDEN: RefCell<Vec<SystemFacility>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub fn hides(facility: SystemFacility) -> bool {
-        HIDDEN.with(|h| h.borrow().contains(&facility))
+    pub fn hidden() -> Vec<SystemFacility> {
+        HIDDEN.with(|h| h.borrow().clone())
     }
 
     /// Keeps the facilities unavailable on this thread until it is dropped.
@@ -450,6 +527,64 @@ mod tests {
         assert_eq!(unavailable_error(SystemFacility::Winget), "Not available on this system.", "winget is a Windows facility");
         assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system.", "the Finder moves to the Trash");
         assert_eq!(unavailable_error(SystemFacility::CpuClocks), "Not available on this system: needs root.", "powermetrics needs root");
+    }
+
+    #[test]
+    fn everything_has_every_system_facility_and_no_not_available_text() {
+        let everything = Availability::everything();
+        for &facility in SystemFacility::ALL {
+            assert!(everything.is_available(facility), "{facility:?}");
+            assert_eq!(everything.unavailable_text(facility), None);
+        }
+        assert_eq!(everything.unavailable_facilities(), Vec::<SystemFacility>::new());
+    }
+
+    #[test]
+    fn everything_without_these_lacks_only_the_named_ones_with_todays_wording() {
+        let value = Availability::everything_without(&[SystemFacility::DeviceSetupApi, SystemFacility::Homebrew]);
+        assert!(!value.is_available(SystemFacility::DeviceSetupApi));
+        assert!(!value.is_available(SystemFacility::Homebrew));
+        assert_eq!(value.unavailable_text(SystemFacility::DeviceSetupApi).as_deref(), Some("Not available on this system."));
+        assert_eq!(value.unavailable_text(SystemFacility::Homebrew).as_deref(), Some("Not available on this system: needs Homebrew."));
+        assert!(value.is_available(SystemFacility::Winget), "the others stay available");
+        assert_eq!(value.unavailable_facilities(), vec![SystemFacility::Homebrew, SystemFacility::DeviceSetupApi]);
+    }
+
+    #[test]
+    fn without_program_launch_moving_to_the_trash_is_not_available() {
+        let value = Availability::everything_without(&[SystemFacility::ProgramLaunch]);
+        assert!(!value.is_available(SystemFacility::MoveToTrash), "Move to trash needs program launch");
+        assert!(value.unavailable_text(SystemFacility::MoveToTrash).is_some());
+        assert!(Availability::everything_without(&[SystemFacility::MoveToTrash]).is_available(SystemFacility::ProgramLaunch));
+    }
+
+    #[test]
+    fn this_system_has_what_its_owners_declare() {
+        let here = Availability::this_system();
+        for &facility in SystemFacility::ALL {
+            assert_eq!(here.is_available(facility), system_has(facility), "{facility:?}");
+        }
+        assert!(here.is_available(SystemFacility::ProcessControl), "every supported system controls processes");
+        #[cfg(windows)]
+        assert!(!here.is_available(SystemFacility::Homebrew));
+        #[cfg(not(windows))]
+        assert!(!here.is_available(SystemFacility::Winget));
+    }
+
+    #[test]
+    fn the_value_is_cheap_to_share_across_worker_threads() {
+        fn shareable<T: Copy + Send + Sync + 'static>(_: T) {}
+        let value = Availability::everything_without(&[SystemFacility::CpuPower]);
+        shareable(value);
+        let on_worker = std::thread::spawn(move || value.is_available(SystemFacility::CpuPower)).join().unwrap();
+        assert!(!on_worker);
+    }
+
+    #[test]
+    fn the_start_up_value_is_built_once_for_this_system() {
+        let first = Availability::at_start_up();
+        assert_eq!(*first, Availability::this_system());
+        assert!(std::ptr::eq(first, Availability::at_start_up()), "built once");
     }
 
     #[test]
