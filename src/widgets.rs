@@ -57,6 +57,7 @@ pub fn fmt_mb(b: u64) -> String {
     format!("{:.1} MB", b as f64 / 1_048_576.0)
 }
 
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub fn fmt_uptime(s: u64) -> String {
     format!("{}:{:02}:{:02}:{:02}", s / 86400, (s % 86400) / 3600, (s % 3600) / 60, s % 60)
 }
