@@ -134,8 +134,8 @@ fn text_of(cf: CfRef) -> Option<String> {
         return None;
     }
     // SAFETY: `cf` is a live, borrowed CF object.
-    match unsafe { crate::mac_iokit::convert(cf) } {
-        crate::mac_iokit::Value::Text(t) => Some(t),
+    match unsafe { crate::platform::macos::iokit::convert(cf) } {
+        crate::platform::macos::iokit::Value::Text(t) => Some(t),
         _ => None,
     }
 }

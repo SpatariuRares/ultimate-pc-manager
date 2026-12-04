@@ -457,12 +457,6 @@ pub fn open_resources(pid: u32, _each: std::time::Duration) -> Result<Vec<super:
     Ok(list)
 }
 
-/// The NT names of the drives: none on macOS.
-#[allow(dead_code)] // read by the Windows trace
-pub fn drive_devices() -> Vec<(String, String)> {
-    Vec::new()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

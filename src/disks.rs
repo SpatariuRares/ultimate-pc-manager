@@ -6,7 +6,7 @@
 //! on each. Windows shows every disk the system reports. Linux reports
 //! pseudo and image filesystems and every bind mount as disks too, so it
 //! keeps only the real ones, one per filesystem (see
-//! [`crate::linux_mounts`]). macOS reports the APFS helper volumes and the
+//! [`mounts`]). macOS reports the APFS helper volumes and the
 //! Data half of the startup volume too, so it keeps the startup volume and
 //! the volumes under `/Volumes`.
 
@@ -15,6 +15,10 @@ use crate::system::System;
 
 mod linux;
 mod macos;
+// Linux's mount table, compiled on every system: the rule is picked at run
+// time, and Disk Space's Linux scan reads its mount points.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) mod mounts;
 mod windows;
 
 /// The drives among `all`, the disks the system reported, in their order;

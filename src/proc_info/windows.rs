@@ -1,28 +1,6 @@
 //! Windows: NtQuerySystemInformation and the process's PEB, window walk,
 //! handle list and priority class.
 
-/// The NT names of the drives ("\Device\HarddiskVolume3" → "C:"), for
-/// [`dos_path`].
-pub fn drive_devices() -> Vec<(String, String)> {
-    use windows_sys::Win32::Storage::FileSystem::QueryDosDeviceW;
-    let mut out = Vec::new();
-    for letter in b'A'..=b'Z' {
-        let drive = format!("{}:", letter as char);
-        let name = crate::win_ffi::wide(&drive);
-        let mut target = vec![0u16; 1024];
-        // SAFETY: `name` is NUL-terminated and `target` holds 1024 units.
-        let n = unsafe { QueryDosDeviceW(name.as_ptr(), target.as_mut_ptr(), target.len() as u32) } as usize;
-        if n > 0 {
-            let device = String::from_utf16_lossy(&target[..n.min(target.len())]);
-            let device = device.split('\0').next().unwrap_or_default().to_string();
-            if !device.is_empty() {
-                out.push((device, drive));
-            }
-        }
-    }
-    out
-}
-
 use super::Counts;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -443,7 +421,8 @@ pub fn windows() -> super::Windows {
     found
 }
 
-use super::{Missing, Named, Resource, ResourceKind};
+use super::windows_handle_names::{name_each, Named};
+use super::{Missing, Resource, ResourceKind};
 use crate::win_ffi::Handle;
 use windows_sys::Win32::Foundation::{DuplicateHandle, GetLastError, DUPLICATE_SAME_ACCESS, HANDLE};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -696,8 +675,25 @@ fn read_environment(h: &Handle, at: usize) -> Option<Vec<u16>> {
 fn parts(command: Option<Vec<u16>>, environment: Option<Vec<u16>>) -> super::CommandAndEnvironment {
     (
         command.map(|u| String::from_utf16_lossy(&u)).ok_or(Missing::Unavailable),
-        environment.map(|e| super::parse_environment(&e)).ok_or(Missing::Unavailable),
+        environment.map(|e| parse_environment(&e)).ok_or(Missing::Unavailable),
     )
+}
+
+/// The variables of an environment block (UTF-16 "NAME=VALUE" strings,
+/// each ending in a NUL, the block in two). Names may start with "="
+/// (the per-drive current folders).
+fn parse_environment(block: &[u16]) -> Vec<(String, String)> {
+    block
+        .split(|&c| c == 0)
+        .take_while(|s| !s.is_empty())
+        .map(|s| {
+            let s = String::from_utf16_lossy(s);
+            match s.char_indices().skip(1).find(|&(_, c)| c == '=') {
+                Some((i, _)) => (s[..i].to_string(), s[i + 1..].to_string()),
+                None => (s, String::new()),
+            }
+        })
+        .collect()
 }
 
 pub fn command_line_and_environment(pid: u32) -> super::CommandAndEnvironment {
@@ -803,7 +799,7 @@ fn resource(kind: ResourceKind, name: String, drives: &[(String, String)]) -> Re
             Resource { kind, name: short.unwrap_or(name) }
         }
         _ if lower.starts_with(r"\device\afd") || lower.starts_with(r"\device\namedpipe") => Resource { kind: ResourceKind::Socket, name },
-        _ => Resource { kind, name: super::dos_path(&name, drives) },
+        _ => Resource { kind, name: super::dos_paths::dos_path(&name, drives) },
     }
 }
 
@@ -847,8 +843,8 @@ pub fn open_resources(pid: u32, each: std::time::Duration) -> Result<Vec<Resourc
             dups.push(Dup(dup));
         }
     }
-    let names = super::name_each(dups, std::sync::Arc::new(|d: &Dup| object_text(d.0 .0, OBJECT_NAME_INFORMATION)), each);
-    let drives = super::drive_devices();
+    let names = name_each(dups, std::sync::Arc::new(|d: &Dup| object_text(d.0 .0, OBJECT_NAME_INFORMATION)), each);
+    let drives = super::dos_paths::drive_devices();
     let mut out: Vec<Resource> = kinds
         .into_iter()
         .zip(names)

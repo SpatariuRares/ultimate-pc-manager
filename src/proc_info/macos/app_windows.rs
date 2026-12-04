@@ -92,7 +92,7 @@ pub fn screen_recording_granted() -> bool {
 
 /// The on-screen windows, front to back (none when the list is refused).
 pub fn read_windows() -> Vec<WindowEntry> {
-    use crate::mac_iokit::{number, text, Value};
+    use crate::platform::macos::iokit::{number, text, Value};
     // SAFETY: the call returns an owned array or null; it is released below.
     let list = unsafe { CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP_ELEMENTS, NULL_WINDOW) };
     if list.is_null() {
@@ -102,7 +102,7 @@ pub fn read_windows() -> Vec<WindowEntry> {
     let mut out = Vec::with_capacity(count as usize);
     for i in 0..count {
         // SAFETY: `i` is within the array; the value is borrowed from it.
-        let Value::Dict(d) = (unsafe { crate::mac_iokit::convert(CFArrayGetValueAtIndex(list, i)) }) else { continue };
+        let Value::Dict(d) = (unsafe { crate::platform::macos::iokit::convert(CFArrayGetValueAtIndex(list, i)) }) else { continue };
         let Some(pid) = number(&d, "kCGWindowOwnerPID").and_then(|p| u32::try_from(p).ok()) else { continue };
         out.push(WindowEntry { pid, layer: number(&d, "kCGWindowLayer").unwrap_or(0), title: text(&d, "kCGWindowName").map(str::to_string) });
     }

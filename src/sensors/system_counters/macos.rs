@@ -1,7 +1,7 @@
 //! macOS: the system counters. Each reader adds its `CounterSet`s in
 //! [`Counters::read`]:
 //! - kernel time per processor and in total, from the Mach host processor
-//!   information (see `mac_cpu`);
+//!   information (see `proc_stat::macos`);
 //! - memory ([`memory`]): the Mach VM statistics, the swap and the pressure level;
 //! - disks (`disk`): the I/O Kit block-storage statistics.
 
@@ -13,7 +13,7 @@ use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
 use crate::sensors::proc_stat::Stat;
 
-mod disk;
+pub(crate) mod disk;
 
 /// The system counters query: the previous tallies, to say what happened since.
 pub struct Counters {
@@ -29,7 +29,7 @@ impl Counters {
 
     /// The Mach host processor tallies and VM statistics every Mac has.
     pub fn availability(&self) -> Result<(), String> {
-        match crate::mac_cpu::read_ticks() {
+        match crate::sensors::proc_stat::macos::read_ticks() {
             Some(_) => Ok(()),
             None => Err(unavailable_error(Feature::HardwareSensors)),
         }
@@ -37,9 +37,9 @@ impl Counters {
 
     /// What the counters count now; `None` when the kernel's tallies cannot be read.
     pub fn read(&mut self) -> Option<Vec<CounterSet>> {
-        let now = crate::mac_cpu::read_ticks()?;
+        let now = crate::sensors::proc_stat::macos::read_ticks()?;
         let before = self.previous.replace(now.clone());
-        let mut sets = vec![crate::mac_cpu::kernel_counter(before.as_ref(), &now)];
+        let mut sets = vec![crate::sensors::proc_stat::macos::kernel_counter(before.as_ref(), &now)];
         sets.extend(self.memory.read(Instant::now()));
         sets.extend(disk::read(&mut self.disks));
         Some(sets)

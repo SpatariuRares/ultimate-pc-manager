@@ -1,5 +1,5 @@
 //! macOS: the processor's utilisation from the Mach host processor
-//! information (see `mac_cpu`). Its clocks need root (`powermetrics`), so the
+//! information (see `proc_stat::macos`). Its clocks need root (`powermetrics`), so the
 //! sample has none and the pages hide them (`Feature::CpuClocks`).
 
 use crate::availability::{unavailable_error, Feature};
@@ -25,7 +25,7 @@ impl Counters {
     }
 
     pub fn availability(&self) -> Result<(), String> {
-        match crate::mac_cpu::read_ticks() {
+        match crate::sensors::proc_stat::macos::read_ticks() {
             Some(_) => Ok(()),
             None => Err(unavailable_error(Feature::HardwareSensors)),
         }
@@ -35,7 +35,7 @@ impl Counters {
     /// on the first), in total and per logical processor.
     pub fn sample(&mut self, name: &str, _machine_mhz: u32, _counted: &mut Vec<CounterSet>) -> CpuSample {
         let mut s = CpuSample { name: name.to_string(), ..Default::default() };
-        let Some(now) = crate::mac_cpu::read_ticks() else { return s };
+        let Some(now) = crate::sensors::proc_stat::macos::read_ticks() else { return s };
         let before = self.previous.replace(now.clone());
         s.utilization_percent = before.as_ref().and_then(|b| now.total.since(&b.total)).map(|u| u.busy);
         s.cores = now
@@ -50,9 +50,9 @@ impl Counters {
     }
 }
 
-/// The processor's marketing name, from `sysctl`.
+/// The processor's marketing name, from `sysctl` (see `cpu_topology`).
 pub fn cpu_name() -> String {
-    crate::mac_cpu::cpu_name()
+    crate::cpu_topology::cpu_name()
 }
 
 #[cfg(test)]

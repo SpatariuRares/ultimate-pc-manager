@@ -1,14 +1,14 @@
 //! macOS: the machine's fixed facts. The processor's are read (from
-//! `sysctl`), the disks' (I/O Kit, see `mac_disks`) and the memory type
-//! (the hardware profile, see `mac_facts`). A Mac has no SMBIOS, so the
+//! `sysctl`), the disks' (I/O Kit, see `system_counters::macos::disk`) and the memory type
+//! (the hardware profile, see `system_info::macos`). A Mac has no SMBIOS, so the
 //! memory modules' speed, slots and form factor are not known.
 
-use crate::mac_facts::Hardware;
+use crate::system_info::macos::Hardware;
 use crate::perfdata::{DiskInfo, MemInfo, StaticInfo};
 
 /// Everything this Mac's fixed facts say.
 pub fn static_info() -> StaticInfo {
-    StaticInfo { cpu: crate::cpu_topology::cpu_facts(), mem: memory_of(&crate::mac_facts::hardware()), disks: disk_info(), ..StaticInfo::default() }
+    StaticInfo { cpu: crate::cpu_topology::cpu_facts(), mem: memory_of(&crate::system_info::macos::hardware()), disks: disk_info(), ..StaticInfo::default() }
 }
 
 /// The memory facts the hardware profile gives: the type only.
@@ -24,7 +24,7 @@ pub fn base_mhz() -> u32 {
 
 /// The physical disks, with their model, type (NVMe, SSD, HDD or External) and size.
 pub fn disk_info() -> Vec<DiskInfo> {
-    crate::mac_disks::physical_disks().into_iter().map(|d| DiskInfo { number: d.number, model: d.model, bus: d.kind, capacity: d.capacity, ..DiskInfo::default() }).collect()
+    crate::sensors::system_counters::macos::disk::physical_disks().into_iter().map(|d| DiskInfo { number: d.number, model: d.model, bus: d.kind, capacity: d.capacity, ..DiskInfo::default() }).collect()
 }
 
 /// The raw SMBIOS table: none, not available yet.
@@ -34,7 +34,7 @@ pub fn smbios_table() -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::mac_facts::{parse_hardware, tests::PROFILE};
+    use crate::system_info::macos::{parse_hardware, tests::PROFILE};
 
     #[test]
     fn the_memory_facts_are_the_type_the_hardware_profile_names() {

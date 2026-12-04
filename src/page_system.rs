@@ -10,7 +10,7 @@ use crate::widgets::parts::{self, Mark, StatusBand};
 use crate::widgets::{cpu_brand, fmt_bytes, fmt_uptime, local_ip};
 
 /// System Info keeps no state: every fact comes from the snapshot, plus on
-/// Linux the facts read from `/proc`, `/sys` and `/etc` ([`crate::linux_facts`]).
+/// Linux the facts read from `/proc`, `/sys` and `/etc` ([`crate::system_info::linux`]).
 /// `extra` stands in for those facts in tests.
 #[derive(Default)]
 pub struct SystemInfoPage {
@@ -195,7 +195,7 @@ mod tests {
 
     fn linux_page(tree: &str, env: &'static [(&'static str, &'static str)]) -> SystemInfoPage {
         let lookup = move |k: &str| env.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
-        let extra = crate::linux_facts::LinuxFacts::read(&crate::fs_root::fixture(tree), &lookup).fields();
+        let extra = crate::system_info::linux::LinuxFacts::read(&crate::fs_root::fixture(tree), &lookup).fields();
         SystemInfoPage { extra: Some(extra) }
     }
 
@@ -221,8 +221,8 @@ mod tests {
     }
 
     fn mac_page() -> SystemInfoPage {
-        use crate::mac_facts::{disk_line, parse_hardware, MacFacts, Security};
-        use crate::mac_facts::tests::{sysctl, NOW, PROFILE};
+        use crate::system_info::macos::{disk_line, parse_hardware, MacFacts, Security};
+        use crate::system_info::macos::tests::{sysctl, NOW, PROFILE};
         let disks = vec![disk_line("APPLE SSD AP0512Z", "NVMe", 500_277_790_720)];
         let extra = MacFacts::read(&sysctl, NOW, parse_hardware(PROFILE), Security { sip: Some(true), gatekeeper: Some(true) }, disks).fields();
         SystemInfoPage { extra: Some(extra) }

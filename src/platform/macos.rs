@@ -4,6 +4,9 @@
 //! check come from the C library. PowerShell and winget are stand-ins until
 //! this system has its own.
 
+/// The I/O Kit registry reader, shared by the macOS readers.
+pub(crate) mod iokit;
+
 use super::*;
 use crate::availability::{unavailable_error, Feature};
 use std::sync::atomic::Ordering;
