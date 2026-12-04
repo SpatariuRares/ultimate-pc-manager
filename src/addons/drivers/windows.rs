@@ -103,7 +103,7 @@ mod adapter_tests {
         let adapter = SystemAdapter::from_context(&ctx);
         runner.answer(crate::platform::ELEVATION_CANCELLED);
         assert_eq!(adapter.unload("acme"), Outcome::Cancelled(actions::CANCELLED_TEXT.into()));
-        assert!(matches!(&runner.launches()[..], [Launch::PowerShell { elevated: true, .. }]));
+        assert!(matches!(&runner.launches()[..], [Launch::RunElevated { program, .. }] if program == "powershell.exe"));
     }
 
     #[test]
