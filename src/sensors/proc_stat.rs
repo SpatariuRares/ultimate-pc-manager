@@ -8,6 +8,15 @@ use crate::fs_root::FsRoot;
 #[cfg(target_os = "macos")]
 pub mod macos;
 
+/// Why a reader of the tallies (the processor's, the system counters') has
+/// nothing: one wording per system, shared by every reader.
+#[cfg(target_os = "linux")]
+pub const UNREADABLE: &str = "/proc/stat can't be read on this PC";
+/// Why a reader of the tallies (the processor's, the system counters') has
+/// nothing: one wording per system, shared by every reader.
+#[cfg(target_os = "macos")]
+pub const UNREADABLE: &str = "the processor tallies can't be read on this Mac";
+
 /// Time tallies of one processor (or of all), in the kernel's clock ticks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Times {

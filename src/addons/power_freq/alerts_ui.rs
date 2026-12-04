@@ -7,9 +7,10 @@ use super::*;
 
 impl PowerFreq {
     /// Alerts are offered: their line in [`crate::addons::FEATURE_TIERS`]
-    /// ([`alerts::TIER_ID`]) is Free.
+    /// ([`alerts::TIER_ID`]) is Free and this system shows notifications
+    /// (an alert is one).
     pub fn alerts_offered(&self) -> bool {
-        (self.tiers.0)(alerts::TIER_ID) == Tier::Free
+        self.alerts_here() && (self.tiers.0)(alerts::TIER_ID) == Tier::Free
     }
 
     /// The alerts set in Settings.
@@ -152,5 +153,11 @@ impl PowerFreq {
             self.add_alert();
         }
         self.sync_alerts();
+    }
+
+    /// This system shows notifications, so it has alerts at all; where it
+    /// does not, they are hidden, never greyed out (ADR-0001).
+    pub(super) fn alerts_here(&self) -> bool {
+        self.availability().is_available(SystemFacility::Notifications)
     }
 }

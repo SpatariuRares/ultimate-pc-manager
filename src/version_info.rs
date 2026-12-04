@@ -52,6 +52,12 @@ use linux as imp;
 #[cfg(target_os = "macos")]
 use macos as imp;
 
+/// The system facilities the version details reader implements, declared by
+/// each system's code.
+pub use imp::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
+
 #[cfg(test)]
 mod tests {
     use super::*;

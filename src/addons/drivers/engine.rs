@@ -2221,8 +2221,8 @@ mod tests {
     #[test]
     #[ignore]
     fn lists_this_pc() {
-        let devices = SystemAdapter::from_context(&AddonContext::system()).devices().expect("devices listed");
-        let kernel = SystemAdapter::from_context(&AddonContext::system()).kernel().expect("driver services listed");
+        let devices = SystemAdapter::from_context(&AddonContext::system(crate::availability::Availability::this_system())).devices().expect("devices listed");
+        let kernel = SystemAdapter::from_context(&AddonContext::system(crate::availability::Availability::this_system())).kernel().expect("driver services listed");
         let present = devices.iter().filter(|d| d.present).count();
         println!("devices with a driver: {} ({} present)", devices.len(), present);
         for d in devices.iter().filter(|d| d.present && d.third_party()).take(12) {
@@ -2244,8 +2244,8 @@ mod tests {
     #[test]
     #[ignore]
     fn checks_windows_update() {
-        let devices = SystemAdapter::from_context(&AddonContext::system()).devices().expect("devices listed");
-        let adapter = SystemAdapter::from_context(&AddonContext::system());
+        let devices = SystemAdapter::from_context(&AddonContext::system(crate::availability::Availability::this_system())).devices().expect("devices listed");
+        let adapter = SystemAdapter::from_context(&AddonContext::system(crate::availability::Availability::this_system()));
         let crate::addons::drivers::action::Search::Found(mut list) = adapter.search_updates(&AtomicBool::new(false)) else { panic!("search ok") };
         match_updates(&devices, &mut list);
         println!("updates: {}", list.len());
@@ -3054,7 +3054,7 @@ mod security_tests {
     #[test]
     #[ignore]
     fn reads_the_loaded_filters_of_this_pc() {
-        let read = SystemAdapter::from_context(&AddonContext::system()).filters();
+        let read = SystemAdapter::from_context(&AddonContext::system(crate::availability::Availability::this_system())).filters();
         println!("{read:?}");
         match read {
             FilterRead::Filters(list) => assert!(list.iter().any(|f| !f.name.is_empty() && f.altitude.parse::<f64>().is_ok()), "{list:?}"),
@@ -3106,7 +3106,7 @@ mod security_tests {
     #[test]
     #[ignore]
     fn reads_the_security_values_of_this_pc() {
-        let r = SystemAdapter::from_context(&AddonContext::system()).security();
+        let r = SystemAdapter::from_context(&AddonContext::system(crate::availability::Availability::this_system())).security();
         println!("memory integrity: {:?} -> {:?}", r.kernel_isolation, setting_of(&r.kernel_isolation));
         println!("blocklist: {:?} -> {:?}", r.signing_policy, setting_of(&r.signing_policy));
         println!("{:?}", security_view(Some(&r)));
@@ -3256,7 +3256,7 @@ mod store_tests {
     fn reads_the_driver_store_of_this_pc() {
         use crate::addons::drivers::store::{classify, StoreFigures};
         let started = std::time::Instant::now();
-        let list = crate::addons::drivers::SystemAdapter::from_context(&AddonContext::system()).store().expect("the store is read with normal rights");
+        let list = crate::addons::drivers::SystemAdapter::from_context(&AddonContext::system(crate::availability::Availability::this_system())).store().expect("the store is read with normal rights");
         println!("{} packages in {:?}", list.len(), started.elapsed());
         let measured = list.iter().filter(|p| p.size.is_some()).count();
         println!("{measured} with a size");

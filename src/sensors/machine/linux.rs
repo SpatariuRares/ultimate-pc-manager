@@ -7,6 +7,10 @@
 //! root nothing is read and the page shows the facts as unknown, never as
 //! empty fields.
 
+/// The system facilities the machine's facts implement on Linux: the fixed
+/// facts from /proc and /sys, and the firmware tables' memory modules.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::MachineInformation, crate::availability::SystemFacility::FirmwareDetails];
+
 use crate::fs_root::FsRoot;
 use crate::perfdata::{DiskInfo, MemInfo, StaticInfo};
 

@@ -1,5 +1,11 @@
 //! Windows: the FileDescription from the file's version resource.
 
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the version details'
+/// description.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::FileVersionInfo];
+
 /// The FileDescription of the file at `path`, if its version details have
 /// a non-empty one: in the first language the file lists
 /// (`\VarFileInfo\Translation`), else in the usual US English tables.

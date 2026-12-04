@@ -564,6 +564,30 @@ const CODES: &[(u32, &str)] = &[
     (0x8A15_C113, "the DSC processor hash provided does not match hash of the target file"),
 ];
 
+// ------------------------------------------------- running winget
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(windows)]
+use windows as system;
+
+/// Runs winget with `args` through the context's neutral run request:
+/// (exit code, output). Each system says in its own words why it could not
+/// (Windows: install App Installer; macOS and Linux: not available, and no
+/// program named winget is ever started there).
+pub fn run(ctx: &super::AddonContext, args: &[&str]) -> Result<(i32, String), String> {
+    system::run(ctx, args)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

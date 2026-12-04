@@ -4,6 +4,11 @@
 
 use crate::platform::ProcessRunner;
 use crate::services::sources::{run_text, Output};
+use crate::availability::SystemFacility;
+
+/// The system facilities the notifications implement on macOS: they are
+/// posted to Notification Center.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Notifications];
 
 /// The arguments of `osascript` that show `title` and `body`: they are the
 /// script's arguments, never part of its text.

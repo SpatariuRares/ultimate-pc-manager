@@ -1,5 +1,14 @@
 //! The item actions of this system: their wording and the trash command.
 
+use crate::availability::SystemFacility;
+
+/// The system facilities the trash action implements on macOS: its part of
+/// moving to the Trash (the Finder, through a started `osascript`).
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::MoveToTrash];
+
+/// No reason to name: the Finder moves items to the Trash.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
+
 /// The words of the action that shows an item in the system's file manager.
 pub fn reveal_label() -> &'static str {
     "Open location"

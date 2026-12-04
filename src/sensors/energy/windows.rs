@@ -1,9 +1,13 @@
 //! Windows: the Energy Meter's `\Energy Meter(*)\Power` counters, read
 //! through a PDH query.
 
+use crate::availability::SystemFacility;
 use crate::perfdata::counter;
 use crate::sensors::model::CounterSet;
 use crate::sensors::pdh::Query;
+
+/// The system facilities the Energy Meter implements on Windows: CPU power.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::CpuPower];
 
 /// The Energy Meter query, if the counters are on.
 pub struct Counters {

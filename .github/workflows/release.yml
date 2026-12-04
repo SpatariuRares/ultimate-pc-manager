@@ -1,9 +1,10 @@
 name: Release
 
-# A v* tag builds the Windows zip, a Linux AppImage and a Linux tarball, and
-# publishes them as one GitHub release. One build, no tests (CI ran them on the
-# PR). A manual run (workflow_dispatch) builds and packages the same files and
-# keeps them as workflow artifacts, but never publishes a release.
+# A v* tag builds the Windows zip, a Linux AppImage, a Linux tarball and a macOS
+# disk image (Apple Silicon), and publishes them as one GitHub release. One
+# build, no tests (CI ran them on the PR). A manual run (workflow_dispatch)
+# builds and packages the same files and keeps them as workflow artifacts, but
+# never publishes a release.
 on:
   push:
     tags: ['v*']
@@ -102,10 +103,91 @@ jobs:
             glibc-versions.txt
           if-no-files-found: error
 
+  macos:
+    # macos-latest is Apple Silicon: the supported Mac (macOS 13+, arm64).
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Build the app bundle
+        run: |
+          app="Ultimate PC Manager.app"
+          # The tag names the version of a release; a manual run uses Cargo.toml's.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          fi
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp target/release/ultimate-pc-manager "$app/Contents/MacOS/"
+          cp README.md assets/*-OFL.txt "$app/Contents/Resources/"
+
+          # Finder and the Dock read the icon from an .icns made of these sizes.
+          iconset=AppIcon.iconset
+          mkdir "$iconset"
+          for size in 16 32 128 256 512; do
+            sips -z $size $size assets/brand/icon-1024.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+            double=$((size * 2))
+            sips -z $double $double assets/brand/icon-1024.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+
+          # NSAppleEventsUsageDescription: Login Items, notifications and the Trash
+          # go through osascript, and macOS asks for Automation with this text.
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Ultimate PC Manager</string>
+            <key>CFBundleDisplayName</key><string>Ultimate PC Manager</string>
+            <key>CFBundleIdentifier</key><string>io.github.spatariurares.ultimate-pc-manager</string>
+            <key>CFBundleExecutable</key><string>ultimate-pc-manager</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${version}</string>
+            <key>CFBundleVersion</key><string>${version}</string>
+            <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+            <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+            <key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET}</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSAppleEventsUsageDescription</key><string>Ultimate PC Manager uses System Events and the Finder to list Login Items, show notifications and move items to the Trash.</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$app/Contents/Info.plist"
+
+          # Ad-hoc signature (no Apple Developer ID): Apple Silicon runs only signed code.
+          codesign --force --deep --sign - "$app"
+          codesign --verify --strict --verbose=2 "$app"
+      - name: Package the disk image
+        run: |
+          mkdir dmg
+          cp -R "Ultimate PC Manager.app" dmg/
+          ln -s /Applications dmg/Applications
+          # hdiutil sometimes fails with "Resource busy" on hosted runners: retry.
+          for attempt in 1 2 3; do
+            hdiutil create -volname "Ultimate PC Manager" -srcfolder dmg -fs HFS+ -format UDZO \
+              -ov UltimatePCManager-macos-arm64.dmg && exit 0
+            echo "hdiutil failed (attempt $attempt), retrying"; sleep 10
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: UltimatePCManager-macos-arm64.dmg
+          if-no-files-found: error
+
   publish:
     # Only a pushed v* tag creates a release; manual runs stop at the artifacts.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux]
+    needs: [windows, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -121,3 +203,4 @@ jobs:
             dist/UltimatePCManager.zip
             dist/UltimatePCManager-x86_64.AppImage
             dist/UltimatePCManager-linux-x86_64.tar.gz
+            dist/UltimatePCManager-macos-arm64.dmg

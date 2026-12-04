@@ -4,7 +4,7 @@
 //! system that has not written them does not compile.
 
 use crate::addons::Requirements;
-use crate::availability::Feature;
+use crate::availability::SystemFacility;
 
 #[cfg(target_os = "linux")]
 use linux as system;
@@ -18,7 +18,19 @@ pub const DESCRIPTION: &str = system::DESCRIPTION;
 
 /// The facility its page needs: without it the page shows the app's "not
 /// available on this system" wording in place of the source's.
-pub const SOURCE: Feature = system::SOURCE;
+pub const SOURCE: SystemFacility = system::SOURCE;
+
+/// The system facilities the Package Manager implements on the running
+/// system: its package source's tool (winget on Windows, Homebrew on macOS,
+/// none on Linux). Installed Apps' updates need winget too.
+pub const FACILITIES: &[SystemFacility] = system::FACILITIES;
+
+/// Why Homebrew is missing, as "Not available on this system" names it.
+pub const HOMEBREW_MISSING: &str = "needs Homebrew";
+
+/// The reasons the Package Manager names for its system facilities: why
+/// Homebrew is missing on every system, and why winget is on Windows.
+pub const REASONS: &[(SystemFacility, &str)] = system::REASONS;
 
 /// What it needs on the running system: the tools of its package source.
 pub fn requirements() -> Requirements {
@@ -27,11 +39,19 @@ pub fn requirements() -> Requirements {
 
 #[cfg(windows)]
 mod windows {
-    use super::{Feature, Requirements};
+    use super::{SystemFacility, Requirements, HOMEBREW_MISSING};
 
     pub const DESCRIPTION: &str = "Install, update and remove programs from the winget catalogs.";
 
-    pub const SOURCE: Feature = Feature::Winget;
+    pub const SOURCE: SystemFacility = SystemFacility::Winget;
+
+    /// winget: the source's tool, which Installed Apps' updates use too.
+    pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Winget];
+
+    /// Why winget is missing, as "Not available on this system" names it.
+    const WINGET_MISSING: &str = "needs winget";
+
+    pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Winget, WINGET_MISSING), (SystemFacility::Homebrew, HOMEBREW_MISSING)];
 
     /// The note under its requirements.
     const NEEDS: &str = "Installing needs the internet and winget (App Installer). Some installers ask for administrator \
@@ -47,13 +67,17 @@ rights through their own UAC prompt; this app does not start as administrator.";
 /// shows the availability wording.
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{Feature, Requirements};
+    use super::{SystemFacility, Requirements, HOMEBREW_MISSING};
 
     pub const DESCRIPTION: &str = "Install, update and remove programs from a package catalog.";
 
     /// The source the app would use; Linux does not have it, so the page
-    /// says the feature is not available on this system.
-    pub const SOURCE: Feature = Feature::Winget;
+    /// says Package Manager is not available on this system.
+    pub const SOURCE: SystemFacility = SystemFacility::Winget;
+
+    pub const FACILITIES: &[SystemFacility] = &[];
+
+    pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Homebrew, HOMEBREW_MISSING)];
 
     pub fn requirements() -> Requirements {
         Requirements { admin: false, network: false, programs: &[], note: None, ..Requirements::default() }
@@ -62,11 +86,15 @@ mod linux {
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{Feature, Requirements};
+    use super::{SystemFacility, Requirements, HOMEBREW_MISSING};
 
     pub const DESCRIPTION: &str = "Install, update and remove Homebrew formulae and casks.";
 
-    pub const SOURCE: Feature = Feature::Homebrew;
+    pub const SOURCE: SystemFacility = SystemFacility::Homebrew;
+
+    pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Homebrew];
+
+    pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Homebrew, HOMEBREW_MISSING)];
 
     /// The note under its requirements.
     const NEEDS: &str = "Searching and installing needs the internet and Homebrew (brew.sh). Homebrew runs \
@@ -74,5 +102,24 @@ with your own rights; an app's installer may ask for your password itself.";
 
     pub fn requirements() -> Requirements {
         Requirements { admin: false, network: true, programs: &["Homebrew"], note: Some(NEEDS), ..Requirements::default() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::availability::{unavailable_error, SystemFacility};
+
+    #[test]
+    fn without_homebrew_the_reason_reads_as_before() {
+        assert_eq!(HOMEBREW_MISSING, "needs Homebrew");
+        assert_eq!(unavailable_error(SystemFacility::Homebrew), "Not available on this system: needs Homebrew.");
+    }
+
+    #[test]
+    fn the_source_declares_winget_only_on_windows_with_the_same_reason() {
+        assert_eq!(FACILITIES.contains(&SystemFacility::Winget), cfg!(windows));
+        let expected = if cfg!(windows) { "Not available on this system: needs winget." } else { "Not available on this system." };
+        assert_eq!(unavailable_error(SystemFacility::Winget), expected);
     }
 }

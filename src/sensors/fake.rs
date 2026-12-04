@@ -77,7 +77,7 @@ impl Provider for Fake {
         let delay = *self.script.delay.lock().unwrap();
         std::thread::sleep(delay);
         self.counted = self.script.sets.lock().unwrap().clone();
-        self.script.cpu.lock().unwrap().as_ref().map(|s| s.readings(at)).unwrap_or_default()
+        self.script.cpu.lock().unwrap().as_ref().map(|s| s.readings(at, crate::availability::Availability::everything())).unwrap_or_default()
     }
     fn counted(&mut self) -> Vec<CounterSet> {
         std::mem::take(&mut self.counted)

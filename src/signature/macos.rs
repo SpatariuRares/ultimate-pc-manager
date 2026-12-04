@@ -17,6 +17,11 @@ use std::ffi::{c_void, CString};
 use std::sync::{LazyLock, Mutex};
 
 use crate::signature::Signature;
+use crate::availability::SystemFacility;
+
+/// The system facilities this reader implements here: the publisher of the
+/// static-code check; no program carries the Microsoft Windows signature.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::FileSignatures];
 
 /// What the static-code check found for one program file or bundle.
 #[derive(Clone, Debug, PartialEq, Eq)]

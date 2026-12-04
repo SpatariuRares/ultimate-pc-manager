@@ -596,9 +596,12 @@ mod tests {
             self.state().installed.removal.and_then(|r| r.outcome)
         }
 
-        /// What the shared uninstaller started (a program, or PowerShell).
+        /// What the shared uninstaller started (a program waited for, or
+        /// the PowerShell script that removes a Store package; readiness's
+        /// own PowerShell checks are not its).
         fn fallback(&self) -> Vec<Launch> {
-            self.runner.launches().into_iter().filter(|l| matches!(l, Launch::Program { .. } | Launch::PowerShell { .. })).collect()
+            let removal = |l: &Launch| matches!(l, Launch::Run { program, args, .. } if program == "powershell.exe" && args.iter().any(|a| a == "-Package"));
+            self.runner.launches().into_iter().filter(|l| matches!(l, Launch::StartAndWait { .. }) || removal(l)).collect()
         }
 
         /// The add-ons the queue's finished jobs came from.
@@ -772,17 +775,29 @@ mod tests {
         page.act(Command::Uninstall(package("Old Tool", "ARP\\Machine\\X64\\OldTool", "1.0", "", "")));
         until("the uninstall ends", || page.removed().is_some());
         assert!(page.winget("uninstall").is_empty(), "winget is not asked");
-        assert_eq!(page.fallback(), [Launch::Program { file: "uninst.exe".into(), params: "/S".into() }], "the registered uninstaller runs, waited for");
+        assert_eq!(page.fallback(), [Launch::StartAndWait { program: "uninst.exe".into(), args: vec!["/S".into()] }], "the registered uninstaller runs, waited for");
         assert_eq!(page.removed(), Some(Err("Not launched: test executor.".into())), "the shared uninstaller's outcome");
         assert_eq!(page.finished_jobs(), [ID]);
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn a_store_entry_is_not_removed_where_there_are_no_store_packages() {
+        let mut page = Page::new("msix-none", no_entry);
+        page.act(Command::Uninstall(package("Calculator", "MSIX\\Calc_1.0_x64__abc", "1.0", "", "")));
+        until("the uninstall ends", || page.removed().is_some());
+        assert!(page.fallback().is_empty(), "{:?}", page.fallback());
+        assert_eq!(page.removed(), Some(Err(crate::availability::not_read_on_this_system())));
+    }
+
+    // Windows only: Store packages are removed with PowerShell.
+    #[cfg(windows)]
     #[test]
     fn a_store_entry_no_catalog_handles_is_removed_for_this_account() {
         let mut page = Page::new("msix", no_entry);
         page.act(Command::Uninstall(package("Calculator", "MSIX\\Calc_1.0_x64__abc", "1.0", "", "")));
         until("the uninstall ends", || page.removed().is_some());
-        assert!(matches!(page.fallback().as_slice(), [Launch::PowerShell { args, .. }] if args == &[("Package".to_string(), "Calc_1.0_x64__abc".to_string())]));
+        assert!(matches!(page.fallback().as_slice(), [Launch::Run { args, .. }] if args.ends_with(&["-Package".to_string(), "Calc_1.0_x64__abc".to_string()])), "{:?}", page.fallback());
     }
 
     #[test]
@@ -852,7 +867,7 @@ mod tests {
     }
 
     fn msiexec_x() -> Launch {
-        Launch::Program { file: "MsiExec.exe".into(), params: format!("/X{FZF_CODE} /passive /promptrestart") }
+        Launch::StartAndWait { program: "MsiExec.exe".into(), args: vec![format!("/X{FZF_CODE}"), "/passive".into(), "/promptrestart".into()] }
     }
 
     // Windows only: a registry entry and msiexec.
@@ -983,7 +998,7 @@ mod tests {
     #[test]
     #[ignore = "installs and uninstalls a real package and shows a UAC prompt"]
     fn real_page_uninstall_of_a_machine_wide_msi_falls_back_on_its_prompt() {
-        let context = AddonContext::system();
+        let context = AddonContext::system(crate::availability::Availability::this_system());
         let never = AtomicBool::new(false);
         let source = catalog::source_of("winget").expect("winget is registered");
         let id = "junegunn.fzf";

@@ -195,8 +195,18 @@ pub fn random_hex() -> Result<String, String> {
 
 /// Runs one elevated job through `launch` (which starts PowerShell with the
 /// parameters it gets and waits). `jobs` holds the script file, `result_base`
-/// is where the elevated side creates its protected result folder.
+/// is where the elevated side creates its protected result folder. Only
+/// this module's tests start PowerShell from one parameter string.
+#[cfg(test)]
 pub fn run(jobs: &Path, result_base: &Path, script: &str, args: &[(&str, &str)], caller_full_control: bool, launch: impl FnOnce(&str) -> Result<i32, String>) -> Result<serde_json::Value, String> {
+    // No argument holds a space or a quote (switches and base64), so they
+    // join into one parameter string as they are.
+    run_with_args(jobs, result_base, script, args, caller_full_control, |argv| launch(&argv.join(" ")))
+}
+
+/// Like [`run`], `launch` getting PowerShell's arguments as a list (for the
+/// runner's elevated run request) instead of one parameter string.
+pub fn run_with_args(jobs: &Path, result_base: &Path, script: &str, args: &[(&str, &str)], caller_full_control: bool, launch: impl FnOnce(&[String]) -> Result<i32, String>) -> Result<serde_json::Value, String> {
     let id = random_hex()?;
     let token = random_hex()?;
     // Not derived from the job id: the script file's name is visible to
@@ -210,12 +220,12 @@ pub fn run(jobs: &Path, result_base: &Path, script: &str, args: &[(&str, &str)],
     let domain = std::env::var("USERDOMAIN").unwrap_or_else(|_| ".".into());
     let hash = sha256_hex(&bytes);
     let text = bootstrap(&Job { script_file: &script_file, script_sha256: &hash, result_dir: &result_dir, token: &token, args, caller: (&domain, &user), caller_full_control })?;
-    let params = format!("-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {}", encode_command(&text));
-    if params.len() > 30_000 {
+    let argv: Vec<String> = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand"].iter().map(|s| s.to_string()).chain([encode_command(&text)]).collect();
+    if argv.join(" ").len() > 30_000 {
         return Err("The elevated script's arguments are too long.".into());
     }
     std::fs::write(&script_file, &bytes).map_err(|e| e.to_string())?;
-    let result = launch(&params).and_then(|code| {
+    let result = launch(&argv).and_then(|code| {
         if let Some(why) = refusal(code) {
             return Err(why.to_string());
         }

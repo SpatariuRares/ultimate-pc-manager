@@ -5,7 +5,7 @@ use egui::{Align, Layout, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::addons::Core;
-use crate::availability::{is_available, Feature};
+use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::list_pages::{fact_values, panel_title, summary_band, GAP};
 use crate::platform::Action;
@@ -64,8 +64,12 @@ pub struct ServicesPage {
 impl ServicesPage {
     /// The one place the services list is read: every reader (first draw,
     /// Refresh, F5, the sidebar, Go to services, a control) comes here.
-    pub fn reload(&mut self, system: &dyn SystemLists) {
-        let read = system.list_services();
+    pub fn reload(&mut self, system: &dyn SystemLists, availability: Availability) {
+        // A system that cannot list its services has nothing to read; the page says so.
+        let read = match availability.unavailable_text(SystemFacility::ServiceListing) {
+            Some(why) => Err(why),
+            None => system.list_services(),
+        };
         self.notices = read.as_ref().map(|r| r.notices.clone()).unwrap_or_default();
         self.list = Some(read.map(|r| r.rows));
     }
@@ -85,18 +89,18 @@ impl ServicesPage {
 
 impl CorePage for ServicesPage {
     fn refresh(&mut self, ctx: &PageCtx) {
-        self.reload(ctx.system);
+        self.reload(ctx.system, ctx.availability);
     }
 
     fn draw(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
         if self.list.is_none() {
-            self.reload(ctx.system);
+            self.reload(ctx.system, ctx.availability);
         }
         ui.horizontal(|ui| {
             page_title(ui, Core::Services.id(), "Services");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if refresh_button(ui).clicked() {
-                    self.reload(ctx.system);
+                    self.reload(ctx.system, ctx.availability);
                 }
                 // The chosen row's own key, so a system and a user service of
                 // one name are told apart.
@@ -105,7 +109,7 @@ impl CorePage for ServicesPage {
                     _ => k.clone(),
                 });
                 // Control is hidden, not disabled, where the system has none.
-                if is_available(Feature::ServiceControl) {
+                if ctx.availability.is_available(SystemFacility::ServiceControl) {
                     let chosen = match (&sel, self.list.as_ref()) {
                         (Some(k), Some(Ok(list))) => list.iter().find(|s| names(k, s)),
                         _ => None,
@@ -207,7 +211,7 @@ impl CorePage for ServicesPage {
                                     new_sel = Some(s.key());
                                 }
                                 r.context_menu(|ui| {
-                                    if is_available(Feature::ServiceControl) {
+                                    if ctx.availability.is_available(SystemFacility::ServiceControl) {
                                         let mut any = false;
                                         for (label, what) in offered_actions(Some(s)).chain(boot_action(s)) {
                                             any = true;
@@ -242,7 +246,7 @@ impl CorePage for ServicesPage {
                 let key = new_sel.as_ref().or(selected.as_ref());
                 let chosen = key.and_then(|k| list.iter().find(|s| names(k, s)));
                 SidePanel::new("svc-detail").show(ui, chosen, |ui, s| {
-                    panel_action = service_detail(ui, s).map(|what| if what == GO_TO_PROCESS_ACTION { Action::GoToProcess(s.pid) } else { Action::Service(s.key(), what) });
+                    panel_action = service_detail(ui, s, ctx.availability).map(|what| if what == GO_TO_PROCESS_ACTION { Action::GoToProcess(s.pid) } else { Action::Service(s.key(), what) });
                 });
             },
         );
@@ -255,7 +259,7 @@ impl CorePage for ServicesPage {
 
 /// Services' side panel: the chosen service's fields (as the list shows
 /// them) and Start / Stop / Restart. The action clicked.
-fn service_detail(ui: &mut Ui, s: &ServiceRow) -> Option<&'static str> {
+fn service_detail(ui: &mut Ui, s: &ServiceRow, availability: Availability) -> Option<&'static str> {
     panel_title(ui, &s.name);
     let pid = if s.pid > 0 { s.pid.to_string() } else { String::new() };
     let mut labels = vec!["Description", "PID", "Status", "Start type"];
@@ -276,7 +280,7 @@ fn service_detail(ui: &mut Ui, s: &ServiceRow) -> Option<&'static str> {
     ui.add_space(8.0);
     let mut clicked = None;
     ui.horizontal(|ui| {
-        if is_available(Feature::ServiceControl) {
+        if availability.is_available(SystemFacility::ServiceControl) {
             for (label, what) in offered_actions(Some(s)).chain(boot_action(s)) {
                 if parts::outline_button(ui, label, true).clicked() {
                     clicked = Some(what);
@@ -367,6 +371,18 @@ mod tests {
         crate::test_ui::texts(&crate::test_ui::run(&ctx, (1300.0, 800.0), vec![], draw))
     }
 
+    #[test]
+    fn without_the_service_listing_the_page_says_so_and_reads_nothing() {
+        let mut env = Env::new();
+        env.availability = Availability::everything_without(&[SystemFacility::ServiceListing]);
+        env.system.script_services(vec![running("Spooler")]);
+        let shown = texts(&ui_ctx(), &mut ServicesPage::default(), &env.ctx());
+        assert!(has(&shown, "Services"), "the page stays: {shown:?}");
+        assert!(has(&shown, "Not available on this system."), "{shown:?}");
+        assert!(!has(&shown, "Spooler") && !has(&shown, "Start"), "no list and no control: {shown:?}");
+        assert_eq!(env.system.service_reads(), 0, "nothing is read");
+    }
+
     fn ui_ctx() -> egui::Context {
         crate::test_ui::context(theme::Mode::Dark)
     }
@@ -393,7 +409,7 @@ mod tests {
     fn the_services_panel_holds_the_rows_fields() {
         let s = ServiceRow { name: "WSearch".into(), display: "Windows Search".into(), pid: 14192, status: "Running".into(), start_type: "Automatic".into(), ..Default::default() };
         let shown = words(|ui| {
-            service_detail(ui, &s);
+            service_detail(ui, &s, Availability::everything());
         });
         for w in ["WSearch", "Description", "Windows Search", "PID", "14192", "Status", "Running", "Start type", "Automatic", "Start", "Stop", "Restart"] {
             assert!(has(&shown, w), "{w} in {shown:?}");
@@ -447,16 +463,16 @@ mod tests {
     fn a_running_service_of_a_manager_links_to_its_process() {
         let s = systemd_row("ssh.service", "System", 812);
         let shown = words(|ui| {
-            service_detail(ui, &s);
+            service_detail(ui, &s, Availability::everything());
         });
         assert!(has(&shown, GO_TO_PROCESS), "{shown:?}");
         let stopped = ServiceRow { pid: 0, status: "Stopped".into(), ..s };
         assert!(!has(&words(|ui| {
-            service_detail(ui, &stopped);
+            service_detail(ui, &stopped, Availability::everything());
         }), GO_TO_PROCESS), "no process, no jump");
         let windows = ServiceRow { name: "WSearch".into(), pid: 14192, ..service("Running") };
         assert!(!has(&words(|ui| {
-            service_detail(ui, &windows);
+            service_detail(ui, &windows, Availability::everything());
         }), GO_TO_PROCESS), "the Windows panel is unchanged");
     }
 
@@ -464,7 +480,7 @@ mod tests {
     fn an_action_the_rows_manager_cannot_do_is_not_offered() {
         let limited = ServiceRow { actions: Some(&["start", "stop", "restart"]), ..systemd_row("cron", "System", 0) };
         let shown = words(|ui| {
-            service_detail(ui, &limited);
+            service_detail(ui, &limited, Availability::everything());
         });
         for w in ["Start", "Stop", "Restart"] {
             assert!(has(&shown, w), "{w} in {shown:?}");
@@ -472,14 +488,14 @@ mod tests {
         assert!(!has(&shown, "Disable at boot") && !has(&shown, "Enable at boot"), "{shown:?}");
         let none = ServiceRow { actions: Some(&[]), ..systemd_row("cron", "System", 0) };
         let shown = words(|ui| {
-            service_detail(ui, &none);
+            service_detail(ui, &none, Availability::everything());
         });
         for w in ["Start", "Stop", "Restart", "Disable at boot"] {
             assert!(!has(&shown, w), "{w} hidden: {shown:?}");
         }
         // A row that does not say (Windows) keeps every button.
         let windows = words(|ui| {
-            service_detail(ui, &service("Running"));
+            service_detail(ui, &service("Running"), Availability::everything());
         });
         assert!(has(&windows, "Start") && has(&windows, "Restart"), "{windows:?}");
         // The header offers what the chosen row's manager can do.
@@ -495,8 +511,8 @@ mod tests {
 
     #[test]
     fn control_is_hidden_where_the_system_has_none_and_the_jump_stays() {
-        let _guard = crate::availability::unavailable_in_test(&[Feature::ServiceControl]);
-        let env = Env::new();
+        let mut env = Env::new();
+        env.availability = Availability::everything_without(&[SystemFacility::ServiceControl]);
         env.system.script_services(vec![systemd_row("ssh.service", "System", 812)]);
         let mut page = ServicesPage::default();
         page.show(Some("ssh.service".into()), String::new());
@@ -513,7 +529,7 @@ mod tests {
         let ctx = ui_ctx();
         let mut clicked = None;
         let out = crate::test_ui::run(&ctx, (400.0, 400.0), vec![], |ui| {
-            service_detail(ui, &s);
+            service_detail(ui, &s, Availability::everything());
         });
         let stop = crate::test_ui::flat_shapes(&out)
             .iter()
@@ -524,9 +540,9 @@ mod tests {
             .unwrap();
         let press = |pressed| egui::Event::PointerButton { pos: stop, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         crate::test_ui::run(&ctx, (400.0, 400.0), vec![egui::Event::PointerMoved(stop), press(true)], |ui| {
-            service_detail(ui, &s);
+            service_detail(ui, &s, Availability::everything());
         });
-        crate::test_ui::run(&ctx, (400.0, 400.0), vec![press(false)], |ui| clicked = service_detail(ui, &s).or(clicked));
+        crate::test_ui::run(&ctx, (400.0, 400.0), vec![press(false)], |ui| clicked = service_detail(ui, &s, Availability::everything()).or(clicked));
         assert_eq!(clicked, Some("stop"));
     }
 
@@ -649,17 +665,17 @@ mod tests {
     fn a_service_of_a_manager_offers_the_change_of_its_start_type_at_boot() {
         let enabled = systemd_row("ssh.service", "System", 812);
         let shown = words(|ui| {
-            service_detail(ui, &enabled);
+            service_detail(ui, &enabled, Availability::everything());
         });
         assert!(has(&shown, "Disable at boot") && !has(&shown, "Enable at boot"), "{shown:?}");
         let disabled = ServiceRow { start_type: "Disabled".into(), ..enabled.clone() };
         let shown = words(|ui| {
-            service_detail(ui, &disabled);
+            service_detail(ui, &disabled, Availability::everything());
         });
         assert!(has(&shown, "Enable at boot") && !has(&shown, "Disable at boot"), "{shown:?}");
         let fixed = ServiceRow { start_type: "Static".into(), ..enabled };
         let shown = words(|ui| {
-            service_detail(ui, &fixed);
+            service_detail(ui, &fixed, Availability::everything());
         });
         assert!(!has(&shown, "Enable at boot") && !has(&shown, "Disable at boot"), "a unit that cannot change has neither: {shown:?}");
     }
@@ -674,7 +690,7 @@ mod tests {
             ("Disabled at login", "User", "Enable at login"),
         ] {
             let shown = words(|ui| {
-                service_detail(ui, &job(start, scope));
+                service_detail(ui, &job(start, scope), Availability::everything());
             });
             assert!(has(&shown, button), "{start}: {shown:?}");
         }
@@ -685,7 +701,7 @@ mod tests {
     fn a_protected_row_shows_why_it_offers_no_action() {
         let protected = ServiceRow { actions: Some(&[]), read_only: "Protected by System Integrity Protection.", ..systemd_row("com.apple.Siri.agent", "User", 749) };
         let shown = words(|ui| {
-            service_detail(ui, &protected);
+            service_detail(ui, &protected, Availability::everything());
         });
         assert!(has(&shown, "Protected by System Integrity Protection."), "{shown:?}");
         assert!(!has(&shown, "Stop") && !has(&shown, "Disable at boot"), "{shown:?}");
@@ -695,7 +711,7 @@ mod tests {
     fn the_windows_panel_has_no_boot_buttons() {
         let s = ServiceRow { name: "WSearch".into(), start_type: "Automatic".into(), ..service("Running") };
         let shown = words(|ui| {
-            service_detail(ui, &s);
+            service_detail(ui, &s, Availability::everything());
         });
         assert!(!has(&shown, "Enable at boot") && !has(&shown, "Disable at boot"), "{shown:?}");
         let disabled = ServiceRow { start_type: "Disabled".into(), ..s };

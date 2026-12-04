@@ -15,6 +15,7 @@ use super::kind::Category;
 use super::phase::Phase;
 use super::target::{self, Plan, Target};
 use super::{actions, canvas, history, item_of, nav, text, tree, Command, DiskSpace, Done, Drawing, Group, Menu, View};
+use crate::availability::Availability;
 use crate::platform::{Owner, PageContext};
 use crate::sampler::DiskRow;
 use crate::theme::{self, Theme};
@@ -131,8 +132,9 @@ impl DiskSpace {
     /// The status band with the main button; gives whether the
     /// skipped-items note was dismissed and the command clicked.
     fn band(&mut self, ui: &mut Ui, page: &PageContext, v: &View, m: &Menu, now: Instant, asked: &mut Option<Ask>) -> (bool, Option<Command>) {
+        let availability = self.availability();
         let (links, protected) = (&mut self.links, &self.protected);
-        let mut link = |p: &Path| item_info(links, p, now, page, protected);
+        let mut link = |p: &Path| item_info(links, p, now, page, protected, availability);
         status_band(ui, v, m, &mut link, asked)
     }
 
@@ -141,12 +143,13 @@ impl DiskSpace {
     fn main_column(&mut self, ui: &mut Ui, page: &PageContext, v: &View, ready: Option<Plan>, now: Instant, t: &Theme, asked: &mut Option<Ask>) {
         ui.spacing_mut().item_spacing.y = 6.0;
         if v.root.is_some() {
+            let availability = self.availability();
             let selected = self.selected();
             let (state, links, protected) = (&self.state, &mut self.links, &self.protected);
             let mut menu = |ui: &mut Ui, key: &nav::Key| {
                 let item = match item_of(state, key) {
-                    Some(p) => item_info(links, &p, now, page, protected),
-                    None => Item::default(),
+                    Some(p) => item_info(links, &p, now, page, protected, availability),
+                    None => Item::none(availability),
                 };
                 if let Some(a) = item_actions(ui, key, &item) {
                     *asked = Some(a);
@@ -164,7 +167,7 @@ impl DiskSpace {
             let n = self.list_length();
             let selected = self.selected();
             let (links, protected) = (&mut self.links, &self.protected);
-            let mut link = |p: &Path| item_info(links, p, now, page, protected);
+            let mut link = |p: &Path| item_info(links, p, now, page, protected, availability);
             grouped_list(ui, v, self.group, n, selected.as_ref(), t, &mut link, asked);
         } else if let (None, Some(t), Some(plan)) = (&v.running, self.target.clone(), ready) {
             // The veil before the first scan: clicked, or Enter/Space
@@ -187,9 +190,10 @@ impl DiskSpace {
         rule(ui, t);
         section_title(ui, &format!("Largest {} folders", self.list_length()));
         let selected = self.selected();
+        let availability = self.availability();
         {
             let (links, protected) = (&mut self.links, &self.protected);
-            let mut link = |p: &Path| item_info(links, p, now, page, protected);
+            let mut link = |p: &Path| item_info(links, p, now, page, protected, availability);
             if v.root.is_none() {
                 ui.label(RichText::new("Nothing measured yet.").size(13.0).color(t.label));
             }
@@ -203,8 +207,8 @@ impl DiskSpace {
         if let Some(key) = selected {
             let path = item_of(&self.state, &key);
             let item = match &path {
-                Some(p) => item_info(&mut self.links, p, now, page, &self.protected),
-                None => Item::default(),
+                Some(p) => item_info(&mut self.links, p, now, page, &self.protected, availability),
+                None => Item::none(availability),
             };
             ui.add_space(10.0);
             selected_panel(ui, v, &key, path.as_deref(), &item, t, asked);
@@ -461,18 +465,26 @@ enum Ask {
 }
 
 /// What the page knows of an item that decides its actions.
-#[derive(Default)]
 struct Item {
     /// The row of another add-on that owns it (Installed Apps), when one does.
     owner: Option<Owner>,
     /// It may be moved to the trash (not the scanned folder nor a drive).
     trashable: bool,
+    /// What the system offers (the trash among them).
+    availability: Availability,
+}
+
+impl Item {
+    /// No item behind the row: only the actions every item has.
+    fn none(availability: Availability) -> Self {
+        Item { owner: None, trashable: false, availability }
+    }
 }
 
 /// What the actions of the item at `path` depend on: who owns it among the
 /// other add-ons that are on (cached), and whether it may go to the trash.
-fn item_info(links: &mut actions::Links, path: &Path, now: Instant, page: &PageContext, protected: &[PathBuf]) -> Item {
-    Item { owner: links.get(path, now, |p| page.owner_of(p)), trashable: actions::trashable(path, protected) }
+fn item_info(links: &mut actions::Links, path: &Path, now: Instant, page: &PageContext, protected: &[PathBuf], availability: Availability) -> Item {
+    Item { owner: links.get(path, now, |p| page.owner_of(p)), trashable: actions::trashable(path, protected), availability }
 }
 
 /// The item behind a path, asked for by its rows (see [`item_info`]).
@@ -487,7 +499,7 @@ fn item_actions(ui: &mut Ui, key: &nav::Key, item: &Item) -> Option<Ask> {
 /// [`item_actions`], each one drawn by `add`.
 fn item_actions_as(ui: &mut Ui, key: &nav::Key, item: &Item, mut add: impl FnMut(&mut Ui, &str) -> egui::Response) -> Option<Ask> {
     let mut asked = None;
-    for verb in actions::Verb::offered(item.trashable) {
+    for verb in actions::Verb::offered(item.trashable, item.availability) {
         if add(ui, verb.label()).clicked() {
             asked = Some(Ask::Act(verb, key.clone()));
         }

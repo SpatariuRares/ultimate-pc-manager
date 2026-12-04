@@ -2,7 +2,13 @@
 //! cpufreq (`/sys/devices/system/cpu/cpuN/cpufreq`), read through an
 //! [`FsRoot`]. A processor without cpufreq shows no clock, never a zero.
 
-use crate::availability::{unavailable_error, Feature};
+/// The system facilities the processor reader implements on Linux: the
+/// clocks, from cpufreq.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::CpuClocks];
+
+/// The reasons the processor reader states for these facilities on this system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
+
 use crate::fs_root::FsRoot;
 use crate::sensors::cpu::{CoreSample, CpuCounters, CpuSample};
 use crate::sensors::model::{CounterSet, Instance};
@@ -34,7 +40,7 @@ impl Counters {
         if self.root.probe("proc/stat") {
             Ok(())
         } else {
-            Err(unavailable_error(Feature::HardwareSensors))
+            Err(proc_stat::UNREADABLE.into())
         }
     }
 
@@ -130,7 +136,7 @@ mod tests {
     #[test]
     fn a_pc_without_proc_stat_is_not_available_and_gives_an_empty_sample() {
         let mut c = Counters::at(fixture("desktop"));
-        assert!(c.availability().is_err());
+        assert_eq!(c.availability(), Err("/proc/stat can't be read on this PC".to_string()));
         let mut counted = Vec::new();
         assert_eq!(c.sample("CPU", 0, &mut counted).cores.len(), 0);
         assert!(counted.is_empty());
