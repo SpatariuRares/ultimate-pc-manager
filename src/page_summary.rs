@@ -167,12 +167,14 @@ const WIDE: f32 = 900.0;
 /// The verdict on a panel tinted by how the PC is: a chip with the pressure,
 /// the headline and its reason, and the data sources' state.
 fn verdict_panel(ui: &mut Ui, t: &Theme, v: &Verdict, sources: &str) {
-    let (tint, ink, chip) = match v.pressure {
-        Some(Pressure::Calm) => (t.calm_note, t.green, Some("All good")),
-        Some(Pressure::Busy) => (t.warm_note, t.amber, Some("Busy")),
-        Some(Pressure::Saturated) => (t.alert_note, t.red, Some("Under load")),
-        None => (t.neutral_note, t.label, None),
+    let ink = pressure_ink(t, v.pressure);
+    let tint = match v.pressure {
+        Some(Pressure::Calm) => t.calm_note,
+        Some(Pressure::Busy) => t.warm_note,
+        Some(Pressure::Saturated) => t.alert_note,
+        None => t.neutral_note,
     };
+    let chip = verdict_chip(v.pressure);
     egui::Frame::new().fill(tint).corner_radius(CornerRadius::same(14)).inner_margin(Margin::symmetric(24, 20)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
@@ -202,6 +204,15 @@ fn verdict_panel(ui: &mut Ui, t: &Theme, v: &Verdict, sources: &str) {
             });
         });
     });
+}
+
+/// The verdict chip's words for a pressure; none while nothing is judged.
+fn verdict_chip(p: Option<Pressure>) -> Option<&'static str> {
+    p.map(|p| match p {
+        Pressure::Calm => "All good",
+        Pressure::Busy => "Busy",
+        Pressure::Saturated => "Under load",
+    })
 }
 
 /// A dot of `size` in `colour`, as a colour key.
@@ -298,10 +309,13 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
             if g.top.is_empty() {
                 ui.label(RichText::new(format!("No process is using the {}", g.metric.noun())).font(t.fonts.label.clone()).color(t.label));
             }
+            // A process row: its name, its bar and its figure, with a gap
+            // between each.
+            let (bar_w, figure_w, gap) = (90.0, 80.0, 10.0);
             for p in &g.top {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    let name_w = (ui.available_width() - 90.0 - 80.0 - 20.0).max(60.0);
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let name_w = (ui.available_width() - bar_w - figure_w - 2.0 * gap).max(60.0);
                     ui.allocate_ui_with_layout(vec2(name_w, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.set_width(name_w);
                         let shown = crate::page_perf::fit(ui.painter(), &p.name, &t.fonts.row, name_w);
@@ -309,8 +323,8 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
                             actions.push(Action::GoToProcess(p.pid));
                         }
                     });
-                    level_bar(ui, 90.0, p.share, colour(g.metric));
-                    ui.allocate_ui_with_layout(vec2(80.0, 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    level_bar(ui, bar_w, p.share, colour(g.metric));
+                    ui.allocate_ui_with_layout(vec2(figure_w, 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.label(RichText::new(&p.figure).font(t.fonts.row.clone()).color(t.soft));
                     });
                 });
@@ -417,6 +431,21 @@ mod tests {
             assert!(has(&drawn.texts, wanted), "{wanted} is drawn: {:?}", drawn.texts);
         }
         assert!(drawn.actions.is_empty());
+    }
+
+    #[test]
+    fn the_verdict_chip_names_the_pressure_and_is_left_out_while_nothing_is_judged() {
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let t = Theme::of(theme::Mode::Dark);
+        let cases = [(Some(Pressure::Calm), Some("All good")), (Some(Pressure::Busy), Some("Busy")), (Some(Pressure::Saturated), Some("Under load")), (None, None)];
+        for (pressure, chip) in cases {
+            let v = Verdict { pressure, headline: "Headline".into(), reason: "Reason".into() };
+            let texts = crate::test_ui::texts(&crate::test_ui::run(&ctx, (900.0, 300.0), vec![], |ui| verdict_panel(ui, &t, &v, "Sources")));
+            assert!(has(&texts, "Headline") && has(&texts, "Reason") && has(&texts, "Sources"), "{texts:?}");
+            for word in ["All good", "Busy", "Under load"] {
+                assert_eq!(has(&texts, word), chip == Some(word), "{pressure:?}: {texts:?}");
+            }
+        }
     }
 
     #[test]

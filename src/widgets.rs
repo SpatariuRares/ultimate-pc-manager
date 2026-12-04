@@ -157,21 +157,29 @@ pub fn paint_series(p: &egui::Painter, rect: Rect, data: &[f32], max: f32, color
 
 /// One unbroken stretch of a series: its line and the fill under it.
 fn paint_run(p: &egui::Painter, rect: Rect, pts: Vec<Pos2>, color: Color32) {
-    if pts.len() >= 2 {
-        let mut mesh = Mesh::default();
-        let fill = color.gamma_multiply(AREA);
-        for w in pts.windows(2) {
-            let base = mesh.vertices.len() as u32;
-            mesh.colored_vertex(w[0], fill);
-            mesh.colored_vertex(w[1], fill);
-            mesh.colored_vertex(Pos2::new(w[1].x, rect.bottom()), fill);
-            mesh.colored_vertex(Pos2::new(w[0].x, rect.bottom()), fill);
-            mesh.add_triangle(base, base + 1, base + 2);
-            mesh.add_triangle(base, base + 2, base + 3);
-        }
-        p.add(Shape::mesh(mesh));
-        p.add(Shape::line(pts, Stroke::new(2.0, color)));
+    paint_line_and_area(p, pts, rect.bottom(), color);
+}
+
+/// A graph's line through `pts` (2 px in `color`) over its soft area down to
+/// `bottom`: the one look of every line graph (Summary's trends, the
+/// Performance graphs). Fewer than two points draw nothing.
+pub fn paint_line_and_area(p: &egui::Painter, pts: Vec<Pos2>, bottom: f32, color: Color32) {
+    if pts.len() < 2 {
+        return;
     }
+    let mut mesh = Mesh::default();
+    let fill = color.gamma_multiply(AREA);
+    for w in pts.windows(2) {
+        let base = mesh.vertices.len() as u32;
+        mesh.colored_vertex(w[0], fill);
+        mesh.colored_vertex(w[1], fill);
+        mesh.colored_vertex(Pos2::new(w[1].x, bottom), fill);
+        mesh.colored_vertex(Pos2::new(w[0].x, bottom), fill);
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
+    p.add(Shape::mesh(mesh));
+    p.add(Shape::line(pts, Stroke::new(2.0, color)));
 }
 
 /// How strongly the area under a graph's line takes the line's colour.
@@ -961,8 +969,9 @@ pub fn recording_timer_text(seconds: f64) -> String {
     format!("{:02}:{:02}:{:02}.{:02}", cs / 360_000, (cs / 6_000) % 60, (cs / 100) % 60, cs % 100)
 }
 
-/// The status bar's recording timer: Space Grotesk in the value blue (#53befa)
-/// on the always-dark timer box, so it reads the same in both themes.
+/// The status bar's recording timer: the display face in the value colour
+/// (the graphs' mint) on the always-dark timer box, so it reads the same in
+/// both themes.
 pub fn recording_timer(ui: &mut Ui, seconds: f64) -> egui::Response {
     let t = crate::theme::of_ui(ui);
     let face = t.fonts.figure_small.clone();
@@ -1248,6 +1257,23 @@ mod tests {
             let t = Theme::of(mode);
             let drawn = fills(mode, |ui| graph(ui, vec2(200.0, 80.0), &[10.0, 50.0, 30.0], 100.0, t.graphs.cpu));
             assert!(drawn.contains(&t.graph_bg), "{mode:?}: {drawn:?}");
+        }
+    }
+
+    #[test]
+    fn a_level_bar_fills_its_share_on_its_track_and_nothing_at_zero_or_without_a_reading() {
+        use crate::theme::{Mode, Theme};
+        for mode in [Mode::Dark, Mode::Light] {
+            let t = Theme::of(mode);
+            let track = if mode == Mode::Dark { t.graphs.grid } else { t.line };
+            let ink = t.graphs.disk;
+            for (fraction, lit) in [(0.0, false), (0.5, true), (f32::NAN, false), (2.0, true)] {
+                let drawn = fills(mode, |ui| {
+                    level_bar(ui, 100.0, fraction, ink);
+                });
+                assert!(drawn.contains(&track), "the track in {mode:?}: {drawn:?}");
+                assert_eq!(drawn.contains(&ink), lit, "{fraction} in {mode:?}: {drawn:?}");
+            }
         }
     }
 

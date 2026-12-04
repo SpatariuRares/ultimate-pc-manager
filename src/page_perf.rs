@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 
-use egui::{vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui};
+use egui::{vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Sense, Ui};
 
 use crate::app::{PerfItem, TaskApp};
 use crate::availability::{Availability, SystemFacility};
@@ -33,7 +33,7 @@ static EMPTY: VecDeque<f32> = VecDeque::new();
 /// The label of Memory's second graph.
 const HARD_FAULTS: &str = "Hard faults, pages read from disk (file-backed paging included)";
 
-/// The wide display face (Space Grotesk) used for titles and device names.
+/// The display face (Space Grotesk) used for titles, figures and device names.
 pub fn display(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("display".into()))
 }
@@ -1085,19 +1085,7 @@ fn plot(p: &Painter, rect: Rect, series: &[(&VecDeque<f32>, Color32)], max: f32,
                 }
             }
             line.push(*pts.last().unwrap());
-            let fill = color.gamma_multiply(crate::widgets::AREA);
-            let mut mesh = egui::Mesh::default();
-            for w in line.windows(2) {
-                let base = mesh.vertices.len() as u32;
-                mesh.colored_vertex(w[0], fill);
-                mesh.colored_vertex(w[1], fill);
-                mesh.colored_vertex(Pos2::new(w[1].x, inner.bottom()), fill);
-                mesh.colored_vertex(Pos2::new(w[0].x, inner.bottom()), fill);
-                mesh.add_triangle(base, base + 1, base + 2);
-                mesh.add_triangle(base, base + 2, base + 3);
-            }
-            clip.add(Shape::mesh(mesh));
-            clip.add(Shape::line(line, Stroke::new(2.0, *color)));
+            crate::widgets::paint_line_and_area(&clip, line, inner.bottom(), *color);
         }
     }
 }

@@ -1494,8 +1494,9 @@ pub fn telemetry_panel(ui: &mut Ui, title: &str, sub: &str, value: &str, color: 
 }
 
 /// `text` cut into runs: the degree signs (true) apart from the rest.
-/// The display face (it was Space Grotesk) draws its degree sign on the baseline, so
-/// "61.0 °C" would read "61.0 oC"; the degree sign is set in the body face.
+/// The degree sign is set in the body face: a display face may draw it on
+/// the baseline (the earlier one, Michroma, did, so "61.0 °C" read
+/// "61.0 oC"), and the body face draws it where every reader expects it.
 pub fn display_runs(text: &str) -> Vec<(&str, bool)> {
     let mut runs: Vec<(&str, bool)> = Vec::new();
     let mut start = 0;
