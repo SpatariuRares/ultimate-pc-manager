@@ -6,7 +6,7 @@
 use std::future::Future;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
@@ -39,8 +39,13 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-fn instance() -> wgpu::Instance {
-    wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: system::BACKENDS, ..Default::default() })
+/// The process's one wgpu instance, kept for the whole run. Dropping an
+/// instance unloads the Vulkan library and the driver with it; NVIDIA's
+/// driver threads still running then jump into unloaded code (a SIGSEGV in
+/// libnvidia-glcore), so the GPU list must not open and drop one each time.
+fn instance() -> &'static wgpu::Instance {
+    static INSTANCE: OnceLock<wgpu::Instance> = OnceLock::new();
+    INSTANCE.get_or_init(|| wgpu::Instance::new(&wgpu::InstanceDescriptor { backends: system::BACKENDS, ..Default::default() }))
 }
 
 fn kind(t: wgpu::DeviceType) -> Kind {
@@ -315,5 +320,17 @@ impl Graphics for Device {
                 pass.draw(0..3, 0..1);
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_gpu_list_reuses_one_instance_for_the_whole_run() {
+        // Each listing used to open its own instance and drop it, unloading
+        // the Vulkan driver: with NVIDIA's, the test run crashed 2 times in 3.
+        assert!(std::ptr::eq(instance(), instance()), "one instance, never dropped");
     }
 }
