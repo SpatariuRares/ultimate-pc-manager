@@ -7,8 +7,6 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
-#[cfg(any(windows, test))]
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::sampler::ProcRow;
 
@@ -203,152 +201,6 @@ pub struct Resource {
     pub name: String,
 }
 
-/// What asking for one handle's name gave.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg(any(windows, test))]
-pub enum Named {
-    Name(String),
-    /// The handle has no name.
-    Nameless,
-    /// The ask did not answer in time (a named pipe can block it forever).
-    Stuck,
-}
-
-/// After this many stuck asks in one [`name_each`] the rest are not asked:
-/// each one leaves a thread blocked until Windows answers it.
-#[cfg(any(windows, test))]
-const MAX_STUCK: usize = 8;
-/// At most this many name helper threads live at once in the whole
-/// process, stuck ones included, however many reads run or ran.
-#[cfg(any(windows, test))]
-const MAX_HELPERS: usize = 16;
-
-/// A count of live name helper threads with a cap: a helper takes a slot
-/// before it starts and gives it back when its thread ends, so threads
-/// left blocked by stuck asks cannot pile up across calls.
-#[cfg(any(windows, test))]
-pub struct Helpers {
-    live: AtomicUsize,
-    cap: usize,
-}
-
-#[cfg(any(windows, test))]
-impl Helpers {
-    pub const fn new(cap: usize) -> Self {
-        Helpers { live: AtomicUsize::new(0), cap }
-    }
-
-    /// How many helper threads are alive now.
-    #[cfg(test)]
-    pub fn live(&self) -> usize {
-        self.live.load(Ordering::SeqCst)
-    }
-
-    /// Takes a slot; false when all are taken.
-    fn reserve(&self) -> bool {
-        self.live.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < self.cap).then_some(n + 1)).is_ok()
-    }
-}
-
-/// A taken slot of [`Helpers`], given back when dropped (when its helper
-/// thread ends, or at once when the thread could not start).
-#[cfg(any(windows, test))]
-struct Slot(&'static Helpers);
-
-#[cfg(any(windows, test))]
-impl Drop for Slot {
-    fn drop(&mut self) {
-        self.0.live.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-/// The process-wide helper slots behind [`name_each`].
-#[cfg(any(windows, test))]
-static HELPERS: Helpers = Helpers::new(MAX_HELPERS);
-
-/// How [`name_each`] asks an item's name.
-#[cfg(any(windows, test))]
-pub type NameQuery<T> = std::sync::Arc<dyn Fn(&T) -> Option<String> + Send + Sync>;
-
-/// Asks `query` for each item's name on a helper thread, waiting at most
-/// `each` per item, and gives the answers in the items' order. An item
-/// whose ask does not answer in time is `Stuck`; its thread is left to
-/// finish on its own (it drops the item then) and a new one asks the rest,
-/// while the process has fewer than `MAX_HELPERS` helpers alive. So a
-/// handle that blocks the name query cannot block the caller.
-#[cfg(any(windows, test))]
-pub fn name_each<T: Send + 'static>(items: Vec<T>, query: NameQuery<T>, each: Duration) -> Vec<Named> {
-    name_each_in(&HELPERS, items, query, each)
-}
-
-/// [`name_each`] with its helper threads counted in `helpers`.
-#[cfg(any(windows, test))]
-fn name_each_in<T: Send + 'static>(helpers: &'static Helpers, items: Vec<T>, query: NameQuery<T>, each: Duration) -> Vec<Named> {
-    use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-    let spawn = |query: NameQuery<T>| -> Option<(Sender<T>, std::sync::mpsc::Receiver<Option<String>>)> {
-        if !helpers.reserve() {
-            return None;
-        }
-        let slot = Slot(helpers);
-        let (jobs, job_rx) = channel::<T>();
-        let (answers, rx) = channel();
-        std::thread::Builder::new()
-            .name("handle-names".into())
-            .spawn(move || {
-                let _slot = slot;
-                for item in job_rx {
-                    if answers.send(query(&item)).is_err() {
-                        break;
-                    }
-                }
-            })
-            .ok()?;
-        Some((jobs, rx))
-    };
-    let mut out = Vec::with_capacity(items.len());
-    let mut stuck = 0;
-    let mut helper = spawn(query.clone());
-    for item in items {
-        let Some((jobs, answers)) = helper.as_ref() else {
-            out.push(Named::Stuck);
-            continue;
-        };
-        if jobs.send(item).is_err() {
-            out.push(Named::Stuck);
-            continue;
-        }
-        match answers.recv_timeout(each) {
-            Ok(Some(name)) if !name.is_empty() => out.push(Named::Name(name)),
-            Ok(_) => out.push(Named::Nameless),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
-                out.push(Named::Stuck);
-                stuck += 1;
-                // The helper is blocked: leave it, ask the rest on a new one.
-                helper = if stuck < MAX_STUCK { spawn(query.clone()) } else { None };
-            }
-        }
-    }
-    out
-}
-
-/// The variables of an environment block (UTF-16 "NAME=VALUE" strings,
-/// each ending in a NUL, the block in two). Names may start with "="
-/// (the per-drive current folders).
-#[cfg(windows)]
-pub fn parse_environment(block: &[u16]) -> Vec<(String, String)> {
-    block
-        .split(|&c| c == 0)
-        .take_while(|s| !s.is_empty())
-        .map(|s| {
-            let s = String::from_utf16_lossy(s);
-            match s.char_indices().skip(1).find(|&(_, c)| c == '=') {
-                Some((i, _)) => (s[..i].to_string(), s[i + 1..].to_string()),
-                None => (s, String::new()),
-            }
-        })
-        .collect()
-}
-
 /// The private working set of the process, from one system-wide read;
 /// `None` when the process is not listed.
 pub fn private_memory(pid: u32) -> Option<u64> {
@@ -372,8 +224,8 @@ pub fn command_line_and_environment(pid: u32) -> CommandAndEnvironment {
 
 /// The files, registry keys and sockets the process holds open, from the
 /// system's handle list; each name is asked off the caller's thread with
-/// at most `each` per handle (see [`name_each`]). Sorted by kind and name,
-/// without repeats.
+/// at most `each` per handle (see `windows_handle_names::name_each`).
+/// Sorted by kind and name, without repeats.
 pub fn open_resources(pid: u32, each: Duration) -> Result<Vec<Resource>, Missing> {
     imp::open_resources(pid, each)
 }
@@ -431,6 +283,10 @@ pub fn hosted_units() -> Vec<(u32, String)> {
 
 #[cfg(windows)]
 mod windows;
+// The Windows process code's handle naming: pure std, so it is also built
+// for tests and every system runs its tests.
+#[cfg(any(windows, test))]
+mod windows_handle_names;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -588,55 +444,6 @@ mod tests {
         assert_eq!(found.kind, ResourceKind::File);
         assert!(found.name.chars().nth(1) == Some(':'), "a drive path: {}", found.name);
         assert!(resources.iter().any(|r| r.kind == ResourceKind::Key), "a registry key is open too");
-    }
-
-    #[test]
-    fn a_name_query_that_never_answers_cannot_hold_up_the_rest() {
-        // Item 1 blocks forever, as a named pipe's name query can.
-        let query: NameQuery<u32> = std::sync::Arc::new(|i: &u32| match i {
-            1 => loop {
-                std::thread::park();
-            },
-            3 => None,
-            i => Some(format!("name {i}")),
-        });
-        let start = std::time::Instant::now();
-        // A time limit well above what a loaded PC needs to answer the quick ones.
-        let names = name_each(vec![0, 1, 2, 3], query, Duration::from_millis(1500));
-        assert!(start.elapsed() < Duration::from_secs(20), "took {:?}", start.elapsed());
-        assert_eq!(names, [Named::Name("name 0".into()), Named::Stuck, Named::Name("name 2".into()), Named::Nameless]);
-    }
-
-    #[test]
-    fn stuck_name_queries_keep_the_live_helpers_under_one_cap_across_calls() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::{Arc, RwLock};
-        static TEST_HELPERS: Helpers = Helpers::new(6);
-        let gate = Arc::new(RwLock::new(()));
-        let shut = gate.write().unwrap();
-        let blocked = Arc::new(AtomicUsize::new(0));
-        let peak = Arc::new(AtomicUsize::new(0));
-        let query: NameQuery<u32> = {
-            let (gate, blocked, peak) = (gate.clone(), blocked.clone(), peak.clone());
-            Arc::new(move |_: &u32| {
-                peak.fetch_max(blocked.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-                drop(gate.read());
-                blocked.fetch_sub(1, Ordering::SeqCst);
-                None
-            })
-        };
-        for _ in 0..5 {
-            let names = name_each_in(&TEST_HELPERS, (0..20).collect(), query.clone(), Duration::from_millis(1));
-            assert!(names.iter().all(|n| *n == Named::Stuck), "{names:?}");
-            assert!(TEST_HELPERS.live() <= 6, "{} helpers alive", TEST_HELPERS.live());
-        }
-        assert!(peak.load(Ordering::SeqCst) <= 6, "{} asks blocked at once", peak.load(Ordering::SeqCst));
-        drop(shut);
-        let start = std::time::Instant::now();
-        while TEST_HELPERS.live() > 0 && start.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(TEST_HELPERS.live(), 0, "every released helper ended");
     }
 
     #[cfg(windows)]
