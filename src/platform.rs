@@ -85,6 +85,9 @@ mod linux;
 mod macos;
 #[cfg(windows)]
 mod windows;
+/// What the macOS and Linux runners share.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix;
 
 #[cfg(target_os = "linux")]
 use linux as system;
