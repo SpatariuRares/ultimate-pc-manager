@@ -39,7 +39,7 @@ One part of a page, such as a column, an action or a panel; unlike a page, a fea
 _Avoid_: function, capability (a capability is what an add-on offers the host, see **Capability**), feature for something the system can do (that is a **System facility**)
 
 **System facility**:
-Something the running system can do and which may be missing, such as winget, moving to the trash or the processor's power draw; it is named by the facility, never by the page or add-on that needs it. A **Feature** is shown only when the system facility behind it is here; a **Capability** is offered by an add-on, not by the system.
+Something the running system can do and which may be missing, such as program launch, moving to the trash or the processor's power draw; it is named by the facility, never by the page or add-on that needs it. A **Feature** is shown only when the system facility behind it is here; a **Capability** is offered by an add-on, not by the system.
 _Avoid_: feature, capability, platform support
 
 **Capability**:

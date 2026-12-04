@@ -1,4 +1,4 @@
-//! Windows: PowerShell, winget, start-and-wait, elevation and the common
+//! Windows: the generic run, start-and-wait, elevation and the common
 //! file dialogs.
 
 use super::*;
@@ -17,10 +17,10 @@ use crate::win_ffi::wide;
 use crate::availability::SystemFacility;
 
 /// The system facilities the platform implements on Windows.
-pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Winget, SystemFacility::ProgramLaunch, SystemFacility::Elevation];
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProgramLaunch, SystemFacility::Elevation];
 
-/// Why a facility the platform owns is missing on Windows.
-pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Winget, "needs winget")];
+/// No reason to name: no facility the platform owns is missing on Windows.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
 
 /// The text of a NUL-terminated UTF-16 buffer.
 fn from_wide(buf: &[u16]) -> String {
@@ -30,101 +30,86 @@ fn from_wide(buf: &[u16]) -> String {
 
 // --------------------------------------------------- PowerShell
 
-/// Runs `script` with Windows PowerShell (elevated through UAC when
-/// asked) and reads the JSON it writes to -Out.
-pub fn run_script(script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String> {
-    if elevated {
-        // The script never reaches the elevated side through a file a
-        // normal process could swap, and its result comes back through
-        // a folder only administrators can write: see `elevated`.
-        let results = std::env::var_os("windir").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("Temp");
-        return super::elevated::run(&jobs_dir()?, &results, script, args, false, run_elevated);
-    }
-    let never = AtomicBool::new(false);
-    run_in(&jobs_dir()?, script, args, |params| run_hidden(params, &never))
-}
-
-/// Like [`run_script`] without elevation; a set `stop` ends PowerShell
-/// at once (its files are deleted all the same).
-pub fn run_script_until(script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String> {
-    run_in(&jobs_dir()?, script, args, |params| run_hidden(params, stop))
-}
-
 /// Where scripts and their results are written while they run.
-fn jobs_dir() -> Result<std::path::PathBuf, String> {
+pub(super) fn jobs_dir() -> Result<std::path::PathBuf, String> {
     let app = crate::app_folders::cache().unwrap_or_else(|| std::env::temp_dir().join(crate::settings::DATA_FOLDER));
     let dir = app.join("jobs");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
 
-/// Writes `script` into `dir`, lets `run` start PowerShell with the
-/// parameters, reads the JSON result and deletes both files, however
-/// the run ended.
-pub(super) fn run_in(dir: &std::path::Path, script: &str, args: &[(&str, &str)], run: impl FnOnce(&str) -> Result<(), String>) -> Result<serde_json::Value, String> {
-    let stamp = unique_stamp();
-    let ps1 = dir.join(format!("job-{stamp}.ps1"));
-    let out = dir.join(format!("job-{stamp}.json"));
-    // A BOM so Windows PowerShell reads the file as UTF-8.
-    std::fs::write(&ps1, format!("\u{feff}{script}")).map_err(|e| e.to_string())?;
-    let mut params = format!(
-        "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{}\" -Out \"{}\"",
-        ps1.display(),
-        out.display()
-    );
-    for (k, v) in args {
-        params.push_str(&format!(" -{k} \"{}\"", v.replace('"', "")));
-    }
-    let result = run(&params).and_then(|_| {
-        let text = std::fs::read_to_string(&out).map_err(|_| "PowerShell finished without a result.".to_string())?;
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Unreadable result: {e}"))
-    });
-    let _ = std::fs::remove_file(&ps1);
-    let _ = std::fs::remove_file(&out);
-    result
-}
-
-/// Runs Windows PowerShell with `params`, without a window, and waits;
-/// a set `stop` ends it at once.
-pub(super) fn run_hidden(params: &str, stop: &AtomicBool) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    if stop.load(Ordering::SeqCst) {
-        return Err(crate::platform::STOPPED.into());
-    }
-    let mut child = std::process::Command::new("powershell.exe")
-        .raw_arg(params)
-        .creation_flags(0x0800_0000)
-        .spawn()
-        .map_err(|e| format!("Could not start PowerShell: {e}"))?;
-    loop {
-        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
-            return Ok(());
-        }
-        if stop.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(crate::platform::STOPPED.into());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-/// Runs Windows PowerShell with `params` as administrator (UAC asks)
-/// and waits.
-fn run_elevated(params: &str) -> Result<i32, String> {
+/// The full path of Windows PowerShell, from the system call (not an
+/// environment variable), so a program planted earlier on the search path
+/// is never the one that gets administrator rights.
+pub(super) fn system_powershell() -> Result<String, String> {
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut dir = [0u16; 260];
+    // SAFETY: `dir` is a writable buffer of the length passed.
+    let n = unsafe { GetSystemDirectoryW(dir.as_mut_ptr(), dir.len() as u32) } as usize;
+    if n == 0 || n >= dir.len() {
+        return Err("Could not find the Windows system folder.".into());
+    }
+    Ok(format!("{}\\WindowsPowerShell\\v1.0\\powershell.exe", String::from_utf16_lossy(&dir[..n])))
+}
+
+/// Runs `program` with `args` (each one passed as is) as administrator
+/// (UAC asks) and waits: its exit code.
+pub fn run_program_elevated(program: &str, args: &[&str]) -> Result<i32, String> {
+    runas_and_wait(program, &command_line(args)).map_err(|error| match error {
+        None => ELEVATION_CANCELLED.into(),
+        Some(code) => format!("Could not start {program} as administrator (error {code})."),
+    })
+}
+
+/// `args` as one Windows command line that splits back into exactly these
+/// arguments (each one through [`quote_arg`]).
+pub(super) fn command_line(args: &[&str]) -> String {
+    args.iter().map(|a| quote_arg(a)).collect::<Vec<_>>().join(" ")
+}
+
+/// One argument of a Windows command line, as the C runtime splits it back
+/// into exactly this argument: as it is unless it is empty or holds a
+/// space, tab, line break or quote; then quoted, with its quotes and the
+/// backslashes before a quote or the closing quote escaped. The one quoting
+/// both the elevated run and start-and-wait use.
+pub(super) fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '\n', '\x0B', '"']) {
+        return arg.to_string();
+    }
+    let mut quoted = String::from('"');
+    let mut backslashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                quoted.extend(std::iter::repeat_n('\\', backslashes * 2 + 1));
+                quoted.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                quoted.extend(std::iter::repeat_n('\\', backslashes));
+                quoted.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    // Backslashes before the closing quote are doubled so they do not escape it.
+    quoted.extend(std::iter::repeat_n('\\', backslashes * 2));
+    quoted.push('"');
+    quoted
+}
+
+/// Starts `file` with `params` as administrator (UAC asks), without a
+/// window, and waits: its exit code, or the error (`None` when the prompt
+/// was dismissed, else the system's error code).
+fn runas_and_wait(file: &str, params: &str) -> Result<i32, Option<u32>> {
+    // SAFETY: SHELLEXECUTEINFOW is zeroed (valid: all-null pointers) with
+    // cbSize set; the verb, file and parameter strings are NUL-terminated
+    // and live until ShellExecuteExW returns; the process handle asked for
+    // (SEE_MASK_NOCLOSEPROCESS) is waited on and closed here.
     unsafe {
         let verb = wide("runas");
-        // The full path from the system call (not an environment
-        // variable), so a program planted earlier on the search path
-        // is never the one that gets administrator rights.
-        let mut dir = [0u16; 260];
-        let n = GetSystemDirectoryW(dir.as_mut_ptr(), dir.len() as u32) as usize;
-        if n == 0 || n >= dir.len() {
-            return Err("Could not find the Windows system folder.".into());
-        }
-        let system = String::from_utf16_lossy(&dir[..n]);
-        let file = wide(&format!("{system}\\WindowsPowerShell\\v1.0\\powershell.exe"));
+        let file = wide(file);
         let p = wide(params);
         let mut info: SHELLEXECUTEINFOW = zeroed();
         info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -134,11 +119,8 @@ fn run_elevated(params: &str) -> Result<i32, String> {
         info.lpParameters = p.as_ptr();
         info.nShow = 0;
         if ShellExecuteExW(&mut info) == 0 {
-            return Err(if GetLastError() == 1223 {
-                ELEVATION_CANCELLED.into()
-            } else {
-                format!("Could not start an elevated PowerShell (error {}).", GetLastError())
-            });
+            let error = GetLastError();
+            return Err(if error == 1223 { None } else { Some(error) });
         }
         let mut code = 0u32;
         if !info.hProcess.is_null() {
@@ -148,6 +130,11 @@ fn run_elevated(params: &str) -> Result<i32, String> {
         }
         Ok(code as i32)
     }
+}
+
+/// Opens `target` (a program, folder, document or web page) without waiting.
+pub fn open(target: &str) -> Result<(), String> {
+    crate::run_open::run_new_task(target)
 }
 
 /// Starts this executable again as administrator (UAC asks) with
@@ -178,13 +165,6 @@ pub fn restart_elevated(args: &[&str]) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-// ------------------------------------------------------- winget
-
-/// Runs winget without a window; (exit code, output).
-pub fn winget(args: &[&str]) -> Result<(i32, String), String> {
-    winget_via_run(&SystemRunner, &jobs_dir()?, args)
 }
 
 // ------------------------------------------------- generic run
@@ -262,7 +242,7 @@ fn process_parents() -> HashMap<u32, u32> {
 /// waits for it and every process it starts: uninstallers often copy
 /// themselves to a temporary folder and exit at once. Errors may hold
 /// "%1" for the caller to replace with the app's name.
-pub fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
+fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
     let before: HashSet<u32> = process_parents().keys().copied().collect();
     let (wfile, wparams) = (wide(file), wide(params));
     unsafe {
@@ -325,15 +305,64 @@ pub fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waite
     }
 }
 
+/// Starts `program` with `args` through the shell (Windows asks for
+/// permission when it needs it) and waits for it and every process it
+/// starts, like [`run_and_wait`]: each argument reaches the program as one,
+/// exactly as given (see [`shell_execute_params`]).
+pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+    run_and_wait(program, &shell_execute_params(args), stop)
+}
+
+/// Starts `program` with `args`, the tokens of a registered command line,
+/// and waits like [`start_and_wait`]: the tokens reach the program exactly
+/// as registered (see [`registered_params`]).
+pub fn start_registered_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+    run_and_wait(program, &registered_params(args), stop)
+}
+
+/// The ShellExecute parameter string that hands `args` to a program, each
+/// through [`quote_arg`], one space between two arguments: whatever an
+/// argument holds (spaces, quotes, backslashes), it reaches the program as
+/// one argument, exactly as given.
+pub(super) fn shell_execute_params(args: &[&str]) -> String {
+    command_line(args)
+}
+
+/// The ShellExecute parameter string of the tokens of a registered command
+/// line (the uninstaller's `split_arguments`), each already written the way
+/// the C runtime reads it, so joined exactly as written: the registered
+/// text reaches the program byte for byte (`/D="C:\Program Files\Tool"`,
+/// `"x.dll",Entry`, `a\"b`, runs of spaces). One space goes between two
+/// tokens, except before one that starts with spaces or tabs: it carries
+/// its own separator.
+pub(super) fn registered_params(tokens: &[&str]) -> String {
+    let mut params = String::new();
+    for (i, token) in tokens.iter().enumerate() {
+        if i > 0 && !token.starts_with([' ', '\t']) {
+            params.push(' ');
+        }
+        params.push_str(token);
+    }
+    params
+}
+
 // ------------------------------------------------------ dialogs
 
-/// A Save (or Open) dialog with a Win32 filter, the extension a saved
-/// name gets when it has none, a suggested name (or path) and the
+/// The Win32 filter listing `kinds` ("CSV (*.csv)\0*.csv\0\0"); "All
+/// files" ("*") lists as `*.*`.
+fn win32_filter(kinds: &[FileType]) -> String {
+    let mut filter: String = kinds.iter().map(|k| format!("{} (*.{1})\0*.{1}\0", k.name, k.extension)).collect();
+    filter.push('\0');
+    filter
+}
+
+/// A Save (or Open) dialog listing the file types `kinds`, the extension
+/// a saved name gets when it has none, a suggested name (or path) and the
 /// folder it starts in ("" for Windows' choice); the chosen path, or
 /// None when cancelled.
-pub fn file_dialog(save: bool, filter: &str, extension: &str, default_name: &str, folder: &str) -> Option<String> {
+pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name: &str, folder: &str) -> Option<String> {
     unsafe {
-        let filter: Vec<u16> = filter.encode_utf16().collect();
+        let filter: Vec<u16> = win32_filter(kinds).encode_utf16().collect();
         let mut file = vec![0u16; 1024];
         for (i, c) in default_name.encode_utf16().take(1000).enumerate() {
             file[i] = c;
@@ -402,12 +431,12 @@ pub fn folder_dialog(title: &str, ok: &str) -> Option<String> {
     }
 }
 
-/// An Open dialog titled `title` with a Win32 filter, opened in
-/// `initial_dir` (Windows' choice when empty): the chosen file, None
+/// An Open dialog titled `title` listing the file types `kinds`, opened
+/// in `initial_dir` (Windows' choice when empty): the chosen file, None
 /// when cancelled, Err when the dialog itself failed.
-pub fn open_dialog(title: &str, filter: &str, initial_dir: &str) -> Result<Option<String>, ()> {
+pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Result<Option<String>, ()> {
     use windows_sys::Win32::UI::Controls::Dialogs::CommDlgExtendedError;
-    let filter: Vec<u16> = filter.encode_utf16().collect();
+    let filter: Vec<u16> = win32_filter(kinds).encode_utf16().collect();
     let title = wide(title);
     let dir = wide(initial_dir);
     let mut file = vec![0u16; 1024];
@@ -459,4 +488,65 @@ pub fn is_admin() -> bool {
     // SAFETY: IsUserAnAdmin takes no argument and only reads this
     // process's token.
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_arguments_are_passed_as_they_are() {
+        assert_eq!(shell_execute_params(&["/S", "/norestart", r"C:\Tools\x.log"]), r"/S /norestart C:\Tools\x.log");
+        assert_eq!(shell_execute_params(&[]), "");
+    }
+
+    #[test]
+    fn an_argument_with_a_space_is_quoted_as_one() {
+        assert_eq!(shell_execute_params(&["/D", r"C:\Program Files\Foo"]), r#"/D "C:\Program Files\Foo""#);
+        assert_eq!(shell_execute_params(&[r"C:\Program Files\"]), r#""C:\Program Files\\""#, "a trailing backslash does not escape the closing quote");
+        assert_eq!(shell_execute_params(&[""]), r#""""#, "an empty argument stays an argument");
+    }
+
+    #[test]
+    fn an_argument_with_quotes_has_them_escaped() {
+        assert_eq!(shell_execute_params(&[r#"say "hi""#]), r#""say \"hi\"""#);
+        assert_eq!(shell_execute_params(&[r#"a\"b"#]), r#""a\\\"b""#, "backslashes before a quote are doubled");
+    }
+
+    #[test]
+    fn the_elevated_command_line_and_start_and_wait_share_one_quoting() {
+        let values = ["-File", r"C:\Program Files\x.ps1", "", r#"say "hi""#, r"C:\dir\", "v\x0Bt", r#"/D="C:\Program Files""#, r#""a.dll",Entry"#, "  /q"];
+        assert_eq!(command_line(&values), values.iter().map(|v| quote_arg(v)).collect::<Vec<_>>().join(" "));
+        assert_eq!(quote_arg("v\x0Bt"), "\"v\x0Bt\"", "a vertical tab is quoted by both");
+        for value in values {
+            assert_eq!(shell_execute_params(&[value]), quote_arg(value), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn a_generic_argument_that_looks_like_command_line_text_is_still_quoted() {
+        assert_eq!(shell_execute_params(&["/S", r#"/D="C:\Program Files\Tool""#]), r#"/S "/D=\"C:\Program Files\Tool\"""#);
+        assert_eq!(shell_execute_params(&[r#""a.dll",Entry"#]), r#""\"a.dll\",Entry""#);
+        assert_eq!(shell_execute_params(&["  /q"]), r#""  /q""#);
+    }
+
+    #[test]
+    fn registered_tokens_pass_exactly_as_written() {
+        assert_eq!(registered_params(&["/S", r#"/D="C:\Program Files\Tool""#]), r#"/S /D="C:\Program Files\Tool""#);
+        assert_eq!(registered_params(&[r#""C:\x y\a.dll",Entry"#, "/q"]), r#""C:\x y\a.dll",Entry /q"#);
+        assert_eq!(registered_params(&["/S", "  /D=x", "\t/q"]), "/S  /D=x\t/q", "a token that carries its separator gets no other");
+        assert_eq!(registered_params(&["a", r#""""#]), r#"a """#);
+        assert_eq!(registered_params(&[r#"a\"b"#]), r#"a\"b"#, "an escaped quote is not escaped again");
+        assert_eq!(registered_params(&[]), "");
+    }
+
+    #[test]
+    fn the_win32_filter_lists_one_file_type_by_extension() {
+        assert_eq!(win32_filter(&[CSV_FILE]), "CSV (*.csv)\0*.csv\0\0");
+    }
+
+    #[test]
+    fn the_win32_filter_lists_several_file_types_and_all_files() {
+        assert_eq!(win32_filter(&[JSON_FILE, ANY_FILE]), "JSON (*.json)\0*.json\0All files (*.*)\0*.*\0\0");
+    }
 }

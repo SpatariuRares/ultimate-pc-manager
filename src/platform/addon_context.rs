@@ -9,8 +9,8 @@ use std::sync::Arc;
 #[cfg(doc)]
 use super::PageContext;
 #[cfg(test)]
-use super::RecordingRunner;
-use super::{file_filter, install_queue, is_admin, system, FileType, ProcessRunner, Ran, SystemRunner, Waited};
+use super::{Dialog, RecordingRunner};
+use super::{install_queue, is_admin, system, FileType, ProcessRunner, Ran, SystemRunner, Waited};
 use crate::addons::leases::Leases;
 use crate::availability::Availability;
 use crate::sensors::SensorService;
@@ -27,6 +27,9 @@ pub struct AddonContext {
     queue: install_queue::InstallQueue,
     /// The system facilities the add-ons may offer (spec #202).
     availability: Availability,
+    /// Tests: the recording runner that also records each dialog asked for.
+    #[cfg(test)]
+    recorder: Option<Arc<RecordingRunner>>,
 }
 
 impl AddonContext {
@@ -35,7 +38,17 @@ impl AddonContext {
     pub fn system(availability: Availability) -> Self {
         let sensors = SensorService::grouped(crate::sensors::provider::standard(availability));
         let leases = Leases::new(sensors.clone());
-        AddonContext { runner: Arc::new(SystemRunner), admin: is_admin(), dialogs: true, sensors, leases, queue: Default::default(), availability }
+        AddonContext {
+            runner: Arc::new(SystemRunner),
+            admin: is_admin(),
+            dialogs: true,
+            sensors,
+            leases,
+            queue: Default::default(),
+            availability,
+            #[cfg(test)]
+            recorder: None,
+        }
     }
 
     /// A context for tests: not admin, no dialogs, an executor that
@@ -54,7 +67,8 @@ impl AddonContext {
         let runner = Arc::new(RecordingRunner::default());
         let leases = Leases::new(sensors.clone());
         let availability = Availability::everything();
-        (AddonContext { runner: runner.clone(), admin: false, dialogs: false, sensors, leases, queue: Default::default(), availability }, runner)
+        let recorder = Some(runner.clone());
+        (AddonContext { runner: runner.clone(), admin: false, dialogs: false, sensors, leases, queue: Default::default(), availability, recorder }, runner)
     }
 
     /// The same context on a system with `availability` (a test's
@@ -101,17 +115,6 @@ impl AddonContext {
         &self.queue
     }
 
-    /// Runs a PowerShell script (elevated through UAC when asked) that
-    /// writes its JSON result to `-Out`.
-    pub fn powershell(&self, script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String> {
-        self.runner.powershell(script, args, elevated)
-    }
-
-    /// Runs winget without a window: (exit code, output).
-    pub fn winget(&self, args: &[&str]) -> Result<(i32, String), String> {
-        self.runner.winget(args)
-    }
-
     /// Runs `program` without a window with these arguments (each passed
     /// as is), its output written to the file `output`; `on_line` gets
     /// each new line while it runs and a set `stop` ends it.
@@ -119,10 +122,19 @@ impl AddonContext {
         self.runner.run(program, args, output, stop, on_line)
     }
 
-    /// Starts a program (Windows asks for permission when it needs it) and
-    /// waits for it and every process it starts, until `stop` is set.
-    pub fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
-        self.runner.run_and_wait(file, params, stop)
+    /// Starts `program` with `args` (each passed as one argument; the system
+    /// may ask for permission when the program needs it) and waits for it
+    /// and every process it starts, until `stop` is set.
+    pub fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        self.runner.start_and_wait(program, args, stop)
+    }
+
+    /// Starts `program` with `args`, the tokens of a command line the system
+    /// registered, and waits like [`AddonContext::start_and_wait`]: the tokens
+    /// reach the program exactly as registered (see
+    /// [`ProcessRunner::start_registered_and_wait`]).
+    pub fn start_registered_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        self.runner.start_registered_and_wait(program, args, stop)
     }
 
     /// Opens a program, document or console (e.g. `devmgmt.msc`) without waiting.
@@ -130,15 +142,15 @@ impl AddonContext {
         self.runner.open(target)
     }
 
-    /// "Restart as administrator": starts this app again elevated (UAC
-    /// asks) on the page `page` (a `--page` value). On `Ok` the caller
+    /// "Restart as administrator": starts this app again elevated (the
+    /// system's administrator prompt asks) on the page `page` (a `--page` value). On `Ok` the caller
     /// closes this window; on `Err` (e.g. the prompt was dismissed) it stays.
     pub fn restart_elevated(&self, page: &str) -> Result<(), String> {
         self.runner.restart_elevated(&["--page", page])
     }
 
-    /// Shows a Windows notification (toast) with `title` and `body`,
-    /// without waiting; it also shows while the window is minimized.
+    /// Shows a system notification with `title` and `body`, without
+    /// waiting; it also shows while the window is minimized.
     pub fn notify(&self, title: &str, body: &str) -> Result<(), String> {
         self.runner.notify(title, body)
     }
@@ -150,28 +162,26 @@ impl AddonContext {
 
     /// A save dialog for a file of type `kind`; `default` is the suggested
     /// name, or a whole path to start in its folder (None when cancelled).
+    /// A name typed without an extension gets `kind`'s.
     pub fn pick_save_as(&self, kind: &FileType, default: &str) -> Option<String> {
-        self.pick_save(&file_filter(std::slice::from_ref(kind)), kind.extension, default)
-    }
-
-    /// A save dialog with a Win32 filter, opened on `default_path` (a full
-    /// path picks the starting folder too); `ext` is added to a name typed
-    /// without one. None when cancelled.
-    pub fn pick_save(&self, filter: &str, ext: &str, default_path: &str) -> Option<String> {
+        #[cfg(test)]
+        self.record(Dialog::Save { types: vec![*kind], default: default.into() });
         if !self.dialogs {
             return None;
         }
-        system::file_dialog(true, filter, ext, default_path, "")
+        system::file_dialog(true, std::slice::from_ref(kind), kind.extension, default, "")
     }
 
     /// An open dialog listing files of the types `kinds` (the first one
     /// shown first), starting in `folder` when given (None when cancelled).
     pub fn pick_open_file(&self, kinds: &[FileType], folder: Option<&std::path::Path>) -> Option<String> {
+        let folder = folder.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        #[cfg(test)]
+        self.record(Dialog::Open { title: String::new(), types: kinds.to_vec(), folder: folder.clone() });
         if !self.dialogs {
             return None;
         }
-        let folder = folder.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-        system::file_dialog(false, &file_filter(kinds), "", "", &folder)
+        system::file_dialog(false, kinds, "", "", &folder)
     }
 
     /// A folder picker with a title and the text of its OK button (None
@@ -183,14 +193,24 @@ impl AddonContext {
         system::folder_dialog(title, ok)
     }
 
-    /// An Open dialog titled `title` with a Win32 filter, opened in the
-    /// folder `initial_dir` (Windows' choice when empty): Ok(None) when
-    /// cancelled, Err when the dialog could not be shown.
-    pub fn pick_open(&self, title: &str, filter: &str, initial_dir: &str) -> Result<Option<String>, ()> {
+    /// An Open dialog titled `title` listing files of the types `kinds`,
+    /// opened in the folder `initial_dir` (the system's choice when empty):
+    /// Ok(None) when cancelled, Err when the dialog could not be shown.
+    pub fn pick_open(&self, title: &str, kinds: &[FileType], initial_dir: &str) -> Result<Option<String>, ()> {
+        #[cfg(test)]
+        self.record(Dialog::Open { title: title.into(), types: kinds.to_vec(), folder: initial_dir.into() });
         if !self.dialogs {
             return Ok(None);
         }
-        system::open_dialog(title, filter, initial_dir)
+        system::open_dialog(title, kinds, initial_dir)
+    }
+
+    /// Tests: notes a file dialog asked for with the recording runner.
+    #[cfg(test)]
+    fn record(&self, dialog: Dialog) {
+        if let Some(recorder) = &self.recorder {
+            recorder.record_dialog(dialog);
+        }
     }
 }
 
@@ -223,5 +243,22 @@ mod tests {
         assert!(!ctx.is_admin());
         assert_eq!(ctx.pick_save_as(&CSV_FILE, "apps.csv"), None);
         assert_eq!(ctx.pick_open_file(&[ANY_FILE], None), None);
+    }
+
+    #[test]
+    fn the_test_context_records_each_file_dialog_with_the_file_types_it_offers() {
+        let (ctx, runner) = AddonContext::recording();
+        ctx.pick_save_as(&CSV_FILE, "apps.csv");
+        ctx.pick_open_file(&[CSV_FILE, ANY_FILE], Some(std::path::Path::new("/data")));
+        let _ = ctx.pick_open("Open a trace", &[ANY_FILE], "/traces");
+        assert_eq!(
+            runner.dialogs(),
+            vec![
+                Dialog::Save { types: vec![CSV_FILE], default: "apps.csv".into() },
+                Dialog::Open { title: String::new(), types: vec![CSV_FILE, ANY_FILE], folder: "/data".into() },
+                Dialog::Open { title: "Open a trace".into(), types: vec![ANY_FILE], folder: "/traces".into() },
+            ]
+        );
+        assert!(runner.launches().is_empty(), "a dialog is not a launch");
     }
 }

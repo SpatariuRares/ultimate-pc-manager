@@ -46,7 +46,8 @@ macro_rules! system_facilities {
 }
 
 system_facilities! {
-    /// The winget package manager.
+    /// The winget package source: what the Package Manager's winget source
+    /// and Installed Apps' updates need (on Windows only).
     Winget,
     /// The Homebrew package manager.
     Homebrew,
@@ -146,7 +147,7 @@ enum Owner {
     /// The hardware makers' libraries (NVML is the one read on every system
     /// that reads any).
     VendorLibraries,
-    /// The platform: program launch, elevation and winget.
+    /// The platform: program launch and elevation.
     Platform,
     /// The notifications (shown by the alerts of Power & Freq).
     Notifications,
@@ -156,7 +157,7 @@ enum Owner {
     Drivers,
     /// The installed programs' list of the Installed Apps add-on.
     InstalledApps,
-    /// The Package Manager's package sources.
+    /// The Package Manager's package sources (winget, Homebrew).
     PackageManager,
     /// The process actions: signals and priorities, efficiency mode,
     /// affinity, UAC virtualisation and memory dumps.
@@ -195,12 +196,12 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
-        SystemFacility::ProgramLaunch | SystemFacility::Elevation | SystemFacility::Winget => Owner::Platform,
+        SystemFacility::ProgramLaunch | SystemFacility::Elevation => Owner::Platform,
         SystemFacility::MoveToTrash => Owner::DiskSpaceTrash,
         SystemFacility::Notifications => Owner::Notifications,
         SystemFacility::DriverStore | SystemFacility::FilterDrivers => Owner::Drivers,
         SystemFacility::UninstallRegistry => Owner::InstalledApps,
-        SystemFacility::Homebrew => Owner::PackageManager,
+        SystemFacility::Winget | SystemFacility::Homebrew => Owner::PackageManager,
         SystemFacility::ProcessControl
         | SystemFacility::ProcessEfficiency
         | SystemFacility::ProcessAffinity
@@ -465,6 +466,16 @@ mod tests {
     }
 
     #[test]
+    fn winget_is_a_package_source_need_and_no_facility_names_powershell() {
+        assert_eq!(owner(SystemFacility::Winget), Owner::PackageManager, "winget is what the package source needs");
+        assert!(!declared(Owner::Platform).contains(&SystemFacility::Winget), "the platform declares no tool");
+        assert!(!reasons(Owner::Platform).iter().any(|(f, _)| *f == SystemFacility::Winget));
+        for facility in SystemFacility::ALL {
+            assert!(!format!("{facility:?}").contains("PowerShell"), "{facility:?} names a tool");
+        }
+    }
+
+    #[test]
     fn the_wording_is_one_sentence_with_or_without_a_reason() {
         assert_eq!(unavailable_error(SystemFacility::Notifications), "Not available on this system.");
         assert_eq!(not_read_on_this_system(), "Not available on this system.");
@@ -484,7 +495,9 @@ mod tests {
     fn on_linux_the_reasons_name_only_linux_facilities() {
         assert_eq!(unavailable_error(SystemFacility::Winget), "Not available on this system.", "no package source on Linux yet");
         assert_eq!(unavailable_error(SystemFacility::PowerOptionsPanel), "Not available on this system.");
-        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system.", "program launch is what is missing, not gio");
+        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system: needs gio.", "program launch is there: gio is what can be missing");
+        assert!(system_has(SystemFacility::ProgramLaunch) && system_has(SystemFacility::MoveToTrash), "programs run, so the trash is offered");
+        assert!(!system_has(SystemFacility::Elevation), "elevation still answers not available");
     }
 
     #[cfg(target_os = "macos")]

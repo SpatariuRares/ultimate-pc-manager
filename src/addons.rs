@@ -2953,7 +2953,9 @@ mod tests {
                 let born = generation.current();
                 running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 std::thread::spawn(move || {
-                    let _ = ctx.winget(&["install", "thing"]);
+                    let output = std::env::temp_dir().join(format!("upm-contract-{}-{:?}.txt", std::process::id(), std::thread::current().id()));
+                    let _ = ctx.run("winget", &["install", "thing"], &output, &std::sync::atomic::AtomicBool::new(false), &mut |_| {});
+                    let _ = std::fs::remove_file(&output);
                     let mut r = result.lock().unwrap();
                     if generation.current() == born {
                         *r = Some(born);
@@ -3393,8 +3395,11 @@ mod install_queue_tests {
     use super::installed_apps::InstalledApps;
     use super::{until, Addon};
     use crate::platform::install_queue::Work;
-    use crate::addons::drivers::fake::{Asked, FakeAdapter, Step};
+    #[cfg(windows)]
+    use crate::addons::drivers::fake::Asked;
+    use crate::addons::drivers::fake::{FakeAdapter, Step};
     use crate::platform::{AddonContext, Launch, RecordingRunner};
+    #[cfg(windows)]
     use crate::test_ui::page_text;
     use std::sync::{Arc, Mutex};
 
@@ -3402,7 +3407,8 @@ mod install_queue_tests {
         App { key: key.into(), name: key.into(), uninstall: format!("{key}.exe /S"), ..Default::default() }
     }
 
-    /// An app winget can update ("Vendor.<key>" to 2.0).
+    /// An app winget can update ("Vendor.<key>" to 2.0): Windows only.
+    #[cfg(windows)]
     fn newer(key: &str) -> App {
         App { winget_id: format!("Vendor.{key}"), available: "2.0".into(), ..tool(key) }
     }
@@ -3425,6 +3431,8 @@ mod install_queue_tests {
         seen
     }
 
+    // Windows only: updates are winget's.
+    #[cfg(windows)]
     #[test]
     fn a_driver_install_launches_nothing_while_an_update_holds_the_install_queue() {
         let (ctx, runner) = AddonContext::recording();
@@ -3457,7 +3465,7 @@ mod install_queue_tests {
         let seen = seen.lock().unwrap().clone();
         let (step, before) = &seen[0];
         assert_eq!(*step, Step::Started);
-        assert!(before.iter().any(|l| matches!(l, Launch::Winget(a) if a[0] == "upgrade")), "the update ran before the driver install: {seen:?}");
+        assert!(before.iter().any(|l| matches!(l, Launch::Run { program, args, .. } if program == "winget" && args[0] == "upgrade")), "the update ran before the driver install: {seen:?}");
     }
 
     #[test]
@@ -3481,10 +3489,12 @@ mod install_queue_tests {
         until("the uninstall's job ended", || !addon.uninterruptible());
         until("the queue is free", || ctx.install_queue().holder().is_none());
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(!runner.launches().iter().any(|l| matches!(l, Launch::Program { .. })), "no uninstaller ran: {:?}", runner.launches());
+        assert!(!runner.launches().iter().any(|l| matches!(l, Launch::StartAndWait { .. })), "no uninstaller ran: {:?}", runner.launches());
         until("the driver install ends", || !drivers.uninterruptible());
     }
 
+    // Windows only: updates are winget's.
+    #[cfg(windows)]
     #[test]
     fn installed_apps_and_drivers_pages_show_who_holds_the_queue_while_they_wait() {
         let (ctx, runner) = AddonContext::recording();
@@ -3535,17 +3545,17 @@ mod install_queue_tests {
             hub.modify("tool".into(), repair);
             until("it says who holds the queue", || hub.lock().busy.as_deref() == Some("Drivers is installing 1 item; this starts when it is done\u{2026}"));
             assert_eq!(ctx.install_queue().waiting(), 1);
-            assert!(!runner.launches().iter().any(|l| matches!(l, Launch::Program { .. })), "no setup runs while Drivers installs");
+            assert!(!runner.launches().iter().any(|l| matches!(l, Launch::StartAndWait { .. })), "no setup runs while Drivers installs");
 
             fake.actions.release();
             until("it ends", || !addon.uninterruptible() && !drivers.uninterruptible());
             let launches = runner.launches();
-            assert!(launches.iter().any(|l| matches!(l, Launch::Program { .. })), "{repair}: the setup ran: {launches:?}");
+            assert!(launches.iter().any(|l| matches!(l, Launch::StartAndWait { .. })), "{repair}: the setup ran: {launches:?}");
             assert_eq!(fake.actions.asked().len(), 1, "{repair}: the driver install ran once");
             let seen = seen.lock().unwrap().clone();
             let (step, before) = seen.last().expect("the driver install answered");
             assert_eq!(*step, Step::Answered);
-            assert!(!before.iter().any(|l| matches!(l, Launch::Program { .. })), "{repair}: the setup ran only after the driver install: {seen:?}");
+            assert!(!before.iter().any(|l| matches!(l, Launch::StartAndWait { .. })), "{repair}: the setup ran only after the driver install: {seen:?}");
             assert_eq!(ctx.install_queue().take_finished(), ["drivers", "installed-apps"], "{repair}: it held the queue");
             assert_eq!(ctx.install_queue().holder(), None);
             let holder = crate::platform::install_queue::Holder { addon: "installed-apps", name: "Installed Apps", work: if repair { Work::Repair } else { Work::Change }, items: 1 };

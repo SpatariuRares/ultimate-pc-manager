@@ -45,6 +45,11 @@ jobs:
             libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev \
             libfontconfig1-dev libssl-dev libudev-dev libdbus-1-dev procps
       - uses: Swatinem/rust-cache@v2
+      # The test build swaps some modules for cfg(test) stand-ins, so check the
+      # shipped (non-test) build too: it is the only one that compiles the real
+      # wiring on each system.
+      - name: Check the release build
+        run: cargo check --release --locked
       # Tests that read the real PC are #[ignore] and are skipped, except the
       # real-Mac smoke tests (src/platform.rs, `real_mac`), which run on macOS.
       - run: cargo test --release --locked

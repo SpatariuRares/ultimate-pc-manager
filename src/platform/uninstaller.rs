@@ -74,7 +74,7 @@ impl Uninstaller {
         }
         let (key, command, msi_code) = match target {
             Target::Msix { package } => {
-                let v = self.ctx.powershell(REMOVE_SCRIPT, &[("Package", package.as_str())], false)?;
+                let v = system::remove_package(&self.ctx, package)?;
                 return if v["ok"].as_bool() == Some(true) {
                     Ok(())
                 } else {
@@ -122,7 +122,9 @@ impl Uninstaller {
             return Err(why);
         }
         let (file, params) = split_command(cmd);
-        self.ctx.run_and_wait(&file, &params, &self.stop)
+        let args = system::split_arguments(&params);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.ctx.start_registered_and_wait(&file, &args, &self.stop)
     }
 }
 
@@ -140,16 +142,6 @@ const MSI_CANCELLED: i32 = 1602;
 pub fn cancelled(name: &str) -> String {
     format!("{name} was not uninstalled: the uninstall was cancelled.")
 }
-
-/// Removes a Store package for this account.
-const REMOVE_SCRIPT: &str = r#"param([string]$Out, [string]$Package)
-$res = [ordered]@{ ok = $false; error = '' }
-try {
-  Remove-AppxPackage -Package $Package -ErrorAction Stop
-  $res.ok = $true
-} catch { $res.error = $_.Exception.Message }
-ConvertTo-Json -InputObject $res | Out-File -FilePath $Out -Encoding utf8
-"#;
 
 /// Why a command line can't start because the program it names by path is
 /// gone. May hold "%1" for the name of the app that registered it.
@@ -257,8 +249,9 @@ mod tests {
         Target::Registry { key: "HKCU\\UPCM-110-NotReallyInstalled".into(), command: command.into(), msi_code: msi_code.into() }
     }
 
-    fn program(file: &str, params: &str) -> Launch {
-        Launch::Program { file: file.into(), params: params.into() }
+    /// The uninstaller `program` started with `args` and waited for.
+    fn program(program: &str, args: &[&str]) -> Launch {
+        Launch::StartAndWait { program: program.into(), args: args.iter().map(|a| a.to_string()).collect() }
     }
 
     #[test]
@@ -278,7 +271,7 @@ mod tests {
         let (u, runner) = through_the_host();
         let mut told = Vec::new();
         let result = u.uninstall("Tool", &registry("uninst.exe /S", ""), |w| told.push(w));
-        assert_eq!(runner.launches(), vec![program("uninst.exe", "/S")]);
+        assert_eq!(runner.launches(), vec![program("uninst.exe", &["/S"])]);
         assert_eq!(result, Err("Not launched: test executor.".into()), "the executor's failure is the outcome");
         assert_eq!(told, vec![true, false], "the wait starts and ends");
     }
@@ -294,9 +287,9 @@ mod tests {
         assert_eq!(
             runner.launches(),
             vec![
-                program("MsiExec.exe", "/X{ABC} /passive /promptrestart"),
-                program("MsiExec.exe", "/X{DEF} /passive /promptrestart"),
-                program("C:\\Windows\\notepad.exe", "/remove")
+                program("MsiExec.exe", &["/X{ABC}", "/passive", "/promptrestart"]),
+                program("MsiExec.exe", &["/X{DEF}", "/passive", "/promptrestart"]),
+                program("C:\\Windows\\notepad.exe", &["/remove"])
             ],
             "MsiExec /X whatever the entry says, with a progress window so it can ask for administrator rights; an uninstaller of its own runs as registered"
         );
@@ -313,17 +306,47 @@ mod tests {
         assert_eq!(u.uninstall("Tool", &registry("uninst.exe /S", ""), |_| {}), Ok(()), "another uninstaller's 1602 means nothing: its entry is gone");
     }
 
+    // Windows only: a registered command line is split as Windows reads it.
+    #[cfg(windows)]
+    #[test]
+    fn a_registered_command_line_is_started_with_each_token_as_written() {
+        let (u, runner) = through_the_host();
+        let _ = u.uninstall("Tool", &registry(r#"uninst.exe /S /D="C:\Program Files\Tool"  "a \"q\"" """#, ""), |_| {});
+        assert_eq!(runner.launches(), vec![program("uninst.exe", &["/S", r#"/D="C:\Program Files\Tool""#, r#"  "a \"q\"""#, r#""""#])]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_command_line_is_split_at_whitespace_where_windows_rules_do_not_apply() {
+        let (u, runner) = through_the_host();
+        let _ = u.uninstall("Tool", &registry(r#"uninst.exe /S  /D="C:\Program Files\Tool""#, ""), |_| {});
+        assert_eq!(runner.launches(), vec![program("uninst.exe", &["/S", r#"/D="C:\Program"#, r#"Files\Tool""#])]);
+    }
+
+    // Windows only: Store packages are removed with PowerShell.
+    #[cfg(windows)]
     #[test]
     fn a_store_app_is_removed_for_this_account() {
         let (u, runner) = through_the_host();
         let mut told = Vec::new();
         let result = u.uninstall("Calculator", &Target::Msix { package: "Calc_1.0_x64__abc".into() }, |w| told.push(w));
-        assert_eq!(
-            runner.launches(),
-            vec![Launch::PowerShell { script: REMOVE_SCRIPT.into(), args: vec![("Package".into(), "Calc_1.0_x64__abc".into())], elevated: false }]
-        );
+        let launches = runner.launches();
+        let [Launch::Run { program, args, .. }] = &launches[..] else { panic!("one PowerShell run expected, got {launches:?}") };
+        assert_eq!(program, "powershell.exe");
+        assert!(args.ends_with(&["-Package".to_string(), "Calc_1.0_x64__abc".to_string()]), "{args:?}");
+        let script = args.iter().position(|a| a == "-File").map(|i| &args[i + 1]).expect("a script file");
+        assert!(script.ends_with(".ps1"), "{script}");
         assert!(result.is_err());
         assert!(told.is_empty(), "nothing to wait for");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_store_app_is_not_removed_where_there_are_no_store_packages() {
+        let (u, runner) = through_the_host();
+        let result = u.uninstall("Calculator", &Target::Msix { package: "Calc_1.0_x64__abc".into() }, |_| {});
+        assert_eq!(result, Err(crate::availability::not_read_on_this_system()));
+        assert!(runner.launches().is_empty());
     }
 
     // Windows only: registry uninstallers and msiexec.

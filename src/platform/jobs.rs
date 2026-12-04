@@ -27,6 +27,7 @@ impl Generation {
 }
 
 /// The error of a program ended because its add-on was turned off.
+#[cfg(any(windows, test))]
 pub const STOPPED: &str = "Stopped.";
 
 /// Locks a page state shared with background work. A thread that panicked
@@ -73,6 +74,7 @@ impl<S> Job<S> {
 }
 
 /// How waiting for a started program ended.
+#[derive(Debug, PartialEq, Eq)]
 pub enum Waited {
     /// It ended, with the exit code of the program started (`None` when
     /// Windows gave no process to read it from).

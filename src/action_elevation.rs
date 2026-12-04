@@ -282,6 +282,8 @@ pub fn spawn_and_wait(argv: &[String]) -> Spawned {
     }
 }
 
+pub mod words;
+
 #[cfg(test)]
 mod tests {
     use super::*;

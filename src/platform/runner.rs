@@ -1,12 +1,11 @@
 //! The program runner: the one place add-ons launch processes from. It holds
 //! how a run ended, the launch requests, the runner every add-on asks to
 //! start a program and the system runner that really starts it, the
-//! elevated open and restart, winget run through the generic run, and the
-//! following of a program's output file.
+//! elevated open and restart, and the following of a program's output file.
 
 use std::sync::atomic::AtomicBool;
 
-use super::{system, toast, Waited, STOPPED};
+use super::{system, toast, Waited};
 #[cfg(all(test, windows))]
 use super::windows;
 #[cfg(all(test, target_os = "macos"))]
@@ -27,60 +26,58 @@ pub enum Ran {
 #[cfg_attr(not(test), allow(dead_code))] // read by the recording executor
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
-    /// A PowerShell script (elevated through UAC when asked).
-    PowerShell { script: String, args: Vec<(String, String)>, elevated: bool },
-    /// winget with these arguments.
-    Winget(Vec<String>),
     /// A program run without a window through [`ProcessRunner::run`],
     /// its output written to `output`.
     Run { program: String, args: Vec<String>, output: std::path::PathBuf },
-    /// A program started through the shell and waited for.
-    Program { file: String, params: String },
+    /// A program started with this argument list and waited for, with
+    /// every process it starts (see [`ProcessRunner::start_and_wait`]).
+    StartAndWait { program: String, args: Vec<String> },
     /// A program, document or console opened without waiting ("Run new task").
     Open(String),
-    /// This app started again as administrator (UAC asks) with these arguments.
+    /// This app started again as administrator (the system's administrator prompt asks) with these arguments.
     Elevated(Vec<String>),
-    /// A Windows notification (toast) with this title and text.
+    /// A system notification with this title and text.
     Notify { title: String, body: String },
     /// One program started with administrator rights for this one action
     /// (the launcher and its arguments: `pkexec ...` on Linux, `osascript ...`
     /// on macOS).
     ElevatedProgram(Vec<String>),
+    /// A program run as administrator through [`ProcessRunner::run_elevated`],
+    /// each argument passed as is.
+    RunElevated { program: String, args: Vec<String> },
 }
 
-/// The error an elevated launch returns when the UAC prompt was dismissed
-/// (callers compare with it to tell "nothing was changed" from a failure).
-#[cfg(not(target_os = "macos"))]
-pub const ELEVATION_CANCELLED: &str = "Cancelled: Windows did not get administrator permission.";
 /// The error an elevated launch returns when the administrator prompt was
-/// dismissed (callers compare with it to tell "nothing was changed" from a failure).
-#[cfg(target_os = "macos")]
-pub const ELEVATION_CANCELLED: &str = "Cancelled: macOS did not get administrator permission.";
+/// dismissed (callers compare with it to tell "nothing was changed" from a
+/// failure), in the running system's words.
+pub use crate::action_elevation::words::ELEVATION_CANCELLED;
 
 /// Launches external programs. The real one runs them; the test one records.
 pub trait ProcessRunner: Send + Sync {
-    /// Runs a PowerShell script that writes its JSON result to `-Out`.
-    fn powershell(&self, script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String>;
-    /// Runs a PowerShell script without elevation, like [`ProcessRunner::powershell`],
-    /// ending its process (and deleting its script and result files) as soon
-    /// as `stop` is set; it then returns an error.
-    // Only Windows code (and tests) end a PowerShell job early.
-    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
-    fn powershell_until(&self, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String>;
-    /// Runs winget without a window: (exit code, output).
-    fn winget(&self, args: &[&str]) -> Result<(i32, String), String>;
     /// Runs `program` without a window, each argument passed as is (never
     /// joined into one string). Its output (stdout and stderr) goes to the
     /// file `output`, not to a pipe, so closing this app does not cut the
     /// program's output short. Each new line is passed to `on_line` while
     /// it runs; a set `stop` ends the program.
     fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran;
-    /// Starts a program (Windows asks for permission when it needs it) and
-    /// waits for it and every process it starts, until `stop` is set.
-    fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String>;
+    /// Starts `program` with `args` (each passed as one argument; the system
+    /// may ask for permission when the program needs it) and waits for it
+    /// and every process it starts, at most an hour, until `stop` is set
+    /// (the program then keeps running). Errors may hold "%1" for the
+    /// caller to replace with the app's name.
+    fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String>;
+    /// Like [`ProcessRunner::start_and_wait`], but `args` are the tokens of a
+    /// command line the system registered (an uninstall entry, split by the
+    /// uninstaller's `split_arguments`), each already written the way the
+    /// system reads it: they reach the program exactly as registered, never
+    /// quoted again. The request is the same start-and-wait of `program` with
+    /// `args`.
+    fn start_registered_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        self.start_and_wait(program, args, stop)
+    }
     /// Opens a program, document or console (e.g. `devmgmt.msc`) without waiting.
     fn open(&self, target: &str) -> Result<(), String>;
-    /// Starts this app again as administrator (UAC asks) with `args`,
+    /// Starts this app again as administrator (the system's administrator prompt asks) with `args`,
     /// without waiting. The caller then closes this instance.
     fn restart_elevated(&self, args: &[&str]) -> Result<(), String>;
     /// Runs the launcher `argv` (an elevated start of one program, see
@@ -111,37 +108,49 @@ pub trait ProcessRunner: Send + Sync {
     fn run_elevated_and_wait(&self, program: &str, args: &[&str]) -> Result<crate::action_elevation::ElevatedExit, String> {
         crate::action_elevation::run_and_wait(self.elevation_system(), program, args, &|argv| self.run_elevated_launcher(argv))
     }
-    /// Shows a Windows notification (toast) without waiting for it.
+    /// Shows a system notification with `title` and `body` without waiting
+    /// for it.
     fn notify(&self, title: &str, body: &str) -> Result<(), String>;
+    /// Runs `program` with `args` (each passed as is) as administrator, the
+    /// system's administrator prompt asking first, and waits for it to end:
+    /// its exit code, or [`ELEVATION_CANCELLED`] when the prompt was
+    /// dismissed. Call it from a worker thread.
+    // Only the Windows PowerShell helper (Drivers' elevated jobs) and tests
+    // run elevated this way: unused in the macOS and Linux builds.
+    #[cfg_attr(not(any(test, windows)), allow(dead_code))]
+    fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String>;
 }
 
 /// The executor that really launches programs.
 pub struct SystemRunner;
 
 impl ProcessRunner for SystemRunner {
-    fn powershell(&self, script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String> {
-        system::run_script(script, args, elevated)
-    }
-    fn powershell_until(&self, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String> {
-        system::run_script_until(script, args, stop)
-    }
-    fn winget(&self, args: &[&str]) -> Result<(i32, String), String> {
-        system::winget(args)
-    }
     fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
         system::run(program, args, output, stop, on_line)
     }
-    fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
-        system::run_and_wait(file, params, stop)
+    fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        system::start_and_wait(program, args, stop)
+    }
+    #[cfg(windows)]
+    fn start_registered_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        system::start_registered_and_wait(program, args, stop)
     }
     fn open(&self, target: &str) -> Result<(), String> {
-        crate::run_open::run_new_task(target)
+        system::open(target)
     }
     fn restart_elevated(&self, args: &[&str]) -> Result<(), String> {
         system::restart_elevated(args)
     }
     fn notify(&self, title: &str, body: &str) -> Result<(), String> {
         toast::show(title, body)
+    }
+    #[cfg(windows)]
+    fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String> {
+        system::run_program_elevated(program, args)
+    }
+    #[cfg(not(windows))]
+    fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String> {
+        self.run_elevated_and_wait(program, args).map(|exit| exit.code)
     }
 }
 
@@ -151,7 +160,7 @@ pub fn open_elevated(cmdline: &str) -> Result<(), String> {
     SystemRunner.open_elevated(cmdline)
 }
 
-/// Starts this app again as administrator (UAC asks) on the page `page` (a
+/// Starts this app again as administrator (the system's administrator prompt asks) on the page `page` (a
 /// `--page` value), without waiting: the executor
 /// [`AddonContext::restart_elevated`](super::AddonContext::restart_elevated)
 /// uses, for core pages that have no add-on context.
@@ -159,34 +168,15 @@ pub fn restart_elevated(page: &str) -> Result<(), String> {
     SystemRunner.restart_elevated(&["--page", page])
 }
 
-/// Said when winget cannot be started.
-pub const WINGET_MISSING: &str = "winget is not installed. Install \u{201c}App Installer\u{201d} from the Microsoft Store to check for newer versions.";
-
-/// Runs winget through `runner`'s [`ProcessRunner::run`] with its output
-/// in a file of `dir` (deleted afterwards): (exit code, output).
-#[allow(dead_code)]
-pub(super) fn winget_via_run(runner: &dyn ProcessRunner, dir: &std::path::Path, args: &[&str]) -> Result<(i32, String), String> {
-    let output = dir.join(format!("winget-{}.txt", unique_stamp()));
-    let ran = runner.run("winget", args, &output, &AtomicBool::new(false), &mut |_| {});
-    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let _ = std::fs::remove_file(&output);
-    match ran {
-        Ran::Exited(code) => Ok((code, text)),
-        Ran::NotStarted(_) => Err(WINGET_MISSING.into()),
-        Ran::Stopped => Err(STOPPED.into()),
-    }
-}
-
 /// A name part no other temporary file of this app shares: the process id
-/// and the time in nanoseconds.
-#[allow(dead_code)]
+/// and the time in nanoseconds (the Windows helpers' temporary files).
+#[cfg(any(windows, test))]
 pub(super) fn unique_stamp() -> String {
     format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
 }
 
-/// Reads the lines a running program adds to its output file (the runners
-/// of Windows and macOS follow a program's output with it).
-#[cfg(any(windows, target_os = "macos"))]
+/// Reads the lines a running program adds to its output file (every
+/// system's runner follows a program's output with it).
 pub(super) struct NewLines {
     file: Option<std::fs::File>,
     /// Bytes read so far.
@@ -195,7 +185,6 @@ pub(super) struct NewLines {
     pending: Vec<u8>,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 impl NewLines {
     pub(super) fn new(path: &std::path::Path) -> Self {
         NewLines { file: std::fs::File::open(path).ok(), read: 0, pending: Vec::new() }
@@ -229,7 +218,7 @@ impl NewLines {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::{AddonContext, RecordingRunner, When};
+    use crate::platform::{AddonContext, When};
     use crate::action_elevation::{Spawned, PERMISSION_DISMISSED, PERMISSION_REFUSED, PKEXEC_MISSING};
     use crate::system::System;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -314,12 +303,6 @@ mod tests {
         runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
         let restarted = crate::action_elevation::restart("/Apps/pcm", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
         assert_eq!(restarted, Err(ELEVATION_CANCELLED.to_string()));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn on_macos_the_cancel_names_macos() {
-        assert_eq!(ELEVATION_CANCELLED, "Cancelled: macOS did not get administrator permission.");
     }
 
     #[test]
@@ -425,67 +408,13 @@ mod tests {
         assert_eq!(runner.stopped(), 1);
         runner.release();
     }
-
-    #[test]
-    fn winget_goes_through_the_generic_run_and_leaves_no_output_file() {
-        let runner = RecordingRunner::default();
-        let dir = scratch_output("winget").parent().unwrap().to_path_buf();
-        runner.prepare(When::Arg("list".into()), 0, "Name  Id\nGit   Git.Git");
-        let result = winget_via_run(&runner, &dir, &["list", "--disable-interactivity"]);
-        let left = std::fs::read_dir(&dir).unwrap().count();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(result, Ok((0, "Name  Id\nGit   Git.Git".into())));
-        assert!(matches!(&runner.launches()[..], [Launch::Run { program, args, .. }] if program == "winget" && args == &["list", "--disable-interactivity"]));
-        assert_eq!(left, 0, "the output file is deleted");
-    }
-
-    #[test]
-    fn winget_that_cannot_start_says_it_is_not_installed() {
-        let runner = RecordingRunner::default();
-        let dir = scratch_output("missing").parent().unwrap().to_path_buf();
-        let result = winget_via_run(&runner, &dir, &["list"]);
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(result, Err(WINGET_MISSING.into()));
-    }
 }
 
 #[cfg(all(test, windows))]
 mod script_tests {
-    use super::windows::{run_hidden, run_in};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn a_stopped_script_leaves_no_files_behind() {
-        let dir = std::env::temp_dir().join(format!("upm-jobs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut seen = 0;
-        let result = run_in(&dir, "Start-Sleep 60", &[("Mode", "x")], |params| {
-            seen = std::fs::read_dir(&dir).unwrap().count();
-            assert!(params.contains("-Mode \"x\""));
-            Err(crate::platform::STOPPED.into())
-        });
-        let left = std::fs::read_dir(&dir).unwrap().count();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(seen, 1, "the script was written while it ran");
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
-        assert_eq!(left, 0, "the script and its result are deleted");
-    }
-
-    #[test]
-    fn stopping_ends_a_running_powershell_at_once() {
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            flag.store(true, Ordering::SeqCst);
-        });
-        let started = Instant::now();
-        let result = run_hidden("-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60", &stop);
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
-        assert!(started.elapsed() < Duration::from_secs(15), "PowerShell was ended, not waited for");
-    }
 
     /// A fresh folder outside the repository for one run's output.
     fn run_dir(name: &str) -> std::path::PathBuf {
@@ -522,6 +451,19 @@ mod script_tests {
     }
 
     #[test]
+    fn an_elevated_run_s_command_line_keeps_each_argument_as_is() {
+        use std::os::windows::process::CommandExt;
+        let dir = run_dir("cmdline");
+        let script = dir.join("each.ps1");
+        std::fs::write(&script, "$args | ForEach-Object { Write-Output \"[$_]\" }").unwrap();
+        let script = script.to_string_lossy().into_owned();
+        let line = super::windows::command_line(&["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script, "a b", "c"]);
+        let out = std::process::Command::new("powershell.exe").raw_arg(&line).output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).lines().collect::<Vec<_>>(), ["[a b]", "[c]"], "\"a b\" stays one argument");
+    }
+
+    #[test]
     fn stopping_ends_a_running_program_at_once() {
         let dir = run_dir("stop");
         let stop = Arc::new(AtomicBool::new(false));
@@ -543,12 +485,6 @@ mod script_tests {
         let ran = super::windows::run("no-such-program-upm.exe", &[], &dir.join("out.txt"), &AtomicBool::new(false), &mut |_| {});
         let _ = std::fs::remove_dir_all(&dir);
         assert!(matches!(ran, super::Ran::NotStarted(ref why) if why.contains("no-such-program-upm.exe")), "{ran:?}");
-    }
-
-    #[test]
-    fn a_stop_set_before_starting_launches_nothing() {
-        let result = run_hidden("-NoProfile -Command exit", &AtomicBool::new(true));
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
     }
 }
 
