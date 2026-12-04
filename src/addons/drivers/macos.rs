@@ -29,7 +29,7 @@ use super::signature::Signature;
 use super::store::StorePackage;
 use super::DriversAdapter;
 use crate::availability::{unavailable_error, Feature};
-use crate::mac_facts::run_text;
+use crate::system_info::macos::run_text;
 use crate::platform::{AddonContext, ProcessRunner};
 
 /// The Drivers adapter on a Mac: it runs its tools through the runner it
@@ -226,7 +226,7 @@ pub fn read_kernel(runner: &dyn ProcessRunner, folders: &Folders) -> Result<Vec<
 /// System Integrity Protection (in the first setting's place) and
 /// Gatekeeper (in the second's), read through `runner`.
 pub fn read_security(runner: &dyn ProcessRunner) -> SecurityReading {
-    let status = crate::mac_facts::read_security(runner);
+    let status = crate::system_info::macos::read_security(runner);
     let reading = |on: Option<bool>, tool: &str| match on {
         Some(true) => Reading::Value(1),
         Some(false) => Reading::Value(0),

@@ -60,6 +60,7 @@ impl FsRoot {
     }
 
     /// The first of `rels` that can be read.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn read_first(&self, rels: &[&str]) -> Option<String> {
         rels.iter().find_map(|r| self.read(r))
     }
