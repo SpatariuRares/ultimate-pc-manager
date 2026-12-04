@@ -17,10 +17,10 @@ use crate::win_ffi::wide;
 use crate::availability::SystemFacility;
 
 /// The system facilities the platform implements on Windows.
-pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Winget, SystemFacility::ProgramLaunch, SystemFacility::Elevation];
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProgramLaunch, SystemFacility::Elevation];
 
-/// Why a facility the platform owns is missing on Windows.
-pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Winget, "needs winget")];
+/// No reason to name: no facility the platform owns is missing on Windows.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
 
 /// The text of a NUL-terminated UTF-16 buffer.
 fn from_wide(buf: &[u16]) -> String {
