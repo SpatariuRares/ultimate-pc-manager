@@ -1155,8 +1155,8 @@ mod tests {
     #[test]
     fn event_fields_decode_into_paths_numbers_and_times() {
         let drives = vec![(r"\Device\HarddiskVolume3".to_string(), "C:".to_string())];
-        assert_eq!(crate::proc_info::dos_path(r"\Device\HarddiskVolume3\Users\a.txt", &drives), r"C:\Users\a.txt");
-        assert_eq!(crate::proc_info::dos_path(r"\Device\HarddiskVolume30\a.txt", &drives), r"\Device\HarddiskVolume30\a.txt", "another volume");
+        assert_eq!(crate::proc_info::dos_paths::dos_path(r"\Device\HarddiskVolume3\Users\a.txt", &drives), r"C:\Users\a.txt");
+        assert_eq!(crate::proc_info::dos_paths::dos_path(r"\Device\HarddiskVolume30\a.txt", &drives), r"\Device\HarddiskVolume30\a.txt", "another volume");
         assert_eq!(windows::number(&4096u32.to_le_bytes()), Some(4096));
         assert_eq!(windows::number(&0xffff_8000_0000_1234u64.to_le_bytes()), Some(0xffff_8000_0000_1234));
         let name: Vec<u8> = "a.txt\0junk".encode_utf16().flat_map(u16::to_le_bytes).collect();

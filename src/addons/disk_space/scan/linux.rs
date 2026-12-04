@@ -8,7 +8,7 @@ use super::unix::{hard_link_key, list_with};
 
 /// The mount points of this machine, read from its mount table.
 pub fn mounts() -> Mounts {
-    match crate::linux_mounts::mount_points(&crate::fs_root::FsRoot::system()) {
+    match crate::disks::mounts::mount_points(&crate::fs_root::FsRoot::system()) {
         Some(points) => Mounts::of(points),
         None => Mounts::default(),
     }
@@ -109,7 +109,7 @@ mod tests {
         t.file("mnt/plain/c.bin", 4_000);
         // The table in the format of /proc/self/mountinfo, read the way the scan reads it.
         let table = format!("40 1 8:1 / {}/mnt/other-disk rw - ext4 /dev/sda1 rw\n", t.0.display());
-        let mounts = Mounts::of(crate::linux_mounts::mount_points_in(&table));
+        let mounts = Mounts::of(crate::disks::mounts::mount_points_in(&table));
         let list = list_with(&t.0.join("mnt"), false, false, None, &mounts, &on_devices(&[]));
         assert!(list.complete);
         let by = |name: &str| list.entries.iter().find(|e| e.name == name).unwrap();

@@ -12,7 +12,7 @@
 //! `diskutil list` shows; the pages and the counters share it.
 
 use crate::linux_disks::{rates, Rates, Tally};
-use crate::mac_iokit::{self, dict, number, text, Dict};
+use crate::platform::macos::iokit::{self, dict, number, text, Dict};
 
 /// One physical disk.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,7 +109,7 @@ pub fn rates_of(before: &Tally, now: &Tally, secs: f64, timed: bool) -> Option<R
 
 /// The physical disks and their tallies now, in number order.
 pub fn read() -> Vec<Counted> {
-    let mut all: Vec<Counted> = mac_iokit::services("IOBlockStorageDriver")
+    let mut all: Vec<Counted> = iokit::services("IOBlockStorageDriver")
         .into_iter()
         .filter_map(|driver| {
             let device = driver.parent()?.properties()?;
@@ -117,7 +117,7 @@ pub fn read() -> Vec<Counted> {
                 return None;
             }
             let (tally, timed) = tally_of(dict(&driver.properties()?, "Statistics")?)?;
-            let media = driver.children().into_iter().filter_map(|c| c.properties()).find(|p| matches!(p.get("Whole"), Some(mac_iokit::Value::Bool(true))))?;
+            let media = driver.children().into_iter().filter_map(|c| c.properties()).find(|p| matches!(p.get("Whole"), Some(iokit::Value::Bool(true))))?;
             Some(Counted { disk: disk_of(&media, &device)?, tally, timed })
         })
         .collect();
@@ -133,7 +133,7 @@ pub fn physical_disks() -> Vec<PhysicalDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mac_iokit::Value;
+    use crate::platform::macos::iokit::Value;
 
     fn d(pairs: &[(&str, Value)]) -> Dict {
         pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()

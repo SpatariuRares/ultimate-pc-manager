@@ -449,7 +449,8 @@ pub fn hosted_units_in(root: &FsRoot) -> Vec<(u32, String)> {
     hosted
 }
 
-/// The service units that run, with their host processes.
+/// The service units that run (from the processes' cgroups), each with the
+/// PID of the process that hosts it. Linux services read them from here.
 pub fn hosted_units() -> Vec<(u32, String)> {
     hosted_units_in(&FsRoot::system())
 }
@@ -614,12 +615,6 @@ pub fn parse_unix_sockets(text: &str, names: &mut HashMap<String, String>) {
         };
         names.insert((*inode).to_string(), name);
     }
-}
-
-/// The NT names of the drives: none, not available yet.
-#[allow(dead_code)] // read by the Windows trace
-pub fn drive_devices() -> Vec<(String, String)> {
-    Vec::new()
 }
 
 #[cfg(test)]
