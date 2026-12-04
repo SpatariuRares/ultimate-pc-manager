@@ -99,7 +99,7 @@ const NATIVE: Native = Native {
     // The Linux facts as read from a fixture tree (vendor, board, BIOS...).
     facts: || {
         let env = |k: &str| [("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "GNOME")].iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
-        let own = crate::linux_facts::LinuxFacts::read(&crate::fs_root::fixture("desktop"), &env).fields();
+        let own = crate::system_info::linux::LinuxFacts::read(&crate::fs_root::fixture("desktop"), &env).fields();
         [machine("workstation", "Ubuntu 24.04.1 LTS", "24.04", "6.8.0-45-generic", "x86_64", PROCESSOR), own].concat()
     },
     maker: "The Linux Foundation",
@@ -115,8 +115,8 @@ const NATIVE: Native = Native {
     disk: ("Macintosh HD", "/", "apfs"),
     // The macOS facts as read from fixture answers (model, memory, security...).
     facts: || {
-        use crate::mac_facts::tests::{sysctl, NOW, PROFILE};
-        use crate::mac_facts::{disk_line, parse_hardware, MacFacts, Security};
+        use crate::system_info::macos::tests::{sysctl, NOW, PROFILE};
+        use crate::system_info::macos::{disk_line, parse_hardware, MacFacts, Security};
         let disks = vec![disk_line("APPLE SSD AP0512Z", "NVMe", 500_277_790_720)];
         let own = MacFacts::read(&sysctl, NOW, parse_hardware(PROFILE), Security { sip: Some(true), gatekeeper: Some(true) }, disks).fields();
         [machine("studio.local", "macOS Tahoe", "26.6.1", "Darwin 25.6.0", "arm64", PROCESSOR), own].concat()
