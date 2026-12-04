@@ -180,6 +180,9 @@ impl Trace {
 /// final name, still open).
 pub const TRACE_EXTENSION: &str = "upmtrace";
 
+/// Trace files, as the Save and Open dialogs offer them.
+pub const TRACE_FILE: crate::platform::FileType = crate::platform::FileType { name: "Flight Recorder trace", extension: TRACE_EXTENSION };
+
 /// The default file name, before the date and time.
 const NAME_PREFIX: &str = "flight-recorder";
 

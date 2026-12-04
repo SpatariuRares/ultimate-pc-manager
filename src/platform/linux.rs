@@ -127,7 +127,7 @@ pub fn restart_elevated(_: &[&str]) -> Result<(), String> {
     Err(unavailable_error(SystemFacility::Elevation))
 }
 /// No file dialog: always cancelled.
-pub fn file_dialog(_: bool, _: &str, _: &str, _: &str, _: &str) -> Option<String> {
+pub fn file_dialog(_: bool, _: &[FileType], _: &str, _: &str, _: &str) -> Option<String> {
     None
 }
 /// No folder dialog: always cancelled.
@@ -135,7 +135,7 @@ pub fn folder_dialog(_: &str, _: &str) -> Option<String> {
     None
 }
 /// No open dialog: it cannot be shown.
-pub fn open_dialog(_: &str, _: &str, _: &str) -> Result<Option<String>, ()> {
+pub fn open_dialog(_: &str, _: &[FileType], _: &str) -> Result<Option<String>, ()> {
     Err(())
 }
 
