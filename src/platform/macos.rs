@@ -28,6 +28,10 @@ pub fn run_script_until(_: &str, _: &[(&str, &str)], _: &AtomicBool) -> Result<s
 pub fn winget(_: &[&str]) -> Result<(i32, String), String> {
     Err(unavailable_error(SystemFacility::Winget))
 }
+/// A winget that could not be started: why, as the runner said it.
+pub fn winget_not_started(why: String) -> String {
+    why
+}
 /// Runs `program` with its stdout and stderr written to the file `output`;
 /// passes each new line to `on_line` while it runs (and the last unfinished
 /// one at the end); a set `stop` ends it.

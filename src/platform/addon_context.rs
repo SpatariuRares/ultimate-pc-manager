@@ -128,8 +128,6 @@ impl AddonContext {
     /// Starts `program` with `args` (each passed as one argument; Windows
     /// asks for permission when it needs it) and waits for it and every
     /// process it starts, until `stop` is set.
-    // Callers move to it from `run_and_wait` in later changes.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
         self.runner.start_and_wait(program, args, stop)
     }

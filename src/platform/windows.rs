@@ -253,6 +253,11 @@ pub fn winget(args: &[&str]) -> Result<(i32, String), String> {
     winget_via_run(&SystemRunner, &jobs_dir()?, args)
 }
 
+/// What a winget that could not be started says: install App Installer.
+pub fn winget_not_started(_why: String) -> String {
+    super::WINGET_MISSING.into()
+}
+
 // ------------------------------------------------- generic run
 
 /// Runs `program` without a window, its stdout and stderr written to

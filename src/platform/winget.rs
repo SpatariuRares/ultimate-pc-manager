@@ -564,6 +564,52 @@ const CODES: &[(u32, &str)] = &[
     (0x8A15_C113, "the DSC processor hash provided does not match hash of the target file"),
 ];
 
+/// Runs winget with `args` through the context's neutral run request, its
+/// output in a temporary file (deleted afterwards): (exit code, output).
+/// When winget cannot be started, the running system says why (Windows:
+/// install App Installer).
+pub fn run(ctx: &super::AddonContext, args: &[&str]) -> Result<(i32, String), String> {
+    let output = std::env::temp_dir().join(format!("upcm-winget-{}.txt", super::unique_stamp()));
+    let ran = ctx.run("winget", args, &output, &std::sync::atomic::AtomicBool::new(false), &mut |_| {});
+    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let _ = std::fs::remove_file(&output);
+    match ran {
+        super::Ran::Exited(code) => Ok((code, text)),
+        super::Ran::NotStarted(why) => Err(super::system::winget_not_started(why)),
+        super::Ran::Stopped => Err(super::STOPPED.into()),
+    }
+}
+
+#[cfg(test)]
+mod run_tests {
+    use crate::platform::{AddonContext, Launch, When};
+
+    #[test]
+    fn winget_runs_through_the_neutral_run_with_its_arguments_and_returns_its_output() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("list".into()), 0, "Name Id\n");
+        assert_eq!(super::run(&ctx, &["list", "--disable-interactivity"]), Ok((0, "Name Id\n".into())));
+        let launches = runner.launches();
+        let [Launch::Run { program, args, output }] = &launches[..] else { panic!("one run expected, got {launches:?}") };
+        assert_eq!((program.as_str(), args.as_slice()), ("winget", &["list".to_string(), "--disable-interactivity".to_string()][..]));
+        assert!(!output.exists(), "the output file is deleted");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn winget_that_cannot_start_says_it_is_not_installed() {
+        let (ctx, _) = AddonContext::recording();
+        assert_eq!(super::run(&ctx, &["list"]), Err(crate::platform::WINGET_MISSING.into()));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn winget_that_cannot_start_says_why_in_this_systems_words() {
+        let (ctx, _) = AddonContext::recording();
+        assert_eq!(super::run(&ctx, &["list"]), Err("Not launched: test executor.".into()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

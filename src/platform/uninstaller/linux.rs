@@ -10,3 +10,8 @@ pub fn still_listed(_: &str) -> bool {
 pub fn entry(_: &str) -> Option<(String, bool)> {
     None
 }
+
+/// There are no Store packages on this system.
+pub fn remove_package(_: &crate::platform::AddonContext, _: &str) -> Result<serde_json::Value, String> {
+    Err(crate::availability::not_read_on_this_system())
+}

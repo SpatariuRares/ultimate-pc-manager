@@ -84,8 +84,6 @@ pub trait ProcessRunner: Send + Sync {
     /// asks for permission when it needs it) and waits for it and every
     /// process it starts, at most an hour, until `stop` is set. Errors may
     /// hold "%1" for the caller to replace with the app's name.
-    // Callers move to it from `run_and_wait` in later changes.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String>;
     /// Opens a program, document or console (e.g. `devmgmt.msc`) without waiting.
     fn open(&self, target: &str) -> Result<(), String>;
