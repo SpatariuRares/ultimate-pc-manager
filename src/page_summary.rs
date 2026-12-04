@@ -5,15 +5,14 @@
 
 use std::sync::Arc;
 
-use egui::{vec2, RichText, Ui};
+use egui::{vec2, CornerRadius, Margin, RichText, Ui};
 
 use crate::addons::AddonHost;
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
 use crate::platform::{Action, PageContext};
 use crate::sensors::Frame;
-use crate::summary_view::{Built, Card, Consumers, Metric, Pressure, SummaryView};
-use crate::theme::Theme;
-use crate::widgets::parts::{Mark, StatusBand};
+use crate::summary_view::{Built, Card, Consumers, Metric, Pressure, SummaryView, Verdict};
+use crate::theme::{self, Theme};
 use crate::widgets::*;
 
 #[derive(Default)]
@@ -113,87 +112,215 @@ impl SummaryPage {
             Metric::Network | Metric::Gpu => rgb(ctx.settings.net_color),
         };
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            // The answer first: is the PC fine, and if not, why.
-            let verdict = &view.verdict;
-            let mark = match verdict.pressure {
-                Some(Pressure::Calm) => Mark::Tick,
-                Some(Pressure::Busy) => Mark::Dot(t.amber),
-                Some(Pressure::Saturated) => Mark::Dot(t.red),
-                None => Mark::None,
+            // The answer first: is the PC fine, and if not, why; the data
+            // sources' state ("Updates paused" when paused) beside it.
+            verdict_panel(ui, &t, &view.verdict, &view.band.headline);
+            ui.add_space(20.0);
+            let mut resources = |ui: &mut Ui, actions: &mut Vec<Action>| {
+                heading(ui, &t, "Resources \u{b7} last minute");
+                for c in view.cards() {
+                    let detail = match c.metric {
+                        Metric::Cpu => Some(view.cpu_footer.as_str()),
+                        Metric::Memory => Some(view.memory_footer.as_str()),
+                        _ => None,
+                    };
+                    resource_row(ui, &t, c, colour(c.metric), detail);
+                }
+                ui.add_space(18.0);
+                heading(ui, &t, "Devices");
+                // The devices' tiles, then the add-ons' after them.
+                crate::summary_tiles::tile_row(ui, &view.tiles);
+                if let Some(host) = host.as_deref_mut() {
+                    let mut page = PageContext::new(ctx.settings, ctx.snapshot);
+                    host.summary_tiles(ui, &mut page);
+                    actions.append(&mut page.actions);
+                }
             };
-            StatusBand::new(mark, &verdict.headline).sub(&verdict.reason).actions_width(0.0).show(ui, |_, _| {});
-            // The data sources' state ("Updates paused" when paused).
-            ui.label(RichText::new(&view.band.headline).font(t.fonts.label.clone()).color(t.label));
-            ui.add_space(14.0);
-            heading(ui, &t, "Resources");
-            for c in view.cards() {
-                let detail = match c.metric {
-                    Metric::Cpu => Some(view.cpu_footer.as_str()),
-                    Metric::Memory => Some(view.memory_footer.as_str()),
-                    _ => None,
-                };
-                resource_row(ui, &t, c, colour(c.metric), detail);
+            // "Who is using it" beside the resources, under them when narrow.
+            let gap = 28.0;
+            if ui.available_width() >= WIDE {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let left = ((ui.available_width() - gap) * 0.6).floor();
+                    let right = ui.available_width() - left - gap;
+                    ui.vertical(|ui| {
+                        ui.set_width(left);
+                        resources(ui, actions);
+                    });
+                    ui.vertical(|ui| {
+                        ui.set_width(right);
+                        who_is_using_it(ui, &t, &view.consumers, &colour, actions);
+                    });
+                });
+            } else {
+                resources(ui, actions);
+                ui.add_space(18.0);
+                who_is_using_it(ui, &t, &view.consumers, &colour, actions);
             }
-            ui.add_space(14.0);
-            // The devices' tiles, then the add-ons' after them.
-            crate::summary_tiles::tile_row(ui, &view.tiles);
-            if let Some(host) = host.as_deref_mut() {
-                let mut page = PageContext::new(ctx.settings, ctx.snapshot);
-                host.summary_tiles(ui, &mut page);
-                actions.append(&mut page.actions);
-            }
-            ui.add_space(14.0);
-            heading(ui, &t, "Who is using it");
-            who_is_using_it(ui, &t, &view.consumers, actions);
         });
     }
 }
 
-/// A section heading.
-fn heading(ui: &mut Ui, t: &Theme, text: &str) {
-    ui.label(RichText::new(text).font(t.fonts.group_heading.clone()).color(t.text));
-    ui.add_space(4.0);
-}
+/// From this width "Who is using it" sits beside the resources.
+const WIDE: f32 = 900.0;
 
-/// One resource's row: its name, the pressure word, the last minute, the
-/// figure, the line under it and, for the CPU and memory, their details.
-fn resource_row(ui: &mut Ui, t: &Theme, c: &Card, color: egui::Color32, detail: Option<&str>) {
-    ui.horizontal(|ui| {
-        // The title with its colour key, in a fixed width so the rows line up.
-        ui.allocate_ui(vec2(90.0, 20.0), |ui| {
-            ui.set_width(90.0);
-            crate::widgets::parts::legend_item(ui, c.metric.title(), color);
+/// The verdict on a panel tinted by how the PC is: a chip with the pressure,
+/// the headline and its reason, and the data sources' state.
+fn verdict_panel(ui: &mut Ui, t: &Theme, v: &Verdict, sources: &str) {
+    let (tint, ink, chip) = match v.pressure {
+        Some(Pressure::Calm) => (t.calm_note, t.green, Some("All good")),
+        Some(Pressure::Busy) => (t.warm_note, t.amber, Some("Busy")),
+        Some(Pressure::Saturated) => (t.alert_note, t.red, Some("Under load")),
+        None => (t.neutral_note, t.label, None),
+    };
+    egui::Frame::new().fill(tint).corner_radius(CornerRadius::same(14)).inner_margin(Margin::symmetric(24, 20)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            if let Some(chip) = chip {
+                // Level with the middle of the words beside it: each line
+                // under the headline adds about 22 px to their height.
+                let lines = if v.reason.is_empty() { 1.0 } else { 2.0 };
+                ui.vertical(|ui| {
+                    ui.add_space(lines * 11.0);
+                    egui::Frame::new().fill(t.page).corner_radius(CornerRadius::same(15)).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            dot(ui, 8.0, ink);
+                            ui.label(RichText::new(chip).font(t.fonts.panel_heading.clone()).color(ink));
+                        });
+                    });
+                });
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(RichText::new(&v.headline).font(display_font(ui, 24.0)).color(t.text));
+                if !v.reason.is_empty() {
+                    ui.label(RichText::new(&v.reason).font(t.fonts.row.clone()).color(t.soft));
+                }
+                ui.label(RichText::new(sources).font(t.fonts.label.clone()).color(t.label));
+            });
         });
-        let word = c.pressure.map_or(crate::summary_view::GAP, Pressure::word);
-        ui.add_sized(vec2(80.0, 20.0), egui::Label::new(RichText::new(word).color(t.soft)));
-        graph(ui, vec2(180.0, 28.0), &c.history, c.max, color);
-        ui.add_sized(vec2(100.0, 20.0), egui::Label::new(RichText::new(c.value_text()).color(t.text)));
-        ui.label(RichText::new(c.sub_text()).font(t.fonts.label.clone()).color(t.label));
-        if let Some(detail) = detail {
-            ui.label(RichText::new(detail).font(t.fonts.label.clone()).color(t.label));
-        }
     });
 }
 
-/// "Who is using it": per resource, its busiest processes, each a link to
-/// the process on Processes, then a link to every process.
-fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], actions: &mut Vec<Action>) {
-    for g in groups {
-        ui.horizontal(|ui| {
-            ui.add_sized(vec2(90.0, 20.0), egui::Label::new(RichText::new(g.metric.title()).color(t.text)));
-            if g.top.is_empty() {
-                ui.label(RichText::new(format!("No process is using the {}", g.metric.noun())).color(t.label));
-            }
-            for p in &g.top {
-                if ui.link(format!("{} {}", p.name, p.figure)).clicked() {
-                    actions.push(Action::GoToProcess(p.pid));
-                }
+/// A dot of `size` in `colour`, as a colour key.
+fn dot(ui: &mut Ui, size: f32, colour: egui::Color32) {
+    let (r, _) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
+    ui.painter().circle_filled(r.center(), size / 2.0, colour);
+}
+
+/// A section heading: small capitals in the label grey.
+fn heading(ui: &mut Ui, t: &Theme, text: &str) {
+    ui.label(RichText::new(text.to_uppercase()).font(t.fonts.panel_heading.clone()).color(t.label));
+    ui.add_space(4.0);
+}
+
+/// The colour of a pressure word.
+fn pressure_ink(t: &Theme, p: Option<Pressure>) -> egui::Color32 {
+    match p {
+        Some(Pressure::Calm) => t.green,
+        Some(Pressure::Busy) => t.amber,
+        Some(Pressure::Saturated) => t.red,
+        None => t.label,
+    }
+}
+
+/// One resource's row: its colour key and name with the line under it (and
+/// for the CPU and memory their details), the pressure word, the last
+/// minute and the figure, over a hairline.
+fn resource_row(ui: &mut Ui, t: &Theme, c: &Card, color: egui::Color32, detail: Option<&str>) {
+    let (name_w, word_w, value_w) = (170.0, 96.0, 120.0);
+    let top = ui.cursor().top();
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.vertical(|ui| {
+            ui.set_width(name_w);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), egui::Sense::hover());
+                ui.painter().rect_filled(r, CornerRadius::same(3), color);
+                ui.label(RichText::new(c.metric.title()).font(t.fonts.panel_heading.clone()).color(t.text));
+            });
+            for line in std::iter::once(c.sub_text()).chain(detail).filter(|l| !l.is_empty()) {
+                ui.label(RichText::new(fitted_text(ui, line, name_w)).font(t.fonts.label.clone()).color(t.label));
             }
         });
+        let word = c.pressure.map_or(crate::summary_view::GAP, Pressure::word);
+        ui.add_sized(vec2(word_w, 20.0), egui::Label::new(RichText::new(word).font(t.fonts.row.clone()).color(pressure_ink(t, c.pressure))));
+        let spark = (ui.available_width() - value_w - 16.0).max(60.0);
+        trend_line(ui, vec2(spark, 34.0), &c.history, c.max, color);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.set_width(value_w);
+            ui.label(RichText::new(c.value_text()).font(display_font(ui, 20.0)).color(t.text));
+        });
+    });
+    ui.add_space(10.0);
+    let r = ui.max_rect();
+    let y = ui.cursor().top().round() - 0.5;
+    if y > top {
+        ui.painter().hline(r.left()..=r.right(), y, egui::Stroke::new(1.0, t.line));
     }
-    if ui.link("See every process").clicked() {
-        actions.push(Action::OpenCore(crate::addons::Core::Processes));
-    }
+}
+
+/// `text` cut with an ellipsis to fit `width` in the label face.
+fn fitted_text(ui: &Ui, text: &str, width: f32) -> String {
+    let font = theme::of_ui(ui).fonts.label;
+    crate::page_perf::fit(ui.painter(), text, &font, width)
+}
+
+/// "Who is using it", on a panel: per resource, its busiest processes, each
+/// a link to the process on Processes with a bar of its share and its figure,
+/// then a link to every process.
+fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn(Metric) -> egui::Color32, actions: &mut Vec<Action>) {
+    egui::Frame::new().fill(t.panel).corner_radius(CornerRadius::same(14)).inner_margin(Margin::symmetric(20, 18)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.label(RichText::new("Who is using it").font(display_font(ui, 17.0)).color(t.text));
+        ui.add_space(6.0);
+        for g in groups {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                dot(ui, 8.0, colour(g.metric));
+                // The disk group counts the processes' reads and writes,
+                // which can be more than the disks' own throughput.
+                let (title, note) = match g.metric {
+                    Metric::Disk => ("Disk & I/O", "process reads and writes"),
+                    m => (m.title(), ""),
+                };
+                ui.label(RichText::new(title).font(t.fonts.panel_heading.clone()).color(t.text));
+                if !note.is_empty() {
+                    ui.label(RichText::new(note).font(t.fonts.label.clone()).color(t.label));
+                }
+            });
+            if g.top.is_empty() {
+                ui.label(RichText::new(format!("No process is using the {}", g.metric.noun())).font(t.fonts.label.clone()).color(t.label));
+            }
+            for p in &g.top {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let name_w = (ui.available_width() - 90.0 - 80.0 - 20.0).max(60.0);
+                    ui.allocate_ui_with_layout(vec2(name_w, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.set_width(name_w);
+                        let shown = crate::page_perf::fit(ui.painter(), &p.name, &t.fonts.row, name_w);
+                        if ui.link(RichText::new(shown).font(t.fonts.row.clone())).on_hover_text(&p.name).clicked() {
+                            actions.push(Action::GoToProcess(p.pid));
+                        }
+                    });
+                    level_bar(ui, 90.0, p.share, colour(g.metric));
+                    ui.allocate_ui_with_layout(vec2(80.0, 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(&p.figure).font(t.fonts.row.clone()).color(t.soft));
+                    });
+                });
+            }
+            ui.add_space(8.0);
+        }
+        if ui.link(RichText::new("See every process \u{2192}").font(t.fonts.row.clone())).clicked() {
+            actions.push(Action::OpenCore(crate::addons::Core::Processes));
+        }
+    });
 }
 
 #[cfg(test)]
@@ -286,7 +413,7 @@ mod tests {
     #[test]
     fn summary_draws_the_verdict_the_rows_and_who_is_using_each_resource_from_a_snapshot() {
         let drawn = draw(&mut SummaryPage::default(), &Settings::default(), &sample());
-        for wanted in ["Resources", "CPU", "Memory", "Disk", "Network", "15%", "Who is using it", "Code.exe 8.0%", "chrome.exe 5.6 GB", "See every process"] {
+        for wanted in ["RESOURCES \u{b7} LAST MINUTE", "CPU", "Memory", "Disk", "Network", "15%", "Who is using it", "Code.exe", "8.0%", "chrome.exe", "5.6 GB", "Disk & I/O", "See every process \u{2192}"] {
             assert!(has(&drawn.texts, wanted), "{wanted} is drawn: {:?}", drawn.texts);
         }
         assert!(drawn.actions.is_empty());

@@ -417,7 +417,7 @@ pub fn link_button(ui: &mut Ui, label: &str) -> Response {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A section's title in a side panel ("File Type", "History"): Michroma 14
+/// A section's title in a side panel ("File Type", "History"): Space Grotesk 14
 /// in the text colour.
 pub fn section_title(ui: &mut Ui, text: &str) -> Response {
     let t = theme::of_ui(ui);
@@ -1302,16 +1302,10 @@ pub struct RailItem<'a> {
     pub status_color: Color32,
 }
 
-/// The fill of the selected rail entry: dark, the hover colour tinted 16 %
-/// towards the selection green (#282f2b, quieter than a selected row);
-/// light, the selection green itself.
+/// The fill of the selected rail entry: the selection colour, a quiet mint
+/// in both modes.
 pub fn rail_fill(t: &Theme) -> Color32 {
-    if t.mode == theme::Mode::Light {
-        return t.selected;
-    }
-    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * 0.16).round() as u8;
-    let (a, b) = (t.hover, t.selected);
-    Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
+    t.selected
 }
 
 /// Draws a [`RailItem`] across the width; click or keyboard selects it.
@@ -1500,7 +1494,7 @@ pub fn telemetry_panel(ui: &mut Ui, title: &str, sub: &str, value: &str, color: 
 }
 
 /// `text` cut into runs: the degree signs (true) apart from the rest.
-/// Michroma, the display face, draws its degree sign on the baseline, so
+/// The display face (it was Space Grotesk) draws its degree sign on the baseline, so
 /// "61.0 °C" would read "61.0 oC"; the degree sign is set in the body face.
 pub fn display_runs(text: &str) -> Vec<(&str, bool)> {
     let mut runs: Vec<(&str, bool)> = Vec::new();
@@ -2134,7 +2128,7 @@ mod tests {
     }
 
     #[test]
-    fn a_section_title_is_michroma_14_in_the_text_colour() {
+    fn a_section_title_is_the_display_face_at_14_in_the_text_colour() {
         for mode in [Mode::Dark, Mode::Light] {
             let t = theme::Theme::of(mode);
             let ctx = context(mode);
@@ -2452,8 +2446,9 @@ mod tests {
 
     #[test]
     fn a_selected_rail_item_has_the_rail_fill_and_the_link_bar() {
-        assert_eq!(rail_fill(&Theme::of(Mode::Dark)), egui::Color32::from_rgb(0x28, 0x2f, 0x2b), "the dark fill");
-        assert_eq!(rail_fill(&Theme::of(Mode::Light)), Theme::of(Mode::Light).selected);
+        for mode in [Mode::Dark, Mode::Light] {
+            assert_eq!(rail_fill(&Theme::of(mode)), Theme::of(mode).selected, "{mode:?}");
+        }
         for mode in [Mode::Dark, Mode::Light] {
             let (ctx, t) = (context(mode), Theme::of(mode));
             let item = RailItem { name: "CPU", tag: Some("Added"), score: Some(("102".into(), t.amber)), status: "Not run yet", status_color: t.label };

@@ -2280,7 +2280,7 @@ fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Optio
     s
 }
 
-/// Michroma size for the version change: smaller when several are listed.
+/// Space Grotesk size for the version change: smaller when several are listed.
 fn n_font(n: usize) -> f32 {
     if n == 1 { 20.0 } else { 15.0 }
 }
@@ -3848,9 +3848,11 @@ mod store_tests {
     fn rows_show_the_columns_and_the_flags() {
         let mut page = page();
         let t = frame(&mut page);
-        for want in ["oem146.inf", "amdfendr.inf", "Advanced Micro Devices, Inc.", "System", "24.30.0.2", "2024-10-28", "In use", "Old", "1 device"] {
+        for want in ["oem146.inf", "amdfendr.inf", "System", "24.30.0.2", "2024-10-28", "In use", "Old", "1 device"] {
             assert!(t.iter().any(|x| x == want), "{want} is shown: {t:?}");
         }
+        // A long provider may be cut to its column.
+        assert!(t.iter().any(|x| x.starts_with("Advanced Micro Devices")), "{t:?}");
         for header in ["Package", "Provider", "Class", "Version", "Date", "Signer", "Used by"] {
             assert!(t.iter().any(|x| x == header), "{header}");
         }

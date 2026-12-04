@@ -368,7 +368,7 @@ fn panel_card(ui: &mut Ui, panel: &PanelView, width: f32) {
             })
             .collect();
         line_chart(ui, vec2(ui.available_width(), 80.0), &lines);
-        let ringed = (panel.slot == Slot::Thermals).then(|| thermals::hottest(&panel.cells)).flatten().map(|i| (i, color.lerp_to_gamma(g.marker, 0.6)));
+        let ringed = (panel.slot == Slot::Thermals).then(|| thermals::hottest(&panel.cells)).flatten().map(|i| (i, color.lerp_to_gamma(t.text, 0.6)));
         cell_grid(ui, &panel.cells, &panel.names, color, ringed);
         if !panel.note.is_empty() {
             ui.add(egui::Label::new(RichText::new(panel.note.as_str()).size(11.5).color(t.faint)).wrap());

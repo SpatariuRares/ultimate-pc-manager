@@ -239,6 +239,9 @@ pub struct Consumer {
     pub name: String,
     /// How much of the resource it uses, as drawn ("86.5%", "12.0 GB").
     pub figure: String,
+    /// The length of its bar, 0 to 1: its share of the whole resource, or
+    /// for the disk (whose whole is not known) of the busiest process's I/O.
+    pub share: f32,
 }
 
 /// The busiest processes of one resource, busiest first.
@@ -270,16 +273,20 @@ fn consumers(ctx: &PageCtx, waiting: bool) -> Vec<Consumers> {
     }
     let own = crate::process_view::Hide::new(ctx.settings, std::process::id(), Default::default()).own_pid;
     let procs: Vec<ProcRow> = ctx.snapshot.procs.iter().filter(|p| Some(p.pid) != own).cloned().collect();
-    let group = |metric: Metric, key: &dyn Fn(&ProcRow) -> f64, figure: &dyn Fn(&ProcRow) -> String| Consumers {
-        metric,
-        top: top_by(&procs, CONSUMERS, key).into_iter().map(|p| Consumer { pid: p.pid, name: p.name.clone(), figure: figure(p) }).collect(),
+    // `whole`: what the key is a share of; `None` for the busiest's.
+    let group = |metric: Metric, key: &dyn Fn(&ProcRow) -> f64, whole: Option<f64>, figure: &dyn Fn(&ProcRow) -> String| {
+        let top = top_by(&procs, CONSUMERS, key);
+        let whole = whole.or_else(|| top.first().map(|p| key(p))).filter(|w| *w > 0.0).unwrap_or(1.0);
+        let top = top.into_iter().map(|p| Consumer { pid: p.pid, name: p.name.clone(), figure: figure(p), share: (key(p) / whole).clamp(0.0, 1.0) as f32 });
+        Consumers { metric, top: top.collect() }
     };
+    let memory = Some(ctx.snapshot.mem_total as f64).filter(|m| *m > 0.0);
     let mut all = vec![
-        group(Metric::Cpu, &|p| p.cpu as f64, &|p| format!("{:.1}%", p.cpu)),
-        group(Metric::Memory, &|p| p.mem as f64, &|p| fmt_bytes(p.mem)),
-        group(Metric::Disk, &|p| p.disk_read + p.disk_write, &|p| format!("{}/s", fmt_bytes((p.disk_read + p.disk_write) as u64))),
+        group(Metric::Cpu, &|p| p.cpu as f64, Some(100.0), &|p| format!("{:.1}%", p.cpu)),
+        group(Metric::Memory, &|p| p.mem as f64, memory, &|p| fmt_bytes(p.mem)),
+        group(Metric::Disk, &|p| p.disk_read + p.disk_write, None, &|p| format!("{}/s", fmt_bytes((p.disk_read + p.disk_write) as u64))),
     ];
-    let gpu = group(Metric::Gpu, &|p| p.gpu as f64, &|p| format!("{:.1}%", p.gpu));
+    let gpu = group(Metric::Gpu, &|p| p.gpu as f64, Some(100.0), &|p| format!("{:.1}%", p.gpu));
     if !gpu.top.is_empty() {
         all.push(gpu);
     }
@@ -645,6 +652,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_bar_is_the_share_of_the_whole_resource_and_on_the_disk_of_the_busiest() {
+        let mut snap = crowded();
+        snap.mem_total = 16_000_000_000;
+        snap.procs.push(ProcRow { pid: 300, name: "writer.exe".into(), disk_write: 8.0 * MIB, ..Default::default() });
+        snap.procs.push(ProcRow { pid: 302, name: "reader.exe".into(), disk_read: 2.0 * MIB, ..Default::default() });
+        snap.procs.push(ProcRow { pid: 301, name: "game.exe".into(), gpu: 55.0, mem: 4_000_000_000, ..Default::default() });
+        let view = view_of(snap, 3_400);
+        let shares = |m: Metric| view.consumers.iter().find(|c| c.metric == m).expect("group").top.iter().map(|p| p.share).collect::<Vec<f32>>();
+        assert_eq!(shares(Metric::Cpu), [0.40, 0.39, 0.38], "a share of the whole CPU");
+        assert_eq!(shares(Metric::Memory)[0], 0.25, "4 of 16 GB");
+        assert_eq!(shares(Metric::Gpu), [0.55]);
+        assert_eq!(shares(Metric::Disk), [1.0, 0.25], "against the busiest, the whole disk being unknown");
+    }
+
+    #[test]
     fn without_a_process_on_the_gpu_there_is_no_gpu_group() {
         let view = view_of(crowded(), 3_400);
         assert!(view.consumers.iter().all(|c| c.metric != Metric::Gpu));
@@ -687,7 +709,7 @@ pub(crate) mod tests {
     }
 
     fn uses(metric: Metric, name: &str, figure: &str) -> Consumers {
-        Consumers { metric, top: vec![Consumer { pid: 1, name: name.into(), figure: figure.into() }] }
+        Consumers { metric, top: vec![Consumer { pid: 1, name: name.into(), figure: figure.into(), share: 0.5 }] }
     }
 
     #[test]

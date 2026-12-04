@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 
-use egui::{vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui};
+use egui::{vec2, Align2, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui};
 
 use crate::app::{PerfItem, TaskApp};
 use crate::availability::{Availability, SystemFacility};
@@ -33,7 +33,7 @@ static EMPTY: VecDeque<f32> = VecDeque::new();
 /// The label of Memory's second graph.
 const HARD_FAULTS: &str = "Hard faults, pages read from disk (file-backed paging included)";
 
-/// The wide display face (Michroma) used for titles and device names.
+/// The wide display face (Space Grotesk) used for titles and device names.
 pub fn display(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("display".into()))
 }
@@ -620,7 +620,9 @@ impl<'a> Frame<'a> {
             let w = (ui.available_width() - 140.0).max(80.0);
             ui.label(egui::RichText::new(fit(ui.painter(), &title, &display(22.0), w)).font(display(22.0)).color(t.text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(self.now_value(d)).font(text(21.0)).color(t.link));
+                // The device's colour, on the light page the text's for contrast.
+                let ink = if t.mode == Mode::Dark { d.color } else { t.text };
+                ui.label(egui::RichText::new(self.now_value(d)).font(display(30.0)).color(ink));
             });
         });
         ui.label(egui::RichText::new(sub).font(text(12.0)).color(t.label));
@@ -677,25 +679,25 @@ impl<'a> Frame<'a> {
             }
             PerfItem::Memory => {
                 let r = area(ui, 220.0);
-                plot(ui.painter(), r, &[(self.hist("mem"), self.graphs().memory)], 100.0, &big(self.graphs().memory));
+                plot(ui.painter(), r, &[(self.hist("mem"), self.graphs().memory)], 100.0, &big());
                 caption(ui, HARD_FAULTS);
                 let r = area(ui, 120.0);
-                plot(ui.painter(), r, &[(self.hist("mem.hf"), self.graphs().memory)], auto_max(self.hist("mem.hf"), 10.0), &big(self.graphs().memory));
+                plot(ui.painter(), r, &[(self.hist("mem.hf"), self.graphs().memory)], auto_max(self.hist("mem.hf"), 10.0), &big());
             }
             PerfItem::Disk(n) => {
                 let r = area(ui, 220.0);
-                plot(ui.painter(), r, &[(self.hist(&format!("disk{n}.act")), self.graphs().disk)], 100.0, &big(self.graphs().disk));
+                plot(ui.painter(), r, &[(self.hist(&format!("disk{n}.act")), self.graphs().disk)], 100.0, &big());
                 caption(ui, "Disk transfer rate");
                 let r = area(ui, 120.0);
                 let (rd, wr) = (self.hist(&format!("disk{n}.r")), self.hist(&format!("disk{n}.w")));
                 let max = auto_max(rd, 64.0 * 1024.0).max(auto_max(wr, 64.0 * 1024.0));
-                plot(ui.painter(), r, &[(wr, self.graphs().disk_write), (rd, self.graphs().disk)], max, &big(self.graphs().disk));
+                plot(ui.painter(), r, &[(wr, self.graphs().disk_write), (rd, self.graphs().disk)], max, &big());
             }
             PerfItem::Network => {
                 let r = area(ui, 260.0);
                 let (rx, tx) = (self.hist("net.r"), self.hist("net.s"));
                 let max = auto_max(rx, 1024.0).max(auto_max(tx, 1024.0));
-                plot(ui.painter(), r, &[(tx, self.graphs().network_sent), (rx, self.graphs().network)], max, &big(self.graphs().network));
+                plot(ui.painter(), r, &[(tx, self.graphs().network_sent), (rx, self.graphs().network)], max, &big());
             }
             PerfItem::Gpu(l) => {
                 let r = area(ui, 320.0);
@@ -703,7 +705,7 @@ impl<'a> Frame<'a> {
             }
             PerfItem::Power => {
                 let r = area(ui, 260.0);
-                plot(ui.painter(), r, &[(self.hist("power"), self.graphs().power)], d.max, &big(self.graphs().power));
+                plot(ui.painter(), r, &[(self.hist("power"), self.graphs().power)], d.max, &big());
             }
         }
     }
@@ -714,7 +716,7 @@ impl<'a> Frame<'a> {
         if self.settings.perf_kernel {
             series.insert(0, (self.hist("cpu.k"), self.graphs().kernel));
         }
-        plot(p, area, &series, 100.0, &big(self.graphs().cpu));
+        plot(p, area, &series, 100.0, &big());
     }
 
     /// The logical processors as rows and their last [`HEAT_COLUMNS`]
@@ -764,12 +766,12 @@ impl<'a> Frame<'a> {
             let ch = (top.height() - gap * (rows - 1) as f32) / rows as f32;
             for (i, (name, v)) in engines.iter().enumerate() {
                 let r = Rect::from_min_size(top.min + vec2((i % cols) as f32 * (cw + gap), (i / cols) as f32 * (ch + gap)), vec2(cw, ch));
-                let opts = GraphOpts { frame: self.graphs().gpu, bg: tint(self.graphs().gpu), grid: true, ppu: (cw / 16.0).clamp(3.0, PPU) };
+                let opts = GraphOpts { grid: true, ppu: (cw / 16.0).clamp(3.0, PPU) };
                 plot(p, r, &[(self.hist(&format!("gpu{luid}.e.{name}")), self.graphs().gpu)], 100.0, &opts);
                 cell_title(p, r, name, &pct1(*v));
             }
         } else {
-            plot(p, top, &[(self.hist(&format!("gpu{luid}")), self.graphs().gpu)], 100.0, &big(self.graphs().gpu));
+            plot(p, top, &[(self.hist(&format!("gpu{luid}")), self.graphs().gpu)], 100.0, &big());
         }
         let half = (mem.width() - 6.0) / 2.0;
         let ded = Rect::from_min_size(mem.min, vec2(half, mem.height()));
@@ -778,7 +780,7 @@ impl<'a> Frame<'a> {
         let sh_total = info.map(|g| g.shared as f32).unwrap_or(0.0);
         let hd = self.hist(&format!("gpu{luid}.ded"));
         let hs = self.hist(&format!("gpu{luid}.sh"));
-        let opts = GraphOpts { frame: self.graphs().gpu, bg: tint(self.graphs().gpu), grid: true, ppu: (half / 16.0).clamp(3.0, PPU) };
+        let opts = GraphOpts { grid: true, ppu: (half / 16.0).clamp(3.0, PPU) };
         plot(p, ded, &[(hd, self.graphs().gpu)], if ded_total > 0.0 { ded_total } else { auto_max(hd, 1.0) }, &opts);
         plot(p, sh, &[(hs, self.graphs().gpu)], if sh_total > 0.0 { sh_total } else { auto_max(hs, 1.0) }, &opts);
         cell_title(p, ded, "Dedicated GPU memory", &fmt_size(live.map(|g| g.dedicated).unwrap_or(0)));
@@ -969,22 +971,14 @@ impl<'a> Frame<'a> {
 // ---------------------------------------------------------------- drawing
 
 struct GraphOpts {
-    frame: Color32,
-    bg: Color32,
+    /// Horizontal guides across the graph.
     grid: bool,
     /// Pixels per update at the newest end.
     ppu: f32,
 }
 
-fn big(c: Color32) -> GraphOpts {
-    GraphOpts { frame: c, bg: tint(c), grid: true, ppu: PPU }
-}
-
-/// The page background with a trace of the graph's colour.
-fn tint(c: Color32) -> Color32 {
-    let base = graph_palette().tint_base;
-    let mix = |a: u8, b: u8| (a as f32 * 0.945 + b as f32 * 0.055) as u8;
-    Color32::from_rgb(mix(base.r(), c.r()), mix(base.g(), c.g()), mix(base.b(), c.b()))
+fn big() -> GraphOpts {
+    GraphOpts { grid: true, ppu: PPU }
 }
 
 /// Words on a graph: the dark theme's label grey, as graphs stay dark.
@@ -1035,42 +1029,20 @@ fn catmull(p0: Pos2, p1: Pos2, p2: Pos2, p3: Pos2, t: f32) -> Pos2 {
     Pos2::new(f(p0.x, p1.x, p2.x, p3.x), f(p0.y, p1.y, p2.y, p3.y))
 }
 
-/// Line graph: optional grid, glowing smooth lines, a marker at the newest
-/// point of each line and a frame. Series are drawn in order (last on top).
+/// Line graph on the dark graph surface: optional horizontal guides, then
+/// each series as a smooth line over a soft area. Series are drawn in order
+/// (last on top).
 fn plot(p: &Painter, rect: Rect, series: &[(&VecDeque<f32>, Color32)], max: f32, o: &GraphOpts) {
-    let t = theme::current(p.ctx());
-    p.rect_filled(rect, CornerRadius::ZERO, o.bg);
+    let g = graph_palette();
+    p.rect_filled(rect, CornerRadius::same(10), Theme::of(Mode::Dark).graph_bg);
     let inner = rect.shrink(1.0);
+    if o.grid {
+        crate::widgets::paint_guides(p, inner, g.grid);
+    }
     let n = (PERF_HISTORY - 1) as f32;
     let map = time_map(inner.width(), o.ppu, n);
-    if o.grid {
-        // A line every 18 px down, every 36 px
-        // across where time is not squeezed.
-        let gc = t.graphs.grid;
-        let mut y = inner.top() + 18.0;
-        while y < inner.bottom() - 2.0 {
-            let yy = y.round() + 0.5;
-            p.line_segment([Pos2::new(inner.left(), yy), Pos2::new(inner.right(), yy)], Stroke::new(1.0, gc));
-            y += 18.0;
-        }
-        let step = 36.0 / o.ppu;
-        let mut a = step;
-        let mut last_x = f32::MAX;
-        while a <= n {
-            let x = (inner.right() - map(a)).round() + 0.5;
-            if x <= inner.left() {
-                break;
-            }
-            if last_x - x >= 4.0 {
-                p.line_segment([Pos2::new(x, inner.top()), Pos2::new(x, inner.bottom())], Stroke::new(1.0, gc));
-                last_x = x;
-            }
-            a += step;
-        }
-    }
     let max = max.max(1e-6);
     let clip = p.with_clip_rect(inner);
-    let mut markers = Vec::new();
     for (data, color) in series {
         if data.is_empty() {
             continue;
@@ -1098,9 +1070,6 @@ fn plot(p: &Painter, rect: Rect, series: &[(&VecDeque<f32>, Color32)], max: f32,
                 break;
             }
         }
-        if let Some(newest) = data.back().filter(|v| !v.is_nan()) {
-            markers.push((Pos2::new(inner.right(), y_of(*newest)), *color));
-        }
         for mut pts in runs {
             if pts.len() < 2 {
                 continue;
@@ -1116,20 +1085,20 @@ fn plot(p: &Painter, rect: Rect, series: &[(&VecDeque<f32>, Color32)], max: f32,
                 }
             }
             line.push(*pts.last().unwrap());
-            clip.add(Shape::line(line.clone(), Stroke::new(6.0, color.gamma_multiply(0.10))));
-            clip.add(Shape::line(line.clone(), Stroke::new(3.2, color.gamma_multiply(0.28))));
-            clip.add(Shape::line(line, Stroke::new(1.5, *color)));
+            let fill = color.gamma_multiply(crate::widgets::AREA);
+            let mut mesh = egui::Mesh::default();
+            for w in line.windows(2) {
+                let base = mesh.vertices.len() as u32;
+                mesh.colored_vertex(w[0], fill);
+                mesh.colored_vertex(w[1], fill);
+                mesh.colored_vertex(Pos2::new(w[1].x, inner.bottom()), fill);
+                mesh.colored_vertex(Pos2::new(w[0].x, inner.bottom()), fill);
+                mesh.add_triangle(base, base + 1, base + 2);
+                mesh.add_triangle(base, base + 2, base + 3);
+            }
+            clip.add(Shape::mesh(mesh));
+            clip.add(Shape::line(line, Stroke::new(2.0, *color)));
         }
-    }
-    p.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(1.0, o.frame), StrokeKind::Inside);
-    for (pt, _) in markers {
-        let x = inner.right();
-        let y = pt.y.clamp(inner.top() + 4.0, inner.bottom() - 4.0);
-        p.add(Shape::convex_polygon(
-            vec![Pos2::new(x, y - 4.0), Pos2::new(x, y + 4.0), Pos2::new(x - 5.0, y)],
-            t.graphs.marker,
-            Stroke::NONE,
-        ));
     }
 }
 
@@ -1164,16 +1133,23 @@ fn lerp_colour(a: Color32, b: Color32, k: f32) -> Color32 {
 fn stat_groups(ui: &mut Ui, st: &Stats) {
     let t = theme::of_ui(ui);
     for (name, rows) in st.groups.iter().filter(|(_, rows)| !rows.is_empty()) {
-        egui::Frame::new().fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+        egui::Frame::new().fill(t.panel).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::symmetric(16, 14)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(egui::RichText::new(*name).font(text(12.0)).strong().color(t.label));
             for (k, v) in rows {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(k).font(text(12.0)).color(t.soft));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new(v).font(text(12.0)).color(t.text));
+                let width = |s: &str| ui.painter().layout_no_wrap(s.to_string(), text(12.0), t.text).size().x;
+                if width(k) + width(v) + 16.0 <= ui.available_width() {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(k).font(text(12.0)).color(t.soft));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(v).font(text(12.0)).color(t.text));
+                        });
                     });
-                });
+                } else {
+                    // Too long for one line: the value goes under its label.
+                    ui.label(egui::RichText::new(k).font(text(12.0)).color(t.soft));
+                    ui.add(egui::Label::new(egui::RichText::new(v).font(text(12.0)).color(t.text)).wrap());
+                }
             }
         });
         ui.add_space(10.0);
@@ -1272,6 +1248,17 @@ mod tests {
         for item in [PerfItem::Cpu, PerfItem::Memory, PerfItem::Disk(0)] {
             assert_eq!(pressure_of(item, Default::default()), None, "{item:?}: no row, not a blank one");
         }
+    }
+
+    #[test]
+    fn a_value_too_long_for_its_row_goes_whole_under_its_label() {
+        let long = "Linux CPU frequency scaling (cpufreq), a value much longer than the column";
+        let st = Stats { groups: vec![("Power", vec![("Frequency driver".into(), long.into())])], ..Default::default() };
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let out = crate::test_ui::run(&ctx, (300.0, 400.0), vec![], |ui| stat_groups(ui, &st));
+        let texts = crate::test_ui::texts(&out);
+        assert!(shows(&texts, "Frequency driver"), "{texts:?}");
+        assert!(texts.concat().contains(long), "the whole value, wrapped: {texts:?}");
     }
 
     #[test]

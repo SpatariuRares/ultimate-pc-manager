@@ -20,14 +20,12 @@ use crate::platform::{Owner, PageContext};
 use crate::sampler::DiskRow;
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{destructive_button, link_button, outline_button, primary_button, row_fill, section_title, BandArea, Mark, SidePanel, StatusBand};
-use crate::widgets::{fit_path, fmt_bytes, led_strip, rgb};
+use crate::widgets::{fit_path, fmt_bytes, level_bar, rgb};
 
 /// The side panel's width.
 const SIDE_WIDTH: f32 = 330.0;
 /// Below this page width the side panel moves under the main column.
 const NARROW: f32 = 800.0;
-/// Segments of the status strip's LED bar.
-const LEDS: usize = 40;
 
 impl DiskSpace {
     /// Draws the page (the add-on's `ui`).
@@ -728,7 +726,7 @@ fn item_row(ui: &mut Ui, cells: &Cells, key: nav::Key, selected: bool, t: &Theme
     });
 }
 
-/// One block per drive: name (Michroma), file system, used / free bar in
+/// One block per drive: name (Space Grotesk), file system, used / free bar in
 /// the disk's colour (red past 90%).
 fn drive_cards(ui: &mut Ui, disks: &[&DiskRow], color: Color32, t: &Theme) {
     for (i, d) in disks.iter().enumerate() {
@@ -772,7 +770,7 @@ fn status_strip(ui: &mut Ui, v: &View, t: &Theme) {
                     ui.label(RichText::new(v.strip_last()).font(t.fonts.row.clone()).color(t.label));
                     ui.label(RichText::new(v.phase.label()).font(t.fonts.row.clone()).color(t.soft));
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        led_strip(ui, ui.available_width(), LEDS, fill);
+                        level_bar(ui, ui.available_width(), fill, t.graphs.disk);
                     });
                 });
             });

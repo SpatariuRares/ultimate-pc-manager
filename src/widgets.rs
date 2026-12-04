@@ -103,8 +103,8 @@ pub fn cpu_brand() -> String {
         .clone()
 }
 
-/// A last-minute graph of `data` (0..`max`) in `color`, with its grid, on
-/// the always-dark graph surface (dark in both themes, as Design A keeps it).
+/// A last-minute graph of `data` (0..`max`) in `color`, with its guides, on
+/// the always-dark graph surface (dark in both themes).
 pub fn graph(ui: &mut Ui, size: egui::Vec2, data: &[f32], max: f32, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     paint_graph(ui.painter(), rect, data, max, color, true);
@@ -112,20 +112,28 @@ pub fn graph(ui: &mut Ui, size: egui::Vec2, data: &[f32], max: f32, color: Color
 
 pub fn paint_graph(p: &egui::Painter, rect: Rect, data: &[f32], max: f32, color: Color32, grid: bool) {
     // The same in both modes: graphs stay dark.
-    p.rect_filled(rect, CornerRadius::ZERO, Theme::of(Mode::Dark).graph_bg);
+    let dark = Theme::of(Mode::Dark);
+    p.rect_filled(rect, CornerRadius::same(8), dark.graph_bg);
     if grid {
-        let gc = color.linear_multiply(0.18);
-        for i in 1..10 {
-            let x = rect.left() + rect.width() * i as f32 / 10.0;
-            p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.0, gc));
-        }
-        for i in 1..5 {
-            let y = rect.top() + rect.height() * i as f32 / 5.0;
-            p.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0, gc));
-        }
+        paint_guides(p, rect, dark.graphs.grid);
     }
     paint_series(p, rect, data, max, color);
-    p.rect_stroke(rect, CornerRadius::ZERO, Stroke::new(1.0, color.gamma_multiply(0.5)), StrokeKind::Inside);
+}
+
+/// Three horizontal guides across a graph, at a quarter, half and three
+/// quarters of its height; no vertical lines.
+pub fn paint_guides(p: &egui::Painter, rect: Rect, color: Color32) {
+    for i in 1..4 {
+        let y = (rect.top() + rect.height() * i as f32 / 4.0).round() + 0.5;
+        p.line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(1.0, color));
+    }
+}
+
+/// A last-minute line of `data` with its soft area and no surface or
+/// guides: the trend of a row.
+pub fn trend_line(ui: &mut Ui, size: egui::Vec2, data: &[f32], max: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    paint_series(ui.painter(), rect, data, max, color);
 }
 
 /// One series of a last-minute graph (filled under its line) in `rect`,
@@ -151,7 +159,7 @@ pub fn paint_series(p: &egui::Painter, rect: Rect, data: &[f32], max: f32, color
 fn paint_run(p: &egui::Painter, rect: Rect, pts: Vec<Pos2>, color: Color32) {
     if pts.len() >= 2 {
         let mut mesh = Mesh::default();
-        let fill = color.linear_multiply(0.25);
+        let fill = color.gamma_multiply(AREA);
         for w in pts.windows(2) {
             let base = mesh.vertices.len() as u32;
             mesh.colored_vertex(w[0], fill);
@@ -162,9 +170,12 @@ fn paint_run(p: &egui::Painter, rect: Rect, pts: Vec<Pos2>, color: Color32) {
             mesh.add_triangle(base, base + 2, base + 3);
         }
         p.add(Shape::mesh(mesh));
-        p.add(Shape::line(pts, Stroke::new(1.5, color)));
+        p.add(Shape::line(pts, Stroke::new(2.0, color)));
     }
 }
+
+/// How strongly the area under a graph's line takes the line's colour.
+pub const AREA: f32 = 0.16;
 
 /// The outlined "Refresh" button with the refresh glyph, top right of a page.
 pub fn refresh_button(ui: &mut Ui) -> egui::Response {
@@ -434,14 +445,15 @@ pub enum Hue {
 /// with `Settings::theme`, as on Summary and Performance); grey is the
 /// theme's label grey.
 pub fn hue(h: Hue, t: &Theme) -> Color32 {
+    // Each hue is the graph colour that has it.
     let g = t.graphs;
     match h {
         Hue::Orange => g.thermal,
-        Hue::Green => g.utilisation,
-        Hue::Red => g.kernel,
-        Hue::Yellow => g.power,
-        Hue::Violet => g.memory,
-        Hue::Teal => g.disk_write,
+        Hue::Green => g.calm,
+        Hue::Red => g.saturated,
+        Hue::Yellow => g.gpu,
+        Hue::Violet => g.network,
+        Hue::Teal => g.disk,
         Hue::Blue => g.cpu,
         Hue::Grey => t.label,
     }
@@ -811,29 +823,19 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> e
 // ------------------------------------------- Design A colours and parts
 
 
-/// A progress bar of `segments` green LEDs in a dark housing (dark in both
-/// themes), the first `fraction` of them lit.
-pub fn led_strip(ui: &mut Ui, width: f32, segments: usize, fraction: f32) -> egui::Response {
+/// A thin rounded bar filled for its first `fraction` in `color`, on a
+/// track: the graphs' guide colour in the dark mode, the line colour in the
+/// light one.
+pub fn level_bar(ui: &mut Ui, width: f32, fraction: f32, color: Color32) -> egui::Response {
     let t = theme::of_ui(ui);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width.max(40.0), 17.0), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width.max(40.0), 6.0), Sense::hover());
     let p = ui.painter();
-    p.rect(rect, CornerRadius::same(4), t.led_bg, Stroke::new(1.0, t.led_line), StrokeKind::Inside);
-    let inner = rect.shrink(4.0);
-    let n = segments.max(1);
-    let gap = 2.0;
-    let w = ((inner.width() - gap * (n - 1) as f32) / n as f32).max(1.0);
-    let lit = (fraction.clamp(0.0, 1.0) * n as f32).round() as usize;
-    // The disk graph's green (Design A); unlit LEDs are a dim copy of it.
-    let on = t.graphs.disk;
-    let off = on.gamma_multiply(0.25);
-    for i in 0..n {
-        let r = Rect::from_min_size(Pos2::new(inner.left() + i as f32 * (w + gap), inner.top()), vec2(w, inner.height()));
-        if i < lit {
-            p.rect_filled(r.expand(1.0), CornerRadius::same(2), on.gamma_multiply(0.3));
-            p.rect_filled(r, CornerRadius::same(1), on);
-        } else {
-            p.rect_filled(r, CornerRadius::same(1), off);
-        }
+    let track = if t.mode == Mode::Dark { t.graphs.grid } else { t.line };
+    p.rect_filled(rect, CornerRadius::same(3), track);
+    let f = fraction.clamp(0.0, 1.0);
+    if f > 0.0 {
+        let lit = Rect::from_min_size(rect.min, vec2((rect.width() * f).max(6.0), rect.height()));
+        p.rect_filled(lit, CornerRadius::same(3), color);
     }
     resp
 }
@@ -959,12 +961,12 @@ pub fn recording_timer_text(seconds: f64) -> String {
     format!("{:02}:{:02}:{:02}.{:02}", cs / 360_000, (cs / 6_000) % 60, (cs / 100) % 60, cs % 100)
 }
 
-/// The status bar's recording timer: Michroma in the value blue (#53befa)
+/// The status bar's recording timer: Space Grotesk in the value blue (#53befa)
 /// on the always-dark timer box, so it reads the same in both themes.
 pub fn recording_timer(ui: &mut Ui, seconds: f64) -> egui::Response {
     let t = crate::theme::of_ui(ui);
     let face = t.fonts.figure_small.clone();
-    // A bare context (as in tests) has no Michroma: use the body face there.
+    // A bare context (as in tests) has no Space Grotesk: use the body face there.
     let face = if ui.fonts(|f| f.definitions().families.contains_key(&face.family)) { face } else { egui::FontId::proportional(face.size) };
     let mut job = egui::text::LayoutJob::default();
     job.append(&recording_timer_text(seconds), 0.0, egui::TextFormat { font_id: face, color: t.graphs.value, extra_letter_spacing: 1.0, ..Default::default() });
@@ -1255,11 +1257,11 @@ mod tests {
             let t = crate::theme::Theme::of(crate::theme::Mode::from_dark(dark));
             let g = t.graphs;
             assert_eq!(hue(Hue::Orange, &t), g.thermal);
-            assert_eq!(hue(Hue::Green, &t), g.utilisation);
-            assert_eq!(hue(Hue::Red, &t), g.kernel);
-            assert_eq!(hue(Hue::Yellow, &t), g.power);
-            assert_eq!(hue(Hue::Violet, &t), g.memory);
-            assert_eq!(hue(Hue::Teal, &t), g.disk_write);
+            assert_eq!(hue(Hue::Green, &t), g.calm);
+            assert_eq!(hue(Hue::Red, &t), g.saturated);
+            assert_eq!(hue(Hue::Yellow, &t), g.gpu);
+            assert_eq!(hue(Hue::Violet, &t), g.network);
+            assert_eq!(hue(Hue::Teal, &t), g.disk);
             assert_eq!(hue(Hue::Blue, &t), g.cpu, "the CPU's colour, as on Summary and Performance");
             assert_eq!(hue(Hue::Grey, &t), t.label);
         }
