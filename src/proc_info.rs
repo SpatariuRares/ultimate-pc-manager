@@ -422,17 +422,10 @@ pub fn process_name(short: &str, exe: &str) -> String {
     imp::process_name(short, exe)
 }
 
-/// The service units that run (Linux: from the processes' cgroups), each
-/// with the PID of the process that hosts it.
-#[cfg(target_os = "linux")]
-pub fn hosted_units() -> Vec<(u32, String)> {
-    imp::hosted_units()
-}
-
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
