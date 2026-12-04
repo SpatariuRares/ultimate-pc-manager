@@ -65,7 +65,7 @@ pub use jobs::{lock_state, Generation, Job, Waited, STOPPED};
 pub use page_actions::{Action, EXPLORER_NOT_ENDED, EXPLORER_NOT_RESTARTED, REVEAL_FAILED};
 pub use page_context::{Owner, PageContext};
 #[cfg(test)]
-pub use recording_runner::{RecordingRunner, When};
+pub use recording_runner::{Dialog, RecordingRunner, When};
 pub use runner::{open_elevated, restart_elevated, ProcessRunner, Ran, SystemRunner, ELEVATION_CANCELLED};
 // Nothing outside page_context reads Owners; re-exported so its path stays.
 #[allow(unused_imports)]

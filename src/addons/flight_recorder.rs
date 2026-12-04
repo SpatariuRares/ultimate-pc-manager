@@ -987,6 +987,29 @@ mod tests {
     }
 
     #[test]
+    fn save_trace_replay_and_export_csv_dialogs_offer_their_file_types() {
+        use crate::platform::{Dialog, CSV_FILE};
+        let (ctx, runner) = AddonContext::recording();
+        let mut fr = FlightRecorder::default();
+        fr.start(&ctx);
+        let trace = one_sample_trace();
+        let save_default = fr.save_path(&trace).to_string_lossy().into_owned();
+        fr.offer_save(trace, &mut Vec::new());
+        fr.open_replay(&mut Vec::new());
+        let csv_default = fr.prefs.trace_folder().join(export::file_name(fr.exportable().expect("the unsaved trace"))).to_string_lossy().into_owned();
+        fr.export_csv(&mut Vec::new());
+        assert_eq!(
+            runner.dialogs(),
+            vec![
+                Dialog::Save { types: vec![TRACE_FILE], default: save_default },
+                Dialog::Open { title: PICKER_TITLE.into(), types: vec![TRACE_FILE], folder: fr.prefs.replay_folder().to_string_lossy().into_owned() },
+                Dialog::Save { types: vec![CSV_FILE], default: csv_default },
+            ],
+            "Save offers trace files, Replay opens trace files, Export as CSV saves a CSV file"
+        );
+    }
+
+    #[test]
     fn replay_is_off_during_a_recording() {
         let path = trace_file("busy", &recorded_trace().to_json());
         let mut fr = started();
