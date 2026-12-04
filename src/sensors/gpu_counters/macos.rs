@@ -13,7 +13,7 @@
 //! plays the part of Windows' adapter id, as the card number does on Linux.
 
 use crate::availability::{unavailable_error, Feature};
-use crate::mac_iokit::{self, Dict};
+use crate::platform::macos::iokit::{self, Dict};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
 
@@ -45,10 +45,10 @@ impl Counters {
 /// The performance statistics of every accelerator that has them, in the
 /// order I/O Kit lists them.
 fn statistics() -> Vec<Dict> {
-    mac_iokit::services(ACCELERATOR)
+    iokit::services(ACCELERATOR)
         .iter()
         .filter_map(|gpu| gpu.properties())
-        .filter_map(|props| mac_iokit::dict(&props, "PerformanceStatistics").cloned())
+        .filter_map(|props| iokit::dict(&props, "PerformanceStatistics").cloned())
         .collect()
 }
 
@@ -62,11 +62,11 @@ pub fn counted(gpus: &[Dict]) -> Vec<CounterSet> {
         let adapter = luid(index);
         let engine_names = [("Device Utilization %", "Overall"), ("Renderer Utilization %", "3D"), ("Tiler Utilization %", "Tiler")];
         for (number, (key, ty)) in engine_names.into_iter().enumerate() {
-            if let Some(percent) = mac_iokit::number(stats, key) {
+            if let Some(percent) = iokit::number(stats, key) {
                 engines.push(Instance::new(&format!("{adapter}_eng_{number}_engtype_{ty}"), (percent as f64).clamp(0.0, 100.0)));
             }
         }
-        if let Some(bytes) = mac_iokit::number(stats, "In use system memory").filter(|b| *b >= 0) {
+        if let Some(bytes) = iokit::number(stats, "In use system memory").filter(|b| *b >= 0) {
             shared.push(Instance::new(&adapter, bytes as f64));
         }
     }
@@ -81,7 +81,7 @@ fn luid(index: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mac_iokit::Value;
+    use crate::platform::macos::iokit::Value;
 
     /// `PerformanceStatistics` of an Apple M4's `AGXAcceleratorG16G`, as
     /// `ioreg -r -c IOAccelerator` printed it.
