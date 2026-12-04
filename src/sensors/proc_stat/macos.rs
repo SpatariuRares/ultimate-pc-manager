@@ -1,52 +1,12 @@
-//! macOS: the processor's time tallies and fixed facts. The tallies come
-//! from the Mach host processor information (`host_processor_info`,
-//! `PROCESSOR_CPU_LOAD_INFO`: user, system, idle and nice ticks per logical
-//! processor), the facts from `sysctl` keys. Each read is a thin call; the
-//! conversions are pure and tested on captured values.
+//! macOS: the processor's time tallies, from the Mach host processor
+//! information (`host_processor_info`, `PROCESSOR_CPU_LOAD_INFO`: user,
+//! system, idle and nice ticks per logical processor), converted into the
+//! shared tallies. The read is a thin call; the conversions are pure and
+//! tested on captured values.
 
+use super::{Stat, Times};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
-use crate::sensors::proc_stat::{Stat, Times};
-
-/// The raw value of the `sysctl` key `name`; `None` when it is not there.
-fn sysctl_bytes(name: &str) -> Option<Vec<u8>> {
-    let key = std::ffi::CString::new(name).ok()?;
-    let mut len: libc::size_t = 0;
-    // SAFETY: a size query (null buffer), then a read into a buffer of that size.
-    unsafe {
-        if libc::sysctlbyname(key.as_ptr(), std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) != 0 || len == 0 {
-            return None;
-        }
-        let mut buf = vec![0u8; len];
-        if libc::sysctlbyname(key.as_ptr(), buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) != 0 {
-            return None;
-        }
-        buf.truncate(len);
-        Some(buf)
-    }
-}
-
-/// The number the `sysctl` key `name` holds (a 32- or 64-bit integer).
-pub fn sysctl_number(name: &str) -> Option<u64> {
-    let b = sysctl_bytes(name)?;
-    match b.len() {
-        4 => Some(u32::from_ne_bytes(b[..4].try_into().ok()?) as u64),
-        8 => Some(u64::from_ne_bytes(b[..8].try_into().ok()?)),
-        _ => None,
-    }
-}
-
-/// The text the `sysctl` key `name` holds, without its terminating zero.
-pub fn sysctl_text(name: &str) -> Option<String> {
-    let b = sysctl_bytes(name)?;
-    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-    Some(String::from_utf8_lossy(&b[..end]).trim().to_string()).filter(|s| !s.is_empty())
-}
-
-/// The processor's marketing name ("Apple M4").
-pub fn cpu_name() -> String {
-    sysctl_text("machdep.cpu.brand_string").unwrap_or_default()
-}
 
 /// One logical processor's Mach ticks, in the order of `cpu_ticks`:
 /// user, system, idle, nice.

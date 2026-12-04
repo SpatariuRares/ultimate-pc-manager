@@ -10,8 +10,6 @@ mod system;
 mod system_info;
 mod disks;
 mod fs_root;
-#[cfg(target_os = "macos")]
-mod mac_cpu;
 #[cfg(target_os = "linux")]
 mod proc_fast;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

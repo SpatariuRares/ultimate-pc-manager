@@ -69,7 +69,7 @@ pub use linux::{cpu_facts, cpu_name_from};
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::cpu_facts;
+pub use macos::{cpu_facts, cpu_name};
 
 #[cfg(windows)]
 use windows as imp;
