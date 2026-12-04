@@ -449,7 +449,8 @@ pub fn hosted_units_in(root: &FsRoot) -> Vec<(u32, String)> {
     hosted
 }
 
-/// The service units that run, with their host processes.
+/// The service units that run (from the processes' cgroups), each with the
+/// PID of the process that hosts it. Linux services read them from here.
 pub fn hosted_units() -> Vec<(u32, String)> {
     hosted_units_in(&FsRoot::system())
 }
