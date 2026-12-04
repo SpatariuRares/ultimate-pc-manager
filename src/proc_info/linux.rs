@@ -616,12 +616,6 @@ pub fn parse_unix_sockets(text: &str, names: &mut HashMap<String, String>) {
     }
 }
 
-/// The NT names of the drives: none, not available yet.
-#[allow(dead_code)] // read by the Windows trace
-pub fn drive_devices() -> Vec<(String, String)> {
-    Vec::new()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

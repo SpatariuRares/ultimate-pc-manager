@@ -1,28 +1,6 @@
 //! Windows: NtQuerySystemInformation and the process's PEB, window walk,
 //! handle list and priority class.
 
-/// The NT names of the drives ("\Device\HarddiskVolume3" → "C:"), for
-/// [`dos_path`].
-pub fn drive_devices() -> Vec<(String, String)> {
-    use windows_sys::Win32::Storage::FileSystem::QueryDosDeviceW;
-    let mut out = Vec::new();
-    for letter in b'A'..=b'Z' {
-        let drive = format!("{}:", letter as char);
-        let name = crate::win_ffi::wide(&drive);
-        let mut target = vec![0u16; 1024];
-        // SAFETY: `name` is NUL-terminated and `target` holds 1024 units.
-        let n = unsafe { QueryDosDeviceW(name.as_ptr(), target.as_mut_ptr(), target.len() as u32) } as usize;
-        if n > 0 {
-            let device = String::from_utf16_lossy(&target[..n.min(target.len())]);
-            let device = device.split('\0').next().unwrap_or_default().to_string();
-            if !device.is_empty() {
-                out.push((device, drive));
-            }
-        }
-    }
-    out
-}
-
 use super::Counts;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -803,7 +781,7 @@ fn resource(kind: ResourceKind, name: String, drives: &[(String, String)]) -> Re
             Resource { kind, name: short.unwrap_or(name) }
         }
         _ if lower.starts_with(r"\device\afd") || lower.starts_with(r"\device\namedpipe") => Resource { kind: ResourceKind::Socket, name },
-        _ => Resource { kind, name: super::dos_path(&name, drives) },
+        _ => Resource { kind, name: super::dos_paths::dos_path(&name, drives) },
     }
 }
 
@@ -848,7 +826,7 @@ pub fn open_resources(pid: u32, each: std::time::Duration) -> Result<Vec<Resourc
         }
     }
     let names = super::name_each(dups, std::sync::Arc::new(|d: &Dup| object_text(d.0 .0, OBJECT_NAME_INFORMATION)), each);
-    let drives = super::drive_devices();
+    let drives = super::dos_paths::drive_devices();
     let mut out: Vec<Resource> = kinds
         .into_iter()
         .zip(names)

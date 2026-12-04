@@ -383,22 +383,6 @@ pub fn working_folder(pid: u32) -> Option<String> {
     imp::working_folder(pid)
 }
 
-/// A kernel path as the user knows it: "\Device\HarddiskVolume3\x" →
-/// "C:\x" with `drives` from [`drive_devices`]; other names as they are.
-#[allow(dead_code)] // the Windows reader and the tests use it
-pub fn dos_path(name: &str, drives: &[(String, String)]) -> String {
-    let lower = name.to_ascii_lowercase();
-    drives
-        .iter()
-        .find(|(device, _)| lower.starts_with(&device.to_ascii_lowercase()) && name[device.len()..].starts_with('\\'))
-        .map_or_else(|| name.to_string(), |(device, drive)| format!("{drive}{}", &name[device.len()..]))
-}
-
-/// The NT names of the drives ("\Device\HarddiskVolume3" → "C:"), for
-/// [`dos_path`].
-#[allow(unused_imports)] // read by the Windows trace
-pub use imp::drive_devices;
-
 /// Said when Bring to front finds nothing to bring up or the system refuses.
 pub use imp::FRONT_FAILED;
 
@@ -429,6 +413,10 @@ pub fn hosted_units() -> Vec<(u32, String)> {
     imp::hosted_units()
 }
 
+/// Drive-letter paths for the Windows open-resources reader and file
+/// activity.
+#[cfg(windows)]
+pub(crate) mod dos_paths;
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]

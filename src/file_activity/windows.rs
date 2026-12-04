@@ -309,7 +309,7 @@ impl Consumer {
             pid,
             tx,
             names: HashMap::new(),
-            drives: crate::proc_info::drive_devices(),
+            drives: crate::proc_info::dos_paths::drive_devices(),
             offset_ms: crate::file_activity::local_offset_ms(),
             file_object: wide("FileObject"),
             file_name: wide("FileName"),
@@ -331,7 +331,7 @@ impl Consumer {
         let named = |names: &HashMap<u64, String>| object.and_then(|o| names.get(&o).cloned());
         let (op, bytes, path) = match id {
             CREATE => {
-                let name = property(record, &self.file_name).map(|b| text(&b)).filter(|n| !n.is_empty()).map(|n| crate::proc_info::dos_path(&n, &self.drives));
+                let name = property(record, &self.file_name).map(|b| text(&b)).filter(|n| !n.is_empty()).map(|n| crate::proc_info::dos_paths::dos_path(&n, &self.drives));
                 if let (Some(o), Some(n)) = (object, &name) {
                     if self.names.len() >= NAMES_CAP {
                         self.names.clear();
@@ -345,7 +345,7 @@ impl Consumer {
                 (if id == READ { Op::Read } else { Op::Write }, bytes, named(&self.names))
             }
             _ => {
-                let given = || property(record, &self.file_path).map(|b| text(&b)).filter(|n| !n.is_empty()).map(|n| crate::proc_info::dos_path(&n, &self.drives));
+                let given = || property(record, &self.file_path).map(|b| text(&b)).filter(|n| !n.is_empty()).map(|n| crate::proc_info::dos_paths::dos_path(&n, &self.drives));
                 (if id == DELETE_PATH { Op::Delete } else { Op::Rename }, 0, named(&self.names).or_else(given))
             }
         };
