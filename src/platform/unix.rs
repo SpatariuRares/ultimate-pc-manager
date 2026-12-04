@@ -15,14 +15,10 @@ use super::Waited;
 pub(super) fn wait_for(mut child: Child, stop: &AtomicBool, limit: Duration) -> Waited {
     let started = Instant::now();
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Waited::Finished(status.code()),
-            // It can no longer be watched: no exit code to tell.
-            Err(_) => {
-                reap_later(child);
-                return Waited::Finished(None);
-            }
-            Ok(None) => {}
+        // A failed check says nothing about the program: it may still run,
+        // so the wait goes on (until it ends, `stop` is set or the limit).
+        if let Ok(Some(status)) = child.try_wait() {
+            return Waited::Finished(status.code());
         }
         if stop.load(Ordering::Relaxed) {
             reap_later(child);

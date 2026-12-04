@@ -66,6 +66,15 @@ pub trait ProcessRunner: Send + Sync {
     /// (the program then keeps running). Errors may hold "%1" for the
     /// caller to replace with the app's name.
     fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String>;
+    /// Like [`ProcessRunner::start_and_wait`], but `args` are the tokens of a
+    /// command line the system registered (an uninstall entry, split by the
+    /// uninstaller's `split_arguments`), each already written the way the
+    /// system reads it: they reach the program exactly as registered, never
+    /// quoted again. The request is the same start-and-wait of `program` with
+    /// `args`.
+    fn start_registered_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        self.start_and_wait(program, args, stop)
+    }
     /// Opens a program, document or console (e.g. `devmgmt.msc`) without waiting.
     fn open(&self, target: &str) -> Result<(), String>;
     /// Starts this app again as administrator (the system's administrator prompt asks) with `args`,
@@ -121,6 +130,10 @@ impl ProcessRunner for SystemRunner {
     }
     fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
         system::start_and_wait(program, args, stop)
+    }
+    #[cfg(windows)]
+    fn start_registered_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        system::start_registered_and_wait(program, args, stop)
     }
     fn open(&self, target: &str) -> Result<(), String> {
         system::open(target)

@@ -18,6 +18,7 @@ pub fn remove_package(_: &crate::platform::AddonContext, _: &str) -> Result<serd
 
 /// Splits the arguments of a command line at whitespace: no uninstall
 /// registry here, and Windows' quoting rules do not apply.
+/// Only for uninstall entries, which this system does not have yet.
 pub fn split_arguments(params: &str) -> Vec<String> {
     params.split_whitespace().map(str::to_string).collect()
 }

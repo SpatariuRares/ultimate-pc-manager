@@ -53,7 +53,8 @@ pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &Atomic
 
 /// Starts `program` with `args`, each passed as one argument as given, and
 /// waits for it to end, at most an hour, until `stop` is set (the program
-/// then keeps running, and is reaped once it ends).
+/// then keeps running, and is reaped once it ends). Errors may hold "%1"
+/// for the caller to replace with the app's name.
 pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
     let child = std::process::Command::new(program)
         .args(args)
@@ -61,7 +62,7 @@ pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| format!("macOS could not start {program} ({e})."))?;
+        .map_err(|e| format!("macOS could not start %1 ({program}: {e})."))?;
     Ok(super::unix::wait_for(child, stop, Duration::from_secs(3600)))
 }
 
@@ -272,10 +273,12 @@ mod tests {
     }
 
     #[test]
-    fn real_mac_start_and_wait_of_a_missing_program_names_the_program_in_macos_words() {
+    fn real_mac_start_and_wait_of_a_missing_program_names_the_app_in_macos_words() {
         let e = start_and_wait("/no/such/uninstaller", &[], &AtomicBool::new(false)).err().unwrap();
-        assert!(e.starts_with("macOS could not start /no/such/uninstaller ("), "{e}");
-        assert!(!e.contains("%1") && !e.contains("uninstaller for"), "a generic request is worded generically: {e}");
+        // What the caller shows once it puts the app's name in place of "%1".
+        let shown = e.replace("%1", "Foo");
+        assert!(shown.starts_with("macOS could not start Foo (/no/such/uninstaller: "), "{shown}");
+        assert!(!shown.contains("uninstaller for"), "a generic request is worded generically: {shown}");
     }
 
     #[test]

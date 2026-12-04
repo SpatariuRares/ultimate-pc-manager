@@ -307,88 +307,43 @@ fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, S
 
 /// Starts `program` with `args` through the shell (Windows asks for
 /// permission when it needs it) and waits for it and every process it
-/// starts, like [`run_and_wait`]: each argument reaches the program as one;
-/// one that already is command-line text (a token of a registered uninstall
-/// string) reaches it exactly as written (see [`shell_execute_params`]).
+/// starts, like [`run_and_wait`]: each argument reaches the program as one,
+/// exactly as given (see [`shell_execute_params`]).
 pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
     run_and_wait(program, &shell_execute_params(args), stop)
 }
 
-/// The ShellExecute parameter string that hands `args` to a program, one
-/// space between two arguments. An argument that already is command-line
-/// text passes exactly as written (see [`is_command_line_text`]): a
-/// registered uninstall string split into its tokens reaches the program
-/// byte for byte (`/D="C:\Program Files\Tool"`, `"x.dll",Entry`, runs of
-/// spaces). Any other argument goes through [`quote_arg`].
-pub(super) fn shell_execute_params(args: &[&str]) -> String {
-    let mut params = String::new();
-    for (i, arg) in args.iter().enumerate() {
-        if is_command_line_text(arg) {
-            // A token that starts with spaces or tabs carries its own separator.
-            if i > 0 && !arg.starts_with([' ', '\t']) {
-                params.push(' ');
-            }
-            params.push_str(arg);
-        } else {
-            if i > 0 {
-                params.push(' ');
-            }
-            params.push_str(&quote_arg(arg));
-        }
-    }
-    params
+/// Starts `program` with `args`, the tokens of a registered command line,
+/// and waits like [`start_and_wait`]: the tokens reach the program exactly
+/// as registered (see [`registered_params`]).
+pub fn start_registered_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+    run_and_wait(program, &registered_params(args), stop)
 }
 
-/// Whether `arg` already is one token of a Windows command line, written
-/// the way the C runtime reads it, so it must not be quoted again: after
-/// the spaces or tabs it may start with (the separator it carries), it is
-/// not empty, has no space or tab outside double quotes, and either uses
-/// quotes as quoting (`/D="C:\Program Files"`, `"a.dll",Entry`), starts
-/// with that separator, or holds a line break (the C runtime does not split
-/// on one). A plain word is not command-line text: [`quote_arg`] leaves it
-/// as it is anyway.
-pub(super) fn is_command_line_text(arg: &str) -> bool {
-    let body = arg.trim_start_matches([' ', '\t']);
-    if body.is_empty() {
-        return false;
-    }
-    let mut quoted = false;
-    let mut quoting = false;
-    let mut chars = body.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                let mut n = 1;
-                while chars.peek() == Some(&'\\') {
-                    chars.next();
-                    n += 1;
-                }
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    if n % 2 == 0 {
-                        // An even run: the quote that follows quotes.
-                        quoting = true;
-                        if quoted && chars.peek() == Some(&'"') {
-                            chars.next();
-                        } else {
-                            quoted = !quoted;
-                        }
-                    }
-                }
-            }
-            '"' => {
-                quoting = true;
-                if quoted && chars.peek() == Some(&'"') {
-                    chars.next();
-                } else {
-                    quoted = !quoted;
-                }
-            }
-            ' ' | '\t' if !quoted => return false,
-            _ => {}
+/// The ShellExecute parameter string that hands `args` to a program, each
+/// through [`quote_arg`], one space between two arguments: whatever an
+/// argument holds (spaces, quotes, backslashes), it reaches the program as
+/// one argument, exactly as given.
+pub(super) fn shell_execute_params(args: &[&str]) -> String {
+    command_line(args)
+}
+
+/// The ShellExecute parameter string of the tokens of a registered command
+/// line (the uninstaller's `split_arguments`), each already written the way
+/// the C runtime reads it, so joined exactly as written: the registered
+/// text reaches the program byte for byte (`/D="C:\Program Files\Tool"`,
+/// `"x.dll",Entry`, `a\"b`, runs of spaces). One space goes between two
+/// tokens, except before one that starts with spaces or tabs: it carries
+/// its own separator.
+pub(super) fn registered_params(tokens: &[&str]) -> String {
+    let mut params = String::new();
+    for (i, token) in tokens.iter().enumerate() {
+        if i > 0 && !token.starts_with([' ', '\t']) {
+            params.push(' ');
         }
+        params.push_str(token);
     }
-    quoting || body.len() != arg.len() || body.contains(['\n', '\x0B'])
+    params
 }
 
 // ------------------------------------------------------ dialogs
@@ -560,27 +515,29 @@ mod tests {
 
     #[test]
     fn the_elevated_command_line_and_start_and_wait_share_one_quoting() {
-        let values = ["-File", r"C:\Program Files\x.ps1", "", r#"say "hi""#, r"C:\dir\", "v\x0Bt"];
+        let values = ["-File", r"C:\Program Files\x.ps1", "", r#"say "hi""#, r"C:\dir\", "v\x0Bt", r#"/D="C:\Program Files""#, r#""a.dll",Entry"#, "  /q"];
         assert_eq!(command_line(&values), values.iter().map(|v| quote_arg(v)).collect::<Vec<_>>().join(" "));
         assert_eq!(quote_arg("v\x0Bt"), "\"v\x0Bt\"", "a vertical tab is quoted by both");
-        for value in values.iter().filter(|v| !is_command_line_text(v)) {
+        for value in values {
             assert_eq!(shell_execute_params(&[value]), quote_arg(value), "{value:?}");
         }
     }
 
     #[test]
-    fn command_line_text_passes_exactly_as_written() {
-        assert_eq!(shell_execute_params(&["/S", r#"/D="C:\Program Files\Tool""#]), r#"/S /D="C:\Program Files\Tool""#);
-        assert_eq!(shell_execute_params(&[r#""C:\x y\a.dll",Entry"#, "/q"]), r#""C:\x y\a.dll",Entry /q"#);
-        assert_eq!(shell_execute_params(&["/S", "  /D=x", "\t/q"]), "/S  /D=x\t/q", "a token that carries its separator gets no other");
-        assert_eq!(shell_execute_params(&["a", r#""""#]), r#"a """#);
+    fn a_generic_argument_that_looks_like_command_line_text_is_still_quoted() {
+        assert_eq!(shell_execute_params(&["/S", r#"/D="C:\Program Files\Tool""#]), r#"/S "/D=\"C:\Program Files\Tool\"""#);
+        assert_eq!(shell_execute_params(&[r#""a.dll",Entry"#]), r#""\"a.dll\",Entry""#);
+        assert_eq!(shell_execute_params(&["  /q"]), r#""  /q""#);
     }
 
     #[test]
-    fn a_value_with_unquoted_spaces_or_only_escaped_quotes_is_not_command_line_text() {
-        for value in [r"C:\Program Files\Foo", r#"say "hi""#, r#"a\"b"#, "", "  ", "plain"] {
-            assert!(!is_command_line_text(value), "{value:?}");
-        }
+    fn registered_tokens_pass_exactly_as_written() {
+        assert_eq!(registered_params(&["/S", r#"/D="C:\Program Files\Tool""#]), r#"/S /D="C:\Program Files\Tool""#);
+        assert_eq!(registered_params(&[r#""C:\x y\a.dll",Entry"#, "/q"]), r#""C:\x y\a.dll",Entry /q"#);
+        assert_eq!(registered_params(&["/S", "  /D=x", "\t/q"]), "/S  /D=x\t/q", "a token that carries its separator gets no other");
+        assert_eq!(registered_params(&["a", r#""""#]), r#"a """#);
+        assert_eq!(registered_params(&[r#"a\"b"#]), r#"a\"b"#, "an escaped quote is not escaped again");
+        assert_eq!(registered_params(&[]), "");
     }
 
     #[test]
