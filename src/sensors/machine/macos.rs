@@ -1,5 +1,5 @@
 //! macOS: the machine's fixed facts. The processor's are read (from
-//! `sysctl`), the disks' (I/O Kit, see `mac_disks`) and the memory type
+//! `sysctl`), the disks' (I/O Kit, see `system_counters::macos::disk`) and the memory type
 //! (the hardware profile, see `system_info::macos`). A Mac has no SMBIOS, so the
 //! memory modules' speed, slots and form factor are not known.
 
@@ -24,7 +24,7 @@ pub fn base_mhz() -> u32 {
 
 /// The physical disks, with their model, type (NVMe, SSD, HDD or External) and size.
 pub fn disk_info() -> Vec<DiskInfo> {
-    crate::mac_disks::physical_disks().into_iter().map(|d| DiskInfo { number: d.number, model: d.model, bus: d.kind, capacity: d.capacity, ..DiskInfo::default() }).collect()
+    crate::sensors::system_counters::macos::disk::physical_disks().into_iter().map(|d| DiskInfo { number: d.number, model: d.model, bus: d.kind, capacity: d.capacity, ..DiskInfo::default() }).collect()
 }
 
 /// The raw SMBIOS table: none, not available yet.

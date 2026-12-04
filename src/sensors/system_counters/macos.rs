@@ -13,7 +13,7 @@ use crate::availability::{unavailable_error, Feature};
 use crate::sensors::model::CounterSet;
 use crate::sensors::proc_stat::Stat;
 
-mod disk;
+pub(crate) mod disk;
 
 /// The system counters query: the previous tallies, to say what happened since.
 pub struct Counters {

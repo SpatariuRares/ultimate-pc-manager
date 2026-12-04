@@ -14,8 +14,6 @@ mod fs_root;
 mod proc_fast;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux_disks;
-#[cfg(target_os = "macos")]
-mod mac_disks;
 // Property lists: the launchd job files (read on macOS, tested everywhere).
 #[cfg(any(target_os = "macos", test))]
 mod plist;

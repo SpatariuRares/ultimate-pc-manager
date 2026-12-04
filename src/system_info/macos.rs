@@ -260,7 +260,7 @@ mod system {
     /// The running Mac's facts as System Info fields.
     pub fn system_fields() -> Vec<(&'static str, String)> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let disks = crate::mac_disks::physical_disks().into_iter().map(|d| disk_line(&d.model, d.kind, d.capacity)).collect();
+        let disks = crate::sensors::system_counters::macos::disk::physical_disks().into_iter().map(|d| disk_line(&d.model, d.kind, d.capacity)).collect();
         MacFacts::read(&sysctl, now, hardware(), security(), disks).fields()
     }
 
