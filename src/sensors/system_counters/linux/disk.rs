@@ -1,5 +1,6 @@
 //! The physical disks of a Linux system and their I/O tallies, read through
-//! an [`FsRoot`] so tests run on any host against fixture trees.
+//! an [`FsRoot`]. Compiled on Linux, and in tests on every system, so its
+//! tests run on any host against fixture trees.
 //!
 //! A physical disk is a whole block device of `/sys/block` that has a
 //! `device` entry (hardware or a virtual disk of a hypervisor). Partitions

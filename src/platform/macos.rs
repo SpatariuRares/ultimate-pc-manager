@@ -4,8 +4,7 @@
 //! check come from the C library. PowerShell and winget are stand-ins until
 //! this system has its own.
 
-// The I/O Kit registry reader: one shared macOS mechanism the disk, app
-// window, GPU counter, power, signature and version info readers use.
+/// The I/O Kit registry reader, shared by the macOS readers.
 pub(crate) mod iokit;
 
 use super::*;

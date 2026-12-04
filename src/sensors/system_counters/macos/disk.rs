@@ -5,6 +5,16 @@
 //! whose statistics do not count service time. The physical disks
 //! ([`physical_disks`]) also give the machine's disk list and System Info's
 //! disk lines.
+//!
+//! A physical disk is an `IOBlockStorageDriver`: its `Statistics` dictionary
+//! counts the bytes, operations and service time since boot; its provider
+//! (the block-storage device) says the model, the medium and the link; its
+//! whole `IOMedia` child says the BSD name ("disk0") and the size. APFS
+//! containers and their volumes are synthesized media, not drivers, so they
+//! are not disks here; nor are disk images (a "Virtual Interface" link).
+//!
+//! A disk's number is its BSD unit ("disk4" is 4), which is what
+//! `diskutil list` shows; the pages and the counters share it.
 
 use std::time::Instant;
 
@@ -37,19 +47,6 @@ pub fn counters(disks: &[Counted], previous: &mut Previous, at: Instant) -> Vec<
         .collect();
     disk_tally::counter_sets(&spans, secs)
 }
-
-// The physical disks of a Mac and their I/O tallies, from the I/O Kit
-// block-storage statistics.
-//
-// A physical disk is an `IOBlockStorageDriver`: its `Statistics` dictionary
-// counts the bytes, operations and service time since boot; its provider
-// (the block-storage device) says the model, the medium and the link; its
-// whole `IOMedia` child says the BSD name ("disk0") and the size. APFS
-// containers and their volumes are synthesized media, not drivers, so they
-// are not disks here; nor are disk images (a "Virtual Interface" link).
-//
-// A disk's number is its BSD unit ("disk4" is 4), which is what
-// `diskutil list` shows; the pages and the counters share it.
 
 /// One physical disk.
 #[derive(Clone, Debug, PartialEq)]

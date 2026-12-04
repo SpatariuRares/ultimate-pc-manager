@@ -22,7 +22,7 @@ pub struct Tally {
 
 /// A disk's figures over a span.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rates {
+struct Rates {
     /// Percent of the span the disk had requests in flight.
     pub active: f64,
     pub read_bps: f64,
@@ -33,7 +33,7 @@ pub struct Rates {
 
 /// What `now` says about the span since `before`, `secs` long; `None` for no span
 /// or a tally that went back (the device was replaced).
-pub fn rates(before: &Tally, now: &Tally, secs: f64) -> Option<Rates> {
+fn rates(before: &Tally, now: &Tally, secs: f64) -> Option<Rates> {
     if secs <= 0.0 {
         return None;
     }
@@ -50,8 +50,7 @@ pub fn rates(before: &Tally, now: &Tally, secs: f64) -> Option<Rates> {
 
 /// What a disk did over a span `secs` long: [`rates`], without the active
 /// and response times when the statistics do not count time (`timed` false).
-/// Used on macOS, whose statistics may not count time.
-pub fn rates_of(before: &Tally, now: &Tally, secs: f64, timed: bool) -> Option<Rates> {
+fn rates_of(before: &Tally, now: &Tally, secs: f64, timed: bool) -> Option<Rates> {
     let r = rates(before, now, secs)?;
     Some(if timed { r } else { Rates { active: 0.0, response: 0.0, ..r } })
 }
