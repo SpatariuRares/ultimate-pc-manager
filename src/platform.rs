@@ -9,9 +9,9 @@
 //!   (the row of another add-on that holds it).
 //! - [`jobs`]: how an add-on runs work in the background and publishes its
 //!   results.
-//! - [`runner`]: the one place add-ons launch processes from (PowerShell,
-//!   winget, installers); a program's output goes to a file and the run can
-//!   be stopped.
+//! - [`runner`]: the one place add-ons launch processes from, through
+//!   neutral requests (run, start and wait, open, run as administrator); a
+//!   program's output goes to a file and the run can be stopped.
 //! - `recording_runner` (tests only): the executor that records each
 //!   request, launches nothing and answers with the replies a test
 //!   prepared.
@@ -34,7 +34,6 @@ mod elevated;
 /// The Windows adapter's PowerShell helper over the neutral run requests
 /// (also built for tests, which check the program and arguments it asks for).
 #[cfg(any(windows, test))]
-#[cfg_attr(not(test), allow(dead_code))] // not every helper has a caller yet (spec #204)
 pub mod powershell;
 mod sha256;
 #[cfg(any(windows, test))]
@@ -95,5 +94,5 @@ use macos as system;
 use windows as system;
 
 /// The system facilities the platform declares on this system (program
-/// launch, elevation, PowerShell, winget), and the reasons it names.
+/// launch and elevation where it implements them), and the reasons it names.
 pub use system::{FACILITIES, REASONS};

@@ -108,9 +108,9 @@ impl AddonContext {
         self.runner.run(program, args, output, stop, on_line)
     }
 
-    /// Starts `program` with `args` (each passed as one argument; Windows
-    /// asks for permission when it needs it) and waits for it and every
-    /// process it starts, until `stop` is set.
+    /// Starts `program` with `args` (each passed as one argument; the system
+    /// may ask for permission when the program needs it) and waits for it
+    /// and every process it starts, until `stop` is set.
     pub fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
         self.runner.start_and_wait(program, args, stop)
     }
@@ -120,15 +120,15 @@ impl AddonContext {
         self.runner.open(target)
     }
 
-    /// "Restart as administrator": starts this app again elevated (UAC
-    /// asks) on the page `page` (a `--page` value). On `Ok` the caller
+    /// "Restart as administrator": starts this app again elevated (the
+    /// system's administrator prompt asks) on the page `page` (a `--page` value). On `Ok` the caller
     /// closes this window; on `Err` (e.g. the prompt was dismissed) it stays.
     pub fn restart_elevated(&self, page: &str) -> Result<(), String> {
         self.runner.restart_elevated(&["--page", page])
     }
 
-    /// Shows a Windows notification (toast) with `title` and `body`,
-    /// without waiting; it also shows while the window is minimized.
+    /// Shows a system notification with `title` and `body`, without
+    /// waiting; it also shows while the window is minimized.
     pub fn notify(&self, title: &str, body: &str) -> Result<(), String> {
         self.runner.notify(title, body)
     }

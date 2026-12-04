@@ -34,9 +34,9 @@ pub enum Launch {
     StartAndWait { program: String, args: Vec<String> },
     /// A program, document or console opened without waiting ("Run new task").
     Open(String),
-    /// This app started again as administrator (UAC asks) with these arguments.
+    /// This app started again as administrator (the system's administrator prompt asks) with these arguments.
     Elevated(Vec<String>),
-    /// A Windows notification (toast) with this title and text.
+    /// A system notification with this title and text.
     Notify { title: String, body: String },
     /// One program started with administrator rights for this one action
     /// (the launcher and its arguments: `pkexec ...` on Linux, `osascript ...`
@@ -60,14 +60,15 @@ pub trait ProcessRunner: Send + Sync {
     /// program's output short. Each new line is passed to `on_line` while
     /// it runs; a set `stop` ends the program.
     fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran;
-    /// Starts `program` with `args` (each passed as one argument; Windows
-    /// asks for permission when it needs it) and waits for it and every
-    /// process it starts, at most an hour, until `stop` is set. Errors may
-    /// hold "%1" for the caller to replace with the app's name.
+    /// Starts `program` with `args` (each passed as one argument; the system
+    /// may ask for permission when the program needs it) and waits for it
+    /// and every process it starts, at most an hour, until `stop` is set
+    /// (the program then keeps running). Errors may hold "%1" for the
+    /// caller to replace with the app's name.
     fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String>;
     /// Opens a program, document or console (e.g. `devmgmt.msc`) without waiting.
     fn open(&self, target: &str) -> Result<(), String>;
-    /// Starts this app again as administrator (UAC asks) with `args`,
+    /// Starts this app again as administrator (the system's administrator prompt asks) with `args`,
     /// without waiting. The caller then closes this instance.
     fn restart_elevated(&self, args: &[&str]) -> Result<(), String>;
     /// Runs the launcher `argv` (an elevated start of one program, see
@@ -98,15 +99,16 @@ pub trait ProcessRunner: Send + Sync {
     fn run_elevated_and_wait(&self, program: &str, args: &[&str]) -> Result<crate::action_elevation::ElevatedExit, String> {
         crate::action_elevation::run_and_wait(self.elevation_system(), program, args, &|argv| self.run_elevated_launcher(argv))
     }
-    /// Shows a Windows notification (toast) without waiting for it.
+    /// Shows a system notification with `title` and `body` without waiting
+    /// for it.
     fn notify(&self, title: &str, body: &str) -> Result<(), String>;
     /// Runs `program` with `args` (each passed as is) as administrator, the
     /// system's administrator prompt asking first, and waits for it to end:
     /// its exit code, or [`ELEVATION_CANCELLED`] when the prompt was
     /// dismissed. Call it from a worker thread.
-    // Only the Windows PowerShell helper, which no caller uses yet, and
-    // tests run elevated this way.
-    #[cfg_attr(not(test), allow(dead_code))]
+    // Only the Windows PowerShell helper (Drivers' elevated jobs) and tests
+    // run elevated this way: unused in the macOS and Linux builds.
+    #[cfg_attr(not(any(test, windows)), allow(dead_code))]
     fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String>;
 }
 
@@ -145,7 +147,7 @@ pub fn open_elevated(cmdline: &str) -> Result<(), String> {
     SystemRunner.open_elevated(cmdline)
 }
 
-/// Starts this app again as administrator (UAC asks) on the page `page` (a
+/// Starts this app again as administrator (the system's administrator prompt asks) on the page `page` (a
 /// `--page` value), without waiting: the executor
 /// [`AddonContext::restart_elevated`](super::AddonContext::restart_elevated)
 /// uses, for core pages that have no add-on context.
