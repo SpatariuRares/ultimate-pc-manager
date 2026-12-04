@@ -27,6 +27,8 @@ pub struct ProcRow {
     pub user: String,
     /// Percent of the whole machine (0..=100).
     pub cpu: f32,
+    /// The Memory column, in bytes: sysinfo's resident set, or the figure
+    /// the system's process reader gives instead (Linux: private memory).
     pub mem: u64,
     pub disk_read: f64,
     pub disk_write: f64,

@@ -30,6 +30,9 @@ pub struct Counts {
     pub commit: u64,
     /// The private working set: the Process Inspector's "Private memory".
     pub private_ws: u64,
+    /// What the Memory column shows, when this system's reader gives its
+    /// own figure; `None` keeps sysinfo's resident set.
+    pub memory: Option<u64>,
     pub io_read: u64,
     pub io_write: u64,
     pub io_other: u64,
@@ -102,6 +105,9 @@ impl Reader {
         self.tick = self.tick.wrapping_add(1);
         for row in rows.iter_mut() {
             let Some(c) = counts.get(&row.pid) else { continue };
+            if let Some(memory) = c.memory {
+                row.mem = memory;
+            }
             row.threads = c.threads;
             row.handles = c.handles;
             row.peak_mem = c.peak_mem;

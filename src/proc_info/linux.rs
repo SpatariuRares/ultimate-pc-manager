@@ -395,6 +395,9 @@ fn counts_of(files: &ProcFiles) -> Option<Counts> {
         c.peak_mem = s.resident_peak;
         c.commit = s.data;
         c.private_ws = s.anonymous;
+        // The Memory column: private memory, as Windows shows the private
+        // working set; the resident set counts shared pages once per process.
+        c.memory = Some(s.anonymous);
     }
     if let Some(io) = io {
         c.io_read = io.read_bytes;
@@ -645,6 +648,14 @@ mod tests {
         assert_eq!((c.io_read, c.io_write, c.io_read_ops, c.io_write_ops), (5000, 3000, 40, 20), "the I/O counters");
         assert_eq!(c.created, 123_456 * 100_000, "the start time, in 100 ns units");
         assert!(!c.suspended);
+    }
+
+    #[test]
+    fn the_memory_column_shows_each_processs_private_memory() {
+        // Not the resident set: it counts the shared libraries and memory in
+        // every process that maps them, so a tree's sum passes the RAM in use.
+        assert_eq!(counts_of_fixture(1000).memory, Some(90_000 * 1024), "RssAnon, not VmRSS");
+        assert_eq!(counts_of_fixture(1003).memory, Some(2_000 * 1024), "status is public, so another user's process has it too");
     }
 
     #[test]

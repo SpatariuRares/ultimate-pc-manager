@@ -254,6 +254,8 @@ pub fn counts(buf: &mut Vec<u64>) -> HashMap<u32, Counts> {
                 working_set: e.working_set as u64,
                 commit: e.pagefile as u64,
                 private_ws: e.working_set_private.max(0) as u64,
+                // The Memory column keeps sysinfo's working set.
+                memory: None,
                 io_read: e.read_bytes.max(0) as u64,
                 io_write: e.write_bytes.max(0) as u64,
                 io_other: e.other_bytes.max(0) as u64,
