@@ -55,12 +55,6 @@ pub const NOTHING_LIVE: &str = "Replaying a recorded run. Nothing on this page i
 /// The machine of a trace that names none
 pub const UNKNOWN_MACHINE: &str = "Unknown machine";
 
-/// The open dialog's Win32 filter: trace files only.
-pub fn picker_filter() -> String {
-    let ext = super::trace::TRACE_EXTENSION;
-    format!("Flight Recorder trace (*.{ext})\0*.{ext}\0\0")
-}
-
 /// Reads and checks the trace file at `path`.
 pub fn open_trace_file(path: &std::path::Path) -> Result<Trace, String> {
     open_trace_file_within(path, MAX_FILE_BYTES)
