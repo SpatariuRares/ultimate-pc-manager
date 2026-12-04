@@ -4,6 +4,10 @@
 
 use crate::fs_root::FsRoot;
 
+/// macOS: the Mach tick counts, converted into these tallies.
+#[cfg(target_os = "macos")]
+pub mod macos;
+
 /// Time tallies of one processor (or of all), in the kernel's clock ticks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Times {

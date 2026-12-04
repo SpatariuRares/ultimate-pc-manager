@@ -10,6 +10,46 @@
 
 use crate::perfdata::CpuInfo;
 
+/// The raw value of the `sysctl` key `name`; `None` when it is not there.
+fn sysctl_bytes(name: &str) -> Option<Vec<u8>> {
+    let key = std::ffi::CString::new(name).ok()?;
+    let mut len: libc::size_t = 0;
+    // SAFETY: a size query (null buffer), then a read into a buffer of that size.
+    unsafe {
+        if libc::sysctlbyname(key.as_ptr(), std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) != 0 || len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; len];
+        if libc::sysctlbyname(key.as_ptr(), buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) != 0 {
+            return None;
+        }
+        buf.truncate(len);
+        Some(buf)
+    }
+}
+
+/// The number the `sysctl` key `name` holds (a 32- or 64-bit integer).
+fn sysctl_number(name: &str) -> Option<u64> {
+    let b = sysctl_bytes(name)?;
+    match b.len() {
+        4 => Some(u32::from_ne_bytes(b[..4].try_into().ok()?) as u64),
+        8 => Some(u64::from_ne_bytes(b[..8].try_into().ok()?)),
+        _ => None,
+    }
+}
+
+/// The text the `sysctl` key `name` holds, without its terminating zero.
+fn sysctl_text(name: &str) -> Option<String> {
+    let b = sysctl_bytes(name)?;
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    Some(String::from_utf8_lossy(&b[..end]).trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// The processor's marketing name ("Apple M4").
+pub fn cpu_name() -> String {
+    sysctl_text("machdep.cpu.brand_string").unwrap_or_default()
+}
+
 /// A `sysctl` number by its name; `None` when the key is not there.
 pub type Lookup<'a> = &'a dyn Fn(&str) -> Option<u64>;
 
@@ -79,12 +119,12 @@ pub fn cpu_facts_from(get: Lookup) -> CpuInfo {
 
 /// The efficiency classes of this Mac.
 pub fn efficiency_classes() -> Vec<u8> {
-    efficiency_classes_from(&crate::mac_cpu::sysctl_number)
+    efficiency_classes_from(&sysctl_number)
 }
 
 /// This Mac's processor facts.
 pub fn cpu_facts() -> CpuInfo {
-    cpu_facts_from(&crate::mac_cpu::sysctl_number)
+    cpu_facts_from(&sysctl_number)
 }
 
 #[cfg(test)]
@@ -180,6 +220,6 @@ mod tests {
             assert!(c.performance_cores >= 1, "{c:?}");
             assert_eq!(efficiency_classes().len(), n, "every logical processor is placed");
         }
-        assert!(!crate::mac_cpu::cpu_name().is_empty());
+        assert!(!cpu_name().is_empty());
     }
 }
