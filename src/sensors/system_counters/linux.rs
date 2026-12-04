@@ -18,16 +18,17 @@
 //! - memory (`/proc/meminfo`, `/proc/vmstat`): the pages read, the cached
 //!   memory, the commit and the swap in use (the memory ticket);
 //!
-//! Disks (`/proc/diskstats`, only the physical ones of `linux_disks`) are
+//! Disks (`/proc/diskstats`, only the physical ones of [`disk`]) are
 //! counted from [`disk_counters`]: the idle time, the read and write speed
 //! with the bytes since boot, and the seconds per transfer, as the four
 //! disk counters the Sampler consumes.
+
+pub(crate) mod disk;
 
 use std::time::Instant;
 
 use crate::availability::{unavailable_error, Feature};
 use crate::fs_root::FsRoot;
-use crate::linux_disks;
 use crate::sensors::disk_tally::{rates, Tally};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
@@ -56,7 +57,7 @@ impl Counters {
     #[cfg(test)]
     pub(crate) fn seeded(root: FsRoot, before: &str, at: Instant) -> Self {
         let mut c = Self::at(root);
-        c.previous_disks = Some((at, linux_disks::parse_diskstats(before)));
+        c.previous_disks = Some((at, disk::parse_diskstats(before)));
         c
     }
 
@@ -110,12 +111,12 @@ fn kernel_time(before: Option<&Stat>, now: &Stat) -> CounterSet {
 /// Nothing is counted on the first read: a rate needs a span. Empty when the
 /// kernel gives no disk tallies.
 fn disk_counters(root: &FsRoot, previous: &mut Option<(Instant, Vec<(String, Tally)>)>, at: Instant) -> Vec<CounterSet> {
-    let Some(tallies) = linux_disks::read_tallies(root) else { return Vec::new() };
+    let Some(tallies) = disk::read_tallies(root) else { return Vec::new() };
     let before = previous.replace((at, tallies.clone()));
     let (mut idle, mut read, mut write, mut resp) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if let Some((was_at, was)) = before {
         let secs = at.saturating_duration_since(was_at).as_secs_f64();
-        for disk in linux_disks::physical_disks(root) {
+        for disk in disk::physical_disks(root) {
             let find = |all: &[(String, Tally)]| all.iter().find(|t| t.0 == disk.name).map(|t| t.1);
             let (Some(b), Some(n)) = (find(&was), find(&tallies)) else { continue };
             let Some(r) = rates(&b, &n, secs) else { continue };
