@@ -39,13 +39,12 @@ pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &Atomic
                 return Ran::Exited(exit_code(status));
             }
             Ok(None) => {}
-            // It started but can no longer be watched: end it and reap it.
-            Err(_) => {
+            // It can no longer be watched: end it and reap it (none is left
+            // behind), and say the run was lost, as no exit code tells how it went.
+            Err(e) => {
                 let _ = child.kill();
-                let ended = child.wait();
-                lines.follow(on_line);
-                lines.finish(on_line);
-                return Ran::Exited(ended.map(exit_code).unwrap_or(-1));
+                let _ = child.wait();
+                return Ran::NotStarted(lost_track(program, &e));
             }
         }
         if stop.load(Ordering::SeqCst) {
@@ -65,6 +64,12 @@ fn not_started(program: &str, e: &std::io::Error) -> String {
         std::io::ErrorKind::PermissionDenied => format!("Linux could not start {program}: it is not executable, or permission was denied."),
         _ => format!("Linux could not start {program} ({e})."),
     }
+}
+
+/// Why a run of `program` that can no longer be watched ended, in this
+/// system's words.
+fn lost_track(program: &str, e: &std::io::Error) -> String {
+    format!("Linux lost track of {program} ({e}).")
 }
 
 /// The exit code of a program that ended; one ended by a signal gives 128
