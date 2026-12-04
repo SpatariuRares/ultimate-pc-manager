@@ -11,8 +11,6 @@ mod system_info;
 mod disks;
 mod fs_root;
 mod linux_facts;
-#[cfg(any(target_os = "macos", test))]
-mod mac_facts;
 #[cfg(target_os = "macos")]
 mod mac_cpu;
 #[cfg(target_os = "linux")]

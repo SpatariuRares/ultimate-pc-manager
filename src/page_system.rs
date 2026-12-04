@@ -221,8 +221,8 @@ mod tests {
     }
 
     fn mac_page() -> SystemInfoPage {
-        use crate::mac_facts::{disk_line, parse_hardware, MacFacts, Security};
-        use crate::mac_facts::tests::{sysctl, NOW, PROFILE};
+        use crate::system_info::macos::{disk_line, parse_hardware, MacFacts, Security};
+        use crate::system_info::macos::tests::{sysctl, NOW, PROFILE};
         let disks = vec![disk_line("APPLE SSD AP0512Z", "NVMe", 500_277_790_720)];
         let extra = MacFacts::read(&sysctl, NOW, parse_hardware(PROFILE), Security { sip: Some(true), gatekeeper: Some(true) }, disks).fields();
         SystemInfoPage { extra: Some(extra) }

@@ -7,8 +7,8 @@ mod windows;
 #[cfg(windows)]
 use windows as system;
 
-#[cfg(target_os = "macos")]
-mod macos;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod macos;
 #[cfg(target_os = "macos")]
 use macos as system;
 

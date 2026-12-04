@@ -115,8 +115,8 @@ const NATIVE: Native = Native {
     disk: ("Macintosh HD", "/", "apfs"),
     // The macOS facts as read from fixture answers (model, memory, security...).
     facts: || {
-        use crate::mac_facts::tests::{sysctl, NOW, PROFILE};
-        use crate::mac_facts::{disk_line, parse_hardware, MacFacts, Security};
+        use crate::system_info::macos::tests::{sysctl, NOW, PROFILE};
+        use crate::system_info::macos::{disk_line, parse_hardware, MacFacts, Security};
         let disks = vec![disk_line("APPLE SSD AP0512Z", "NVMe", 500_277_790_720)];
         let own = MacFacts::read(&sysctl, NOW, parse_hardware(PROFILE), Security { sip: Some(true), gatekeeper: Some(true) }, disks).fields();
         [machine("studio.local", "macOS Tahoe", "26.6.1", "Darwin 25.6.0", "arm64", PROCESSOR), own].concat()
