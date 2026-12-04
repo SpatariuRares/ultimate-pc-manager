@@ -32,7 +32,7 @@ pub fn list_services_noticed() -> Result<(Vec<ServiceRow>, Vec<String>), String>
 /// processes' cgroups (reading the service list would run `systemctl` on
 /// every sampler tick, which is too much for a link).
 pub fn running_services() -> Vec<RunningService> {
-    running_in(&crate::proc_info::hosted_units())
+    running_in(&crate::proc_info::linux::hosted_units())
 }
 
 /// [`RunningService`]s of the hosted `units` (host PID, unit name). The
