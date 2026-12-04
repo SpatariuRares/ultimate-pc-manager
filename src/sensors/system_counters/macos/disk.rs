@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use crate::linux_disks::Tally;
+use crate::sensors::disk_tally::{rates_of, Tally};
 use crate::mac_disks::{self, Counted};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
@@ -30,7 +30,7 @@ pub fn counters(disks: &[Counted], previous: &mut Previous, at: Instant) -> Vec<
         let secs = at.saturating_duration_since(was_at).as_secs_f64();
         for c in disks {
             let Some(b) = was.iter().find(|t| t.0 == c.disk.number).map(|t| t.1) else { continue };
-            let Some(r) = mac_disks::rates_of(&b, &c.tally, secs, c.timed) else { continue };
+            let Some(r) = rates_of(&b, &c.tally, secs, c.timed) else { continue };
             let name = format!("{} {}", c.disk.number, c.disk.name);
             if c.timed {
                 idle.push(Instance::new(&name, 100.0 - r.active));

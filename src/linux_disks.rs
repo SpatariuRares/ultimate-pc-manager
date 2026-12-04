@@ -12,6 +12,7 @@
 //! renumbers the ones after it, as the kernel's names do not say better).
 
 use crate::fs_root::FsRoot;
+use crate::sensors::disk_tally::Tally;
 
 /// What a disk's kernel counters count: the bytes of a sector in `/proc/diskstats`.
 const SECTOR_BYTES: u64 = 512;
@@ -79,19 +80,6 @@ pub fn physical_disks(root: &FsRoot) -> Vec<PhysicalDisk> {
     disks
 }
 
-/// What the kernel has counted for one disk since boot.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Tally {
-    pub reads: u64,
-    pub bytes_read: u64,
-    pub ms_reading: u64,
-    pub writes: u64,
-    pub bytes_written: u64,
-    pub ms_writing: u64,
-    /// Milliseconds the disk had requests in flight.
-    pub ms_busy: u64,
-}
-
 /// The tallies of `/proc/diskstats`, by device name; `None` when it cannot be read.
 pub fn read_tallies(root: &FsRoot) -> Option<Vec<(String, Tally)>> {
     Some(parse_diskstats(&root.read("proc/diskstats")?))
@@ -110,34 +98,6 @@ pub(crate) fn parse_diskstats(text: &str) -> Vec<(String, Tally)> {
             })
         })
         .collect()
-}
-
-/// A disk's figures over a span.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rates {
-    /// Percent of the span the disk had requests in flight.
-    pub active: f64,
-    pub read_bps: f64,
-    pub write_bps: f64,
-    /// Seconds per transfer; 0 when none finished.
-    pub response: f64,
-}
-
-/// What `now` says about the span since `before`, `secs` long; `None` for no span
-/// or a tally that went back (the device was replaced).
-pub fn rates(before: &Tally, now: &Tally, secs: f64) -> Option<Rates> {
-    if secs <= 0.0 {
-        return None;
-    }
-    let d = |a: u64, b: u64| b.checked_sub(a);
-    let transfers = d(before.reads, now.reads)? + d(before.writes, now.writes)?;
-    let ms = d(before.ms_reading, now.ms_reading)? + d(before.ms_writing, now.ms_writing)?;
-    Some(Rates {
-        active: (d(before.ms_busy, now.ms_busy)? as f64 / (secs * 1000.0) * 100.0).clamp(0.0, 100.0),
-        read_bps: d(before.bytes_read, now.bytes_read)? as f64 / secs,
-        write_bps: d(before.bytes_written, now.bytes_written)? as f64 / secs,
-        response: if transfers == 0 { 0.0 } else { ms as f64 / transfers as f64 / 1000.0 },
-    })
 }
 
 #[cfg(test)]
@@ -178,24 +138,5 @@ mod tests {
         let tallies = read_tallies(&fixture("disks")).unwrap();
         let sda = tallies.iter().find(|t| t.0 == "sda").unwrap().1;
         assert_eq!((sda.bytes_read, sda.bytes_written, sda.ms_busy, sda.reads, sda.writes), (20_000 * 512, 40_000 * 512, 1000, 1000, 2000));
-    }
-
-    #[test]
-    fn rates_over_a_span_give_activity_speed_and_response_time() {
-        let before = Tally { reads: 100, bytes_read: 1_000_000, ms_reading: 50, writes: 100, bytes_written: 0, ms_writing: 50, ms_busy: 100 };
-        let now = Tally { reads: 200, bytes_read: 3_000_000, ms_reading: 150, writes: 150, bytes_written: 1_000_000, ms_writing: 100, ms_busy: 600 };
-        let r = rates(&before, &now, 2.0).unwrap();
-        assert_eq!(r.active, 25.0, "500 ms busy of 2 s");
-        assert_eq!((r.read_bps, r.write_bps), (1_000_000.0, 500_000.0));
-        // 150 ms over 150 transfers.
-        assert!((r.response - 0.001).abs() < 1e-12);
-        assert!(rates(&before, &now, 0.0).is_none(), "no span");
-        assert!(rates(&now, &before, 2.0).is_none(), "a tally that went back");
-    }
-
-    #[test]
-    fn an_idle_disk_has_no_response_time_to_divide() {
-        let t = Tally { reads: 5, ..Tally::default() };
-        assert_eq!(rates(&t, &t, 1.0).map(|r| (r.active, r.response)), Some((0.0, 0.0)));
     }
 }

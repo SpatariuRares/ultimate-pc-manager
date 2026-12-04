@@ -27,7 +27,8 @@ use std::time::Instant;
 
 use crate::availability::{unavailable_error, Feature};
 use crate::fs_root::FsRoot;
-use crate::linux_disks::{self, Tally};
+use crate::linux_disks;
+use crate::sensors::disk_tally::{rates, Tally};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
 use crate::sensors::proc_stat::{self, Stat};
@@ -117,7 +118,7 @@ fn disk_counters(root: &FsRoot, previous: &mut Option<(Instant, Vec<(String, Tal
         for disk in linux_disks::physical_disks(root) {
             let find = |all: &[(String, Tally)]| all.iter().find(|t| t.0 == disk.name).map(|t| t.1);
             let (Some(b), Some(n)) = (find(&was), find(&tallies)) else { continue };
-            let Some(r) = linux_disks::rates(&b, &n, secs) else { continue };
+            let Some(r) = rates(&b, &n, secs) else { continue };
             let name = format!("{} {}", disk.number, disk.name);
             idle.push(Instance::new(&name, 100.0 - r.active));
             read.push(Instance::new(&name, r.read_bps).with_raw(n.bytes_read as i64));
