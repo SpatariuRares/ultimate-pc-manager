@@ -101,28 +101,11 @@ impl AddonContext {
         &self.queue
     }
 
-    /// Runs a PowerShell script (elevated through UAC when asked) that
-    /// writes its JSON result to `-Out`.
-    pub fn powershell(&self, script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String> {
-        self.runner.powershell(script, args, elevated)
-    }
-
-    /// Runs winget without a window: (exit code, output).
-    pub fn winget(&self, args: &[&str]) -> Result<(i32, String), String> {
-        self.runner.winget(args)
-    }
-
     /// Runs `program` without a window with these arguments (each passed
     /// as is), its output written to the file `output`; `on_line` gets
     /// each new line while it runs and a set `stop` ends it.
     pub fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
         self.runner.run(program, args, output, stop, on_line)
-    }
-
-    /// Starts a program (Windows asks for permission when it needs it) and
-    /// waits for it and every process it starts, until `stop` is set.
-    pub fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
-        self.runner.run_and_wait(file, params, stop)
     }
 
     /// Starts `program` with `args` (each passed as one argument; Windows

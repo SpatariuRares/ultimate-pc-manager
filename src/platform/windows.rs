@@ -1,4 +1,4 @@
-//! Windows: PowerShell, winget, start-and-wait, elevation and the common
+//! Windows: the generic run, start-and-wait, elevation and the common
 //! file dialogs.
 
 use super::*;
@@ -30,92 +30,12 @@ fn from_wide(buf: &[u16]) -> String {
 
 // --------------------------------------------------- PowerShell
 
-/// Runs `script` with Windows PowerShell (elevated through UAC when
-/// asked) and reads the JSON it writes to -Out.
-pub fn run_script(script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String> {
-    if elevated {
-        // The script never reaches the elevated side through a file a
-        // normal process could swap, and its result comes back through
-        // a folder only administrators can write: see `elevated`.
-        let results = std::env::var_os("windir").map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into()).join("Temp");
-        return super::elevated::run(&jobs_dir()?, &results, script, args, false, run_elevated);
-    }
-    let never = AtomicBool::new(false);
-    run_in(&jobs_dir()?, script, args, |params| run_hidden(params, &never))
-}
-
-/// Like [`run_script`] without elevation; a set `stop` ends PowerShell
-/// at once (its files are deleted all the same).
-pub fn run_script_until(script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String> {
-    run_in(&jobs_dir()?, script, args, |params| run_hidden(params, stop))
-}
-
 /// Where scripts and their results are written while they run.
 pub(super) fn jobs_dir() -> Result<std::path::PathBuf, String> {
     let app = crate::app_folders::cache().unwrap_or_else(|| std::env::temp_dir().join(crate::settings::DATA_FOLDER));
     let dir = app.join("jobs");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
-}
-
-/// Writes `script` into `dir`, lets `run` start PowerShell with the
-/// parameters, reads the JSON result and deletes both files, however
-/// the run ended.
-pub(super) fn run_in(dir: &std::path::Path, script: &str, args: &[(&str, &str)], run: impl FnOnce(&str) -> Result<(), String>) -> Result<serde_json::Value, String> {
-    let stamp = unique_stamp();
-    let ps1 = dir.join(format!("job-{stamp}.ps1"));
-    let out = dir.join(format!("job-{stamp}.json"));
-    // A BOM so Windows PowerShell reads the file as UTF-8.
-    std::fs::write(&ps1, format!("\u{feff}{script}")).map_err(|e| e.to_string())?;
-    let mut params = format!(
-        "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{}\" -Out \"{}\"",
-        ps1.display(),
-        out.display()
-    );
-    for (k, v) in args {
-        params.push_str(&format!(" -{k} \"{}\"", v.replace('"', "")));
-    }
-    let result = run(&params).and_then(|_| {
-        let text = std::fs::read_to_string(&out).map_err(|_| "PowerShell finished without a result.".to_string())?;
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Unreadable result: {e}"))
-    });
-    let _ = std::fs::remove_file(&ps1);
-    let _ = std::fs::remove_file(&out);
-    result
-}
-
-/// Runs Windows PowerShell with `params`, without a window, and waits;
-/// a set `stop` ends it at once.
-pub(super) fn run_hidden(params: &str, stop: &AtomicBool) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    if stop.load(Ordering::SeqCst) {
-        return Err(crate::platform::STOPPED.into());
-    }
-    let mut child = std::process::Command::new("powershell.exe")
-        .raw_arg(params)
-        .creation_flags(0x0800_0000)
-        .spawn()
-        .map_err(|e| format!("Could not start PowerShell: {e}"))?;
-    loop {
-        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
-            return Ok(());
-        }
-        if stop.load(Ordering::SeqCst) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(crate::platform::STOPPED.into());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-/// Runs Windows PowerShell with `params` as administrator (UAC asks)
-/// and waits.
-fn run_elevated(params: &str) -> Result<i32, String> {
-    runas_and_wait(&system_powershell()?, params).map_err(|error| match error {
-        None => ELEVATION_CANCELLED.into(),
-        Some(code) => format!("Could not start an elevated PowerShell (error {code})."),
-    })
 }
 
 /// The full path of Windows PowerShell, from the system call (not an
@@ -246,18 +166,6 @@ pub fn restart_elevated(args: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-// ------------------------------------------------------- winget
-
-/// Runs winget without a window; (exit code, output).
-pub fn winget(args: &[&str]) -> Result<(i32, String), String> {
-    winget_via_run(&SystemRunner, &jobs_dir()?, args)
-}
-
-/// What a winget that could not be started says: install App Installer.
-pub fn winget_not_started(_why: String) -> String {
-    super::WINGET_MISSING.into()
-}
-
 // ------------------------------------------------- generic run
 
 /// Runs `program` without a window, its stdout and stderr written to
@@ -333,7 +241,7 @@ fn process_parents() -> HashMap<u32, u32> {
 /// waits for it and every process it starts: uninstallers often copy
 /// themselves to a temporary folder and exit at once. Errors may hold
 /// "%1" for the caller to replace with the app's name.
-pub fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
+fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
     let before: HashSet<u32> = process_parents().keys().copied().collect();
     let (wfile, wparams) = (wide(file), wide(params));
     unsafe {

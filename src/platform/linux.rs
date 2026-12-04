@@ -1,10 +1,10 @@
 //! Linux: programs are run, started and followed with the standard process
 //! API, and targets are opened with the desktop's opener (`xdg-open`).
-//! Elevation, the file dialogs, PowerShell and winget are not implemented
-//! yet and say so through availability.
+//! Elevation and the file dialogs are not implemented yet and say so
+//! through availability.
 
 use super::*;
-use crate::availability::{not_read_on_this_system, unavailable_error, SystemFacility};
+use crate::availability::{unavailable_error, SystemFacility};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -14,22 +14,6 @@ pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProgramLaunch];
 
 /// No reason to name: no package source is implemented yet.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
-/// PowerShell is not available on this system yet.
-pub fn run_script(_: &str, _: &[(&str, &str)], _: bool) -> Result<serde_json::Value, String> {
-    Err(not_read_on_this_system())
-}
-/// PowerShell is not available on this system yet.
-pub fn run_script_until(_: &str, _: &[(&str, &str)], _: &AtomicBool) -> Result<serde_json::Value, String> {
-    Err(not_read_on_this_system())
-}
-/// winget is not available on this system yet.
-pub fn winget(_: &[&str]) -> Result<(i32, String), String> {
-    Err(unavailable_error(SystemFacility::Winget))
-}
-/// A winget that could not be started: why, as the runner said it.
-pub fn winget_not_started(why: String) -> String {
-    why
-}
 /// Runs `program` with `args`, each passed as one argument as given, its
 /// stdout and stderr written to the file `output`; passes each new line to
 /// `on_line` while it runs (and the last unfinished one at the end); a set
@@ -81,10 +65,6 @@ fn not_started(program: &str, e: &std::io::Error) -> String {
 fn exit_code(status: std::process::ExitStatus) -> i32 {
     use std::os::unix::process::ExitStatusExt;
     status.code().or_else(|| status.signal().map(|s| 128 + s)).unwrap_or(-1)
-}
-/// Starting programs this way is not available on this system yet.
-pub fn run_and_wait(_: &str, _: &str, _: &AtomicBool) -> Result<Waited, String> {
-    Err(unavailable_error(SystemFacility::ProgramLaunch))
 }
 /// Starts `program` with `args`, each passed as one argument as given, and
 /// waits for it to end, at most an hour, until `stop` is set (the program

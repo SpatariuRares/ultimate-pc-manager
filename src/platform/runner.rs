@@ -1,12 +1,11 @@
 //! The program runner: the one place add-ons launch processes from. It holds
 //! how a run ended, the launch requests, the runner every add-on asks to
 //! start a program and the system runner that really starts it, the
-//! elevated open and restart, winget run through the generic run, and the
-//! following of a program's output file.
+//! elevated open and restart, and the following of a program's output file.
 
 use std::sync::atomic::AtomicBool;
 
-use super::{system, toast, Waited, STOPPED};
+use super::{system, toast, Waited};
 #[cfg(all(test, windows))]
 use super::windows;
 #[cfg(all(test, target_os = "macos"))]
@@ -27,15 +26,9 @@ pub enum Ran {
 #[cfg_attr(not(test), allow(dead_code))] // read by the recording executor
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
-    /// A PowerShell script (elevated through UAC when asked).
-    PowerShell { script: String, args: Vec<(String, String)>, elevated: bool },
-    /// winget with these arguments.
-    Winget(Vec<String>),
     /// A program run without a window through [`ProcessRunner::run`],
     /// its output written to `output`.
     Run { program: String, args: Vec<String>, output: std::path::PathBuf },
-    /// A program started through the shell and waited for.
-    Program { file: String, params: String },
     /// A program started with this argument list and waited for, with
     /// every process it starts (see [`ProcessRunner::start_and_wait`]).
     StartAndWait { program: String, args: Vec<String> },
@@ -61,25 +54,12 @@ pub use crate::action_elevation::words::ELEVATION_CANCELLED;
 
 /// Launches external programs. The real one runs them; the test one records.
 pub trait ProcessRunner: Send + Sync {
-    /// Runs a PowerShell script that writes its JSON result to `-Out`.
-    fn powershell(&self, script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String>;
-    /// Runs a PowerShell script without elevation, like [`ProcessRunner::powershell`],
-    /// ending its process (and deleting its script and result files) as soon
-    /// as `stop` is set; it then returns an error.
-    // No caller is left (Drivers runs the PowerShell helper); deleted by #251.
-    #[allow(dead_code)]
-    fn powershell_until(&self, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String>;
-    /// Runs winget without a window: (exit code, output).
-    fn winget(&self, args: &[&str]) -> Result<(i32, String), String>;
     /// Runs `program` without a window, each argument passed as is (never
     /// joined into one string). Its output (stdout and stderr) goes to the
     /// file `output`, not to a pipe, so closing this app does not cut the
     /// program's output short. Each new line is passed to `on_line` while
     /// it runs; a set `stop` ends the program.
     fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran;
-    /// Starts a program (Windows asks for permission when it needs it) and
-    /// waits for it and every process it starts, until `stop` is set.
-    fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String>;
     /// Starts `program` with `args` (each passed as one argument; Windows
     /// asks for permission when it needs it) and waits for it and every
     /// process it starts, at most an hour, until `stop` is set. Errors may
@@ -134,20 +114,8 @@ pub trait ProcessRunner: Send + Sync {
 pub struct SystemRunner;
 
 impl ProcessRunner for SystemRunner {
-    fn powershell(&self, script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String> {
-        system::run_script(script, args, elevated)
-    }
-    fn powershell_until(&self, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String> {
-        system::run_script_until(script, args, stop)
-    }
-    fn winget(&self, args: &[&str]) -> Result<(i32, String), String> {
-        system::winget(args)
-    }
     fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
         system::run(program, args, output, stop, on_line)
-    }
-    fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
-        system::run_and_wait(file, params, stop)
     }
     fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
         system::start_and_wait(program, args, stop)
@@ -185,27 +153,8 @@ pub fn restart_elevated(page: &str) -> Result<(), String> {
     SystemRunner.restart_elevated(&["--page", page])
 }
 
-/// Said when winget cannot be started.
-pub const WINGET_MISSING: &str = "winget is not installed. Install \u{201c}App Installer\u{201d} from the Microsoft Store to check for newer versions.";
-
-/// Runs winget through `runner`'s [`ProcessRunner::run`] with its output
-/// in a file of `dir` (deleted afterwards): (exit code, output).
-#[allow(dead_code)]
-pub(super) fn winget_via_run(runner: &dyn ProcessRunner, dir: &std::path::Path, args: &[&str]) -> Result<(i32, String), String> {
-    let output = dir.join(format!("winget-{}.txt", unique_stamp()));
-    let ran = runner.run("winget", args, &output, &AtomicBool::new(false), &mut |_| {});
-    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let _ = std::fs::remove_file(&output);
-    match ran {
-        Ran::Exited(code) => Ok((code, text)),
-        Ran::NotStarted(_) => Err(WINGET_MISSING.into()),
-        Ran::Stopped => Err(STOPPED.into()),
-    }
-}
-
 /// A name part no other temporary file of this app shares: the process id
 /// and the time in nanoseconds.
-#[allow(dead_code)]
 pub(super) fn unique_stamp() -> String {
     format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
 }
@@ -253,7 +202,7 @@ impl NewLines {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::{AddonContext, RecordingRunner, When};
+    use crate::platform::{AddonContext, When};
     use crate::action_elevation::{Spawned, PERMISSION_DISMISSED, PERMISSION_REFUSED, PKEXEC_MISSING};
     use crate::system::System;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -443,67 +392,13 @@ mod tests {
         assert_eq!(runner.stopped(), 1);
         runner.release();
     }
-
-    #[test]
-    fn winget_goes_through_the_generic_run_and_leaves_no_output_file() {
-        let runner = RecordingRunner::default();
-        let dir = scratch_output("winget").parent().unwrap().to_path_buf();
-        runner.prepare(When::Arg("list".into()), 0, "Name  Id\nGit   Git.Git");
-        let result = winget_via_run(&runner, &dir, &["list", "--disable-interactivity"]);
-        let left = std::fs::read_dir(&dir).unwrap().count();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(result, Ok((0, "Name  Id\nGit   Git.Git".into())));
-        assert!(matches!(&runner.launches()[..], [Launch::Run { program, args, .. }] if program == "winget" && args == &["list", "--disable-interactivity"]));
-        assert_eq!(left, 0, "the output file is deleted");
-    }
-
-    #[test]
-    fn winget_that_cannot_start_says_it_is_not_installed() {
-        let runner = RecordingRunner::default();
-        let dir = scratch_output("missing").parent().unwrap().to_path_buf();
-        let result = winget_via_run(&runner, &dir, &["list"]);
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(result, Err(WINGET_MISSING.into()));
-    }
 }
 
 #[cfg(all(test, windows))]
 mod script_tests {
-    use super::windows::{run_hidden, run_in};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn a_stopped_script_leaves_no_files_behind() {
-        let dir = std::env::temp_dir().join(format!("upm-jobs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut seen = 0;
-        let result = run_in(&dir, "Start-Sleep 60", &[("Mode", "x")], |params| {
-            seen = std::fs::read_dir(&dir).unwrap().count();
-            assert!(params.contains("-Mode \"x\""));
-            Err(crate::platform::STOPPED.into())
-        });
-        let left = std::fs::read_dir(&dir).unwrap().count();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(seen, 1, "the script was written while it ran");
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
-        assert_eq!(left, 0, "the script and its result are deleted");
-    }
-
-    #[test]
-    fn stopping_ends_a_running_powershell_at_once() {
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            flag.store(true, Ordering::SeqCst);
-        });
-        let started = Instant::now();
-        let result = run_hidden("-NoProfile -NonInteractive -Command Start-Sleep -Seconds 60", &stop);
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
-        assert!(started.elapsed() < Duration::from_secs(15), "PowerShell was ended, not waited for");
-    }
 
     /// A fresh folder outside the repository for one run's output.
     fn run_dir(name: &str) -> std::path::PathBuf {
@@ -574,12 +469,6 @@ mod script_tests {
         let ran = super::windows::run("no-such-program-upm.exe", &[], &dir.join("out.txt"), &AtomicBool::new(false), &mut |_| {});
         let _ = std::fs::remove_dir_all(&dir);
         assert!(matches!(ran, super::Ran::NotStarted(ref why) if why.contains("no-such-program-upm.exe")), "{ran:?}");
-    }
-
-    #[test]
-    fn a_stop_set_before_starting_launches_nothing() {
-        let result = run_hidden("-NoProfile -Command exit", &AtomicBool::new(true));
-        assert_eq!(result.unwrap_err(), crate::platform::STOPPED);
     }
 }
 
