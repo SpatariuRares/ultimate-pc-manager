@@ -16,7 +16,7 @@ use std::ffi::{c_char, c_int, CStr};
 use std::time::Instant;
 
 use crate::availability::{unavailable_error, Feature};
-use crate::mac_iokit::{self, Dict, Value};
+use crate::platform::macos::iokit::{self, Dict, Value};
 use crate::sensors::model::{Device, DeviceKind, Group, Reading, Unit};
 
 /// The provider's name in "Sources on this PC" / "Read from".
@@ -69,7 +69,7 @@ impl Battery {
     /// The battery of a power source description (`IOPSKeys.h` keys) and,
     /// when there is one, its `AppleSmartBattery` registry entry.
     pub fn from_registry(source: &Dict, smart: Option<&Dict>) -> Self {
-        let number = |key| mac_iokit::number(source, key);
+        let number = |key| iokit::number(source, key);
         let charge_pct = match (number("Current Capacity"), number("Max Capacity")) {
             (Some(now), Some(max)) if max > 0 && now >= 0 => Some((now as f64 * 100.0 / max as f64).min(100.0)),
             _ => None,
@@ -80,13 +80,13 @@ impl Battery {
         };
         // IOPSKeys.h: -1 while macOS is still estimating; 0 on AC power.
         let minutes_to_empty = number("Time to Empty").filter(|m| *m > 0).map(|m| m as f64);
-        let smart_number = |key| smart.and_then(|d| mac_iokit::number(d, key)).filter(|n| *n > 0);
+        let smart_number = |key| smart.and_then(|d| iokit::number(d, key)).filter(|n| *n > 0);
         let cycle_count = smart_number("CycleCount").map(|c| c as f64);
         let condition_pct = match (smart_number("NominalChargeCapacity"), smart_number("DesignCapacity")) {
             (Some(full), Some(design)) => Some(full as f64 * 100.0 / design as f64),
             _ => None,
         };
-        let health = mac_iokit::text(source, "BatteryHealth").filter(|h| !h.is_empty()).map(String::from);
+        let health = iokit::text(source, "BatteryHealth").filter(|h| !h.is_empty()).map(String::from);
         Battery { charge_pct, charging, minutes_to_empty, cycle_count, condition_pct, health }
     }
 }
@@ -175,10 +175,10 @@ impl Reader {
             let mut level: u64 = 0;
             (unsafe { notify_get_state(token, &mut level) } == NOTIFY_STATUS_OK).then_some(level)
         });
-        let (providing, sources) = mac_iokit::power_sources();
-        let internal = sources.iter().find(|d| mac_iokit::text(d, "Type") == Some("InternalBattery") && !matches!(d.get("Is Present"), Some(Value::Bool(false))));
+        let (providing, sources) = iokit::power_sources();
+        let internal = sources.iter().find(|d| iokit::text(d, "Type") == Some("InternalBattery") && !matches!(d.get("Is Present"), Some(Value::Bool(false))));
         let battery = internal.map(|d| {
-            let smart = mac_iokit::services("AppleSmartBattery").first().and_then(|e| e.properties());
+            let smart = iokit::services("AppleSmartBattery").first().and_then(|e| e.properties());
             Battery::from_registry(d, smart.as_ref())
         });
         Sample { pressure_level, providing, battery }

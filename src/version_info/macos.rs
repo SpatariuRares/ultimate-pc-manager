@@ -58,7 +58,7 @@ fn display_name(bundle: &str) -> Option<String> {
             }
             let value = CFBundleGetValueForInfoDictionaryKey(handle, key);
             CFRelease(key);
-            if let Some(crate::mac_iokit::Value::Text(t)) = (!value.is_null()).then(|| crate::mac_iokit::convert(value)) {
+            if let Some(crate::platform::macos::iokit::Value::Text(t)) = (!value.is_null()).then(|| crate::platform::macos::iokit::convert(value)) {
                 if !t.trim().is_empty() {
                     found = Some(t);
                     break;
