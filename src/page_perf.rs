@@ -1,7 +1,7 @@
-//! The Performance page: a list of devices on
-//! the left (CPU, Memory, physical disks, Network, GPUs, CPU Power) and the
-//! chosen device on the right — its name in the display face, an LED meter
-//! with the current value, its graphs and its figures.
+//! The Performance page: the devices as tabs along the top (CPU, Memory,
+//! physical disks, Network, GPUs, CPU Power) and the chosen device below —
+//! its name and current value, its graph (for the CPU, a heat map of the
+//! logical processors under it) and its figures in groups beside them.
 //!
 //! The graphs draw smooth curves with a glow, 16 pixels per update, and
 //! squeeze older time to the left (a history multiplier of 15).
@@ -29,6 +29,9 @@ pub const PERF_HISTORY: usize = 900;
 const PPU: f32 = 16.0;
 
 static EMPTY: VecDeque<f32> = VecDeque::new();
+
+/// The label of Memory's second graph.
+const HARD_FAULTS: &str = "Hard faults, pages read from disk (file-backed paging included)";
 
 /// The wide display face (Michroma) used for titles and device names.
 pub fn display(size: f32) -> FontId {
@@ -142,30 +145,54 @@ pub(crate) struct Dev {
     pub(crate) title: String,
     pub(crate) line1: String,
     pub(crate) line2: String,
-    /// History key of the line in the small graph.
-    key: String,
     max: f32,
     color: Color32,
     icon: Icon,
 }
 
-/// Figures under the graphs: a grid of label-over-value cells, then a
-/// two-column "key: value" table (pairs in reading order).
+/// A device's figures: the main ones (`top`), then the others (`table`,
+/// labels ending in a colon), each also put in the group of the details
+/// column it belongs to (see [`Stats::section`]).
 #[derive(Default)]
 pub(crate) struct Stats {
     pub(crate) top: Vec<(String, String)>,
     pub(crate) table: Vec<(String, String)>,
+    /// The details column: groups in the order drawn, each with its figures
+    /// (labels without the colon). Empty groups are not drawn.
+    pub(crate) groups: Vec<(&'static str, Vec<(String, String)>)>,
+    /// The group the next figures go to ("Now" until [`Stats::section`]).
+    section: &'static str,
     /// Why the machine's fixed facts are not known; set, the facts are left
     /// out ([`Stats::fact_top`], [`Stats::fact_row`]) and said once.
     facts_unavailable: Option<String>,
 }
 
 impl Stats {
+    /// Sets the groups of the details column in the order drawn.
+    fn sections(&mut self, names: &[&'static str]) {
+        self.groups = names.iter().map(|n| (*n, Vec::new())).collect();
+    }
+    /// The next figures go to the group `name`.
+    fn section(&mut self, name: &'static str) {
+        self.section = name;
+    }
+    fn group(&mut self, k: &str, v: &str) {
+        let name = if self.section.is_empty() { "Now" } else { self.section };
+        let entry = (k.trim_end_matches(':').to_string(), v.to_string());
+        match self.groups.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, rows)) => rows.push(entry),
+            None => self.groups.push((name, vec![entry])),
+        }
+    }
     fn top(&mut self, k: &str, v: impl Into<String>) {
-        self.top.push((k.into(), v.into()));
+        let v = v.into();
+        self.group(k, &v);
+        self.top.push((k.into(), v));
     }
     fn row(&mut self, k: &str, v: impl Into<String>) {
-        self.table.push((k.into(), v.into()));
+        let v = v.into();
+        self.group(k, &v);
+        self.table.push((k.into(), v));
     }
     /// A figure from the machine's fixed facts: blank facts would read as a
     /// machine with nothing in it, so none is shown when they are unknown.
@@ -179,11 +206,6 @@ impl Stats {
         if self.facts_unavailable.is_none() {
             self.row(k, v);
         }
-    }
-    fn height(&self) -> f32 {
-        let rows = self.top.len().div_ceil(4) as f32;
-        let table = self.table.len().div_ceil(2) as f32;
-        rows * 34.0 + if table > 0.0 { 8.0 + table * 20.0 } else { 0.0 }
     }
 }
 
@@ -415,7 +437,6 @@ impl<'a> Frame<'a> {
                 title: "CPU".into(),
                 line1: pct1(s.cpu_total),
                 line2: format!("{} logical processors", s.cpu_per_core.len()),
-                key: "cpu".into(),
                 max: 100.0,
                 color: self.graphs().cpu,
                 icon: Icon::Cpu,
@@ -425,7 +446,6 @@ impl<'a> Frame<'a> {
                 title: "Memory".into(),
                 line1: format!("{} / {}", fmt_size(s.mem_used), fmt_size(s.mem_total)),
                 line2: pct1(if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 }),
-                key: "mem".into(),
                 max: 100.0,
                 color: self.graphs().memory,
                 icon: Icon::Mem,
@@ -446,7 +466,6 @@ impl<'a> Frame<'a> {
                 title: fixed.map(|d| d.model.clone()).unwrap_or_else(|| format!("Disk {n}")),
                 line1: fixed.map(letters).unwrap_or_else(|| format!("Disk {n}")),
                 line2: pct1(live.map(|d| d.active).unwrap_or(0.0)),
-                key: format!("disk{n}.act"),
                 max: 100.0,
                 color: self.graphs().disk,
                 icon: Icon::Disk,
@@ -459,7 +478,6 @@ impl<'a> Frame<'a> {
             title: "Network".into(),
             line1: format!("{k} network interface{}", if k == 1 { "" } else { "s" }),
             line2: format!("S: {}  R: {}", self.rate(tx), self.rate(rx)),
-            key: "net.r".into(),
             max: auto_max(self.hist("net.r"), 1024.0),
             color: self.graphs().network,
             icon: Icon::Net,
@@ -471,7 +489,6 @@ impl<'a> Frame<'a> {
                 title: g.name.clone(),
                 line1: "GPU adapter".into(),
                 line2: pct1(util),
-                key: format!("gpu{}", g.luid),
                 max: 100.0,
                 color: self.graphs().gpu,
                 icon: Icon::Gpu,
@@ -483,7 +500,6 @@ impl<'a> Frame<'a> {
                 title: "CPU Power".into(),
                 line1: "CPU package".into(),
                 line2: format!("{:.1} W", s.perf.cpu_power_w.unwrap_or(0.0)),
-                key: "power".into(),
                 max: auto_max(self.hist("power"), 10.0),
                 color: self.graphs().power,
                 icon: Icon::Power,
@@ -505,62 +521,57 @@ impl<'a> Frame<'a> {
         out
     }
 
-    /// Draws the device list and the chosen device below the header.
+    /// Draws the device tabs and the chosen device below them.
     fn page(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let devs = self.devices();
         // A device can be missing for a moment (CPU Power before the first
         // sample): show the CPU meanwhile but keep the saved choice.
         let shown = if devs.iter().any(|d| d.item == self.perf) { self.perf } else { PerfItem::Cpu };
-        let full = ui.available_rect_before_wrap();
-        ui.allocate_rect(full, Sense::hover());
-
-        // Device list on a darker band.
-        // The list sits right against the sidebar.
-        let list = Rect::from_min_max(Pos2::new(full.left() - 21.0, full.top()), Pos2::new(full.left() + 215.0, full.bottom()));
-        let t = theme::of_ui(ui);
-        ui.painter().rect_filled(Rect::from_min_max(list.min, list.max + vec2(0.0, 8.0)), CornerRadius::ZERO, t.panel);
-        for (i, d) in devs.iter().enumerate() {
-            let r = Rect::from_min_size(list.min + vec2(2.0, 2.0 + i as f32 * 64.0), vec2(list.width() - 4.0, 56.0));
-            if r.top() > list.bottom() {
-                break;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            for d in &devs {
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                        paint_icon(ui.painter(), r.center(), d.icon);
+                        // The device's colour, as on its graph.
+                        let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 4.0, d.color);
+                        if ui.selectable_label(d.item == shown, &d.title).clicked() {
+                            actions.push(Action::PerfSetting(PerfSetting::Device(d.item.key())));
+                        }
+                    });
+                    ui.label(egui::RichText::new(&d.line2).font(text(11.5)).color(theme::of_ui(ui).soft));
+                });
             }
-            let resp = ui.interact(r, ui.id().with(("perf-device", i)), Sense::click());
-            if resp.clicked() {
-                actions.push(Action::PerfSetting(PerfSetting::Device(d.item.key())));
+        });
+        ui.separator();
+        let Some(d) = devs.iter().find(|d| d.item == shown) else { return };
+        let stats = self.stats(d.item);
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // The figures beside the graphs, under them in a narrow window.
+            let (aside, gap) = (300.0, 20.0);
+            if ui.available_width() >= 760.0 {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let main = ui.available_width() - aside - gap;
+                    ui.vertical(|ui| {
+                        ui.set_width(main);
+                        self.detail(ui, d, actions);
+                    });
+                    ui.vertical(|ui| {
+                        ui.set_width(aside);
+                        stat_groups(ui, &stats);
+                    });
+                });
+            } else {
+                self.detail(ui, d, actions);
+                stat_groups(ui, &stats);
             }
-            self.paint_tile(ui.painter(), r, d, d.item == shown, resp.hovered());
-        }
-
-        let detail = Rect::from_min_max(Pos2::new(list.right() + 30.0, full.top()), Pos2::new(full.right() - 4.0, full.bottom()));
-        if let Some(d) = devs.iter().find(|d| d.item == shown) {
-            self.paint_detail(ui, detail, d, actions);
-        }
+        });
     }
 
-    fn paint_tile(&self, p: &Painter, r: Rect, d: &Dev, selected: bool, hovered: bool) {
-        let t = theme::current(p.ctx());
-        if selected {
-            p.rect_filled(r, CornerRadius::same(4), t.selected);
-        } else if hovered {
-            p.rect_filled(r, CornerRadius::same(4), t.hover);
-        }
-        paint_icon(p, Pos2::new(r.left() + 24.0, r.top() + 28.0), d.icon);
-        let g = Rect::from_min_size(Pos2::new(r.right() - 82.0, r.top() + 6.0), vec2(75.0, 44.0));
-        let x = r.left() + 50.0;
-        let w = g.left() - 8.0 - x;
-        p.text(Pos2::new(x, r.top() + 5.0), Align2::LEFT_TOP, fit(p, &d.title, &display(13.0), w), display(13.0), t.text);
-        p.text(Pos2::new(x, r.top() + 24.0), Align2::LEFT_TOP, fit(p, &d.line1, &text(11.5), w), text(11.5), t.soft);
-        p.text(Pos2::new(x, r.top() + 37.0), Align2::LEFT_TOP, fit(p, &d.line2, &text(11.5), w), text(11.5), t.soft);
-        let opts = GraphOpts {
-            frame: self.graphs().frame,
-            bg: if selected { self.graphs().selected } else { self.graphs().cells },
-            grid: false,
-            ppu: 5.0,
-        };
-        plot(p, g, &[(self.hist(&d.key), d.color)], d.max, &opts);
-    }
-
-    /// Big title and the line under the LED meter.
+    /// Big title and the line under it.
     fn detail_titles(&self, d: &Dev) -> (String, String) {
         let s = &self.snap;
         let info = self.machine();
@@ -583,58 +594,38 @@ impl<'a> Frame<'a> {
         }
     }
 
-    fn paint_detail(&self, ui: &mut Ui, area: Rect, d: &Dev, actions: &mut Vec<Action>) {
-        let p = ui.painter().clone();
-        let t = theme::of_ui(ui);
-        let (title, sub) = self.detail_titles(d);
-        p.text(area.left_top() + vec2(-2.0, 10.0), Align2::LEFT_TOP, fit(&p, &title, &display(26.0), area.width() - 8.0), display(26.0), t.text);
-
-        // LED meter with the current value at its right.
+    /// The device's current figure, as drawn beside its title.
+    fn now_value(&self, d: &Dev) -> String {
         let s = &self.snap;
-        let (frac, value, value_color): (f32, String, Color32) = match d.item {
-            PerfItem::Cpu => (s.cpu_total / 100.0, pct1(s.cpu_total), t.link),
-            PerfItem::Memory => {
-                let m = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-                (m, pct1(m * 100.0), t.link)
-            }
-            PerfItem::Disk(n) => {
-                let a = s.perf.disks.iter().find(|x| x.number == n).map(|x| x.active).unwrap_or(0.0);
-                (a / 100.0, pct1(a), self.graphs().disk)
-            }
+        match d.item {
+            PerfItem::Cpu => pct1(s.cpu_total),
+            PerfItem::Memory => pct1(if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 }),
+            PerfItem::Disk(n) => pct1(s.perf.disks.iter().find(|x| x.number == n).map(|x| x.active).unwrap_or(0.0)),
             PerfItem::Network => {
                 let r = self.hist("net.r").back().copied().unwrap_or(0.0) + self.hist("net.s").back().copied().unwrap_or(0.0);
-                let top = auto_max(self.hist("net.r"), 1024.0) + auto_max(self.hist("net.s"), 1024.0);
-                (r / top, self.rate(r as f64), t.link)
+                self.rate(r as f64)
             }
-            PerfItem::Gpu(l) => {
-                let u = s.perf.gpus.iter().find(|g| g.luid == l).map(|g| g.util).unwrap_or(0.0);
-                (u / 100.0, pct1(u), t.link)
-            }
-            PerfItem::Power => {
-                let w = s.perf.cpu_power_w.unwrap_or(0.0);
-                (w / d.max.max(1.0), format!("{w:.1} W"), self.graphs().power)
-            }
-        };
-        let led_rect = Rect::from_min_size(area.left_top() + vec2(0.0, 46.0), vec2((area.width() - 130.0).max(80.0), 18.0));
-        let palette: fn(f32) -> Color32 = match d.item {
-            PerfItem::Cpu => cpu_gradient,
-            PerfItem::Memory => |_| graph_palette().memory,
-            PerfItem::Disk(_) => |_| graph_palette().disk,
-            PerfItem::Power => |_| graph_palette().power,
-            _ => |_| graph_palette().network,
-        };
-        led_meter(&p, led_rect, frac, palette);
-        p.text(Pos2::new(area.right(), led_rect.center().y), Align2::RIGHT_CENTER, value, text(21.0), value_color);
-        p.text(area.left_top() + vec2(0.0, 69.0), Align2::LEFT_TOP, sub, text(12.0), t.label);
+            PerfItem::Gpu(l) => pct1(s.perf.gpus.iter().find(|g| g.luid == l).map(|g| g.util).unwrap_or(0.0)),
+            PerfItem::Power => format!("{:.1} W", s.perf.cpu_power_w.unwrap_or(0.0)),
+        }
+    }
 
-        let stats = self.stats(d.item);
-        let label_y = area.top() + 92.0;
-        let graphs = Rect::from_min_max(
-            Pos2::new(area.left(), label_y + 16.0),
-            Pos2::new(area.right(), (area.bottom() - stats.height() - 26.0).max(label_y + 140.0)),
-        );
+    /// The chosen device: its title and figure, its graph's label and
+    /// controls, then its graphs (for the CPU, the logical processors' heat
+    /// map under the utilization).
+    fn detail(&self, ui: &mut Ui, d: &Dev, actions: &mut Vec<Action>) {
+        let t = theme::of_ui(ui);
+        let (title, sub) = self.detail_titles(d);
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 140.0).max(80.0);
+            ui.label(egui::RichText::new(fit(ui.painter(), &title, &display(22.0), w)).font(display(22.0)).color(t.text));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(egui::RichText::new(self.now_value(d)).font(text(21.0)).color(t.link));
+            });
+        });
+        ui.label(egui::RichText::new(sub).font(text(12.0)).color(t.label));
+        ui.add_space(10.0);
         let label = match d.item {
-            PerfItem::Cpu if self.settings.perf_logical => "% Utilization by logical processor",
             PerfItem::Cpu => "% Utilization",
             PerfItem::Memory => "Memory utilization",
             PerfItem::Disk(_) => "% Active time",
@@ -643,130 +634,119 @@ impl<'a> Frame<'a> {
             PerfItem::Gpu(_) => "% Utilization",
             PerfItem::Power => "CPU package power",
         };
-        p.text(Pos2::new(area.left() + 2.0, label_y), Align2::LEFT_TOP, label, text(12.0), t.label);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(label).font(text(12.0)).color(t.label));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match d.item {
+                PerfItem::Cpu => {
+                    let mut k = self.settings.perf_kernel;
+                    if ui.checkbox(&mut k, "Show kernel times").changed() {
+                        actions.push(Action::PerfSetting(PerfSetting::Kernel(k)));
+                    }
+                    let mut logical = self.settings.perf_logical;
+                    if ui.checkbox(&mut logical, "Logical processors").changed() {
+                        actions.push(Action::PerfSetting(PerfSetting::Logical(logical)));
+                    }
+                }
+                PerfItem::Gpu(_) => {
+                    for (label, engines) in [("Engines", true), ("Overall", false)] {
+                        let on = self.settings.perf_gpu_engines == engines;
+                        if ui.selectable_label(on, label).clicked() && !on {
+                            actions.push(Action::PerfSetting(PerfSetting::GpuEngines(engines)));
+                        }
+                    }
+                }
+                _ => {}
+            });
+        });
+        let w = ui.available_width();
+        let area = |ui: &mut Ui, h: f32| ui.allocate_exact_size(vec2(w, h), Sense::hover()).0;
+        let caption = |ui: &mut Ui, words: &str| {
+            ui.add_space(12.0);
+            ui.label(egui::RichText::new(words).font(text(12.0)).color(t.label));
+        };
         match d.item {
-            PerfItem::Cpu => self.cpu_graph_menu(ui, Pos2::new(area.right(), label_y), actions),
-            PerfItem::Gpu(_) => self.gpu_toggle(ui, Pos2::new(area.right(), label_y - 4.0), actions),
-            _ => {}
-        }
-
-        match d.item {
-            PerfItem::Cpu => self.cpu_graphs(&p, graphs),
+            PerfItem::Cpu => {
+                let r = area(ui, 220.0);
+                self.cpu_graph(ui.painter(), r);
+                if self.settings.perf_logical {
+                    caption(ui, "% Utilization by logical processor");
+                    let n = self.snap.cpu_per_core.len();
+                    let r = area(ui, heat_row(n) * n as f32);
+                    self.core_heatmap(ui.painter(), r);
+                }
+            }
             PerfItem::Memory => {
-                let (a, b) = split(graphs, 0.58, 30.0);
-                plot(&p, a, &[(self.hist("mem"), self.graphs().memory)], 100.0, &big(self.graphs().memory));
-                p.text(Pos2::new(b.left() + 2.0, b.top() - 16.0), Align2::LEFT_TOP, "Hard faults, pages read from disk (file-backed paging included)", text(12.0), t.label);
-                plot(&p, b, &[(self.hist("mem.hf"), self.graphs().memory)], auto_max(self.hist("mem.hf"), 10.0), &big(self.graphs().memory));
+                let r = area(ui, 220.0);
+                plot(ui.painter(), r, &[(self.hist("mem"), self.graphs().memory)], 100.0, &big(self.graphs().memory));
+                caption(ui, HARD_FAULTS);
+                let r = area(ui, 120.0);
+                plot(ui.painter(), r, &[(self.hist("mem.hf"), self.graphs().memory)], auto_max(self.hist("mem.hf"), 10.0), &big(self.graphs().memory));
             }
             PerfItem::Disk(n) => {
-                let (a, b) = split(graphs, 0.58, 30.0);
-                plot(&p, a, &[(self.hist(&format!("disk{n}.act")), self.graphs().disk)], 100.0, &big(self.graphs().disk));
-                p.text(Pos2::new(b.left() + 2.0, b.top() - 16.0), Align2::LEFT_TOP, "Disk transfer rate", text(12.0), t.label);
-                let (r, w) = (self.hist(&format!("disk{n}.r")), self.hist(&format!("disk{n}.w")));
-                let max = auto_max(r, 64.0 * 1024.0).max(auto_max(w, 64.0 * 1024.0));
-                plot(&p, b, &[(w, self.graphs().disk_write), (r, self.graphs().disk)], max, &big(self.graphs().disk));
+                let r = area(ui, 220.0);
+                plot(ui.painter(), r, &[(self.hist(&format!("disk{n}.act")), self.graphs().disk)], 100.0, &big(self.graphs().disk));
+                caption(ui, "Disk transfer rate");
+                let r = area(ui, 120.0);
+                let (rd, wr) = (self.hist(&format!("disk{n}.r")), self.hist(&format!("disk{n}.w")));
+                let max = auto_max(rd, 64.0 * 1024.0).max(auto_max(wr, 64.0 * 1024.0));
+                plot(ui.painter(), r, &[(wr, self.graphs().disk_write), (rd, self.graphs().disk)], max, &big(self.graphs().disk));
             }
             PerfItem::Network => {
-                let (r, s) = (self.hist("net.r"), self.hist("net.s"));
-                let max = auto_max(r, 1024.0).max(auto_max(s, 1024.0));
-                plot(&p, graphs, &[(s, self.graphs().network_sent), (r, self.graphs().network)], max, &big(self.graphs().network));
+                let r = area(ui, 260.0);
+                let (rx, tx) = (self.hist("net.r"), self.hist("net.s"));
+                let max = auto_max(rx, 1024.0).max(auto_max(tx, 1024.0));
+                plot(ui.painter(), r, &[(tx, self.graphs().network_sent), (rx, self.graphs().network)], max, &big(self.graphs().network));
             }
-            PerfItem::Gpu(l) => self.gpu_graphs(&p, graphs, l),
+            PerfItem::Gpu(l) => {
+                let r = area(ui, 320.0);
+                self.gpu_graphs(ui.painter(), r, l);
+            }
             PerfItem::Power => {
-                plot(&p, graphs, &[(self.hist("power"), self.graphs().power)], d.max, &big(self.graphs().power));
+                let r = area(ui, 260.0);
+                plot(ui.painter(), r, &[(self.hist("power"), self.graphs().power)], d.max, &big(self.graphs().power));
             }
         }
-
-        paint_stats(&p, Rect::from_min_max(Pos2::new(area.left() + 2.0, graphs.bottom() + 26.0), area.max), &stats);
     }
 
-    /// "CPUs Expanded ⌄": choose overall or per-processor graphs.
-    fn cpu_graph_menu(&self, ui: &mut Ui, right_top: Pos2, actions: &mut Vec<Action>) {
-        let t = theme::of_ui(ui);
-        let label = if self.settings.perf_logical { "CPUs Expanded" } else { "CPU Overall" };
-        let galley = ui.painter().layout_no_wrap(label.into(), text(12.0), t.link);
-        let r = Rect::from_min_size(Pos2::new(right_top.x - galley.size().x - 18.0, right_top.y - 1.0), vec2(galley.size().x + 16.0, galley.size().y + 2.0));
-        let resp = ui.interact(r, ui.id().with("cpu-graph-mode"), Sense::click());
-        let col = if resp.hovered() { t.link_hover } else { t.link };
-        ui.painter().text(r.left_top() + vec2(0.0, 1.0), Align2::LEFT_TOP, label, text(12.0), col);
-        let c = Pos2::new(r.right() - 5.0, r.center().y + 1.0);
-        // In the link's colour, like the words before it.
-        crate::widgets::icons::draw_glyph(ui.painter(), c, 9.0, "chevron-down", crate::widgets::icons::Ink::On(col));
-        egui::Popup::menu(&resp).show(|ui| {
-            let logical = self.settings.perf_logical;
-            if ui.button(format!("{}Overall utilization", if logical { "   " } else { "\u{2022} " })).clicked() {
-                actions.push(Action::PerfSetting(PerfSetting::Logical(false)));
-            }
-            if ui.button(format!("{}Logical processors", if logical { "\u{2022} " } else { "   " })).clicked() {
-                actions.push(Action::PerfSetting(PerfSetting::Logical(true)));
-            }
-            ui.separator();
-            let mut k = self.settings.perf_kernel;
-            if ui.checkbox(&mut k, "Show kernel times").changed() {
-                actions.push(Action::PerfSetting(PerfSetting::Kernel(k)));
-            }
-        });
-    }
-
-    /// The "Overall | Engines" switch for GPUs.
-    fn gpu_toggle(&self, ui: &mut Ui, right_top: Pos2, actions: &mut Vec<Action>) {
-        let t = theme::of_ui(ui);
-        let w = 69.0;
-        let whole = Rect::from_min_size(Pos2::new(right_top.x - 2.0 * w, right_top.y), vec2(2.0 * w, 20.0));
-        for (i, (label, engines)) in [("Overall", false), ("Engines", true)].into_iter().enumerate() {
-            let r = Rect::from_min_size(whole.min + vec2(i as f32 * w, 0.0), vec2(w, 20.0));
-            let resp = ui.interact(r, ui.id().with(("gpu-mode", i)), Sense::click());
-            let on = self.settings.perf_gpu_engines == engines;
-            if on {
-                ui.painter().rect_filled(r, CornerRadius::ZERO, t.primary);
-            } else if resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::ZERO, t.hover);
-            }
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, label, text(12.0), if on { t.on_primary } else { t.link });
-            if resp.clicked() && !on {
-                actions.push(Action::PerfSetting(PerfSetting::GpuEngines(engines)));
-            }
+    /// The CPU's utilization, with the kernel time under it when shown.
+    fn cpu_graph(&self, p: &Painter, area: Rect) {
+        let mut series = vec![(self.hist("cpu"), self.graphs().utilisation)];
+        if self.settings.perf_kernel {
+            series.insert(0, (self.hist("cpu.k"), self.graphs().kernel));
         }
-        ui.painter().rect_stroke(whole, CornerRadius::ZERO, Stroke::new(1.0, self.graphs().gpu), StrokeKind::Inside);
+        plot(p, area, &series, 100.0, &big(self.graphs().cpu));
     }
 
-    fn cpu_graphs(&self, p: &Painter, area: Rect) {
-        let kernel = self.settings.perf_kernel;
-        if !self.settings.perf_logical {
-            let mut series = vec![(self.hist("cpu"), self.graphs().utilisation)];
-            if kernel {
-                series.insert(0, (self.hist("cpu.k"), self.graphs().kernel));
-            }
-            plot(p, area, &series, 100.0, &big(self.graphs().cpu));
+    /// The logical processors as rows and their last [`HEAT_COLUMNS`]
+    /// samples as columns, newest on the right: a cell is brighter the busier
+    /// the processor was, and left empty where it has no reading.
+    fn core_heatmap(&self, p: &Painter, area: Rect) {
+        let n = self.snap.cpu_per_core.len();
+        if n == 0 {
             return;
         }
-        let n = self.snap.cpu_per_core.len().max(1);
-        let cols = match n {
-            1..=4 => n,
-            5..=8 => 4,
-            9..=15 => 5,
-            16..=24 => 6,
-            25..=32 => 8,
-            33..=64 => 10,
-            _ => 16,
-        };
-        let rows = n.div_ceil(cols);
-        let gap = 5.0;
-        let cw = (area.width() - gap * (cols - 1) as f32) / cols as f32;
-        let ch = ((area.height() - gap * (rows - 1) as f32) / rows as f32).max(30.0);
-        p.rect_filled(area, CornerRadius::ZERO, self.graphs().cells);
-        let ppu = (cw / 16.0).clamp(3.0, PPU);
-        let on_graph = graph_label();
+        let t = theme::current(p.ctx());
+        let row = heat_row(n);
+        let label_w = 60.0;
+        let cell_w = (area.width() - label_w) / HEAT_COLUMNS as f32;
+        let (cold, hot) = (self.graphs().cells, self.graphs().cpu);
         for i in 0..n {
-            let r = Rect::from_min_size(area.min + vec2((i % cols) as f32 * (cw + gap), (i / cols) as f32 * (ch + gap)), vec2(cw, ch));
-            let u = self.hist(&format!("core{i}"));
-            let mut series = vec![(u, self.graphs().utilisation)];
-            if kernel {
-                series.insert(0, (self.hist(&format!("core{i}.k")), self.graphs().kernel));
+            let y = area.top() + i as f32 * row;
+            // Every row named while the rows are tall enough to read.
+            if row >= 10.0 || i % 4 == 0 {
+                p.text(Pos2::new(area.left(), y + row / 2.0), Align2::LEFT_CENTER, format!("CPU {i}"), text(10.5), t.label);
             }
-            let opts = GraphOpts { frame: self.graphs().cpu, bg: tint(self.graphs().utilisation), grid: true, ppu };
-            plot(p, r, &series, 100.0, &opts);
-            p.text(r.left_top() + vec2(5.0, 3.0), Align2::LEFT_TOP, format!("CPU {i}"), text(11.0), on_graph);
+            let h = self.hist(&format!("core{i}"));
+            let shown: Vec<f32> = h.iter().skip(h.len().saturating_sub(HEAT_COLUMNS)).copied().collect();
+            let first = HEAT_COLUMNS - shown.len();
+            for (j, v) in shown.iter().enumerate() {
+                if !v.is_finite() {
+                    continue;
+                }
+                let x = area.left() + label_w + (first + j) as f32 * cell_w;
+                let cell = Rect::from_min_size(Pos2::new(x, y + 1.0), vec2((cell_w - 1.0).max(1.0), row - 2.0));
+                p.rect_filled(cell, CornerRadius::same(1), lerp_colour(cold, hot, v / 100.0));
+            }
         }
     }
 
@@ -813,6 +793,7 @@ impl<'a> Frame<'a> {
         let dash = "\u{2014}";
         match item {
             PerfItem::Cpu => {
+                st.sections(&["Now", "Chip", "Power", "System"]);
                 let c = &info.cpu;
                 // The shared rule; blank when either input is unknown.
                 let speed = crate::metrics::cpu_speed_mhz(self.base_mhz(), Some(pf.cpu_perf_pct as f64));
@@ -830,8 +811,10 @@ impl<'a> Frame<'a> {
                 // Without the firmware details (a Mac) their rows are left out, not dashed.
                 let firmware = self.availability.is_available(SystemFacility::FirmwareDetails);
                 if firmware {
+                    st.section("System");
                     st.fact_row("Fast Startup:", c.fast_startup.map(yes_no).unwrap_or(dash));
                 }
+                st.section("Chip");
                 if clocks {
                     st.fact_row("Base speed:", if c.base_mhz > 0 { format!("{:.2} GHz", c.base_mhz as f32 / 1000.0) } else { dash.into() });
                 }
@@ -843,15 +826,19 @@ impl<'a> Frame<'a> {
                 }
                 st.row("Logical processors:", s.cpu_per_core.len().to_string());
                 st.fact_row("Virtualization:", c.virtualization.map(|v| if v { "Enabled" } else { "Disabled" }).unwrap_or(dash));
+                st.section("System");
                 st.fact_row("Virtual machine:", yes_no(c.vm));
+                st.section("Chip");
                 st.fact_row("L1 cache:", fmt_size(c.l1));
                 st.fact_row("L2 cache:", fmt_size(c.l2));
                 st.fact_row("L3 cache:", fmt_size(c.l3));
                 if clocks {
+                    st.section("Power");
                     st.row("Frequency driver:", crate::sensors::power_plan::FREQUENCY_DRIVER);
                     st.fact_row("Frequency governor:", if c.plan.is_empty() { dash.to_string() } else { c.plan.clone() });
                     st.fact_row("Power preference:", if c.overlay.is_empty() { dash.to_string() } else { c.overlay.clone() });
                 }
+                st.section("System");
                 if self.availability.is_available(SystemFacility::ProcessHandleCounts) {
                     st.row(words::HANDLES, pf.handles.to_string());
                 }
@@ -859,14 +846,17 @@ impl<'a> Frame<'a> {
             }
             PerfItem::Memory => {
                 let m = &info.mem;
+                st.sections(&["Now", "Swap", "Modules"]);
                 st.top("In use", fmt_size(s.mem_used));
                 st.top("Available", fmt_size(s.mem_avail));
                 if self.availability.is_available(SystemFacility::CommitCharge) {
                     st.top("Committed", fmt_size(pf.commit));
                 }
                 st.top("Cached", fmt_size(pf.cached));
+                st.section("Swap");
                 st.top("Swap used", fmt_size(s.swap_used));
                 st.top("Swap available", fmt_size(s.swap_total.saturating_sub(s.swap_used)));
+                st.section("Modules");
                 if self.availability.is_available(SystemFacility::FirmwareDetails) {
                     st.fact_top("Speed", m.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_else(|| dash.into()));
                     st.fact_top("Slots used", if m.slots > 0 { format!("{} of {}", m.used_slots, m.slots) } else { dash.into() });
@@ -876,9 +866,12 @@ impl<'a> Frame<'a> {
                     // A Mac's hardware profile names the memory type only.
                     st.fact_top("Type", kind);
                 }
+                st.section("Now");
                 st.top("Compressed", fmt_size(s.compressed));
+                st.section("Swap");
                 st.top("Page ins", pf.page_ins.to_string());
                 st.top("Hard faults", format!("{:.0} pages/s", pf.hard_faults));
+                st.section("Now");
                 pressure_row(&mut st, pf.memory_pressure);
                 if let Some(level) = pf.memory_pressure_level {
                     st.row("Pressure:", level.label());
@@ -890,30 +883,39 @@ impl<'a> Frame<'a> {
             PerfItem::Disk(n) => {
                 let live = pf.disks.iter().find(|d| d.number == n).cloned().unwrap_or_default();
                 let fixed = info.disks.iter().find(|d| d.number == n);
+                st.sections(&["Now", "Since start", "Drive"]);
                 st.top("Read speed", fmt_bytes_rate(live.read_bps));
                 st.top("Write speed", fmt_bytes_rate(live.write_bps));
+                st.section("Since start");
                 st.top("Total read", fmt_size(live.total_read));
                 st.top("Total written", fmt_size(live.total_written));
+                st.section("Now");
                 st.top("Active time", pct1(live.active));
                 st.top("Avg. response time", format!("{:.2} ms", live.resp_ms));
+                st.section("Drive");
                 st.fact_top("Capacity", fixed.map(|d| fmt_size(d.capacity)).unwrap_or_else(|| dash.into()));
                 st.fact_top("Formatted", fixed.filter(|d| d.formatted > 0).map(|d| fmt_size(d.formatted)).unwrap_or_else(|| "Unavailable".into()));
                 st.fact_top("System disk", if fixed.map(|d| d.system).unwrap_or(false) { "Yes" } else { "No" });
                 st.fact_top("Type", fixed.map(|d| d.bus).unwrap_or(dash));
+                st.section("Now");
                 pressure_row(&mut st, pf.io_pressure);
             }
             PerfItem::Network => {
                 let crate::metrics::Adapters { rx_bps: rx, tx_bps: tx, .. } = crate::metrics::combine_adapters(&s.net);
                 let multiple = self.net_interfaces() > 1;
+                st.sections(&["Now", "Since start", "Interfaces"]);
                 st.top("Receive", self.rate(rx));
                 st.top("Send", self.rate(tx));
+                st.section("Since start");
                 st.top("Total received", fmt_size(s.net.iter().map(|n| n.total_rx).sum()));
                 st.top("Total sent", fmt_size(s.net.iter().map(|n| n.total_tx).sum()));
+                st.section("Interfaces");
                 st.top("Interface name", "All interfaces");
                 st.top("Connection type", "Combined");
                 st.top("Hardware address", "N/A");
                 st.top("IPv4 address", if multiple { "Multiple".to_string() } else { local_ip() });
                 st.top("IPv6 address", if multiple { "Multiple" } else { dash });
+                st.section("Now");
                 st.row("Receive (bit rate):", fmt_bit_rate(rx));
                 st.row("Send (bit rate):", fmt_bit_rate(tx));
             }
@@ -940,6 +942,7 @@ impl<'a> Frame<'a> {
                 st.row("Video encode:", engine("video encode"));
                 st.row("Video decode:", engine("video decode"));
                 st.row("Temperature:", dash);
+                st.section("Card");
                 st.row("Graphics API:", "Direct3D 12");
                 st.row("PCI Express:", "Unavailable");
                 st.fact_row("Driver version:", fixed.map(|g| g.driver.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| dash.into()));
@@ -956,6 +959,7 @@ impl<'a> Frame<'a> {
             }
         }
         if let Some(why) = st.facts_unavailable.take() {
+            st.section("System");
             st.row("Machine facts:", why);
         }
         st
@@ -1137,52 +1141,42 @@ fn cell_title(p: &Painter, r: Rect, name: &str, value: &str) {
     p.text(r.right_top() + vec2(-5.0, 3.0), Align2::RIGHT_TOP, value, text(11.0), label);
 }
 
-/// Green to yellow to red along the CPU meter.
-fn cpu_gradient(t: f32) -> Color32 {
-    let g = graph_palette();
-    let rgb = |c: Color32| [c.r() as f32, c.g() as f32, c.b() as f32];
-    let lerp = |a: [f32; 3], b: [f32; 3], k: f32| Color32::from_rgb((a[0] + (b[0] - a[0]) * k) as u8, (a[1] + (b[1] - a[1]) * k) as u8, (a[2] + (b[2] - a[2]) * k) as u8);
-    let (g, y, r) = (rgb(g.meter_low), rgb(g.meter_mid), rgb(g.meter_high));
-    if t < 0.5 { lerp(g, y, t * 2.0) } else { lerp(y, r, (t - 0.5) * 2.0) }
-}
+/// The samples the heat map of the logical processors shows per row.
+const HEAT_COLUMNS: usize = 60;
 
-/// A row of LED segments; lit ones glow, the rest show a dim version.
-fn led_meter(p: &Painter, rect: Rect, frac: f32, color: fn(f32) -> Color32) {
-    let (seg, gap) = (9.0, 3.0);
-    let n = (((rect.width() + gap) / (seg + gap)).floor() as usize).max(1);
-    let frac = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
-    let lit = (frac * n as f32).round() as usize;
-    let lit = if frac > 0.0 { lit.max(1) } else { 0 };
-    for i in 0..n {
-        let c = color(i as f32 / (n - 1).max(1) as f32);
-        let r = Rect::from_min_size(Pos2::new(rect.left() + i as f32 * (seg + gap), rect.top()), vec2(seg, rect.height()));
-        if i < lit {
-            p.rect_filled(r.expand(1.5), CornerRadius::same(3), c.gamma_multiply(0.25));
-            p.rect_filled(r, CornerRadius::same(2), c);
-        } else {
-            let d = |v: u8| (v as f32 * 0.16) as u8;
-            p.rect_filled(r, CornerRadius::same(2), Color32::from_rgb(d(c.r()), d(c.g()), d(c.b())));
-        }
+/// The height of one row of the heat map for `n` logical processors.
+fn heat_row(n: usize) -> f32 {
+    match n {
+        0..=16 => 16.0,
+        17..=32 => 10.0,
+        _ => 6.0,
     }
 }
 
-fn paint_stats(p: &Painter, area: Rect, st: &Stats) {
-    let t = theme::current(p.ctx());
-    let col = area.width() / 4.0;
-    let mut y = area.top();
-    for (i, (k, v)) in st.top.iter().enumerate() {
-        let x = area.left() + (i % 4) as f32 * col;
-        let ry = y + (i / 4) as f32 * 34.0;
-        p.text(Pos2::new(x, ry), Align2::LEFT_TOP, k, text(11.5), t.label);
-        p.text(Pos2::new(x, ry + 15.0), Align2::LEFT_TOP, fit(p, v, &text(12.5), col - 8.0), text(12.5), t.text);
-    }
-    y += st.top.len().div_ceil(4) as f32 * 34.0 + 8.0;
-    let half = area.width() / 2.0;
-    for (i, (k, v)) in st.table.iter().enumerate() {
-        let x = area.left() + (i % 2) as f32 * half;
-        let ry = y + (i / 2) as f32 * 20.0;
-        p.text(Pos2::new(x, ry), Align2::LEFT_TOP, k, text(11.5), t.label);
-        p.text(Pos2::new(x + 126.0, ry), Align2::LEFT_TOP, fit(p, v, &text(11.5), half - 134.0), text(11.5), t.text);
+/// `a` turning into `b` as `k` goes from 0 to 1.
+fn lerp_colour(a: Color32, b: Color32, k: f32) -> Color32 {
+    let k = k.clamp(0.0, 1.0);
+    let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;
+    Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
+}
+
+/// The details column: each group of figures under its heading.
+fn stat_groups(ui: &mut Ui, st: &Stats) {
+    let t = theme::of_ui(ui);
+    for (name, rows) in st.groups.iter().filter(|(_, rows)| !rows.is_empty()) {
+        egui::Frame::new().fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new(*name).font(text(12.0)).strong().color(t.label));
+            for (k, v) in rows {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(k).font(text(12.0)).color(t.soft));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(v).font(text(12.0)).color(t.text));
+                    });
+                });
+            }
+        });
+        ui.add_space(10.0);
     }
 }
 
@@ -1221,8 +1215,6 @@ mod tests {
     use super::*;
 
     use crate::core_page::testing::{draw, draw_as};
-
-    const HARD_FAULTS: &str = "Hard faults, pages read from disk (file-backed paging included)";
 
     fn shows(texts: &[String], word: &str) -> bool {
         texts.iter().any(|t| t == word)
@@ -1284,10 +1276,10 @@ mod tests {
 
     #[test]
     fn unavailable_machine_facts_show_the_unavailable_wording_and_no_blank_facts() {
-        let facts = ["Sockets:", "Physical cores:", "Base speed:", "L1 cache:", "Virtual machine:"];
+        let facts = ["Sockets", "Physical cores", "Base speed", "L1 cache", "Virtual machine"];
         let here = Availability::this_system();
         let on_this_system = draw_as(&mut PerformancePage::default(), &Settings::default(), &Snapshot::default(), here).texts;
-        assert_eq!(shows(&on_this_system, "Sockets:"), here.is_available(SystemFacility::MachineInformation), "{on_this_system:?}");
+        assert_eq!(shows(&on_this_system, "Sockets"), here.is_available(SystemFacility::MachineInformation), "{on_this_system:?}");
         let without_facts = Availability::everything_without(&[SystemFacility::MachineInformation]);
         let drawn = draw_as(&mut PerformancePage::default(), &Settings::default(), &Snapshot::default(), without_facts);
         assert!(shows(&drawn.texts, "Not available on this system."), "{:?}", drawn.texts);
@@ -1333,18 +1325,46 @@ mod tests {
     }
 
     #[test]
-    fn the_cpu_graph_menu_asks_for_the_settings_it_changes_through_actions() {
+    fn the_cpu_graph_checkboxes_ask_for_the_settings_they_change_through_actions() {
         let ctx = crate::test_ui::context(Mode::Dark);
         let (settings, snap, ph) = (Settings::default(), Snapshot::default(), PerfHistory::new());
         let mut page = PerformancePage::default();
         let (texts, actions, first) = frame_with(&ctx, &mut page, &settings, &snap, &ph, vec![]);
-        assert!(shows(&texts, "CPUs Expanded"));
+        assert!(shows(&texts, "Logical processors") && shows(&texts, "Show kernel times"), "{texts:?}");
         assert!(actions.is_empty());
-        // Opening the menu and choosing "Logical processors".
-        let _ = frame_with(&ctx, &mut page, &settings, &snap, &ph, click_on(&first, "CPUs Expanded"));
-        let (_, _, open) = frame_with(&ctx, &mut page, &settings, &snap, &ph, vec![]);
-        let (_, actions, _) = frame_with(&ctx, &mut page, &settings, &snap, &ph, click_on(&open, "   Overall utilization"));
+        let (_, actions, _) = frame_with(&ctx, &mut page, &settings, &snap, &ph, click_on(&first, "Logical processors"));
         assert_eq!(actions, [Action::PerfSetting(PerfSetting::Logical(false))]);
+        let (_, _, next) = frame_with(&ctx, &mut page, &settings, &snap, &ph, vec![]);
+        let (_, actions, _) = frame_with(&ctx, &mut page, &settings, &snap, &ph, click_on(&next, "Show kernel times"));
+        assert_eq!(actions, [Action::PerfSetting(PerfSetting::Kernel(false))]);
+    }
+
+    #[test]
+    fn the_heat_map_has_one_row_per_logical_processor_and_only_with_logical_processors_on() {
+        let snap = Snapshot { cpu_per_core: vec![10.0, 90.0, 40.0], ..Default::default() };
+        let ph: PerfHistory = (0..3).map(|i| (format!("core{i}"), (0..80).map(|j| (j % 100) as f32).collect::<VecDeque<f32>>())).collect();
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let (texts, _, _) = frame_with(&ctx, &mut PerformancePage::default(), &Settings::default(), &snap, &ph, vec![]);
+        for row in ["CPU 0", "CPU 1", "CPU 2"] {
+            assert!(shows(&texts, row), "{row}: {texts:?}");
+        }
+        let mut overall = Settings::default();
+        overall.perf_logical = false;
+        let (texts, _, _) = frame_with(&ctx, &mut PerformancePage::default(), &overall, &snap, &ph, vec![]);
+        assert!(!shows(&texts, "CPU 0") && !shows(&texts, "% Utilization by logical processor"), "{texts:?}");
+    }
+
+    #[test]
+    fn the_cpu_figures_are_grouped_now_chip_power_and_system_without_colons() {
+        let app = TaskApp::headless(Settings::default(), Snapshot { seq: 1, cpu_per_core: vec![1.0; 4], ..Default::default() });
+        let st = app.stats(PerfItem::Cpu);
+        let names: Vec<&str> = st.groups.iter().filter(|(_, rows)| !rows.is_empty()).map(|(n, _)| *n).collect();
+        assert_eq!(names, ["Now", "Chip", "Power", "System"]);
+        let group_of = |label: &str| st.groups.iter().find(|(_, rows)| rows.iter().any(|(k, _)| k == label)).map(|(n, _)| *n);
+        assert_eq!(group_of("Utilization"), Some("Now"));
+        assert_eq!(group_of("Logical processors"), Some("Chip"));
+        assert_eq!(group_of("Virtual machine"), Some("System"), "the table's \"Virtual machine:\" without its colon");
+        assert_eq!(st.groups.iter().map(|(_, r)| r.len()).sum::<usize>(), st.top.len() + st.table.len(), "every figure in one group");
     }
 
     #[test]
