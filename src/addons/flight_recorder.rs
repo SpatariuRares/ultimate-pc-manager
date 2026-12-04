@@ -37,7 +37,7 @@ use layout::LiveHistory;
 use prefs::Prefs;
 use recorder::{Reading, Recorder, SAFE_CAPTURE_LIMIT};
 use replay::{Replay, CLOSE_REPLAY_FIRST, PICKER_FAILED, PICKER_TITLE};
-use trace::{format_elapsed, samples_label, Header, Panel, PanelHeader, Trace, TRACE_EXTENSION};
+use trace::{format_elapsed, samples_label, Header, Panel, PanelHeader, Trace, TRACE_FILE};
 
 /// Record pressed while a recording runs
 pub const ALREADY_RECORDING: &str = "A trace is already being recorded.";
@@ -358,7 +358,7 @@ impl FlightRecorder {
     /// Replay…: the picker, filtered on trace files.
     fn open_replay(&mut self, actions: &mut Vec<Action>) {
         let picked = match &self.context {
-            Some(c) => c.pick_open(PICKER_TITLE, &replay::picker_filter(), &self.prefs.replay_folder().to_string_lossy()),
+            Some(c) => c.pick_open(PICKER_TITLE, &[TRACE_FILE], &self.prefs.replay_folder().to_string_lossy()),
             None => Err(()),
         };
         if let Some(message) = self.replay_picked(picked) {
@@ -370,8 +370,7 @@ impl FlightRecorder {
     /// writes `trace` there; cancelled or failed, the trace stays unsaved.
     fn offer_save(&mut self, trace: Trace, actions: &mut Vec<Action>) {
         let default = self.save_path(&trace);
-        let filter = format!("Flight Recorder trace (*.{TRACE_EXTENSION})\0*.{TRACE_EXTENSION}\0\0");
-        let chosen = self.context.as_ref().and_then(|c| c.pick_save(&filter, TRACE_EXTENSION, &default.to_string_lossy()));
+        let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&TRACE_FILE, &default.to_string_lossy()));
         let Some(path) = chosen else {
             self.unsaved = Some(trace);
             return;
@@ -441,7 +440,7 @@ impl FlightRecorder {
     fn export_csv(&self, actions: &mut Vec<Action>) {
         let Some(trace) = self.exportable() else { return };
         let default = self.prefs.trace_folder().join(export::file_name(trace));
-        let chosen = self.context.as_ref().and_then(|c| c.pick_save("CSV (*.csv)\0*.csv\0\0", "csv", &default.to_string_lossy()));
+        let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&crate::platform::CSV_FILE, &default.to_string_lossy()));
         let Some(path) = chosen else { return };
         match std::fs::write(&path, format!("\u{feff}{}", export::csv(trace))) {
             Ok(()) => actions.push(Action::Say(format!("Saved {path}"))),
@@ -712,6 +711,7 @@ impl SensorRecorder for FlightRecorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use trace::TRACE_EXTENSION;
     use crate::platform::AddonContext;
     use crate::sampler::Snapshot;
 
