@@ -144,7 +144,7 @@ impl ProcessRunner for SystemRunner {
         system::start_and_wait(program, args, stop)
     }
     fn open(&self, target: &str) -> Result<(), String> {
-        crate::run_open::run_new_task(target)
+        system::open(target)
     }
     fn restart_elevated(&self, args: &[&str]) -> Result<(), String> {
         system::restart_elevated(args)
@@ -193,9 +193,8 @@ pub(super) fn unique_stamp() -> String {
     format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
 }
 
-/// Reads the lines a running program adds to its output file (the runners
-/// of Windows and macOS follow a program's output with it).
-#[cfg(any(windows, target_os = "macos"))]
+/// Reads the lines a running program adds to its output file (every
+/// system's runner follows a program's output with it).
 pub(super) struct NewLines {
     file: Option<std::fs::File>,
     /// Bytes read so far.
@@ -204,7 +203,6 @@ pub(super) struct NewLines {
     pending: Vec<u8>,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 impl NewLines {
     pub(super) fn new(path: &std::path::Path) -> Self {
         NewLines { file: std::fs::File::open(path).ok(), read: 0, pending: Vec::new() }

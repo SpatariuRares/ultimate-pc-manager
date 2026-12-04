@@ -101,6 +101,11 @@ pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result
     }
 }
 
+/// Opens `target` (a program, folder, document or web page) without waiting.
+pub fn open(target: &str) -> Result<(), String> {
+    crate::run_open::run_new_task(target)
+}
+
 /// Starts this app again with `args` through the administrator
 /// authorisation prompt, without waiting for it; a dismissed prompt is
 /// [`ELEVATION_CANCELLED`].

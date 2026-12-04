@@ -150,6 +150,11 @@ fn run_elevated(params: &str) -> Result<i32, String> {
     }
 }
 
+/// Opens `target` (a program, folder, document or web page) without waiting.
+pub fn open(target: &str) -> Result<(), String> {
+    crate::run_open::run_new_task(target)
+}
+
 /// Starts this executable again as administrator (UAC asks) with
 /// `args`, without waiting.
 pub fn restart_elevated(args: &[&str]) -> Result<(), String> {
