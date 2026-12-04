@@ -10,7 +10,7 @@ use crate::widgets::parts::{self, Mark, StatusBand};
 use crate::widgets::{cpu_brand, fmt_bytes, fmt_uptime, local_ip};
 
 /// System Info keeps no state: every fact comes from the snapshot, plus on
-/// Linux the facts read from `/proc`, `/sys` and `/etc` ([`crate::linux_facts`]).
+/// Linux the facts read from `/proc`, `/sys` and `/etc` ([`crate::system_info::linux`]).
 /// `extra` stands in for those facts in tests.
 #[derive(Default)]
 pub struct SystemInfoPage {
@@ -195,7 +195,7 @@ mod tests {
 
     fn linux_page(tree: &str, env: &'static [(&'static str, &'static str)]) -> SystemInfoPage {
         let lookup = move |k: &str| env.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
-        let extra = crate::linux_facts::LinuxFacts::read(&crate::fs_root::fixture(tree), &lookup).fields();
+        let extra = crate::system_info::linux::LinuxFacts::read(&crate::fs_root::fixture(tree), &lookup).fields();
         SystemInfoPage { extra: Some(extra) }
     }
 

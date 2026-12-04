@@ -99,7 +99,7 @@ const NATIVE: Native = Native {
     // The Linux facts as read from a fixture tree (vendor, board, BIOS...).
     facts: || {
         let env = |k: &str| [("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "GNOME")].iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
-        let own = crate::linux_facts::LinuxFacts::read(&crate::fs_root::fixture("desktop"), &env).fields();
+        let own = crate::system_info::linux::LinuxFacts::read(&crate::fs_root::fixture("desktop"), &env).fields();
         [machine("workstation", "Ubuntu 24.04.1 LTS", "24.04", "6.8.0-45-generic", "x86_64", PROCESSOR), own].concat()
     },
     maker: "The Linux Foundation",

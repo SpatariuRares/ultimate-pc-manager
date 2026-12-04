@@ -12,8 +12,9 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos as system;
 
-#[cfg(target_os = "linux")]
-mod linux;
+// Compiled in tests on every system, so the facts parsers' tests run everywhere.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod linux;
 #[cfg(target_os = "linux")]
 use linux as system;
 
