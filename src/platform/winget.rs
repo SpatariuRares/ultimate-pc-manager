@@ -564,68 +564,28 @@ const CODES: &[(u32, &str)] = &[
     (0x8A15_C113, "the DSC processor hash provided does not match hash of the target file"),
 ];
 
-/// Said on Windows when winget cannot be started.
-#[cfg(windows)]
-pub const WINGET_MISSING: &str = "winget is not installed. Install \u{201c}App Installer\u{201d} from the Microsoft Store to check for newer versions.";
+// ------------------------------------------------- running winget
 
-/// Runs winget with `args` through the context's neutral run request, its
-/// output in a temporary file (deleted afterwards): (exit code, output).
-/// When winget cannot be started, the running system says why (Windows:
-/// install App Installer).
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(windows)]
+use windows as system;
+
+/// Runs winget with `args` through the context's neutral run request:
+/// (exit code, output). Each system says in its own words why it could not
+/// (Windows: install App Installer; macOS and Linux: not available, and no
+/// program named winget is ever started there).
 pub fn run(ctx: &super::AddonContext, args: &[&str]) -> Result<(i32, String), String> {
-    let output = std::env::temp_dir().join(format!("upcm-winget-{}.txt", super::unique_stamp()));
-    let ran = ctx.run("winget", args, &output, &std::sync::atomic::AtomicBool::new(false), &mut |_| {});
-    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let _ = std::fs::remove_file(&output);
-    match ran {
-        super::Ran::Exited(code) => Ok((code, text)),
-        super::Ran::NotStarted(why) => Err(not_started(why)),
-        super::Ran::Stopped => Err(super::STOPPED.into()),
-    }
-}
-
-/// What a winget that could not be started says on Windows: install App
-/// Installer.
-#[cfg(windows)]
-fn not_started(_why: String) -> String {
-    WINGET_MISSING.into()
-}
-
-/// What a winget that could not be started says elsewhere: why, as the
-/// runner said it.
-#[cfg(not(windows))]
-fn not_started(why: String) -> String {
-    why
-}
-
-#[cfg(test)]
-mod run_tests {
-    use crate::platform::{AddonContext, Launch, When};
-
-    #[test]
-    fn winget_runs_through_the_neutral_run_with_its_arguments_and_returns_its_output() {
-        let (ctx, runner) = AddonContext::recording();
-        runner.prepare(When::Arg("list".into()), 0, "Name Id\n");
-        assert_eq!(super::run(&ctx, &["list", "--disable-interactivity"]), Ok((0, "Name Id\n".into())));
-        let launches = runner.launches();
-        let [Launch::Run { program, args, output }] = &launches[..] else { panic!("one run expected, got {launches:?}") };
-        assert_eq!((program.as_str(), args.as_slice()), ("winget", &["list".to_string(), "--disable-interactivity".to_string()][..]));
-        assert!(!output.exists(), "the output file is deleted");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn winget_that_cannot_start_says_it_is_not_installed() {
-        let (ctx, _) = AddonContext::recording();
-        assert_eq!(super::run(&ctx, &["list"]), Err(super::WINGET_MISSING.into()));
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn winget_that_cannot_start_says_why_in_this_systems_words() {
-        let (ctx, _) = AddonContext::recording();
-        assert_eq!(super::run(&ctx, &["list"]), Err("Not launched: test executor.".into()));
-    }
+    system::run(ctx, args)
 }
 
 #[cfg(test)]
