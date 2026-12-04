@@ -3227,7 +3227,7 @@ dependencies = [
 
 [[package]]
 name = "ultimate-pc-manager"
-version = "0.3.2"
+version = "0.6.1"
 dependencies = [
  "eframe",
  "egui",
