@@ -224,6 +224,6 @@ mod tests {
         assert!(FACILITIES.contains(&SystemFacility::ProgramLaunch));
         assert!(!FACILITIES.contains(&SystemFacility::Elevation));
         assert_eq!(restart_elevated(&[]), Err(unavailable_error(SystemFacility::Elevation)));
-        assert_eq!(file_dialog(true, "", "", "", ""), None, "no file dialog yet");
+        assert_eq!(file_dialog(true, &[], "", "", ""), None, "no file dialog yet");
     }
 }
