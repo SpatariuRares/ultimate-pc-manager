@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{Launch, ProcessRunner, Ran, Waited, STOPPED};
+use super::{Launch, ProcessRunner, Ran, Waited};
 
 /// An executor that records every request and launches nothing.
 #[derive(Default)]
@@ -70,13 +70,10 @@ impl RecordingRunner {
     pub fn stopped(&self) -> usize {
         self.stopped.load(Ordering::SeqCst)
     }
-    /// Prepares the reply (exit code and output) of one later winget,
-    /// PowerShell (the output is the script's JSON result),
-    /// [`ProcessRunner::run`], [`ProcessRunner::start_and_wait`],
-    /// [`ProcessRunner::run_elevated`] (only the exit code is used) or
-    /// [`ProcessRunner::run_and_wait`] request (its parameters split at
-    /// spaces are its arguments): the first one
-    /// `when` matches gets it, once. Requests nothing matches get the usual
+    /// Prepares the reply (exit code and output) of one later
+    /// [`ProcessRunner::run`], [`ProcessRunner::start_and_wait`] or
+    /// [`ProcessRunner::run_elevated`] (only the exit code is used)
+    /// request: the first one `when` matches gets it, once. Requests nothing matches get the usual
     /// error.
     pub fn prepare(&self, when: When, code: i32, output: &str) {
         self.prepared.lock().unwrap_or_else(|e| e.into_inner()).push(Prepared { when, code, output: output.into(), file: None });
@@ -92,15 +89,15 @@ impl RecordingRunner {
     /// request gets (nothing is launched).
     fn record(&self, launch: Launch) -> String {
         match self.record_until(launch, &AtomicBool::new(false)) {
-            Answer::Prepared(..) | Answer::Stopped => unreachable!("only winget, run and program-wait requests are answered; nothing stops this wait"),
+            Answer::Prepared(..) | Answer::Stopped => unreachable!("only run, start-and-wait and elevated-run requests are answered; nothing stops this wait"),
             Answer::Error(e) => e,
         }
     }
     /// Like [`RecordingRunner::record`], but a set `stop` ends the wait
-    /// (counted in [`RecordingRunner::stopped`]), and a winget or run
-    /// request may get a prepared reply.
+    /// (counted in [`RecordingRunner::stopped`]), and a run, start-and-wait
+    /// or elevated-run request may get a prepared reply.
     fn record_until(&self, launch: Launch, stop: &AtomicBool) -> Answer {
-        let answerable = matches!(launch, Launch::Winget(_) | Launch::Run { .. } | Launch::Program { .. } | Launch::StartAndWait { .. } | Launch::PowerShell { .. } | Launch::RunElevated { .. });
+        let answerable = matches!(launch, Launch::Run { .. } | Launch::StartAndWait { .. } | Launch::RunElevated { .. });
         let index = {
             let mut launches = self.launches.lock().unwrap_or_else(|e| e.into_inner());
             launches.push(launch.clone());
@@ -126,8 +123,7 @@ impl RecordingRunner {
     /// request `launch`, the `index`-th one made.
     fn take_prepared(&self, index: usize, launch: &Launch) -> Option<Prepared> {
         let args: Vec<String> = match launch {
-            Launch::Winget(args) | Launch::Run { args, .. } | Launch::StartAndWait { args, .. } | Launch::RunElevated { args, .. } => args.clone(),
-            Launch::Program { params, .. } => params.split_whitespace().map(String::from).collect(),
+            Launch::Run { args, .. } | Launch::StartAndWait { args, .. } | Launch::RunElevated { args, .. } => args.clone(),
             _ => Vec::new(),
         };
         let mut prepared = self.prepared.lock().unwrap_or_else(|e| e.into_inner());
@@ -166,29 +162,6 @@ enum Answer {
 }
 
 impl ProcessRunner for RecordingRunner {
-    fn powershell(&self, script: &str, args: &[(&str, &str)], elevated: bool) -> Result<serde_json::Value, String> {
-        let args = args.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        match self.record_until(Launch::PowerShell { script: script.into(), args, elevated }, &AtomicBool::new(false)) {
-            Answer::Prepared(p) => serde_json::from_str(&p.output).map_err(|e| e.to_string()),
-            Answer::Stopped => unreachable!("nothing stops a PowerShell wait here"),
-            Answer::Error(e) => Err(e),
-        }
-    }
-    fn powershell_until(&self, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String> {
-        let args = args.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        match self.record_until(Launch::PowerShell { script: script.into(), args, elevated: false }, stop) {
-            Answer::Stopped => Err(STOPPED.into()),
-            Answer::Prepared(p) => serde_json::from_str(&p.output).map_err(|e| e.to_string()),
-            Answer::Error(e) => Err(e),
-        }
-    }
-    fn winget(&self, args: &[&str]) -> Result<(i32, String), String> {
-        match self.record_until(Launch::Winget(args.iter().map(|a| a.to_string()).collect()), &AtomicBool::new(false)) {
-            Answer::Prepared(p) => Ok((p.code, p.output)),
-            Answer::Stopped => unreachable!("nothing stops a winget wait"),
-            Answer::Error(e) => Err(e),
-        }
-    }
     fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
         let launch = Launch::Run { program: program.into(), args: args.iter().map(|a| a.to_string()).collect(), output: output.into() };
         match self.record_until(launch, stop) {
@@ -211,15 +184,6 @@ impl ProcessRunner for RecordingRunner {
             }
             Answer::Stopped => Ran::Stopped,
             Answer::Error(e) => Ran::NotStarted(e),
-        }
-    }
-    fn run_and_wait(&self, file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
-        // A held program is no longer waited for once `stop` is set (it
-        // keeps running), as with the real executor.
-        match self.record_until(Launch::Program { file: file.into(), params: params.into() }, stop) {
-            Answer::Stopped => Ok(Waited::Stopped),
-            Answer::Prepared(p) => Ok(Waited::Finished(Some(p.code))),
-            Answer::Error(e) => Err(e),
         }
     }
     fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
@@ -271,18 +235,37 @@ mod tests {
     use super::*;
     use crate::platform::AddonContext;
 
+    /// A file in a fresh folder outside the repository, for run output.
+    fn scratch_output(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("upm-rec-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("output.txt")
+    }
+
+    /// Runs `program` with `args` through the context's neutral run
+    /// request: (how it ended, its output); the output folder is deleted.
+    fn run(ctx: &AddonContext, name: &str, program: &str, args: &[&str]) -> (Ran, String) {
+        let output = scratch_output(name);
+        let ran = ctx.run(program, args, &output, &AtomicBool::new(false), &mut |_| {});
+        let text = std::fs::read_to_string(&output).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(output.parent().unwrap());
+        (ran, text)
+    }
+
     #[test]
-    fn the_test_executor_records_requests_and_launches_nothing() {
+    fn the_test_executor_records_neutral_requests_and_launches_nothing() {
         let (ctx, runner) = AddonContext::recording();
-        assert!(ctx.winget(&["list", "--disable-interactivity"]).is_err());
-        assert!(ctx.powershell("param([string]$Out)", &[("Mode", "scan")], true).is_err());
-        assert!(ctx.run_and_wait("MsiExec.exe", "/X{1234}", &AtomicBool::new(false)).is_err());
+        let output = scratch_output("neutral");
+        assert_eq!(ctx.run("winget", &["list", "--disable-interactivity"], &output, &AtomicBool::new(false), &mut |_| {}), Ran::NotStarted("Not launched: test executor.".into()));
+        assert!(ctx.start_and_wait("MsiExec.exe", &["/X{1234}"], &AtomicBool::new(false)).is_err());
+        assert!(runner.run_elevated("powershell.exe", &["-File", "job.ps1"]).is_err());
+        let _ = std::fs::remove_dir_all(output.parent().unwrap());
         assert_eq!(
             runner.launches(),
             vec![
-                Launch::Winget(vec!["list".into(), "--disable-interactivity".into()]),
-                Launch::PowerShell { script: "param([string]$Out)".into(), args: vec![("Mode".into(), "scan".into())], elevated: true },
-                Launch::Program { file: "MsiExec.exe".into(), params: "/X{1234}".into() },
+                Launch::Run { program: "winget".into(), args: vec!["list".into(), "--disable-interactivity".into()], output: output.clone() },
+                Launch::StartAndWait { program: "MsiExec.exe".into(), args: vec!["/X{1234}".into()] },
+                Launch::RunElevated { program: "powershell.exe".into(), args: vec!["-File".into(), "job.ps1".into()] },
             ]
         );
     }
@@ -331,12 +314,12 @@ mod tests {
     }
 
     #[test]
-    fn a_prepared_reply_answers_the_winget_request_with_its_argument() {
+    fn a_prepared_reply_answers_the_run_request_with_its_argument() {
         let (ctx, runner) = AddonContext::recording();
         runner.prepare(When::Arg("upgrade".into()), 0, "Successfully installed");
-        assert_eq!(ctx.winget(&["list"]), Err("Not launched: test executor.".into()));
-        assert_eq!(ctx.winget(&["upgrade", "--id", "Git.Git"]), Ok((0, "Successfully installed".into())));
-        assert_eq!(ctx.winget(&["upgrade", "--id", "Git.Git"]), Err("Not launched: test executor.".into()), "a reply answers once");
+        assert_eq!(run(&ctx, "arg-1", "winget", &["list"]), (Ran::NotStarted("Not launched: test executor.".into()), String::new()));
+        assert_eq!(run(&ctx, "arg-2", "winget", &["upgrade", "--id", "Git.Git"]), (Ran::Exited(0), "Successfully installed".into()));
+        assert_eq!(run(&ctx, "arg-3", "winget", &["upgrade", "--id", "Git.Git"]).0, Ran::NotStarted("Not launched: test executor.".into()), "a reply answers once");
     }
 
     #[test]
@@ -353,7 +336,7 @@ mod tests {
     fn a_prepared_reply_answers_the_request_in_its_position() {
         let (ctx, runner) = AddonContext::recording();
         runner.prepare(When::Nth(1), 0x8A15002B_u32 as i32, "No applicable update found.");
-        assert!(ctx.winget(&["upgrade", "--id", "A"]).is_err());
-        assert_eq!(ctx.winget(&["upgrade", "--id", "B"]), Ok((0x8A15002B_u32 as i32, "No applicable update found.".into())));
+        assert!(matches!(run(&ctx, "nth-1", "winget", &["upgrade", "--id", "A"]).0, Ran::NotStarted(_)));
+        assert_eq!(run(&ctx, "nth-2", "winget", &["upgrade", "--id", "B"]), (Ran::Exited(0x8A15002B_u32 as i32), "No applicable update found.".into()));
     }
 }

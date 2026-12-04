@@ -1,37 +1,20 @@
 //! macOS: programs are started and followed directly, the app restarts as
 //! administrator through the authorisation prompt, the open, save and folder
 //! panels are AppKit's, and the local time offset and the administrator
-//! check come from the C library. PowerShell and winget are stand-ins until
-//! this system has its own.
+//! check come from the C library.
 
 use super::*;
-use crate::availability::{not_read_on_this_system, unavailable_error, SystemFacility};
+use crate::availability::SystemFacility;
 
 /// The system facilities the platform implements on macOS: programs are
 /// started directly and the app restarts as administrator through the
-/// authorisation prompt; PowerShell and winget are stand-ins.
+/// authorisation prompt.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProgramLaunch, SystemFacility::Elevation];
 
-/// No reason to name: winget is a Windows facility.
+/// No reason to name: no facility the platform owns is missing on macOS.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-/// PowerShell is not available on this system yet.
-pub fn run_script(_: &str, _: &[(&str, &str)], _: bool) -> Result<serde_json::Value, String> {
-    Err(not_read_on_this_system())
-}
-/// PowerShell is not available on this system yet.
-pub fn run_script_until(_: &str, _: &[(&str, &str)], _: &AtomicBool) -> Result<serde_json::Value, String> {
-    Err(not_read_on_this_system())
-}
-/// winget is not available on this system yet.
-pub fn winget(_: &[&str]) -> Result<(i32, String), String> {
-    Err(unavailable_error(SystemFacility::Winget))
-}
-/// A winget that could not be started: why, as the runner said it.
-pub fn winget_not_started(why: String) -> String {
-    why
-}
 /// Runs `program` with its stdout and stderr written to the file `output`;
 /// passes each new line to `on_line` while it runs (and the last unfinished
 /// one at the end); a set `stop` ends it.
@@ -66,16 +49,6 @@ pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &Atomic
         lines.follow(on_line);
         std::thread::sleep(Duration::from_millis(100));
     }
-}
-
-/// Starts `file` with `params` (split into words as the shell would, without
-/// expanding anything) and waits for it to end, at most an hour, until `stop`
-/// is set (the program then keeps running). Errors may hold "%1" for the
-/// caller to replace with the app's name.
-pub fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
-    let args = crate::action_elevation::split_words(params).map_err(|e| format!("macOS could not start the uninstaller for %1: {e}"))?;
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    start_and_wait(file, &args, stop)
 }
 
 /// Starts `program` with `args`, each passed as one argument as given, and
@@ -296,24 +269,6 @@ mod tests {
         assert_eq!(run("/bin/sleep", &["30"], &output, &stop, &mut |_| {}), Ran::Stopped);
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
         let _ = std::fs::remove_file(output);
-    }
-
-    #[test]
-    fn real_mac_run_and_wait_returns_the_programs_exit_code() {
-        let waited = run_and_wait("/bin/sh", "-c 'exit 3'", &AtomicBool::new(false));
-        assert!(matches!(waited, Ok(Waited::Finished(Some(3)))));
-    }
-
-    #[test]
-    fn real_mac_run_and_wait_of_a_missing_program_names_the_app() {
-        let e = run_and_wait("/no/such/uninstaller", "", &AtomicBool::new(false)).err().unwrap();
-        assert!(e.contains("%1"), "{e}");
-    }
-
-    #[test]
-    fn real_mac_run_and_wait_stops_waiting_once_stop_is_set() {
-        let stop = AtomicBool::new(true);
-        assert!(matches!(run_and_wait("/bin/sleep", "30", &stop), Ok(Waited::Stopped)));
     }
 
     #[test]

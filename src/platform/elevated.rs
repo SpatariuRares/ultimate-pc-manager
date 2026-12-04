@@ -195,7 +195,9 @@ pub fn random_hex() -> Result<String, String> {
 
 /// Runs one elevated job through `launch` (which starts PowerShell with the
 /// parameters it gets and waits). `jobs` holds the script file, `result_base`
-/// is where the elevated side creates its protected result folder.
+/// is where the elevated side creates its protected result folder. Only
+/// this module's tests start PowerShell from one parameter string.
+#[cfg(test)]
 pub fn run(jobs: &Path, result_base: &Path, script: &str, args: &[(&str, &str)], caller_full_control: bool, launch: impl FnOnce(&str) -> Result<i32, String>) -> Result<serde_json::Value, String> {
     // No argument holds a space or a quote (switches and base64), so they
     // join into one parameter string as they are.
