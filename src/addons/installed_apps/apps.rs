@@ -545,7 +545,7 @@ impl Hub {
     }
 
     fn check_now(&self, by_hand: bool) {
-        let result = self.ctx.winget(&["list", "--accept-source-agreements", "--disable-interactivity"]);
+        let result = crate::platform::winget::run(&self.ctx, &["list", "--accept-source-agreements", "--disable-interactivity"]);
         let Some(mut st) = self.live() else { return };
         match result {
             Ok((_, text)) => {
@@ -593,7 +593,7 @@ impl Hub {
                     args.push("--source");
                     args.push(a.winget_source.as_str());
                 }
-                hub.ctx.winget(&args)
+                crate::platform::winget::run(&hub.ctx, &args)
             });
             drop(turn);
             let mut ok = Vec::new();
@@ -1219,7 +1219,12 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
         let hub = Hub::new(ctx);
         hub.check_updates();
         wait_until_idle(&hub);
-        assert_eq!(runner.launches(), vec![Launch::Winget(vec!["list".into(), "--accept-source-agreements".into(), "--disable-interactivity".into()])]);
+        let winget: Vec<Vec<String>> = runner.launches().into_iter().filter_map(|l| match l {
+            Launch::Run { program, args, .. } if program == "winget" => Some(args),
+            _ => None,
+        }).collect();
+        assert_eq!(winget, [["list", "--accept-source-agreements", "--disable-interactivity"]]);
+        assert_eq!(runner.launches().len(), 1, "winget only");
         assert!(hub.lock().message.as_ref().is_some_and(|(_, error)| *error), "the failure is shown");
     }
 
@@ -1235,10 +1240,17 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
         hub.uninstall(vec!["MSIX\\Pkg_1.0_x64__abc".into(), "HKCU\\NotReallyInstalled".into()]);
         wait_until_idle(&hub);
         let launches = runner.launches();
-        assert!(matches!(&launches[0], Launch::PowerShell { args, elevated: false, .. } if args == &vec![("Package".to_string(), "Pkg_1.0_x64__abc".to_string())]));
-        assert_eq!(launches[1], Launch::Program { file: "uninst.exe".into(), params: "/S".into() });
+        let powershell = |l: &Launch| matches!(l, Launch::Run { program, .. } if program == "powershell.exe");
+        let rest = if cfg!(windows) {
+            // The Store package is removed with PowerShell first.
+            assert!(matches!(&launches[0], Launch::Run { program, args, .. } if program == "powershell.exe" && args.ends_with(&["-Package".to_string(), "Pkg_1.0_x64__abc".to_string()])), "{launches:?}");
+            &launches[1..]
+        } else {
+            &launches[..]
+        };
+        assert_eq!(rest[0], Launch::StartAndWait { program: "uninst.exe".into(), args: vec!["/S".into()] });
         // Then the list is read again, Store apps through PowerShell.
-        assert!(launches[2..].iter().all(|l| matches!(l, Launch::PowerShell { elevated: false, .. })));
+        assert!(rest[1..].iter().all(powershell), "{launches:?}");
     }
 
     #[test]
@@ -1254,7 +1266,7 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
         let usage = system::user_assist();
         apply_usage(&mut apps, &usage, &links);
         println!("usage entries {}, apps with last use {}", usage.len(), apps.iter().filter(|a| a.last_used.is_some()).count());
-        let (code, text) = AddonContext::system(crate::availability::Availability::this_system()).winget(&["list", "--accept-source-agreements", "--disable-interactivity"]).unwrap();
+        let (code, text) = crate::platform::winget::run(&AddonContext::system(crate::availability::Availability::this_system()), &["list", "--accept-source-agreements", "--disable-interactivity"]).unwrap();
         let rows = parse_winget_table(&text);
         match_winget(&mut apps, &rows);
         println!("winget code {code} rows {} matched {} updates {}", rows.len(), apps.iter().filter(|a| !a.winget_id.is_empty()).count(), apps.iter().filter(|a| a.has_update()).count());

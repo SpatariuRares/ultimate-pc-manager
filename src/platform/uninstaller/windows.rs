@@ -31,3 +31,19 @@ fn open(key: &str) -> Option<RegKey> {
     };
     root.open_subkey(format!(r"{path}\{sub}")).ok()
 }
+
+/// Removes the Store package `package` for this account with the
+/// PowerShell helper: its JSON result (`ok`, `error`).
+pub fn remove_package(ctx: &crate::platform::AddonContext, package: &str) -> Result<serde_json::Value, String> {
+    crate::platform::powershell::run_script(&*ctx.runner(), REMOVE_SCRIPT, &[("Package", package)])
+}
+
+/// Removes a Store package for this account.
+const REMOVE_SCRIPT: &str = r#"param([string]$Out, [string]$Package)
+$res = [ordered]@{ ok = $false; error = '' }
+try {
+  Remove-AppxPackage -Package $Package -ErrorAction Stop
+  $res.ok = $true
+} catch { $res.error = $_.Exception.Message }
+ConvertTo-Json -InputObject $res | Out-File -FilePath $Out -Encoding utf8
+"#;

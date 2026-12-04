@@ -291,7 +291,7 @@ mod tests {
             let ctx = self.context.clone().unwrap();
             let items = vec!["a", "b", "c"];
             self.series.start(Some("Installing\u{2026}".into()), true, move |run| {
-                let outcomes = run.each(&items, |id, i| format!("Installing {id} ({} of 3)", i + 1), |id| ctx.winget(&["install", "--id", id]));
+                let outcomes = run.each(&items, |id, i| format!("Installing {id} ({} of 3)", i + 1), |id| crate::platform::winget::run(&ctx, &["install", "--id", id]));
                 let words: Vec<String> = items
                     .iter()
                     .zip(&outcomes)
@@ -316,8 +316,21 @@ mod tests {
         (host, runner, state, series)
     }
 
-    fn installs(ids: &[&str]) -> Vec<Launch> {
-        ids.iter().map(|id| Launch::Winget(vec!["install".into(), "--id".into(), id.to_string()])).collect()
+    /// The winget installs of `ids`, in order: (program, arguments).
+    fn installs(ids: &[&str]) -> Vec<(String, Vec<String>)> {
+        ids.iter().map(|id| ("winget".to_string(), vec!["install".into(), "--id".into(), id.to_string()])).collect()
+    }
+
+    /// What `runner` ran: (program, arguments) of each run.
+    fn ran(runner: &crate::platform::RecordingRunner) -> Vec<(String, Vec<String>)> {
+        runner
+            .launches()
+            .into_iter()
+            .map(|l| match l {
+                Launch::Run { program, args, .. } => (program, args),
+                other => panic!("only runs expected, got {other:?}"),
+            })
+            .collect()
     }
 
     #[test]
@@ -330,7 +343,7 @@ mod tests {
         assert!(host.refresh("batch"));
         until("the series ends", || lock_state(&state).summary.is_some());
 
-        assert_eq!(runner.launches(), installs(&["a", "b", "c"]), "every item runs, in the order given");
+        assert_eq!(ran(&runner), installs(&["a", "b", "c"]), "every item runs, in the order given");
         assert_eq!(lock_state(&state).summary.as_deref(), Some("a installed, b failed (1603), c installed"));
         until("the page is idle", || lock_state(&state).busy.is_none());
     }
@@ -361,7 +374,7 @@ mod tests {
         runner.release();
         until("the series ends", || lock_state(&state).busy.is_none());
 
-        assert_eq!(runner.launches(), installs(&["a"]), "no item after the current one starts");
+        assert_eq!(ran(&runner), installs(&["a"]), "no item after the current one starts");
         assert_eq!(lock_state(&state).summary.as_deref(), Some("a installed, b not started, c not started"));
         assert!(host.is_enabled("batch"), "stopping the series leaves the add-on on");
 
@@ -370,7 +383,7 @@ mod tests {
         runner.prepare(When::Arg("c".into()), 0, "done");
         assert!(host.refresh("batch"));
         until("the next series ends", || runner.launches().len() == 4 && lock_state(&state).busy.is_none());
-        assert_eq!(runner.launches()[1..], installs(&["a", "b", "c"]), "a new series runs every item again");
+        assert_eq!(ran(&runner)[1..], installs(&["a", "b", "c"]), "a new series runs every item again");
     }
 
     #[test]
@@ -388,7 +401,7 @@ mod tests {
         runner.release();
         until("the add-on turns off", || host.settle() == vec!["batch"]);
         assert!(!host.is_enabled("batch"));
-        assert_eq!(runner.launches(), installs(&["a"]), "no item after the current one starts");
+        assert_eq!(ran(&runner), installs(&["a"]), "no item after the current one starts");
         assert!(lock_state(&state).summary.is_some(), "the series still tells how it ended");
     }
 
@@ -401,7 +414,7 @@ mod tests {
         assert!(host.refresh("batch"));
         runner.release();
         until("the series ends", || lock_state(&state).busy.is_none());
-        assert_eq!(runner.launches(), installs(&["a", "b", "c"]), "the second series was refused");
+        assert_eq!(ran(&runner), installs(&["a", "b", "c"]), "the second series was refused");
     }
 
     fn request(addon: &'static str) -> Request {
