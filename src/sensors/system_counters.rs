@@ -50,6 +50,12 @@ pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 
+// The Linux disk reader alone is compiled in tests on every other system,
+// so its fixture tests run everywhere.
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "system_counters/linux/disk.rs"]
+mod linux_disk;
+
 #[cfg(windows)]
 use windows as imp;
 #[cfg(target_os = "linux")]

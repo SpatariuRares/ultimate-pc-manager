@@ -18,7 +18,7 @@ mod macos;
 // Linux's mount table, compiled on every system: the rule is picked at run
 // time, and Disk Space's Linux scan reads its mount points.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub mod mounts;
+pub(crate) mod mounts;
 mod windows;
 
 /// The drives among `all`, the disks the system reported, in their order;
