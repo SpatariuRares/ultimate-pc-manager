@@ -78,7 +78,6 @@ pub use runner::WINGET_MISSING;
 #[cfg(test)]
 pub use runner::Launch;
 // What the per-system modules below take from the runner.
-#[cfg(any(windows, target_os = "macos"))]
 use runner::NewLines;
 #[cfg(any(windows, test))]
 use runner::unique_stamp;
