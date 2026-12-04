@@ -122,7 +122,7 @@ impl Uninstaller {
             return Err(why);
         }
         let (file, params) = split_command(cmd);
-        let args = split_arguments(&params);
+        let args = system::split_arguments(&params);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         self.ctx.start_and_wait(&file, &args, &self.stop)
     }
@@ -173,64 +173,6 @@ pub fn split_command(cmd: &str) -> (String, String) {
         Some((a, b)) => (expand_env(a), b.trim().to_string()),
         None => (expand_env(s), String::new()),
     }
-}
-
-/// Splits the arguments of a registered command line (what follows its
-/// program) into an argument list the way a Windows program reads its
-/// command line: spaces and tabs separate arguments outside double quotes;
-/// a double quote starts or ends a quoted part (`""` inside one is a
-/// quote); backslashes are literal unless they come before a double quote,
-/// where each pair is one backslash and an odd one makes the quote literal.
-pub fn split_arguments(params: &str) -> Vec<String> {
-    let mut args = Vec::new();
-    let mut arg = String::new();
-    let mut started = false;
-    let mut quoted = false;
-    let mut chars = params.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            ' ' | '\t' if !quoted => {
-                if started {
-                    args.push(std::mem::take(&mut arg));
-                    started = false;
-                }
-            }
-            '\\' => {
-                started = true;
-                let mut n = 1;
-                while chars.peek() == Some(&'\\') {
-                    chars.next();
-                    n += 1;
-                }
-                if chars.peek() == Some(&'"') {
-                    arg.push_str(&"\\".repeat(n / 2));
-                    if n % 2 == 1 {
-                        chars.next();
-                        arg.push('"');
-                    }
-                } else {
-                    arg.push_str(&"\\".repeat(n));
-                }
-            }
-            '"' => {
-                started = true;
-                if quoted && chars.peek() == Some(&'"') {
-                    chars.next();
-                    arg.push('"');
-                } else {
-                    quoted = !quoted;
-                }
-            }
-            c => {
-                started = true;
-                arg.push(c);
-            }
-        }
-    }
-    if started {
-        args.push(arg);
-    }
-    args
 }
 
 /// Expands %VAR% the way the registry's REG_EXPAND_SZ values expect.
@@ -364,11 +306,21 @@ mod tests {
         assert_eq!(u.uninstall("Tool", &registry("uninst.exe /S", ""), |_| {}), Ok(()), "another uninstaller's 1602 means nothing: its entry is gone");
     }
 
+    // Windows only: a registered command line is split as Windows reads it.
+    #[cfg(windows)]
     #[test]
-    fn a_registered_command_line_is_started_with_its_arguments_split_as_windows_reads_them() {
+    fn a_registered_command_line_is_started_with_each_token_as_written() {
         let (u, runner) = through_the_host();
-        let _ = u.uninstall("Tool", &registry(r#"uninst.exe /S /D="C:\Program Files\Tool" "a \"q\"" """#, ""), |_| {});
-        assert_eq!(runner.launches(), vec![program("uninst.exe", &["/S", r"/D=C:\Program Files\Tool", r#"a "q""#, ""])]);
+        let _ = u.uninstall("Tool", &registry(r#"uninst.exe /S /D="C:\Program Files\Tool"  "a \"q\"" """#, ""), |_| {});
+        assert_eq!(runner.launches(), vec![program("uninst.exe", &["/S", r#"/D="C:\Program Files\Tool""#, r#"  "a \"q\"""#, r#""""#])]);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_command_line_is_split_at_whitespace_where_windows_rules_do_not_apply() {
+        let (u, runner) = through_the_host();
+        let _ = u.uninstall("Tool", &registry(r#"uninst.exe /S  /D="C:\Program Files\Tool""#, ""), |_| {});
+        assert_eq!(runner.launches(), vec![program("uninst.exe", &["/S", r#"/D="C:\Program"#, r#"Files\Tool""#])]);
     }
 
     // Windows only: Store packages are removed with PowerShell.
