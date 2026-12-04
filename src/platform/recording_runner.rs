@@ -81,8 +81,8 @@ impl RecordingRunner {
     pub fn prepare(&self, when: When, code: i32, output: &str) {
         self.prepared.lock().unwrap_or_else(|e| e.into_inner()).push(Prepared { when, code, output: output.into(), file: None });
     }
-    /// Like [`RecordingRunner::prepare`] for a [`ProcessRunner::run`]
-    /// request that writes a file named by its argument after `flag`
+    /// Like [`RecordingRunner::prepare`] for a [`ProcessRunner::run`] or
+    /// [`ProcessRunner::run_elevated`] request that writes a file named by its argument after `flag`
     /// (`winget export --output <path>`): `contents` goes to that file,
     /// nothing to the output.
     pub fn prepare_file(&self, when: When, flag: &str, code: i32, contents: &str) {
@@ -241,6 +241,12 @@ impl ProcessRunner for RecordingRunner {
     }
     fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String> {
         match self.record_until(Launch::RunElevated { program: program.into(), args: args.iter().map(|a| a.to_string()).collect() }, &AtomicBool::new(false)) {
+            Answer::Prepared(Prepared { code, output, file: Some(flag), .. }) => {
+                // A prepared file goes to the path after its flag, as for a run.
+                let path = args.iter().position(|a| *a == flag).and_then(|i| args.get(i + 1)).ok_or_else(|| format!("No {flag} argument to write to."))?;
+                std::fs::write(path, output).map_err(|e| format!("Could not write {path}: {e}"))?;
+                Ok(code)
+            }
             Answer::Prepared(p) => Ok(p.code),
             Answer::Stopped => unreachable!("nothing stops an elevated run"),
             Answer::Error(e) => Err(e),
