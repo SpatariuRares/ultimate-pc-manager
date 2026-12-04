@@ -1346,6 +1346,7 @@ impl TaskApp {
                     self.run_action(ctx, a);
                 }
             }
+            Action::OpenCore(core) => self.page = Page::Core(core),
             Action::GoToProcess(pid) => {
                 // A process Hide Microsoft Services and Processes keeps out
                 // of the table: ask whether to turn the option off first.

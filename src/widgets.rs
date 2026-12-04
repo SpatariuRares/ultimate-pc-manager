@@ -236,52 +236,6 @@ pub fn local_ip() -> String {
     .clone()
 }
 
-/// A Design A graph card: a panel with the title on the left and the value
-/// on the right, both in the display face, the value in the series `color`
-/// (dark theme; the text colour in the light one), as Summary's "CPU
-/// OVERVIEW" card, then `add`.
-pub fn card(ui: &mut Ui, title: &str, value: &str, color: Color32, width: f32, add: impl FnOnce(&mut Ui)) {
-    let t = theme::of_ui(ui);
-    // The series colours are made for dark surfaces; on the light panel the
-    // value is written in the text colour, for contrast.
-    let ink = if t.mode == Mode::Dark { color } else { t.text };
-    egui::Frame::new()
-        .fill(t.panel)
-        .stroke(Stroke::new(1.0, t.line))
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(14, 12))
-        .show(ui, |ui| {
-            ui.set_width(width - 30.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(title).font(display_font(ui, 15.0)).color(t.text));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(value).font(display_font(ui, 18.0)).color(ink));
-                    });
-                });
-                add(ui);
-            });
-        });
-}
-
-/// A row of small squares, one per core, brighter when busier.
-pub fn core_squares(ui: &mut Ui, values: &[f32], color: Color32) {
-    let size = 10.0;
-    let gap = 3.0;
-    let per_row = ((ui.available_width() + gap) / (size + gap)).floor().max(1.0) as usize;
-    let rows = values.len().div_ceil(per_row).max(1);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * (size + gap)), Sense::hover());
-    let idle = theme::of_ui(ui).hover;
-    for (i, v) in values.iter().enumerate() {
-        let x = rect.left() + (i % per_row) as f32 * (size + gap);
-        let y = rect.top() + (i / per_row) as f32 * (size + gap);
-        let a = (v / 100.0).clamp(0.0, 1.0);
-        let fill = if a < 0.02 { idle } else { color.linear_multiply(0.2 + 0.8 * a) };
-        ui.painter().rect_filled(Rect::from_min_size(Pos2::new(x, y), vec2(size, size)), CornerRadius::ZERO, fill);
-    }
-}
-
 /// The stroke of the sidebar icons.
 pub fn icon_stroke(ink: Color32) -> Stroke {
     Stroke::new(1.2, ink)
@@ -1292,16 +1246,6 @@ mod tests {
             let t = Theme::of(mode);
             let drawn = fills(mode, |ui| graph(ui, vec2(200.0, 80.0), &[10.0, 50.0, 30.0], 100.0, t.graphs.cpu));
             assert!(drawn.contains(&t.graph_bg), "{mode:?}: {drawn:?}");
-        }
-    }
-
-    #[test]
-    fn a_card_sits_on_the_panel_colour_of_its_theme() {
-        use crate::theme::{Mode, Theme};
-        for mode in [Mode::Dark, Mode::Light] {
-            let t = Theme::of(mode);
-            let drawn = fills(mode, |ui| card(ui, "CPU", "15%", t.graphs.cpu, 300.0, |ui| { ui.label("4.90 GHz"); }));
-            assert!(drawn.contains(&t.panel), "{mode:?}: {drawn:?}");
         }
     }
 
