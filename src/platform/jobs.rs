@@ -27,6 +27,7 @@ impl Generation {
 }
 
 /// The error of a program ended because its add-on was turned off.
+#[cfg(any(windows, test))]
 pub const STOPPED: &str = "Stopped.";
 
 /// Locks a page state shared with background work. A thread that panicked

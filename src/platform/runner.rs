@@ -156,7 +156,8 @@ pub fn restart_elevated(page: &str) -> Result<(), String> {
 }
 
 /// A name part no other temporary file of this app shares: the process id
-/// and the time in nanoseconds.
+/// and the time in nanoseconds (the Windows helpers' temporary files).
+#[cfg(any(windows, test))]
 pub(super) fn unique_stamp() -> String {
     format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
 }

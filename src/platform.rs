@@ -61,7 +61,10 @@ pub use addon_context::AddonContext;
 pub use clock::{clock_now, is_admin, iso_secs, iso_text, local_secs};
 pub use csv::{csv_field, csv_text_field};
 pub use dialogs::{pick_csv, FileType, ANY_FILE, CSV_FILE, JSON_FILE};
-pub use jobs::{lock_state, Generation, Job, Waited, STOPPED};
+pub use jobs::{lock_state, Generation, Job, Waited};
+// Only the Windows helpers (PowerShell, winget) and tests end a run as stopped.
+#[cfg(any(windows, test))]
+pub use jobs::STOPPED;
 pub use page_actions::{Action, EXPLORER_NOT_ENDED, EXPLORER_NOT_RESTARTED, REVEAL_FAILED};
 pub use page_context::{Owner, PageContext};
 #[cfg(test)]
@@ -75,6 +78,7 @@ pub use page_context::Owners;
 pub use runner::Launch;
 // What the per-system modules below take from the runner.
 use runner::NewLines;
+#[cfg(any(windows, test))]
 use runner::unique_stamp;
 
 // ------------------------------------------------ the running system
