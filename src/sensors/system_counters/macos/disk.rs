@@ -6,10 +6,9 @@
 
 use std::time::Instant;
 
-use crate::sensors::disk_tally::{rates_of, Tally};
+use crate::sensors::disk_tally::{self, DiskSpan, Tally};
 use crate::mac_disks::{self, Counted};
-use crate::perfdata::counter;
-use crate::sensors::model::{CounterSet, Instance};
+use crate::sensors::model::CounterSet;
 
 /// The disks' tallies of the last read, by disk number, and when.
 pub type Previous = Option<(Instant, Vec<(u32, Tally)>)>;
@@ -25,28 +24,23 @@ pub fn read(previous: &mut Previous) -> Vec<CounterSet> {
 /// Nothing is counted on the first read: a rate needs a span.
 pub fn counters(disks: &[Counted], previous: &mut Previous, at: Instant) -> Vec<CounterSet> {
     let before = previous.replace((at, disks.iter().map(|c| (c.disk.number, c.tally)).collect()));
-    let (mut idle, mut read, mut write, mut resp) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    if let Some((was_at, was)) = before {
-        let secs = at.saturating_duration_since(was_at).as_secs_f64();
-        for c in disks {
-            let Some(b) = was.iter().find(|t| t.0 == c.disk.number).map(|t| t.1) else { continue };
-            let Some(r) = rates_of(&b, &c.tally, secs, c.timed) else { continue };
-            let name = format!("{} {}", c.disk.number, c.disk.name);
-            if c.timed {
-                idle.push(Instance::new(&name, 100.0 - r.active));
-                resp.push(Instance::new(&name, r.response));
-            }
-            read.push(Instance::new(&name, r.read_bps).with_raw(c.tally.bytes_read as i64));
-            write.push(Instance::new(&name, r.write_bps).with_raw(c.tally.bytes_written as i64));
-        }
-    }
-    vec![CounterSet::new(counter::IDLE, idle), CounterSet::new(counter::DREAD, read), CounterSet::new(counter::DWRITE, write), CounterSet::new(counter::DRESP, resp)]
+    let Some((was_at, was)) = before else { return disk_tally::counter_sets(&[], 0.0) };
+    let secs = at.saturating_duration_since(was_at).as_secs_f64();
+    let spans: Vec<DiskSpan> = disks
+        .iter()
+        .filter_map(|c| {
+            let b = was.iter().find(|t| t.0 == c.disk.number)?.1;
+            Some(DiskSpan { number: c.disk.number, name: &c.disk.name, before: b, now: c.tally, timed: c.timed })
+        })
+        .collect();
+    disk_tally::counter_sets(&spans, secs)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mac_disks::PhysicalDisk;
+    use crate::perfdata::counter;
     use std::time::Duration;
 
     fn counted(number: u32, tally: Tally, timed: bool) -> Counted {

@@ -29,7 +29,7 @@ use std::time::Instant;
 
 use crate::availability::{unavailable_error, Feature};
 use crate::fs_root::FsRoot;
-use crate::sensors::disk_tally::{rates, Tally};
+use crate::sensors::disk_tally::{self, DiskSpan, Tally};
 use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
 use crate::sensors::proc_stat::{self, Stat};
@@ -105,29 +105,24 @@ fn kernel_time(before: Option<&Stat>, now: &Stat) -> CounterSet {
     CounterSet::new(counter::KERNEL, instances)
 }
 
-/// The four disk counters, one instance per physical disk named by its
-/// number ("1 sda"): `IDLE` (percent idle), `DREAD` and `DWRITE` (bytes per
-/// second, with the bytes since boot) and `DRESP` (seconds per transfer).
-/// Nothing is counted on the first read: a rate needs a span. Empty when the
-/// kernel gives no disk tallies.
+/// The four disk counters ([`disk_tally::counter_sets`]), one instance per
+/// physical disk named by its number ("1 sda"). Nothing is counted on the
+/// first read: a rate needs a span. Empty when the kernel gives no disk
+/// tallies.
 fn disk_counters(root: &FsRoot, previous: &mut Option<(Instant, Vec<(String, Tally)>)>, at: Instant) -> Vec<CounterSet> {
     let Some(tallies) = disk::read_tallies(root) else { return Vec::new() };
     let before = previous.replace((at, tallies.clone()));
-    let (mut idle, mut read, mut write, mut resp) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    if let Some((was_at, was)) = before {
-        let secs = at.saturating_duration_since(was_at).as_secs_f64();
-        for disk in disk::physical_disks(root) {
+    let Some((was_at, was)) = before else { return disk_tally::counter_sets(&[], 0.0) };
+    let secs = at.saturating_duration_since(was_at).as_secs_f64();
+    let disks = disk::physical_disks(root);
+    let spans: Vec<DiskSpan> = disks
+        .iter()
+        .filter_map(|disk| {
             let find = |all: &[(String, Tally)]| all.iter().find(|t| t.0 == disk.name).map(|t| t.1);
-            let (Some(b), Some(n)) = (find(&was), find(&tallies)) else { continue };
-            let Some(r) = rates(&b, &n, secs) else { continue };
-            let name = format!("{} {}", disk.number, disk.name);
-            idle.push(Instance::new(&name, 100.0 - r.active));
-            read.push(Instance::new(&name, r.read_bps).with_raw(n.bytes_read as i64));
-            write.push(Instance::new(&name, r.write_bps).with_raw(n.bytes_written as i64));
-            resp.push(Instance::new(&name, r.response));
-        }
-    }
-    vec![CounterSet::new(counter::IDLE, idle), CounterSet::new(counter::DREAD, read), CounterSet::new(counter::DWRITE, write), CounterSet::new(counter::DRESP, resp)]
+            Some(DiskSpan { number: disk.number, name: &disk.name, before: find(&was)?, now: find(&tallies)?, timed: true })
+        })
+        .collect();
+    disk_tally::counter_sets(&spans, secs)
 }
 
 /// The share of the last 10 seconds some task waited for a processor, for
