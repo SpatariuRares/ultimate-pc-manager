@@ -51,7 +51,7 @@ pub fn run_script_until(script: &str, args: &[(&str, &str)], stop: &AtomicBool) 
 }
 
 /// Where scripts and their results are written while they run.
-fn jobs_dir() -> Result<std::path::PathBuf, String> {
+pub(super) fn jobs_dir() -> Result<std::path::PathBuf, String> {
     let app = crate::app_folders::cache().unwrap_or_else(|| std::env::temp_dir().join(crate::settings::DATA_FOLDER));
     let dir = app.join("jobs");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -112,19 +112,83 @@ pub(super) fn run_hidden(params: &str, stop: &AtomicBool) -> Result<(), String> 
 /// Runs Windows PowerShell with `params` as administrator (UAC asks)
 /// and waits.
 fn run_elevated(params: &str) -> Result<i32, String> {
+    runas_and_wait(&system_powershell()?, params).map_err(|error| match error {
+        None => ELEVATION_CANCELLED.into(),
+        Some(code) => format!("Could not start an elevated PowerShell (error {code})."),
+    })
+}
+
+/// The full path of Windows PowerShell, from the system call (not an
+/// environment variable), so a program planted earlier on the search path
+/// is never the one that gets administrator rights.
+pub(super) fn system_powershell() -> Result<String, String> {
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut dir = [0u16; 260];
+    // SAFETY: `dir` is a writable buffer of the length passed.
+    let n = unsafe { GetSystemDirectoryW(dir.as_mut_ptr(), dir.len() as u32) } as usize;
+    if n == 0 || n >= dir.len() {
+        return Err("Could not find the Windows system folder.".into());
+    }
+    Ok(format!("{}\\WindowsPowerShell\\v1.0\\powershell.exe", String::from_utf16_lossy(&dir[..n])))
+}
+
+/// Runs `program` with `args` (each one passed as is) as administrator
+/// (UAC asks) and waits: its exit code.
+pub fn run_program_elevated(program: &str, args: &[&str]) -> Result<i32, String> {
+    runas_and_wait(program, &command_line(args)).map_err(|error| match error {
+        None => ELEVATION_CANCELLED.into(),
+        Some(code) => format!("Could not start {program} as administrator (error {code})."),
+    })
+}
+
+/// `args` as one Windows command line that splits back into exactly these
+/// arguments (the rules of the C runtime: quotes around an argument with a
+/// space, a tab or a quote, or an empty one; a quote and the backslashes
+/// before a quote or the closing quote doubled).
+pub(super) fn command_line(args: &[&str]) -> String {
+    let mut line = String::new();
+    for (i, arg) in args.iter().enumerate() {
+        if i > 0 {
+            line.push(' ');
+        }
+        if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
+            line.push_str(arg);
+            continue;
+        }
+        line.push('"');
+        let mut backslashes = 0;
+        for c in arg.chars() {
+            match c {
+                '\\' => backslashes += 1,
+                '"' => {
+                    line.extend(std::iter::repeat_n('\\', backslashes * 2 + 1));
+                    line.push('"');
+                    backslashes = 0;
+                }
+                _ => {
+                    line.extend(std::iter::repeat_n('\\', backslashes));
+                    line.push(c);
+                    backslashes = 0;
+                }
+            }
+        }
+        line.extend(std::iter::repeat_n('\\', backslashes * 2));
+        line.push('"');
+    }
+    line
+}
+
+/// Starts `file` with `params` as administrator (UAC asks), without a
+/// window, and waits: its exit code, or the error (`None` when the prompt
+/// was dismissed, else the system's error code).
+fn runas_and_wait(file: &str, params: &str) -> Result<i32, Option<u32>> {
+    // SAFETY: SHELLEXECUTEINFOW is zeroed (valid: all-null pointers) with
+    // cbSize set; the verb, file and parameter strings are NUL-terminated
+    // and live until ShellExecuteExW returns; the process handle asked for
+    // (SEE_MASK_NOCLOSEPROCESS) is waited on and closed here.
     unsafe {
         let verb = wide("runas");
-        // The full path from the system call (not an environment
-        // variable), so a program planted earlier on the search path
-        // is never the one that gets administrator rights.
-        let mut dir = [0u16; 260];
-        let n = GetSystemDirectoryW(dir.as_mut_ptr(), dir.len() as u32) as usize;
-        if n == 0 || n >= dir.len() {
-            return Err("Could not find the Windows system folder.".into());
-        }
-        let system = String::from_utf16_lossy(&dir[..n]);
-        let file = wide(&format!("{system}\\WindowsPowerShell\\v1.0\\powershell.exe"));
+        let file = wide(file);
         let p = wide(params);
         let mut info: SHELLEXECUTEINFOW = zeroed();
         info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -134,11 +198,8 @@ fn run_elevated(params: &str) -> Result<i32, String> {
         info.lpParameters = p.as_ptr();
         info.nShow = 0;
         if ShellExecuteExW(&mut info) == 0 {
-            return Err(if GetLastError() == 1223 {
-                ELEVATION_CANCELLED.into()
-            } else {
-                format!("Could not start an elevated PowerShell (error {}).", GetLastError())
-            });
+            let error = GetLastError();
+            return Err(if error == 1223 { None } else { Some(error) });
         }
         let mut code = 0u32;
         if !info.hProcess.is_null() {

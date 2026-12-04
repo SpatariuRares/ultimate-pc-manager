@@ -49,6 +49,9 @@ pub enum Launch {
     /// (the launcher and its arguments: `pkexec ...` on Linux, `osascript ...`
     /// on macOS).
     ElevatedProgram(Vec<String>),
+    /// A program run as administrator through [`ProcessRunner::run_elevated`],
+    /// each argument passed as is.
+    RunElevated { program: String, args: Vec<String> },
 }
 
 /// The error an elevated launch returns when the administrator prompt was
@@ -119,6 +122,14 @@ pub trait ProcessRunner: Send + Sync {
     }
     /// Shows a Windows notification (toast) without waiting for it.
     fn notify(&self, title: &str, body: &str) -> Result<(), String>;
+    /// Runs `program` with `args` (each passed as is) as administrator, the
+    /// system's administrator prompt asking first, and waits for it to end:
+    /// its exit code, or [`ELEVATION_CANCELLED`] when the prompt was
+    /// dismissed. Call it from a worker thread.
+    // Only the Windows PowerShell helper, which no caller uses yet, and
+    // tests run elevated this way.
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String>;
 }
 
 /// The executor that really launches programs.
@@ -151,6 +162,14 @@ impl ProcessRunner for SystemRunner {
     }
     fn notify(&self, title: &str, body: &str) -> Result<(), String> {
         toast::show(title, body)
+    }
+    #[cfg(windows)]
+    fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String> {
+        system::run_program_elevated(program, args)
+    }
+    #[cfg(not(windows))]
+    fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String> {
+        self.run_elevated_and_wait(program, args).map(|exit| exit.code)
     }
 }
 
@@ -520,6 +539,19 @@ mod script_tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(ran, super::Ran::Exited(0));
         assert_eq!(written.trim(), "2", "\"a b\" stays one argument");
+    }
+
+    #[test]
+    fn an_elevated_run_s_command_line_keeps_each_argument_as_is() {
+        use std::os::windows::process::CommandExt;
+        let dir = run_dir("cmdline");
+        let script = dir.join("each.ps1");
+        std::fs::write(&script, "$args | ForEach-Object { Write-Output \"[$_]\" }").unwrap();
+        let script = script.to_string_lossy().into_owned();
+        let line = super::windows::command_line(&["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script, "a b", "c"]);
+        let out = std::process::Command::new("powershell.exe").raw_arg(&line).output().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).lines().collect::<Vec<_>>(), ["[a b]", "[c]"], "\"a b\" stays one argument");
     }
 
     #[test]
