@@ -65,6 +65,12 @@ pub(super) fn run_script_elevated_in(runner: &dyn ProcessRunner, jobs: &Path, re
 /// (ended when `stop` is set), reads the JSON result and deletes the
 /// script, its result and PowerShell's output, however the run ended.
 pub(super) fn run_script_in(runner: &dyn ProcessRunner, dir: &Path, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String> {
+    run_script_with(dir, script, args, |argv, log| runner.run(PROGRAM, argv, log, stop, &mut |_| {}))
+}
+
+/// [`run_script_in`] with PowerShell started by `launch`, which gets its
+/// arguments and the file its output goes to.
+fn run_script_with(dir: &Path, script: &str, args: &[(&str, &str)], launch: impl FnOnce(&[&str], &Path) -> Ran) -> Result<serde_json::Value, String> {
     let stamp = unique_stamp();
     let ps1 = dir.join(format!("job-{stamp}.ps1"));
     let out = dir.join(format!("job-{stamp}.json"));
@@ -79,7 +85,7 @@ pub(super) fn run_script_in(runner: &dyn ProcessRunner, dir: &Path, script: &str
         argv.extend([format!("-{k}"), v.replace('"', "")]);
     }
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-    let ran = runner.run(PROGRAM, &argv, &log, stop, &mut |_| {});
+    let ran = launch(&argv, &log);
     let result = match ran {
         Ran::Exited(_) => std::fs::read_to_string(&out)
             .map_err(|_| "PowerShell finished without a result.".to_string())
@@ -91,6 +97,74 @@ pub(super) fn run_script_in(runner: &dyn ProcessRunner, dir: &Path, script: &str
         let _ = std::fs::remove_file(file);
     }
     result
+}
+
+/// What add-on code built for tests calls in place of [`run_script_until`]
+/// and [`run_script_elevated`], on every system: the same PowerShell
+/// program and arguments through the same runner requests, the jobs folder
+/// in the temporary folder. An elevated script runs through the runner's
+/// elevated run with the plain arguments and its result is read from
+/// `-Out`, so a test can prepare it with a prepared-file reply; the
+/// protected bootstrap and result folder are Windows-only and are tested
+/// in this module's Windows tests.
+#[cfg(test)]
+pub mod stand_in {
+    use super::*;
+
+    /// Runs `job` with a jobs folder of its own (tests run in parallel and
+    /// file names alone may repeat within one clock tick), deleted after.
+    fn in_own_folder(job: impl FnOnce(&Path) -> Result<serde_json::Value, String>) -> Result<serde_json::Value, String> {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("upm-ps-stand-in-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let result = job(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        result
+    }
+
+    /// See `run_script_until` (Windows only).
+    pub fn run_script_until(runner: &dyn ProcessRunner, script: &str, args: &[(&str, &str)], stop: &AtomicBool) -> Result<serde_json::Value, String> {
+        in_own_folder(|dir| run_script_in(runner, dir, script, args, stop))
+    }
+
+    /// See `run_script_elevated` (Windows only).
+    pub fn run_script_elevated(runner: &dyn ProcessRunner, script: &str, args: &[(&str, &str)]) -> Result<serde_json::Value, String> {
+        in_own_folder(|dir| {
+            run_script_with(dir, script, args, |argv, _| match runner.run_elevated(PROGRAM, argv) {
+                Ok(code) => Ran::Exited(code),
+                Err(why) => Ran::NotStarted(why),
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod stand_in_tests {
+    use super::*;
+    use crate::platform::{Launch, RecordingRunner, When, ELEVATION_CANCELLED};
+
+    #[test]
+    fn the_stand_in_runs_an_elevated_script_as_the_powershell_program_through_the_elevated_run_and_reads_its_prepared_result() {
+        let runner = RecordingRunner::default();
+        runner.prepare_file(When::Arg("-Out".into()), "-Out", 0, "{\"ok\":true}");
+        let result = stand_in::run_script_elevated(&runner, "param([string]$Out, [string]$Mode)", &[("Mode", "scan")]);
+        assert_eq!(result, Ok(serde_json::json!({ "ok": true })));
+        let launches = runner.launches();
+        let [Launch::RunElevated { program, args }] = &launches[..] else { panic!("one elevated run expected, got {launches:?}") };
+        assert_eq!(program, "powershell.exe");
+        assert_eq!(args[..7], ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"]);
+        assert_eq!(args[8], "-Out");
+        assert_eq!(args[10..], ["-Mode", "scan"]);
+        assert!(!Path::new(&args[7]).exists(), "the script is deleted");
+    }
+
+    #[test]
+    fn the_stand_in_passes_a_dismissed_administrator_prompt_on() {
+        let runner = RecordingRunner::default();
+        runner.answer(ELEVATION_CANCELLED);
+        assert_eq!(stand_in::run_script_elevated(&runner, "exit", &[]), Err(ELEVATION_CANCELLED.into()));
+    }
 }
 
 #[cfg(test)]
