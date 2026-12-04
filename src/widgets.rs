@@ -840,8 +840,11 @@ pub fn confirm_window(ctx: &egui::Context, spec: ConfirmWindow<'_>, body: impl F
 pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
     let line = ui.visuals().widgets.inactive.bg_stroke;
     let mut out = None;
-    egui::Frame::new().stroke(line).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+    // The field gets a box `width` wide of its own: laid out left to right
+    // straight inside a right-to-left row, the frame would span the whole row.
+    let size = vec2(width, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        egui::Frame::new().stroke(line).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::symmetric(8, 3)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let (r, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
             glyph(ui.painter(), r.center(), 15.0, Glyph::Search, icons::Ink::Theme);
@@ -1247,6 +1250,39 @@ mod tests {
         let mut all = Vec::new();
         out.shapes.iter().for_each(|c| flat(&c.shape, &mut all));
         all
+    }
+
+    /// How far from the row's start edge the widget drawn after a search
+    /// field `width` wide lands, in a 1000-point row laid out with `layout`.
+    fn after_search_field(layout: egui::Layout, width: f32) -> f32 {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 200.0))), ..Default::default() };
+        let mut gap = None;
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.with_layout(layout, |ui| {
+                    let row = ui.max_rect();
+                    search_field(ui, &mut String::new(), "Find", width);
+                    let next = ui.label("next").rect;
+                    gap = Some(if layout.main_dir == egui::Direction::RightToLeft { row.right() - next.right() } else { next.left() - row.left() });
+                });
+            });
+        });
+        gap.expect("drawn above")
+    }
+
+    #[test]
+    fn a_search_field_takes_only_its_width_in_a_right_to_left_header() {
+        // The Processes header: Refresh, the filter, then Process View, right
+        // to left; the filter spanning the row pushed Process View over the title.
+        let gap = after_search_field(egui::Layout::right_to_left(egui::Align::Center), 300.0);
+        assert!((300.0..=320.0).contains(&gap), "the next widget starts {gap} from the right edge");
+    }
+
+    #[test]
+    fn a_search_field_takes_only_its_width_in_a_left_to_right_row() {
+        let gap = after_search_field(egui::Layout::left_to_right(egui::Align::Center), 300.0);
+        assert!((300.0..=320.0).contains(&gap), "the next widget starts {gap} from the left edge");
     }
 
     #[test]
