@@ -129,6 +129,14 @@ impl AddonContext {
         self.runner.start_and_wait(program, args, stop)
     }
 
+    /// Starts `program` with `args`, the tokens of a command line the system
+    /// registered, and waits like [`AddonContext::start_and_wait`]: the tokens
+    /// reach the program exactly as registered (see
+    /// [`ProcessRunner::start_registered_and_wait`]).
+    pub fn start_registered_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+        self.runner.start_registered_and_wait(program, args, stop)
+    }
+
     /// Opens a program, document or console (e.g. `devmgmt.msc`) without waiting.
     pub fn open(&self, target: &str) -> Result<(), String> {
         self.runner.open(target)

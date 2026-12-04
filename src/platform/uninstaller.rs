@@ -124,7 +124,7 @@ impl Uninstaller {
         let (file, params) = split_command(cmd);
         let args = system::split_arguments(&params);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        self.ctx.start_and_wait(&file, &args, &self.stop)
+        self.ctx.start_registered_and_wait(&file, &args, &self.stop)
     }
 }
 

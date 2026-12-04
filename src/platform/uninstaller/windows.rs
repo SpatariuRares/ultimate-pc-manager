@@ -52,7 +52,8 @@ ConvertTo-Json -InputObject $res | Out-File -FilePath $Out -Encoding utf8
 /// program) into its tokens as a Windows program reads them, each one kept
 /// exactly as written (quotes and backslashes included), so the parameters
 /// the Windows runner builds from them are the registered text byte for
-/// byte (see `shell_execute_params` in the Windows platform module).
+/// byte (the uninstaller hands them over as a registered command line, see
+/// `registered_params` in the Windows platform module).
 ///
 /// Tokens end at a space or tab outside double quotes, with the C runtime's
 /// quoting: a double quote starts or ends a quoted part (`""` inside one is
@@ -128,7 +129,14 @@ mod tests {
     fn rebuilt(params: &str) -> String {
         let tokens = split_arguments(params);
         let tokens: Vec<&str> = tokens.iter().map(String::as_str).collect();
-        crate::platform::windows::shell_execute_params(&tokens)
+        crate::platform::windows::registered_params(&tokens)
+    }
+
+    #[test]
+    fn a_backslash_escaped_quote_reaches_shell_execute_byte_for_byte() {
+        for params in [r#"a\"b"#, r#"/S a\"b /q"#] {
+            assert_eq!(rebuilt(params), params, "{params:?}");
+        }
     }
 
     #[test]
