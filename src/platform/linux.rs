@@ -6,7 +6,7 @@
 use super::*;
 use crate::availability::{unavailable_error, SystemFacility};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The system facilities the platform implements on Linux: programs are
 /// run, started and opened directly; elevation is not implemented yet.
@@ -39,7 +39,14 @@ pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &Atomic
                 return Ran::Exited(exit_code(status));
             }
             Ok(None) => {}
-            Err(e) => return Ran::NotStarted(format!("Linux lost track of {program} ({e}).")),
+            // It started but can no longer be watched: end it and reap it.
+            Err(_) => {
+                let _ = child.kill();
+                let ended = child.wait();
+                lines.follow(on_line);
+                lines.finish(on_line);
+                return Ran::Exited(ended.map(exit_code).unwrap_or(-1));
+            }
         }
         if stop.load(Ordering::SeqCst) {
             let _ = child.kill();
@@ -68,28 +75,16 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
 }
 /// Starts `program` with `args`, each passed as one argument as given, and
 /// waits for it to end, at most an hour, until `stop` is set (the program
-/// then keeps running).
+/// then keeps running, and is reaped once it ends).
 pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
-    let mut child = std::process::Command::new(program)
+    let child = std::process::Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| not_started(program, &e))?;
-    let started = Instant::now();
-    loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            return Ok(Waited::Finished(status.code()));
-        }
-        if stop.load(Ordering::Relaxed) {
-            return Ok(Waited::Stopped);
-        }
-        if started.elapsed() > Duration::from_secs(3600) {
-            return Ok(Waited::TimedOut);
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    Ok(super::unix::wait_for(child, stop, Duration::from_secs(3600)))
 }
 
 /// Opens `target` (a folder, a file or a web page) with the desktop's
@@ -133,6 +128,7 @@ pub fn is_admin() -> bool {
 mod tests {
     use super::*;
     use std::sync::Arc;
+    use std::time::Instant;
 
     /// A file in a fresh folder outside the repository, for run output.
     fn scratch_output(name: &str) -> std::path::PathBuf {

@@ -14,7 +14,7 @@ pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProgramLaunch, Syste
 /// No reason to name: no facility the platform owns is missing on macOS.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 /// Runs `program` with its stdout and stderr written to the file `output`;
 /// passes each new line to `on_line` while it runs (and the last unfinished
 /// one at the end); a set `stop` ends it.
@@ -53,29 +53,16 @@ pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &Atomic
 
 /// Starts `program` with `args`, each passed as one argument as given, and
 /// waits for it to end, at most an hour, until `stop` is set (the program
-/// then keeps running). Errors may hold "%1" for the caller to replace with
-/// the app's name.
+/// then keeps running, and is reaped once it ends).
 pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
-    let mut child = std::process::Command::new(program)
+    let child = std::process::Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| format!("macOS could not start the uninstaller for %1 ({e})."))?;
-    let started = Instant::now();
-    loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            return Ok(Waited::Finished(status.code()));
-        }
-        if stop.load(Ordering::Relaxed) {
-            return Ok(Waited::Stopped);
-        }
-        if started.elapsed() > Duration::from_secs(3600) {
-            return Ok(Waited::TimedOut);
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+        .map_err(|e| format!("macOS could not start {program} ({e})."))?;
+    Ok(super::unix::wait_for(child, stop, Duration::from_secs(3600)))
 }
 
 /// Opens `target` (a program, folder, document or web page) without waiting.
@@ -285,9 +272,10 @@ mod tests {
     }
 
     #[test]
-    fn real_mac_start_and_wait_of_a_missing_program_names_the_app() {
+    fn real_mac_start_and_wait_of_a_missing_program_names_the_program_in_macos_words() {
         let e = start_and_wait("/no/such/uninstaller", &[], &AtomicBool::new(false)).err().unwrap();
-        assert!(e.contains("%1"), "{e}");
+        assert!(e.starts_with("macOS could not start /no/such/uninstaller ("), "{e}");
+        assert!(!e.contains("%1") && !e.contains("uninstaller for"), "a generic request is worded generically: {e}");
     }
 
     #[test]

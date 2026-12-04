@@ -1213,6 +1213,19 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
         panic!("the job did not finish");
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn checking_for_updates_where_winget_is_not_available_starts_nothing() {
+        let (ctx, runner) = AddonContext::recording();
+        let hub = Hub::new(ctx);
+        hub.check_updates();
+        wait_until_idle(&hub);
+        assert!(runner.launches().is_empty(), "no winget is started: {:?}", runner.launches());
+        assert!(hub.lock().message.as_ref().is_some_and(|(_, error)| *error), "the failure is shown");
+    }
+
+    // Windows only: updates are winget's (elsewhere see the test above).
+    #[cfg(windows)]
     #[test]
     fn checking_for_updates_asks_winget_through_the_context() {
         let (ctx, runner) = AddonContext::recording();

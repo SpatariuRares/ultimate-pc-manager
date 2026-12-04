@@ -19,9 +19,57 @@ use crate::addons::plural;
 #[cfg(not(test))]
 use crate::platform::powershell;
 #[cfg(test)]
-use crate::platform::powershell::stand_in as powershell;
+use test_powershell as powershell;
 use crate::platform::ProcessRunner;
 use std::sync::atomic::AtomicBool;
+
+/// The PowerShell helper the Drivers tests run their jobs through.
+///
+/// Every job goes through the helper's stand-in, which keeps the production
+/// argument building of a plain run but not of an elevated one: the
+/// production elevated run cannot be the one every test uses, because
+/// - it exists only on Windows (the system folder's PowerShell, the Windows
+///   random generator, the protected result folder in `%windir%\Temp`),
+///   while these tests run on every system;
+/// - its result is read back only from an envelope carrying the run's
+///   secret token, which the elevated bootstrap writes into a folder it
+///   creates with an administrators-only ACL; a recording runner (not
+///   elevated) cannot create that folder, so it cannot prepare a result;
+/// - the script's path and arguments travel only inside the encoded
+///   bootstrap, so a test could not read the job it ran from the request.
+///
+/// So, on Windows, [`test_powershell::production`] runs an action through
+/// the production elevated helper, and a test asserts the elevated run
+/// Windows really gets (system PowerShell, encoded bootstrap) for it.
+#[cfg(test)]
+mod test_powershell {
+    use crate::platform::ProcessRunner;
+    pub use crate::platform::powershell::stand_in::run_script_until;
+
+    #[cfg(windows)]
+    thread_local! {
+        static PRODUCTION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// The stand-in's elevated run, or on Windows inside [`production`] the
+    /// production one.
+    pub fn run_script_elevated(runner: &dyn ProcessRunner, script: &str, args: &[(&str, &str)]) -> Result<serde_json::Value, String> {
+        #[cfg(windows)]
+        if PRODUCTION.with(|p| p.get()) {
+            return crate::platform::powershell::run_script_elevated(runner, script, args);
+        }
+        crate::platform::powershell::stand_in::run_script_elevated(runner, script, args)
+    }
+
+    /// Runs `action` on this thread with the production elevated helper.
+    #[cfg(windows)]
+    pub fn production<T>(action: impl FnOnce() -> T) -> T {
+        PRODUCTION.with(|p| p.set(true));
+        let outcome = action();
+        PRODUCTION.with(|p| p.set(false));
+        outcome
+    }
+}
 
 /// Shown when the UAC prompt was dismissed: distinct from a failure.
 pub const CANCELLED_TEXT: &str = "Cancelled at the Windows prompt: nothing was changed.";
@@ -763,6 +811,37 @@ mod tests {
         let (outcome, ran_job) = with_job(runner, |ps| scan_hardware(ps));
         assert_eq!(outcome, ran(told("Hardware scan finished.", false, "Scanning"), false));
         assert_eq!(ran_job, job(TOOL_SCRIPT, &[("Mode", "scan"), ("Arg", "")], true));
+    }
+
+    /// `text` decoded from base64 as UTF-16LE (PowerShell's `-EncodedCommand`).
+    #[cfg(windows)]
+    fn decoded(text: &str) -> String {
+        const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut bits = Vec::new();
+        for c in text.bytes().filter(|&c| c != b'=') {
+            let v = ALPHABET.iter().position(|&a| a == c).expect("base64") as u32;
+            bits.extend((0..6).rev().map(|i| (v >> i) & 1));
+        }
+        let bytes: Vec<u8> = bits.chunks_exact(8).map(|b| b.iter().fold(0u8, |acc, &bit| acc << 1 | bit as u8)).collect();
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+        String::from_utf16_lossy(&units)
+    }
+
+    // Windows only: the production elevated helper (see `test_powershell`).
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_a_scan_runs_the_system_powershell_elevated_with_the_encoded_bootstrap() {
+        let runner = runner();
+        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        let outcome = super::test_powershell::production(|| scan_hardware(runner.as_ref()));
+        assert_eq!(outcome, Outcome::Cancelled(CANCELLED_TEXT.into()), "a dismissed prompt cancels it");
+        let launches = runner.launches();
+        let [Launch::RunElevated { program, args }] = &launches[..] else { panic!("one elevated run expected, got {launches:?}") };
+        assert!(program.to_lowercase().ends_with(r"\system32\windowspowershell\v1.0\powershell.exe") && program.contains(":\\"), "the system folder's PowerShell by its full path: {program}");
+        assert_eq!(args[..7], ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand"]);
+        assert_eq!(args.len(), 8, "the script travels only inside the encoded bootstrap");
+        let bootstrap = decoded(&args[7]);
+        assert!(bootstrap.contains(";Mode='scan';Arg=''"), "the job's named arguments are in the bootstrap: {bootstrap}");
     }
 
     #[test]

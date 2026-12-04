@@ -4,7 +4,18 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{Launch, ProcessRunner, Ran, Waited};
+use super::{FileType, Launch, ProcessRunner, Ran, Waited};
+
+/// A file dialog an add-on asked for through the recording context, with
+/// the types of file it offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dialog {
+    /// A Save dialog offering `types`, suggesting `default` (a name or path).
+    Save { types: Vec<FileType>, default: String },
+    /// An Open dialog titled `title` ("" for none) listing `types`, opened
+    /// in `folder` ("" for the system's choice).
+    Open { title: String, types: Vec<FileType>, folder: String },
+}
 
 /// An executor that records every request and launches nothing.
 #[derive(Default)]
@@ -27,6 +38,8 @@ pub struct RecordingRunner {
     elevation: std::sync::Mutex<Option<(crate::system::System, crate::action_elevation::Spawned)>>,
     /// The environment variables an elevated launch can read.
     env: std::sync::Mutex<Vec<(String, String)>>,
+    /// The file dialogs asked for, in order.
+    dialogs: std::sync::Mutex<Vec<Dialog>>,
 }
 
 impl RecordingRunner {
@@ -38,6 +51,14 @@ impl RecordingRunner {
     /// Sets an environment variable elevated launches can read.
     pub fn set_env(&self, name: &str, value: &str) {
         self.env.lock().unwrap_or_else(|e| e.into_inner()).push((name.into(), value.into()));
+    }
+    /// The file dialogs asked for so far, in order.
+    pub fn dialogs(&self) -> Vec<Dialog> {
+        self.dialogs.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    /// Notes a file dialog asked for (the recording context's dialogs).
+    pub(super) fn record_dialog(&self, dialog: Dialog) {
+        self.dialogs.lock().unwrap_or_else(|e| e.into_inner()).push(dialog);
     }
     /// The requests so far, in order.
     pub fn launches(&self) -> Vec<Launch> {

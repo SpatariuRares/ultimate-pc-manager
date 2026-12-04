@@ -620,6 +620,8 @@ mod tests {
         assert!(st.apps.is_empty() && st.message.is_none() && st.busy.is_none(), "nothing of the old uninstall is shown");
     }
 
+    // Windows only: updates are winget's.
+    #[cfg(windows)]
     #[test]
     fn an_update_that_fails_in_the_middle_of_a_series_does_not_stop_the_apps_after_it() {
         let (ctx, runner) = AddonContext::recording();
@@ -661,6 +663,8 @@ mod tests {
         assert_eq!(page.said.len(), 1, "the failure is told in the status bar");
     }
 
+    // Windows only: updates are winget's.
+    #[cfg(windows)]
     #[test]
     fn turning_off_stops_asking_winget_at_once() {
         let (ctx, runner) = AddonContext::recording();

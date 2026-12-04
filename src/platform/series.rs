@@ -291,7 +291,7 @@ mod tests {
             let ctx = self.context.clone().unwrap();
             let items = vec!["a", "b", "c"];
             self.series.start(Some("Installing\u{2026}".into()), true, move |run| {
-                let outcomes = run.each(&items, |id, i| format!("Installing {id} ({} of 3)", i + 1), |id| crate::platform::winget::run(&ctx, &["install", "--id", id]));
+                let outcomes = run.each(&items, |id, i| format!("Installing {id} ({} of 3)", i + 1), |id| install(&ctx, id));
                 let words: Vec<String> = items
                     .iter()
                     .zip(&outcomes)
@@ -314,6 +314,20 @@ mod tests {
         let (state, series) = (batch.state.clone(), batch.series.clone());
         let (host, runner) = AddonHost::for_tests_with(vec![Entry::Addon(Box::new(batch))], &json!({}));
         (host, runner, state, series)
+    }
+
+    /// Installs `id` with winget through the context's neutral run (the
+    /// series does not care which system runs it): (exit code, output).
+    fn install(ctx: &AddonContext, id: &str) -> Result<(i32, String), String> {
+        let output = std::env::temp_dir().join(format!("upm-series-{}.txt", crate::platform::unique_stamp()));
+        let ran = ctx.run("winget", &["install", "--id", id], &output, &std::sync::atomic::AtomicBool::new(false), &mut |_| {});
+        let text = std::fs::read_to_string(&output).unwrap_or_default();
+        let _ = std::fs::remove_file(&output);
+        match ran {
+            crate::platform::Ran::Exited(code) => Ok((code, text)),
+            crate::platform::Ran::NotStarted(why) => Err(why),
+            crate::platform::Ran::Stopped => Err(crate::platform::STOPPED.into()),
+        }
     }
 
     /// The winget installs of `ids`, in order: (program, arguments).

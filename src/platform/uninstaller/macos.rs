@@ -15,3 +15,9 @@ pub fn entry(_: &str) -> Option<(String, bool)> {
 pub fn remove_package(_: &crate::platform::AddonContext, _: &str) -> Result<serde_json::Value, String> {
     Err(crate::availability::not_read_on_this_system())
 }
+
+/// Splits the arguments of a command line at whitespace: no uninstall
+/// registry here, and Windows' quoting rules do not apply.
+pub fn split_arguments(params: &str) -> Vec<String> {
+    params.split_whitespace().map(str::to_string).collect()
+}
