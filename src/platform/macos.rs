@@ -70,8 +70,17 @@ pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &Atomic
 /// caller to replace with the app's name.
 pub fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waited, String> {
     let args = crate::action_elevation::split_words(params).map_err(|e| format!("macOS could not start the uninstaller for %1: {e}"))?;
-    let mut child = std::process::Command::new(file)
-        .args(&args)
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    start_and_wait(file, &args, stop)
+}
+
+/// Starts `program` with `args`, each passed as one argument as given, and
+/// waits for it to end, at most an hour, until `stop` is set (the program
+/// then keeps running). Errors may hold "%1" for the caller to replace with
+/// the app's name.
+pub fn start_and_wait(program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
+    let mut child = std::process::Command::new(program)
+        .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -90,6 +99,11 @@ pub fn run_and_wait(file: &str, params: &str, stop: &AtomicBool) -> Result<Waite
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// Opens `target` (a program, folder, document or web page) without waiting.
+pub fn open(target: &str) -> Result<(), String> {
+    crate::run_open::run_new_task(target)
 }
 
 /// Starts this app again with `args` through the administrator
@@ -296,6 +310,30 @@ mod tests {
     fn real_mac_run_and_wait_stops_waiting_once_stop_is_set() {
         let stop = AtomicBool::new(true);
         assert!(matches!(run_and_wait("/bin/sleep", "30", &stop), Ok(Waited::Stopped)));
+    }
+
+    #[test]
+    fn real_mac_start_and_wait_passes_an_argument_with_a_space_as_one_argument() {
+        let script = r#"[ "$#" = 2 ] && [ "$1" = "a b" ] && [ "$2" = "it's \"q\"" ]"#;
+        let waited = start_and_wait("/bin/sh", &["-c", script, "sh", "a b", "it's \"q\""], &AtomicBool::new(false));
+        assert!(matches!(waited, Ok(Waited::Finished(Some(0)))), "{waited:?}");
+    }
+
+    #[test]
+    fn real_mac_start_and_wait_returns_the_programs_exit_code() {
+        let waited = start_and_wait("/bin/sh", &["-c", "exit 3"], &AtomicBool::new(false));
+        assert!(matches!(waited, Ok(Waited::Finished(Some(3)))), "{waited:?}");
+    }
+
+    #[test]
+    fn real_mac_start_and_wait_of_a_missing_program_names_the_app() {
+        let e = start_and_wait("/no/such/uninstaller", &[], &AtomicBool::new(false)).err().unwrap();
+        assert!(e.contains("%1"), "{e}");
+    }
+
+    #[test]
+    fn real_mac_start_and_wait_stops_waiting_once_stop_is_set() {
+        assert!(matches!(start_and_wait("/bin/sleep", &["30"], &AtomicBool::new(true)), Ok(Waited::Stopped)));
     }
 
     #[test]
