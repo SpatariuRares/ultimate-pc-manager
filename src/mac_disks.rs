@@ -11,7 +11,7 @@
 //! A disk's number is its BSD unit ("disk4" is 4), which is what
 //! `diskutil list` shows; the pages and the counters share it.
 
-use crate::linux_disks::{rates, Rates, Tally};
+use crate::sensors::disk_tally::Tally;
 use crate::mac_iokit::{self, dict, number, text, Dict};
 
 /// One physical disk.
@@ -100,13 +100,6 @@ fn number_u64(d: &Dict, key: &str) -> u64 {
     number(d, key).and_then(|n| u64::try_from(n).ok()).unwrap_or(0)
 }
 
-/// What a disk did over a span `secs` long: [`rates`], without the active
-/// and response times when the statistics do not count time.
-pub fn rates_of(before: &Tally, now: &Tally, secs: f64, timed: bool) -> Option<Rates> {
-    let r = rates(before, now, secs)?;
-    Some(if timed { r } else { Rates { active: 0.0, response: 0.0, ..r } })
-}
-
 /// The physical disks and their tallies now, in number order.
 pub fn read() -> Vec<Counted> {
     let mut all: Vec<Counted> = mac_iokit::services("IOBlockStorageDriver")
@@ -178,6 +171,10 @@ mod tests {
         assert_eq!((tally.bytes_read, tally.bytes_written, tally.reads, tally.writes), (5_595_221_696_512, 2_630_652_792_832, 247_449_895, 80_883_871));
         assert_eq!((tally.ms_reading, tally.ms_writing), (154_926_203, 5_612_946), "nanoseconds become milliseconds");
         assert_eq!(tally.ms_busy, 154_926_203 + 5_612_946, "busy is the read and write service time together");
+        let mut untimed = captured_statistics();
+        untimed.remove("Total Time (Read)");
+        untimed.remove("Total Time (Write)");
+        assert_eq!(tally_of(&untimed).map(|(t, timed)| (t.ms_busy, timed)), Some((0, false)), "no service time, not timed");
     }
 
     #[test]
@@ -186,41 +183,6 @@ mod tests {
         stats.remove("Bytes (Write)");
         assert!(tally_of(&stats).is_none());
         assert!(tally_of(&Dict::new()).is_none());
-    }
-
-    #[test]
-    fn two_readings_give_the_speed_active_time_and_response_time() {
-        let mut later = captured_statistics();
-        // In 2 s: 4 MB read in 100 operations, 2 MB written in 100, 500 ms of service time.
-        let add = |s: &mut Dict, key: &str, by: i64| {
-            let was = number(s, key).unwrap();
-            s.insert(key.into(), n(was + by));
-        };
-        add(&mut later, "Bytes (Read)", 4_000_000);
-        add(&mut later, "Bytes (Write)", 2_000_000);
-        add(&mut later, "Operations (Read)", 100);
-        add(&mut later, "Operations (Write)", 100);
-        add(&mut later, "Total Time (Read)", 400_000_000);
-        add(&mut later, "Total Time (Write)", 100_000_000);
-        let (before, _) = tally_of(&captured_statistics()).unwrap();
-        let (now, timed) = tally_of(&later).unwrap();
-        let r = rates_of(&before, &now, 2.0, timed).unwrap();
-        assert_eq!((r.read_bps, r.write_bps), (2_000_000.0, 1_000_000.0));
-        assert_eq!(r.active, 25.0, "500 ms of 2 s");
-        assert!((r.response - 0.0025).abs() < 1e-12, "500 ms over 200 transfers: {}", r.response);
-    }
-
-    #[test]
-    fn statistics_without_service_time_give_speeds_only() {
-        let mut stats = captured_statistics();
-        stats.remove("Total Time (Read)");
-        stats.remove("Total Time (Write)");
-        let (before, timed) = tally_of(&stats).unwrap();
-        assert!(!timed);
-        let mut now = before;
-        now.bytes_read += 1_000;
-        let r = rates_of(&before, &now, 1.0, timed).unwrap();
-        assert_eq!((r.read_bps, r.active, r.response), (1_000.0, 0.0, 0.0));
     }
 
     #[test]

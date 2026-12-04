@@ -34,6 +34,10 @@ pub mod system_counters;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub mod proc_stat;
+/// Linux and macOS: a disk's I/O tally and the rates between two tallies
+/// (compiled and tested on every system).
+#[cfg_attr(windows, allow(dead_code))]
+pub mod disk_tally;
 /// Power source, battery, thermal state and ACPI thermal zones.
 pub mod power;
 /// Video cards (pure): readings, heading line, card matching.
