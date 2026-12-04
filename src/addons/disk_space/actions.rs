@@ -302,11 +302,11 @@ mod tests {
     }
 
     #[test]
-    fn on_this_system_the_trash_is_offered_only_on_macos() {
+    fn on_this_system_the_trash_is_offered_on_macos_and_linux() {
         assert_eq!(
             Verb::offered(true, Availability::this_system()).contains(&Verb::MoveToTrash),
-            cfg!(target_os = "macos"),
-            "Linux cannot start gio yet; Windows leaves the Recycle Bin to File Explorer"
+            cfg!(any(target_os = "macos", target_os = "linux")),
+            "Linux starts gio; Windows leaves the Recycle Bin to File Explorer"
         );
     }
 
