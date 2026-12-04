@@ -345,7 +345,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn real_mac_homebrew_is_ready_and_lists_its_packages_or_is_missing() {
-        let ctx = AddonContext::system();
+        let ctx = AddonContext::system(crate::availability::Availability::this_system());
         let brew = Homebrew::located();
         match brew.availability(&ctx, &never()).unwrap() {
             Readiness::HomebrewReady(v) => {

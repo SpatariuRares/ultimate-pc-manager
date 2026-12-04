@@ -10,7 +10,15 @@ use super::store::StorePackage;
 use super::filters::FilterRead;
 use super::DriversAdapter;
 use super::windows_actions as actions;
+use crate::availability::{declares, SystemFacility};
 use crate::platform::ProcessRunner;
+
+/// The system facilities the Drivers adapter implements on Windows: the
+/// driver store and the filter drivers (their tabs are shown from this).
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::DriverStore, SystemFacility::FilterDrivers];
+
+/// The reasons the adapter names for a missing system facility here: none.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
 
 /// The Drivers adapter on Windows: it reads through the system's own
 /// interfaces (SetupDi, the service manager, the filter manager) and
@@ -21,9 +29,13 @@ pub struct SystemAdapter {
 }
 
 impl SystemAdapter {
-    /// Windows offers every driver action family and reads the driver
-    /// store and the filter drivers.
-    pub const OFFERED: Offered = Offered::ALL;
+    /// Windows offers every driver action family, and reads the driver
+    /// store and the filter drivers where [`FACILITIES`] declares them.
+    pub const OFFERED: Offered = Offered {
+        reads_store: declares(FACILITIES, SystemFacility::DriverStore),
+        reads_filters: declares(FACILITIES, SystemFacility::FilterDrivers),
+        ..Offered::ALL
+    };
 
     /// The adapter over the add-on context's program runner.
     pub fn from_context(ctx: &crate::platform::AddonContext) -> Self {
@@ -91,7 +103,7 @@ mod adapter_tests {
         let adapter = SystemAdapter::from_context(&ctx);
         runner.answer(crate::platform::ELEVATION_CANCELLED);
         assert_eq!(adapter.unload("acme"), Outcome::Cancelled(actions::CANCELLED_TEXT.into()));
-        assert!(matches!(&runner.launches()[..], [Launch::PowerShell { elevated: true, .. }]));
+        assert!(matches!(&runner.launches()[..], [Launch::RunElevated { program, .. }] if program == "powershell.exe"));
     }
 
     #[test]
@@ -693,7 +705,7 @@ mod pc_tests {
     #[test]
     #[ignore = "reads this PC's service control manager"]
     fn this_pc_reports_states_kinds_groups_and_dependencies() {
-        let list = SystemAdapter::from_context(&crate::platform::AddonContext::system()).kernel().expect("kernel drivers");
+        let list = SystemAdapter::from_context(&crate::platform::AddonContext::system(crate::availability::Availability::this_system())).kernel().expect("kernel drivers");
         assert!(list.iter().all(|d| d.state_code.is_some()), "every state was read");
         assert!(list.iter().any(|d| d.state_label() == "Running"));
         assert!(list.iter().any(|d| d.kind.label() == "File system"));

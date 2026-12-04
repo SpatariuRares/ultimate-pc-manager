@@ -3,6 +3,10 @@
 //! (the hardware profile, see `system_info::macos`). A Mac has no SMBIOS, so the
 //! memory modules' speed, slots and form factor are not known.
 
+/// The system facilities the machine's facts implement on macOS: the fixed
+/// facts. A Mac has no SMBIOS memory details and no Fast Startup.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::MachineInformation];
+
 use crate::system_info::macos::Hardware;
 use crate::perfdata::{DiskInfo, MemInfo, StaticInfo};
 

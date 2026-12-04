@@ -10,6 +10,8 @@ use windows_sys::Win32::System::Power::{GetSystemPowerStatus, PowerGetActiveSche
 
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "Windows power plan";
+/// The power plan is read here.
+pub const READ_HERE: bool = true;
 /// What decides the clocks.
 pub const FREQUENCY_DRIVER: &str = "Windows processor power management";
 

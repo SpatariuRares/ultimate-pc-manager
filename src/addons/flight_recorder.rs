@@ -37,7 +37,7 @@ use layout::LiveHistory;
 use prefs::Prefs;
 use recorder::{Reading, Recorder, SAFE_CAPTURE_LIMIT};
 use replay::{Replay, CLOSE_REPLAY_FIRST, PICKER_FAILED, PICKER_TITLE};
-use trace::{format_elapsed, samples_label, Header, Panel, PanelHeader, Trace, TRACE_EXTENSION};
+use trace::{format_elapsed, samples_label, Header, Panel, PanelHeader, Trace, TRACE_FILE};
 
 /// Record pressed while a recording runs
 pub const ALREADY_RECORDING: &str = "A trace is already being recorded.";
@@ -358,7 +358,7 @@ impl FlightRecorder {
     /// Replay…: the picker, filtered on trace files.
     fn open_replay(&mut self, actions: &mut Vec<Action>) {
         let picked = match &self.context {
-            Some(c) => c.pick_open(PICKER_TITLE, &replay::picker_filter(), &self.prefs.replay_folder().to_string_lossy()),
+            Some(c) => c.pick_open(PICKER_TITLE, &[TRACE_FILE], &self.prefs.replay_folder().to_string_lossy()),
             None => Err(()),
         };
         if let Some(message) = self.replay_picked(picked) {
@@ -370,8 +370,7 @@ impl FlightRecorder {
     /// writes `trace` there; cancelled or failed, the trace stays unsaved.
     fn offer_save(&mut self, trace: Trace, actions: &mut Vec<Action>) {
         let default = self.save_path(&trace);
-        let filter = format!("Flight Recorder trace (*.{TRACE_EXTENSION})\0*.{TRACE_EXTENSION}\0\0");
-        let chosen = self.context.as_ref().and_then(|c| c.pick_save(&filter, TRACE_EXTENSION, &default.to_string_lossy()));
+        let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&TRACE_FILE, &default.to_string_lossy()));
         let Some(path) = chosen else {
             self.unsaved = Some(trace);
             return;
@@ -441,7 +440,7 @@ impl FlightRecorder {
     fn export_csv(&self, actions: &mut Vec<Action>) {
         let Some(trace) = self.exportable() else { return };
         let default = self.prefs.trace_folder().join(export::file_name(trace));
-        let chosen = self.context.as_ref().and_then(|c| c.pick_save("CSV (*.csv)\0*.csv\0\0", "csv", &default.to_string_lossy()));
+        let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&crate::platform::CSV_FILE, &default.to_string_lossy()));
         let Some(path) = chosen else { return };
         match std::fs::write(&path, format!("\u{feff}{}", export::csv(trace))) {
             Ok(()) => actions.push(Action::Say(format!("Saved {path}"))),
@@ -712,6 +711,7 @@ impl SensorRecorder for FlightRecorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use trace::TRACE_EXTENSION;
     use crate::platform::AddonContext;
     use crate::sampler::Snapshot;
 
@@ -947,7 +947,7 @@ mod tests {
     #[ignore]
     fn lists_this_pcs_gpu_engines() {
         use crate::perfdata::counter;
-        let service = crate::sensors::SensorService::grouped(crate::sensors::provider::standard());
+        let service = crate::sensors::SensorService::grouped(crate::sensors::provider::standard(crate::availability::Availability::everything()));
         let interest = service.interest_in(crate::sensors::service::ProviderGroup::Counters);
         interest.set_interval_ms(1000);
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -984,6 +984,29 @@ mod tests {
         assert_eq!(fr.record_blocked(NORMAL), None, "discarded, Record is back");
         assert_eq!(fr.record(NORMAL, &sample(1.0)), Ok(()));
         fr.stop();
+    }
+
+    #[test]
+    fn save_trace_replay_and_export_csv_dialogs_offer_their_file_types() {
+        use crate::platform::{Dialog, CSV_FILE};
+        let (ctx, runner) = AddonContext::recording();
+        let mut fr = FlightRecorder::default();
+        fr.start(&ctx);
+        let trace = one_sample_trace();
+        let save_default = fr.save_path(&trace).to_string_lossy().into_owned();
+        fr.offer_save(trace, &mut Vec::new());
+        fr.open_replay(&mut Vec::new());
+        let csv_default = fr.prefs.trace_folder().join(export::file_name(fr.exportable().expect("the unsaved trace"))).to_string_lossy().into_owned();
+        fr.export_csv(&mut Vec::new());
+        assert_eq!(
+            runner.dialogs(),
+            vec![
+                Dialog::Save { types: vec![TRACE_FILE], default: save_default },
+                Dialog::Open { title: PICKER_TITLE.into(), types: vec![TRACE_FILE], folder: fr.prefs.replay_folder().to_string_lossy().into_owned() },
+                Dialog::Save { types: vec![CSV_FILE], default: csv_default },
+            ],
+            "Save offers trace files, Replay opens trace files, Export as CSV saves a CSV file"
+        );
     }
 
     #[test]
@@ -1154,7 +1177,7 @@ mod tests {
     #[ignore]
     fn lists_this_pcs_npu() {
         let mut fr = FlightRecorder::default();
-        fr.start(&AddonContext::system());
+        fr.start(&AddonContext::system(crate::availability::Availability::this_system()));
         let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while fr.history.npus().is_none() {
             draw_leased(&mut fr);

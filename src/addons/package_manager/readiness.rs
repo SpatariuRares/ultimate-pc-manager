@@ -76,7 +76,7 @@ impl Readiness {
             Readiness::NotRegistered => "winget is not registered".into(),
             Readiness::TooOld(v) => format!("winget {v} is too old"),
             Readiness::Ready(v) => format!("winget {v} is ready"),
-            Readiness::HomebrewMissing => crate::availability::unavailable_error(crate::availability::Feature::Homebrew),
+            Readiness::HomebrewMissing => crate::availability::unavailable_error(crate::availability::SystemFacility::Homebrew),
             Readiness::HomebrewReady(v) => format!("Homebrew {v} is ready"),
         }
     }

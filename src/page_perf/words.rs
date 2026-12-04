@@ -26,6 +26,6 @@ mod linux {
 #[cfg(target_os = "macos")]
 mod macos {
     /// The CPU panel's row of the handles the processes hold. Never drawn on
-    /// a Mac, which counts no handles (`Feature::ProcessHandleCounts`).
+    /// a Mac, which counts no handles (`SystemFacility::ProcessHandleCounts`).
     pub const HANDLES: &str = "Handles:";
 }

@@ -276,9 +276,9 @@ mod tests {
 
     #[test]
     fn an_unavailable_listing_reports_it_and_reads_nothing() {
-        use crate::availability::{unavailable_in_test, Feature};
-        let _unavailable = unavailable_in_test(&[Feature::UninstallRegistry]);
+        use crate::availability::{Availability, SystemFacility};
         let (ctx, _) = AddonContext::recording();
+        let ctx = ctx.on(Availability::everything_without(&[SystemFacility::UninstallRegistry]));
         let mut addon = InstalledApps::default();
         addon.start(&ctx);
         let hub = addon.page().unwrap().apps.clone().with_registry(|| vec![tool("a")]);
@@ -288,6 +288,21 @@ mod tests {
         let st = hub.lock();
         assert_eq!(st.message, Some(("Not available on this system.".to_string(), true)), "shown as unavailable");
         assert!(st.apps.is_empty(), "the registry is not read");
+    }
+
+    #[test]
+    fn on_this_system_the_listing_says_not_available_exactly_where_the_list_is_not_declared() {
+        use crate::availability::{Availability, SystemFacility};
+        let (ctx, _) = AddonContext::recording();
+        let mut addon = InstalledApps::default();
+        addon.start(&ctx.on(Availability::this_system()));
+        let hub = addon.page().unwrap().apps.clone().with_registry(|| vec![tool("a")]);
+        addon.page().unwrap().apps = hub.clone();
+        addon.refresh();
+        until("the listing ends", || !hub.lock().listing);
+        let declared = apps::FACILITIES.contains(&SystemFacility::UninstallRegistry);
+        let said_unavailable = hub.lock().message.as_ref().is_some_and(|(m, _)| m == "Not available on this system.");
+        assert_eq!(said_unavailable, !declared);
     }
 
     #[test]
@@ -401,7 +416,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn checking_for_updates_when_the_page_opens_is_off_by_default() {
-        let asks_winget = |runner: &crate::platform::RecordingRunner| runner.launches().iter().any(|l| matches!(l, Launch::Winget(_)));
+        let asks_winget = |runner: &crate::platform::RecordingRunner| runner.launches().iter().any(|l| matches!(l, Launch::Run { program, .. } if program == "winget"));
         for (settings, checks) in [(serde_json::Value::Null, false), (serde_json::json!({ "checkOnOpen": true }), true)] {
             let (ctx, runner) = AddonContext::recording();
             let mut addon = InstalledApps::default();
@@ -409,7 +424,7 @@ mod tests {
             addon.start(&ctx);
             assert!(runner.launches().is_empty(), "turning on launches nothing");
             addon.page().unwrap().opened();
-            until("the list is read", || runner.launches().iter().any(|l| matches!(l, Launch::PowerShell { .. })));
+            until("the list is read", || runner.launches().iter().any(|l| matches!(l, Launch::Run { program, .. } if program == "powershell.exe")));
             if checks {
                 until("winget is asked", || asks_winget(&runner));
             } else {
@@ -595,7 +610,7 @@ mod tests {
         assert_eq!(page.apps.lock().apps.len(), 2, "and the list it was started from");
         runner.release();
         until("the uninstall ends", || !addon.uninterruptible());
-        assert_eq!(runner.launches(), vec![Launch::Program { file: "first.exe".into(), params: "/S".into() }], "no further app is uninstalled, the list is not read again");
+        assert_eq!(runner.launches(), vec![Launch::StartAndWait { program: "first.exe".into(), args: vec!["/S".into()] }], "no further app is uninstalled, the list is not read again");
         let st = addon.page().unwrap().apps.lock();
         assert!(st.busy.is_none() && st.message.is_some(), "the page shows how the uninstall ended");
         drop(st);
@@ -605,6 +620,8 @@ mod tests {
         assert!(st.apps.is_empty() && st.message.is_none() && st.busy.is_none(), "nothing of the old uninstall is shown");
     }
 
+    // Windows only: updates are winget's.
+    #[cfg(windows)]
     #[test]
     fn an_update_that_fails_in_the_middle_of_a_series_does_not_stop_the_apps_after_it() {
         let (ctx, runner) = AddonContext::recording();
@@ -625,7 +642,7 @@ mod tests {
             .launches()
             .into_iter()
             .filter_map(|l| match l {
-                Launch::Winget(args) if args[0] == "upgrade" => Some(args[2].clone()),
+                Launch::Run { program, args, .. } if program == "winget" && args[0] == "upgrade" => Some(args[2].clone()),
                 _ => None,
             })
             .collect();
@@ -646,6 +663,8 @@ mod tests {
         assert_eq!(page.said.len(), 1, "the failure is told in the status bar");
     }
 
+    // Windows only: updates are winget's.
+    #[cfg(windows)]
     #[test]
     fn turning_off_stops_asking_winget_at_once() {
         let (ctx, runner) = AddonContext::recording();

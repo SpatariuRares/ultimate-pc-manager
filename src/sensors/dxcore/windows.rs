@@ -1,10 +1,15 @@
 //! Windows: the video cards and NPUs, read through `dxcore.dll`.
 
+use crate::availability::SystemFacility;
 use std::time::Instant;
 
 use crate::sensors::gpu::Adapter;
 use crate::sensors::model::Reading;
 use crate::sensors::npu::{self, NpuSample};
+
+/// The system facilities DXCore implements on Windows: the graphics adapters'
+/// interface.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::GraphicsAdapters];
 
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "DXCore";

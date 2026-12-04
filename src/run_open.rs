@@ -19,12 +19,17 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as system;
 
+/// The system facilities the openers implement, declared by each system's code.
+pub use system::FACILITIES;
+/// The reasons the openers state for their facilities, declared by each system's code.
+pub use system::REASONS;
+
 pub use system::{open_power_options, reveal_in_explorer};
 
 /// Starts `launch` (program, then its arguments) without waiting for it: the
 /// one place the Linux and macOS openers start a process.
 #[cfg(not(windows))]
-fn spawn(launch: &[String]) -> Result<(), String> {
+pub(crate) fn spawn(launch: &[String]) -> Result<(), String> {
     let (program, args) = launch.split_first().ok_or_else(|| "nothing to run".to_string())?;
     #[cfg(test)]
     if recorded::note(launch) {

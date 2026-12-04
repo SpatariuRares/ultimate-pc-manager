@@ -5,6 +5,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use winreg::enums::*;
 use winreg::RegKey;
 
+/// The uninstall registry is Windows' own.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
+
 const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 const UNINSTALL32: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
 
@@ -109,7 +112,7 @@ fn resource(text: &str, full_name: &str, id: &str) -> String {
 }
 
 pub fn list_msix_and_links(ctx: &AddonContext) -> (Vec<App>, Vec<Link>) {
-    let Ok(v) = ctx.powershell(INVENTORY_SCRIPT, &[], false) else { return (Vec::new(), Vec::new()) };
+    let Ok(v) = crate::platform::powershell::run_script(&*ctx.runner(), INVENTORY_SCRIPT, &[]) else { return (Vec::new(), Vec::new()) };
     let mut apps = Vec::new();
     for p in v["packages"].as_array().cloned().unwrap_or_default() {
         let g = |k: &str| p[k].as_str().unwrap_or_default().to_string();

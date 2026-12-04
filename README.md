@@ -58,6 +58,21 @@ On macOS every page and add-on has native data, with these limits:
   Installed Apps page.
 - Intel Macs get only what the shared code gives for free.
 
+## Download
+
+Each [release](https://github.com/SpatariuRares/ultimate-pc-manager/releases)
+has a ready-to-run build for every supported system:
+
+- **Windows:** `UltimatePCManager.zip`, with `Ultimate PC Manager.exe`.
+- **Linux:** `UltimatePCManager-x86_64.AppImage` (make it executable and run it)
+  or `UltimatePCManager-linux-x86_64.tar.gz` (the bare executable).
+- **macOS:** `UltimatePCManager-macos-arm64.dmg`; drag *Ultimate PC Manager*
+  into *Applications*. The app is not signed with an Apple Developer ID, so the
+  first time macOS blocks it: open **System Settings › Privacy & Security** and
+  choose **Open Anyway**, or run
+  `xattr -dr com.apple.quarantine "/Applications/Ultimate PC Manager.app"`.
+  macOS asks again for Screen Recording and Automation after each update.
+
 ## Requirements
 
 - **Stable Rust**, installed with [rustup](https://rustup.rs). Tested with

@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use egui::Ui;
 
 use crate::addons::{AddonHost, Core};
+use crate::availability::Availability;
 use crate::platform::Action;
 use crate::sampler::Snapshot;
 use crate::settings::Settings;
@@ -42,6 +43,9 @@ pub struct PageCtx<'a> {
     /// What the Services and Startup apps pages read and control: the
     /// machine in the app, a fake in tests.
     pub system: &'a dyn SystemLists,
+    /// The system facilities this system has: the app's start-up value, or
+    /// what a test gives.
+    pub availability: Availability,
 }
 
 /// Where in the app's handling of a new sample a page's
@@ -201,19 +205,33 @@ pub mod testing {
 
     /// What a page is lent besides the settings and the snapshot: the app's
     /// shared histories (empty unless a test fills them), a fake system the
-    /// test keeps a handle to, and the Processes inputs.
-    #[derive(Default)]
+    /// test keeps a handle to, the Processes inputs and the system
+    /// facilities (every one unless a test removes some).
     pub struct Lent {
         pub cpu: VecDeque<f32>,
         pub mem: VecDeque<f32>,
         pub perf: PerfHistory,
         pub system: Arc<FakeSystem>,
         pub standalone: Standalone,
+        pub availability: Availability,
+    }
+
+    impl Default for Lent {
+        fn default() -> Self {
+            Lent { cpu: Default::default(), mem: Default::default(), perf: Default::default(), system: Default::default(), standalone: Default::default(), availability: Availability::everything() }
+        }
     }
 
     impl Lent {
         pub fn ctx<'a>(&'a self, settings: &'a Settings, snapshot: &'a Snapshot) -> PageCtx<'a> {
-            PageCtx { settings, snapshot, histories: Histories { cpu: &self.cpu, mem: &self.mem, perf: &self.perf }, system: &*self.system, processes: self.standalone.inputs() }
+            PageCtx {
+                settings,
+                snapshot,
+                histories: Histories { cpu: &self.cpu, mem: &self.mem, perf: &self.perf },
+                system: &*self.system,
+                processes: self.standalone.inputs(),
+                availability: self.availability,
+            }
         }
     }
 
@@ -223,17 +241,19 @@ pub mod testing {
         pub settings: Settings,
         pub snapshot: Snapshot,
         pub system: Arc<FakeSystem>,
+        /// The system facilities the page is given (every one by default).
+        pub availability: Availability,
         lent: Lent,
     }
 
     impl Env {
         pub fn new() -> Env {
             let lent = Lent::default();
-            Env { settings: Settings::default(), snapshot: Snapshot::default(), system: lent.system.clone(), lent }
+            Env { settings: Settings::default(), snapshot: Snapshot::default(), system: lent.system.clone(), availability: lent.availability, lent }
         }
 
         pub fn ctx(&self) -> PageCtx<'_> {
-            self.lent.ctx(&self.settings, &self.snapshot)
+            PageCtx { availability: self.availability, ..self.lent.ctx(&self.settings, &self.snapshot) }
         }
     }
 
@@ -247,6 +267,13 @@ pub mod testing {
     /// and empty shared histories.
     pub fn draw(page: &mut dyn CorePage, settings: &Settings, snapshot: &Snapshot) -> Drawn {
         draw_with(page, settings, snapshot, &VecDeque::new(), &VecDeque::new())
+    }
+
+    /// The same on a system with only the facilities `availability` has.
+    pub fn draw_as(page: &mut dyn CorePage, settings: &Settings, snapshot: &Snapshot, availability: Availability) -> Drawn {
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let lent = Lent { availability, ..Default::default() };
+        draw_in(&ctx, page, &lent.ctx(settings, snapshot))
     }
 
     /// The same with the app's short histories given.

@@ -56,7 +56,7 @@ impl CorePage for SystemInfoPage {
             ("Processor", cpu_brand()),
             ("Cores", sysinfo::System::physical_core_count().map(|c| c.to_string()).unwrap_or_default()),
             ("Logical processors", s.cpu_per_core.len().to_string()),
-            ("Speed", speed(s.cpu_freq_mhz)),
+            ("Speed", speed(s.cpu_freq_mhz, ctx.availability)),
             ("Installed memory", fmt_bytes(s.mem_total)),
             (crate::system_info::SWAP_LABEL, fmt_bytes(s.swap_total)),
             ("Drives", s.disks.len().to_string()),
@@ -84,8 +84,8 @@ impl CorePage for SystemInfoPage {
 
 /// The processor's clock as System Info shows it; empty when the system
 /// does not give it (no clocks, or a speed of 0).
-fn speed(mhz: u64) -> String {
-    if mhz == 0 || !crate::availability::is_available(crate::availability::Feature::CpuClocks) {
+fn speed(mhz: u64, availability: crate::availability::Availability) -> String {
+    if mhz == 0 || !availability.is_available(crate::availability::SystemFacility::CpuClocks) {
         return String::new();
     }
     format!("{:.2} GHz", mhz as f64 / 1000.0)
@@ -257,8 +257,9 @@ mod tests {
 
     #[test]
     fn without_the_processor_clocks_the_speed_is_left_out() {
-        let _hidden = crate::availability::unavailable_in_test(&[crate::availability::Feature::CpuClocks]);
-        let drawn = draw(&mut snapshot_page(), &Settings::default(), &snapshot());
+        use crate::availability::{Availability, SystemFacility};
+        let without_clocks = Availability::everything_without(&[SystemFacility::CpuClocks]);
+        let drawn = crate::core_page::testing::draw_as(&mut snapshot_page(), &Settings::default(), &snapshot(), without_clocks);
         assert!(!drawn.texts.iter().any(|s| s == "Speed" || s == "3.60 GHz"), "{:?}", drawn.texts);
         assert!(drawn.texts.iter().any(|s| s == "Cores"), "the rest stays: {:?}", drawn.texts);
     }

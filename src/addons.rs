@@ -758,15 +758,15 @@ impl AddonHost {
     /// The standard registry with every add-on on.
     #[cfg(test)]
     pub fn standard() -> Self {
-        Self::from_section(&serde_json::Value::Null)
+        Self::from_section(&serde_json::Value::Null, crate::availability::Availability::this_system())
     }
 
     /// The standard registry with each add-on's state read from the
     /// settings' `addons` section (`{ id: { "enabled": bool, "settings":
     /// <opaque>, ... } }`). Add-ons not in the section are on. The add-ons
     /// that are on are started.
-    pub fn from_section(section: &serde_json::Value) -> Self {
-        Self::with_context(registry(), section, AddonContext::system())
+    pub fn from_section(section: &serde_json::Value, availability: crate::availability::Availability) -> Self {
+        Self::with_context(registry(), section, AddonContext::system(availability))
     }
 
     /// Like [`AddonHost::from_section`], for tests: the add-ons get a context
@@ -777,10 +777,11 @@ impl AddonHost {
     }
 
     /// Like [`AddonHost::from_section`] with every add-on on, for tests:
-    /// the registry is `entries` (the standard one with stand-ins).
+    /// the registry is `entries` (the standard one with stand-ins), over the
+    /// real context on a system having `availability`.
     #[cfg(test)]
-    pub fn system_with(entries: Vec<Entry>) -> Self {
-        Self::with_context(entries, &serde_json::json!({}), AddonContext::system())
+    pub fn system_with(entries: Vec<Entry>, availability: crate::availability::Availability) -> Self {
+        Self::with_context(entries, &serde_json::json!({}), AddonContext::system(availability))
     }
 
     /// The standard registry with every add-on on, over a context whose
@@ -796,6 +797,13 @@ impl AddonHost {
     pub fn for_tests_with(entries: Vec<Entry>, section: &serde_json::Value) -> (Self, std::sync::Arc<crate::platform::RecordingRunner>) {
         let (context, runner) = AddonContext::recording();
         (Self::with_context(entries, section, context), runner)
+    }
+
+    /// Like [`AddonHost::for_tests_with`], on a system having `availability`.
+    #[cfg(test)]
+    pub fn for_tests_having(entries: Vec<Entry>, section: &serde_json::Value, availability: crate::availability::Availability) -> (Self, std::sync::Arc<crate::platform::RecordingRunner>) {
+        let (context, runner) = AddonContext::recording();
+        (Self::with_context(entries, section, context.on(availability)), runner)
     }
 
     /// Like [`AddonHost::for_tests_with`], as if the app ran on `system`.
@@ -2411,9 +2419,9 @@ mod tests {
 
     #[test]
     fn without_a_section_every_addon_is_on() {
-        let host = AddonHost::from_section(&serde_json::Value::Null);
+        let host = AddonHost::from_section(&serde_json::Value::Null, crate::availability::Availability::this_system());
         assert_eq!(host.visible(), host.ids());
-        let host = AddonHost::from_section(&serde_json::json!({}));
+        let host = AddonHost::from_section(&serde_json::json!({}), crate::availability::Availability::this_system());
         assert_eq!(host.visible(), host.ids());
     }
 
@@ -2426,7 +2434,7 @@ mod tests {
         assert_eq!(section["benchmarks"]["enabled"], serde_json::json!(false));
         assert_eq!(section["drivers"]["enabled"], serde_json::json!(true));
 
-        let again = AddonHost::from_section(&section);
+        let again = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         assert!(!again.is_enabled("benchmarks"));
         assert!(again.is_enabled("drivers"));
     }
@@ -2437,7 +2445,7 @@ mod tests {
             "drivers": { "enabled": true, "settings": { "sort": "date" } },
             "future-addon": { "enabled": false }
         });
-        let mut host = AddonHost::from_section(&section);
+        let mut host = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         host.set_enabled("drivers", false);
         host.write_section(&mut section);
         assert_eq!(section["drivers"]["enabled"], serde_json::json!(false));
@@ -2449,7 +2457,7 @@ mod tests {
     #[test]
     fn an_addon_reads_and_writes_its_own_settings() {
         let section = json!({ "drivers": { "enabled": true, "settings": { "sort": "date" } } });
-        let mut host = AddonHost::from_section(&section);
+        let mut host = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         assert_eq!(host.settings("drivers"), Some(json!({ "sort": "date" })));
         assert_eq!(host.settings("benchmarks"), Some(serde_json::Value::Null));
 
@@ -2459,7 +2467,7 @@ mod tests {
         assert_eq!(saved["benchmarks"]["settings"], json!({ "size_mb": 256 }));
         assert_eq!(saved["drivers"]["settings"], json!({ "sort": "date" }));
 
-        let again = AddonHost::from_section(&saved);
+        let again = AddonHost::from_section(&saved, crate::availability::Availability::this_system());
         assert_eq!(again.settings("benchmarks"), Some(json!({ "size_mb": 256 })));
     }
 
@@ -2476,7 +2484,7 @@ mod tests {
             "drivers": { "enabled": true, "settings": "garbage" },
             "benchmarks": { "enabled": true, "settings": { "sort": "name", "hide_microsoft": true } }
         });
-        let host = AddonHost::from_section(&section);
+        let host = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         assert_eq!(read_settings::<DriverPrefs>(&host.settings("drivers").unwrap()), DriverPrefs::default());
         assert_eq!(
             read_settings::<DriverPrefs>(&host.settings("benchmarks").unwrap()),
@@ -2536,7 +2544,7 @@ mod tests {
             }
         }"#;
         let mut s = Settings::from_json(text);
-        let host = AddonHost::from_section(&s.addons);
+        let host = AddonHost::from_section(&s.addons, crate::availability::Availability::this_system());
         assert!(host.is_enabled("drivers"));
         assert_eq!(host.settings("drivers"), Some(serde_json::Value::Null));
         assert!(host.is_enabled("benchmarks"), "unreadable enabled means on");
@@ -2563,7 +2571,7 @@ mod tests {
             }
         }"#;
         let mut s = Settings::from_json(text);
-        let mut host = AddonHost::from_section(&s.addons);
+        let mut host = AddonHost::from_section(&s.addons, crate::availability::Availability::this_system());
         host.set_enabled("disk-space", false);
         host.write_section(&mut s.addons);
         let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
@@ -2577,13 +2585,13 @@ mod tests {
     #[test]
     fn turning_an_addon_off_and_on_keeps_its_settings() {
         let section = json!({ "drivers": { "enabled": true, "settings": { "sort": "date" } } });
-        let mut host = AddonHost::from_section(&section);
+        let mut host = AddonHost::from_section(&section, crate::availability::Availability::this_system());
         host.set_enabled("drivers", false);
         let mut saved = section.clone();
         host.write_section(&mut saved);
         assert_eq!(saved["drivers"], json!({ "enabled": false, "settings": { "sort": "date" } }));
 
-        let mut host = AddonHost::from_section(&saved);
+        let mut host = AddonHost::from_section(&saved, crate::availability::Availability::this_system());
         assert_eq!(host.settings("drivers"), Some(json!({ "sort": "date" })));
         host.set_enabled("drivers", true);
         host.write_section(&mut saved);
@@ -2945,7 +2953,9 @@ mod tests {
                 let born = generation.current();
                 running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 std::thread::spawn(move || {
-                    let _ = ctx.winget(&["install", "thing"]);
+                    let output = std::env::temp_dir().join(format!("upm-contract-{}-{:?}.txt", std::process::id(), std::thread::current().id()));
+                    let _ = ctx.run("winget", &["install", "thing"], &output, &std::sync::atomic::AtomicBool::new(false), &mut |_| {});
+                    let _ = std::fs::remove_file(&output);
                     let mut r = result.lock().unwrap();
                     if generation.current() == born {
                         *r = Some(born);
@@ -3385,8 +3395,11 @@ mod install_queue_tests {
     use super::installed_apps::InstalledApps;
     use super::{until, Addon};
     use crate::platform::install_queue::Work;
-    use crate::addons::drivers::fake::{Asked, FakeAdapter, Step};
+    #[cfg(windows)]
+    use crate::addons::drivers::fake::Asked;
+    use crate::addons::drivers::fake::{FakeAdapter, Step};
     use crate::platform::{AddonContext, Launch, RecordingRunner};
+    #[cfg(windows)]
     use crate::test_ui::page_text;
     use std::sync::{Arc, Mutex};
 
@@ -3394,7 +3407,8 @@ mod install_queue_tests {
         App { key: key.into(), name: key.into(), uninstall: format!("{key}.exe /S"), ..Default::default() }
     }
 
-    /// An app winget can update ("Vendor.<key>" to 2.0).
+    /// An app winget can update ("Vendor.<key>" to 2.0): Windows only.
+    #[cfg(windows)]
     fn newer(key: &str) -> App {
         App { winget_id: format!("Vendor.{key}"), available: "2.0".into(), ..tool(key) }
     }
@@ -3417,6 +3431,8 @@ mod install_queue_tests {
         seen
     }
 
+    // Windows only: updates are winget's.
+    #[cfg(windows)]
     #[test]
     fn a_driver_install_launches_nothing_while_an_update_holds_the_install_queue() {
         let (ctx, runner) = AddonContext::recording();
@@ -3449,7 +3465,7 @@ mod install_queue_tests {
         let seen = seen.lock().unwrap().clone();
         let (step, before) = &seen[0];
         assert_eq!(*step, Step::Started);
-        assert!(before.iter().any(|l| matches!(l, Launch::Winget(a) if a[0] == "upgrade")), "the update ran before the driver install: {seen:?}");
+        assert!(before.iter().any(|l| matches!(l, Launch::Run { program, args, .. } if program == "winget" && args[0] == "upgrade")), "the update ran before the driver install: {seen:?}");
     }
 
     #[test]
@@ -3473,10 +3489,12 @@ mod install_queue_tests {
         until("the uninstall's job ended", || !addon.uninterruptible());
         until("the queue is free", || ctx.install_queue().holder().is_none());
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(!runner.launches().iter().any(|l| matches!(l, Launch::Program { .. })), "no uninstaller ran: {:?}", runner.launches());
+        assert!(!runner.launches().iter().any(|l| matches!(l, Launch::StartAndWait { .. })), "no uninstaller ran: {:?}", runner.launches());
         until("the driver install ends", || !drivers.uninterruptible());
     }
 
+    // Windows only: updates are winget's.
+    #[cfg(windows)]
     #[test]
     fn installed_apps_and_drivers_pages_show_who_holds_the_queue_while_they_wait() {
         let (ctx, runner) = AddonContext::recording();
@@ -3527,17 +3545,17 @@ mod install_queue_tests {
             hub.modify("tool".into(), repair);
             until("it says who holds the queue", || hub.lock().busy.as_deref() == Some("Drivers is installing 1 item; this starts when it is done\u{2026}"));
             assert_eq!(ctx.install_queue().waiting(), 1);
-            assert!(!runner.launches().iter().any(|l| matches!(l, Launch::Program { .. })), "no setup runs while Drivers installs");
+            assert!(!runner.launches().iter().any(|l| matches!(l, Launch::StartAndWait { .. })), "no setup runs while Drivers installs");
 
             fake.actions.release();
             until("it ends", || !addon.uninterruptible() && !drivers.uninterruptible());
             let launches = runner.launches();
-            assert!(launches.iter().any(|l| matches!(l, Launch::Program { .. })), "{repair}: the setup ran: {launches:?}");
+            assert!(launches.iter().any(|l| matches!(l, Launch::StartAndWait { .. })), "{repair}: the setup ran: {launches:?}");
             assert_eq!(fake.actions.asked().len(), 1, "{repair}: the driver install ran once");
             let seen = seen.lock().unwrap().clone();
             let (step, before) = seen.last().expect("the driver install answered");
             assert_eq!(*step, Step::Answered);
-            assert!(!before.iter().any(|l| matches!(l, Launch::Program { .. })), "{repair}: the setup ran only after the driver install: {seen:?}");
+            assert!(!before.iter().any(|l| matches!(l, Launch::StartAndWait { .. })), "{repair}: the setup ran only after the driver install: {seen:?}");
             assert_eq!(ctx.install_queue().take_finished(), ["drivers", "installed-apps"], "{repair}: it held the queue");
             assert_eq!(ctx.install_queue().holder(), None);
             let holder = crate::platform::install_queue::Holder { addon: "installed-apps", name: "Installed Apps", work: if repair { Work::Repair } else { Work::Change }, items: 1 };

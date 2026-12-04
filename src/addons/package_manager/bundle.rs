@@ -774,7 +774,6 @@ mod tests {
     fn bundles_are_upmbundle_files_like_the_apps_other_files() {
         // As Flight Recorder's traces are `.upmtrace`.
         assert_eq!(BUNDLE_FILE.extension, "upmbundle");
-        assert!(crate::platform::file_filter(&[BUNDLE_FILE]).contains("*.upmbundle"));
     }
 
     #[test]

@@ -2,6 +2,13 @@
 //! Settings, each built as a launch (program and arguments) that
 //! [`super::spawn`] starts.
 
+/// The system facilities the openers implement on macOS: the power settings,
+/// in System Settings.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::PowerOptionsPanel];
+
+/// The reasons the openers state for these facilities on this system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
+
 /// The launch that shows `path` selected in a Finder window of its folder.
 fn file_manager_launch(path: &str) -> Vec<String> {
     vec!["open".to_string(), "-R".to_string(), path.to_string()]

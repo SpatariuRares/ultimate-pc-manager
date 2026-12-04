@@ -1,6 +1,13 @@
 //! Opening things on Windows: File Explorer, the shell, `cmd start` and the
 //! Control Panel.
 
+/// The system facilities the openers implement on Windows: the power options
+/// panel of the Control Panel.
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::PowerOptionsPanel];
+
+/// The reasons the openers state for these facilities on this system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[(crate::availability::SystemFacility::PowerOptionsPanel, "a Windows panel")];
+
 use crate::long_path::long_path;
 use crate::win_ffi::wide_path;
 

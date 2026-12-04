@@ -34,12 +34,12 @@ impl TaskApp {
     /// Reads the services list again through the seam: every reader outside
     /// the page (the sidebar, Go to services, a service control) comes here.
     pub fn reload_services(&mut self) {
-        self.pages.services.reload(&*self.system);
+        self.pages.services.reload(&*self.system, self.availability);
     }
 
     /// The same for the startup list (the sidebar, an Enable or Disable).
     pub fn reload_startup(&mut self) {
-        self.pages.startup.reload(&*self.system);
+        self.pages.startup.reload(&*self.system, self.availability);
     }
 }
 

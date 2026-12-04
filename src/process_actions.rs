@@ -28,6 +28,12 @@ pub use system::{
 #[cfg(all(test, windows))]
 pub use system::efficiency_on;
 
+/// The system facilities the process actions implement, declared by each
+/// system's code.
+pub use system::FACILITIES;
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
+
 /// Priority choices, in the order the "Set priority" menu lists them.
 pub const PRIORITIES: [&str; 6] = ["Realtime", "High", "Above normal", "Normal", "Below normal", "Low"];
 
@@ -196,7 +202,7 @@ mod tests {
         let pid = child.id();
         let read = get_affinity(pid);
         let row = ProcRow { pid, name: "PING.EXE".into(), ..Default::default() };
-        let state = MenuState { links: &[], percents: false, view: &[], priority: Some("Normal"), affinity: read, shell: None, following: None, services: None, windowed: None };
+        let state = MenuState { links: &[], percents: false, view: &[], priority: Some("Normal"), affinity: read, shell: None, following: None, services: None, windowed: None, availability: crate::availability::Availability::everything() };
         let entries = menu_entries(&row, &[&row], &state);
         let cpus: Vec<(String, Vec<crate::app::Action>)> = entries
             .iter()

@@ -1,6 +1,10 @@
 //! Windows: the machine's fixed facts, read from the registry, the storage
 //! drivers and the firmware table.
 
+/// The system facilities the machine's facts implement on Windows: the fixed
+/// facts, and the firmware details (SMBIOS memory modules, Fast Startup).
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::MachineInformation, crate::availability::SystemFacility::FirmwareDetails];
+
 use super::*;
 use std::collections::BTreeMap;
 use std::ffi::c_void;

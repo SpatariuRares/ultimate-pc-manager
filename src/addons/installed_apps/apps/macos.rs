@@ -7,6 +7,10 @@
 use super::*;
 use crate::fs_root::FsRoot;
 
+/// The application folders' bundles and Homebrew's casks stand for the
+/// uninstall registry on a Mac.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
+
 /// This Mac's apps (their signers are checked after the list is shown).
 /// In the app's tests it is empty: a page test would otherwise measure
 /// every app on the Mac running them. The reader is tested on fixture
@@ -404,7 +408,7 @@ mod tests {
         let t = std::time::Instant::now();
         let mut apps = system_apps();
         println!("{} apps in {:?}", apps.len(), t.elapsed());
-        last_opened(&AddonContext::system(), &mut apps);
+        last_opened(&AddonContext::system(crate::availability::Availability::this_system()), &mut apps);
         println!("last opened in {:?}", t.elapsed());
         for a in &apps {
             println!("{:<40} {:<14} {:<14} {:<24} {:?}", a.name, a.version, a.source.label(), a.publisher, a.last_used.map(ymd));

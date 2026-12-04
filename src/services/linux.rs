@@ -3,6 +3,10 @@
 //! Restart and enable or disable at boot, which each source does for its own
 //! services.
 
+/// The system facilities the services implement on Linux: the list and the
+/// control, through the service managers' sources (they say when none runs).
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::ServiceListing, crate::availability::SystemFacility::ServiceControl];
+
 use super::openrc::OpenRc;
 use super::runit::Runit;
 use super::sources::{control, list_all, ControlHost, ServiceSource};
