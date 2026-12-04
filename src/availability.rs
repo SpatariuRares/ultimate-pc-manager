@@ -484,7 +484,9 @@ mod tests {
     fn on_linux_the_reasons_name_only_linux_facilities() {
         assert_eq!(unavailable_error(SystemFacility::Winget), "Not available on this system.", "no package source on Linux yet");
         assert_eq!(unavailable_error(SystemFacility::PowerOptionsPanel), "Not available on this system.");
-        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system.", "program launch is what is missing, not gio");
+        assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system: needs gio.", "program launch is there: gio is what can be missing");
+        assert!(system_has(SystemFacility::ProgramLaunch) && system_has(SystemFacility::MoveToTrash), "programs run, so the trash is offered");
+        assert!(!system_has(SystemFacility::Elevation), "elevation still answers not available");
     }
 
     #[cfg(target_os = "macos")]
