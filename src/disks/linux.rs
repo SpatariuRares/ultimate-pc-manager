@@ -2,7 +2,7 @@
 //! one per filesystem.
 
 use crate::fs_root::FsRoot;
-use crate::linux_mounts::{drives, normalize};
+use super::mounts::{drives, normalize};
 
 /// Which of the disks mounted at `mounts` are drives: those the mount table
 /// lists as one (mount paths compared in their normal form, so a name with a
