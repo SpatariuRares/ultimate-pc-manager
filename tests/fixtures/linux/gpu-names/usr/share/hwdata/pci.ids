@@ -1,0 +1,10 @@
+# A slice of the PCI ID list, as hwdata ships it.
+10de  NVIDIA Corporation
+	2704  AD103 [GeForce RTX 4080]
+1002  Advanced Micro Devices, Inc. [AMD/ATI]
+	1638  Cezanne [Radeon Vega Series / Radeon Vega Mobile Series]
+	164e  Raphael [Radeon 610M]
+1022  Advanced Micro Devices, Inc. [AMD]
+	164e  Not the graphics device
+8086  Intel Corporation
+	46a6  Alder Lake-P GT2 [Iris Xe Graphics]
