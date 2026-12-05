@@ -13,3 +13,6 @@ desktop.ini
 /RISORSE.md
 /.claude/risorse.lock
 /.claude/risorse.check
+
+# Impeccable design workspace (drafts, decisions, review captures): local only.
+.impeccable/
