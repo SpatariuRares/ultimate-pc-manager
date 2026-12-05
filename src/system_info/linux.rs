@@ -32,7 +32,9 @@ pub struct LinuxFacts {
     pub vendor: Option<String>,
     /// The board: DMI vendor and name, else the device-tree model.
     pub board: Option<String>,
-    /// The firmware: DMI BIOS vendor and version.
+    /// The firmware's maker: DMI `bios_vendor`.
+    pub bios_maker: Option<String>,
+    /// The firmware: DMI BIOS version and its date ("3057 · 2024-10-29").
     pub bios: Option<String>,
     /// The graphics cards, one line each ([`graphics`]).
     pub graphics: Option<String>,
@@ -72,14 +74,18 @@ impl LinuxFacts {
             uptime: root.read("proc/uptime").and_then(|t| t.split_whitespace().next()?.parse::<f64>().ok()).map(|s| s as u64),
             vendor: dmi_value("sys_vendor"),
             board,
-            bios: join(dmi_value("bios_vendor"), dmi_value("bios_version")),
+            bios_maker: dmi_value("bios_vendor"),
+            bios: match (dmi_value("bios_version"), dmi_value("bios_date").map(|d| iso_date(&d))) {
+                (Some(v), Some(d)) => Some(format!("{v} \u{b7} {d}")),
+                (v, d) => v.or(d),
+            },
             graphics: graphics(root),
         }
     }
 
     /// The facts as System Info fields (named like the page's own), in page order.
     pub fn fields(&self) -> Vec<(&'static str, String)> {
-        let items: [(&'static str, Option<String>); 11] = [
+        let items: [(&'static str, Option<String>); 12] = [
             ("Computer name", self.host_name.clone()),
             ("Operating system", self.distribution.clone()),
             ("Version", self.version.clone()),
@@ -89,10 +95,19 @@ impl LinuxFacts {
             ("Desktop", self.desktop.clone()),
             ("Vendor", self.vendor.clone()),
             ("Board", self.board.clone()),
+            ("BIOS maker", self.bios_maker.clone()),
             ("BIOS", self.bios.clone()),
             ("Graphics", self.graphics.clone()),
         ];
         items.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()
+    }
+}
+
+/// "2024-10-29" for the firmware's "10/29/2024"; any other date as it is.
+fn iso_date(dmi: &str) -> String {
+    match dmi.split('/').collect::<Vec<_>>()[..] {
+        [m, d, y] if y.len() == 4 && m.len() == 2 && d.len() == 2 => format!("{y}-{m}-{d}"),
+        _ => dmi.to_string(),
     }
 }
 
@@ -186,7 +201,8 @@ mod tests {
         assert_eq!(f.uptime, Some(90_061));
         assert_eq!(f.vendor.as_deref(), Some("ASUS"));
         assert_eq!(f.board.as_deref(), Some("ASUSTeK COMPUTER INC. PRIME B450M-A"));
-        assert_eq!(f.bios.as_deref(), Some("American Megatrends Inc. 3801"));
+        assert_eq!(f.bios_maker.as_deref(), Some("American Megatrends Inc."));
+        assert_eq!(f.bios.as_deref(), Some("3801 \u{b7} 2024-03-15"), "the version and its date, the date as year-month-day");
     }
 
     #[test]
@@ -210,7 +226,7 @@ mod tests {
         assert!(!root.probe("sys/class/dmi/id"));
         let f = LinuxFacts::read(&root, &env(&[]));
         assert_eq!(f.board.as_deref(), Some("Raspberry Pi 4 Model B Rev 1.4"));
-        assert_eq!((f.vendor, f.bios), (None, None));
+        assert_eq!((f.vendor, f.bios_maker, f.bios), (None, None, None));
         assert_eq!(f.host_name.as_deref(), Some("pi"), "etc/hostname when the proc file is missing");
         assert_eq!(f.distribution.as_deref(), Some("Debian GNU/Linux 12 (bookworm)"));
         assert_eq!((f.session, f.desktop), (None, None));

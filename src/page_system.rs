@@ -433,7 +433,8 @@ fn cells(ui: &mut Ui, width: f32, height: f32, n: usize, paint: impl Fn(&egui::P
 /// rows under it.
 fn details(ui: &mut Ui, rows: &[(String, String)]) {
     let width = ui.available_width();
-    let columns = if width >= 560.0 && rows.len() > 1 { 2 } else { 1 };
+    // A lone row keeps one column's width, its value near its label.
+    let columns = if width >= 560.0 { 2 } else { 1 };
     let gap = 40.0;
     let col_w = (width - gap * (columns - 1) as f32) / columns as f32;
     let per = rows.len().div_ceil(columns);
@@ -611,7 +612,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("Memory", &["Installed memory", "Usable memory", "Memory type", "Slots", crate::system_info::SWAP_LABEL]),
     ("Graphics", &["Graphics"]),
     ("Storage", &["Disks"]),
-    ("Motherboard & firmware", &["Model", "Vendor", "Board", "BIOS"]),
+    ("Motherboard & firmware", &["Model", "Vendor", "Board", "BIOS maker", "BIOS"]),
     ("Operating system", &["Computer name", "Operating system", "Version", "Kernel", "Session", "Desktop", "Up time"]),
     ("Network", &["Local IP", "Network adapters"]),
     ("Security", &["System Integrity Protection", "Gatekeeper"]),
@@ -869,7 +870,7 @@ mod tests {
         let mut page = linux_page("desktop", &[("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "GNOME")]);
         let drawn = draw(&mut page, &Settings::default(), &snapshot());
         let has = |t: &str| drawn.texts.iter().any(|s| s == t);
-        for t in ["PRIME B450M-A", "Ubuntu 24.04.1 LTS", "6.8.0-45-generic \u{b7} GNOME on Wayland", "workstation", "1:01:01:01", "ASUS", "American Megatrends Inc. 3801"] {
+        for t in ["PRIME B450M-A", "Ubuntu 24.04.1 LTS", "6.8.0-45-generic \u{b7} GNOME on Wayland", "workstation", "1:01:01:01", "ASUS", "BIOS maker", "American Megatrends Inc.", "3801 \u{b7} 2024-03-15"] {
             assert!(has(t), "{t}: {:?}", drawn.texts);
         }
         assert!(has("Architecture"), "the snapshot's own fields stay");
