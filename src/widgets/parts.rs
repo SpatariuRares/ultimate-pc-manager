@@ -633,12 +633,13 @@ pub fn sort_heading(ui: &mut Ui, text: &str, sort: Option<bool>) -> Response {
         None => (t.fonts.label.clone(), t.label),
     };
     // Laid out here, not as a label: a table cell truncates a label to one
-    // row, which cut "52%" over "CPU" to "52%…". A heading keeps up to two
-    // rows (its own line breaks, or a long name wrapped) and is cut only
-    // where those do not fit the column, leaving room for the sort mark.
+    // row, which cut "52% CPU" to "52%…". A heading stays on one line where
+    // the column has room, wraps between its words to a second row where it
+    // has not, and is cut only where two rows do not fit, leaving room for
+    // the sort mark.
     let room = (cell.width() - if sort.is_some() { 18.0 } else { 0.0 }).max(8.0);
     let mut job = egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, color));
-    job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 2, break_anywhere: true, overflow_character: Some('\u{2026}') };
+    job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 2, break_anywhere: false, overflow_character: Some('\u{2026}') };
     let galley = ui.painter().layout_job(job);
     let (rect, r) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
     // Like a label, drawn only where it can be seen (a column scrolled out
@@ -2314,11 +2315,37 @@ mod tests {
     }
 
     #[test]
-    fn a_two_line_heading_keeps_both_lines_whole_when_its_column_has_room() {
+    fn a_heading_stays_on_one_line_where_its_column_has_room() {
         for sort in [None, Some(true)] {
-            let drawn = heading_drawn("52%\nCPU", 100.0, sort);
-            assert!(drawn.contains(&("52%\nCPU".to_string(), false, 2)), "{sort:?}: two whole rows, not \"52%…\": {drawn:?}");
+            let drawn = heading_drawn("52% CPU", 100.0, sort);
+            assert!(drawn.contains(&("52% CPU".to_string(), false, 1)), "{sort:?}: one whole row: {drawn:?}");
         }
+    }
+
+    #[test]
+    fn a_heading_in_a_narrow_column_wraps_between_its_words_not_inside_them() {
+        let drawn = heading_drawn("52% Memory", 76.0, Some(true));
+        let rows: Vec<String> = crate::test_ui::flat_shapes(&{
+            let ctx = context(Mode::Dark);
+            frame(&ctx, vec![], |ui| {
+                design_table(ui, |ui| {
+                    egui_extras::TableBuilder::new(ui).column(egui_extras::Column::exact(76.0).clip(true)).header(36.0, |mut h| {
+                        h.col(|ui| {
+                            sort_heading(ui, "52% Memory", Some(true));
+                        });
+                    });
+                });
+            })
+        })
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Text(t) => Some(t.galley.rows.iter().map(|r| r.text().trim().to_string()).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+        assert!(drawn.iter().any(|(_, cut, n)| !*cut && *n == 2), "{drawn:?}");
+        assert_eq!(rows, ["52%", "Memory"], "split at the space");
     }
 
     #[test]

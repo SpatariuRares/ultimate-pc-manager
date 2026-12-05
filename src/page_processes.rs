@@ -329,7 +329,8 @@ impl CorePage for ProcessesPage {
         ui.add_space(12.0);
 
         // The columns shown, in the user's order. CPU, Memory and the disk
-        // columns carry the machine's total above their title.
+        // columns carry the machine's total before their title, "46% CPU",
+        // on one line where the column has room for it.
         let headers: Vec<(ProcCol, String)> = shown
             .iter()
             .filter_map(|p| column_of(&cols, p.col))
@@ -341,8 +342,7 @@ impl CorePage for ProcessesPage {
                     ProcCol::DiskWrite => Some(fmt_bytes_rate(s.disk_write_bps)),
                     _ => None,
                 };
-                (c, total.map_or(title.to_string(), |v| format!("{v}
-{title}")))
+                (c, total.map_or(title.to_string(), |v| format!("{v} {title}")))
             })
             .collect();
         // Resource values ▸ Percents: figures as a share of the machine's.
@@ -991,9 +991,9 @@ pub const PROC_COLUMNS: [ProcColumn; 19] = [
     column(ProcCol::Status, "status", "Status", 70.0),
     column(ProcCol::User, "user", "User name", 85.0),
     column(ProcCol::Cpu, "cpu", "CPU", 105.0),
-    column(ProcCol::Mem, "memory", "Memory", 90.0),
-    column(ProcCol::DiskRead, "disk_read", "Disk read", 70.0),
-    column(ProcCol::DiskWrite, "disk_write", "Disk write", 70.0),
+    column(ProcCol::Mem, "memory", "Memory", 115.0),
+    column(ProcCol::DiskRead, "disk_read", "Disk read", 135.0),
+    column(ProcCol::DiskWrite, "disk_write", "Disk write", 135.0),
     column(ProcCol::Threads, "threads", "Threads", 55.0),
     column(ProcCol::Gpu, "gpu", "GPU", 60.0),
     column(ProcCol::PeakMem, "peak_memory", "Peak memory", 90.0),
@@ -2079,9 +2079,9 @@ pub(crate) mod tests {
     }
 
     /// A column heading's words end with its title (CPU, Memory and the
-    /// disk columns carry the machine's total on a line above).
+    /// disk columns carry the machine's total before it).
     fn is_heading(text: &str, title: &str) -> bool {
-        text == title || text.ends_with(&format!("\n{title}"))
+        text == title || text.strip_suffix(title).and_then(|v| v.strip_suffix(' ')).is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))
     }
 
     #[test]
