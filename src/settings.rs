@@ -62,6 +62,10 @@ pub struct Settings {
     /// "Ask before applying Efficiency mode": Efficiency mode asks first
     /// (on by default; "Don't ask again" turns it off).
     pub ask_efficiency: bool,
+    /// Startup apps: the column the list is sorted by.
+    pub startup_sort: TableSort,
+    /// Services: the column the list is sorted by.
+    pub services_sort: TableSort,
     /// Add-ons by id: `{ "enabled": bool, "settings": <opaque>, ... }`.
     /// Missing means on. Read and written through `AddonHost`.
     pub addons: serde_json::Value,
@@ -72,6 +76,41 @@ pub struct Settings {
     /// The saved `dark` while `--theme` replaces it for this run.
     #[serde(skip)]
     saved_dark: Option<bool>,
+}
+
+/// A table sorted by a click on a column heading: the column, by its
+/// heading, and the direction. No column keeps the order the list was read
+/// in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TableSort {
+    /// The heading of the column sorted by; empty for none.
+    pub column: String,
+    /// Z to A, largest first.
+    pub descending: bool,
+}
+
+impl TableSort {
+    /// The sort after a click on `heading`: the column already sorted by
+    /// turns around, another sorts A to Z, smallest first.
+    pub fn clicked(&self, heading: &str) -> TableSort {
+        TableSort { column: heading.to_owned(), descending: self.column == heading && !self.descending }
+    }
+
+    /// What `heading` shows: `Some(descending)` while the list is sorted
+    /// by it.
+    pub fn shown(&self, heading: &str) -> Option<bool> {
+        (self.column == heading).then_some(self.descending)
+    }
+
+    /// `ascending`, the order of two rows A to Z, in this sort's direction.
+    pub fn directed(&self, ascending: std::cmp::Ordering) -> std::cmp::Ordering {
+        if self.descending {
+            ascending.reverse()
+        } else {
+            ascending
+        }
+    }
 }
 
 /// What a page changed in the settings: the settings it was drawn with and
@@ -141,6 +180,8 @@ impl Default for Settings {
             show_self_in_reports: false,
             hide_microsoft: false,
             ask_efficiency: true,
+            startup_sort: TableSort::default(),
+            services_sort: TableSort::default(),
             addons: serde_json::Value::Object(Default::default()),
             unknown: Default::default(),
             saved_dark: None,

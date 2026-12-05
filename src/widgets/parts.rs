@@ -652,6 +652,16 @@ pub fn sort_heading(ui: &mut Ui, text: &str, sort: Option<bool>) -> Response {
     r
 }
 
+/// The heading of a column that sorts its table, its whole cell the
+/// target, showing `sort`'s arrow while the table is sorted by it. True on
+/// a click.
+pub fn sortable_heading(ui: &mut Ui, text: &str, sort: &crate::settings::TableSort) -> bool {
+    let cell = ui.interact(ui.max_rect(), ui.id().with(("sortable-heading", text)), egui::Sense::click());
+    let heading = sort_heading(ui, text, sort.shown(text));
+    let both = cell.union(heading).on_hover_cursor(egui::CursorIcon::PointingHand);
+    both.clicked()
+}
+
 /// The sort direction mark (the "sort-down" or "sort-up" glyph), the one
 /// every sortable column heading uses.
 pub fn sort_mark(p: &Painter, c: Pos2, descending: bool) {

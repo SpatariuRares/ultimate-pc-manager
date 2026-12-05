@@ -24,6 +24,12 @@ pub fn panel_title(ui: &mut Ui, name: &str) {
     ui.add_space(4.0);
 }
 
+/// Two cells' words A to Z, as a reader would: "steam" between "Discord"
+/// and "Zoom", whatever their case.
+pub fn by_words(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b))
+}
+
 /// The values of a fact list, in the text colour, wrapped.
 pub fn fact_values(ui: &mut Ui, values: &[&str], i: usize) {
     let t = theme::of_ui(ui);
