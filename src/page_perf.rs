@@ -528,21 +528,11 @@ impl<'a> Frame<'a> {
         // sample): show the CPU meanwhile but keep the saved choice.
         let shown = if devs.iter().any(|d| d.item == self.perf) { self.perf } else { PerfItem::Cpu };
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 14.0;
+            ui.spacing_mut().item_spacing.x = 6.0;
             for d in &devs {
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                        paint_icon(ui.painter(), r.center(), d.icon);
-                        // The device's colour, as on its graph.
-                        let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 4.0, d.color);
-                        if ui.selectable_label(d.item == shown, &d.title).clicked() {
-                            actions.push(Action::PerfSetting(PerfSetting::Device(d.item.key())));
-                        }
-                    });
-                    ui.label(egui::RichText::new(&d.line2).font(text(11.5)).color(theme::of_ui(ui).soft));
-                });
+                if device_tab(ui, d, d.item == shown).clicked() {
+                    actions.push(Action::PerfSetting(PerfSetting::Device(d.item.key())));
+                }
             }
         });
         ui.separator();
@@ -1098,6 +1088,40 @@ fn cell_title(p: &Painter, r: Rect, name: &str, value: &str) {
     p.text(r.right_top() + vec2(-5.0, 3.0), Align2::RIGHT_TOP, value, text(11.0), label);
 }
 
+/// One device's tab: its icon, colour, name and current figures, the whole
+/// block one target to click, filled while chosen or under the pointer.
+fn device_tab(ui: &mut Ui, d: &Dev, selected: bool) -> egui::Response {
+    let t = theme::of_ui(ui);
+    // The fill goes under the words, drawn once the block's size is known.
+    let fill = ui.painter().add(egui::Shape::Noop);
+    let block = egui::Frame::new().inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+            paint_icon(ui.painter(), r.center(), d.icon);
+            // The device's colour, as on its graph.
+            let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+            ui.painter().circle_filled(dot.center(), 4.0, d.color);
+            ui.label(egui::RichText::new(&d.title).font(text(13.0)).color(t.text));
+        });
+        ui.label(egui::RichText::new(&d.line2).font(text(11.5)).color(t.soft));
+    }));
+    let rect = block.response.rect;
+    let resp = ui.interact(rect, ui.id().with(("device-tab", d.item.key())), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let bg = if selected {
+        Some(t.selected)
+    } else if resp.hovered() {
+        Some(t.hover)
+    } else {
+        None
+    };
+    if let Some(bg) = bg {
+        ui.painter().set(fill, egui::epaint::RectShape::filled(rect, CornerRadius::same(8), bg));
+    }
+    resp
+}
+
 /// The samples the heat map of the logical processors shows per row.
 const HEAT_COLUMNS: usize = 60;
 
@@ -1203,8 +1227,34 @@ mod tests {
                 _ => None,
             })
             .expect("the word is drawn");
+        click_at(at)
+    }
+
+    /// A click at `at`.
+    fn click_at(at: egui::Pos2) -> Vec<egui::Event> {
         let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
         vec![egui::Event::PointerMoved(at), button(true), button(false)]
+    }
+
+    #[test]
+    fn the_whole_device_tab_is_one_target_its_icon_and_its_line_under_the_name_included() {
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let (settings, snap, ph) = (Settings::default(), Snapshot::default(), PerfHistory::new());
+        let mut page = PerformancePage::default();
+        let (_, _, first) = frame_with(&ctx, &mut page, &settings, &snap, &ph, vec![]);
+        let name = crate::test_ui::flat_shapes(&first)
+            .into_iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == "Memory" => Some(t.pos),
+                _ => None,
+            })
+            .expect("the Memory tab");
+        // Left of the name: the colour dot and the icon; under it, its figures.
+        for at in [name + vec2(-24.0, 8.0), name + vec2(10.0, 24.0)] {
+            let (_, actions, _) = frame_with(&ctx, &mut page, &settings, &snap, &ph, click_at(at));
+            assert_eq!(actions, [Action::PerfSetting(PerfSetting::Device("memory".into()))], "a click at {at:?}");
+            frame_with(&ctx, &mut page, &settings, &snap, &ph, vec![]);
+        }
     }
 
     #[test]

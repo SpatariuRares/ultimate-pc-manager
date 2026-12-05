@@ -477,11 +477,14 @@ impl CorePage for ProcessesPage {
                             let l = match &lines[row.index()] {
                                 Line::Group(g) => {
                                     // A group header: its title in the Name
-                                    // column; a double-click folds it.
+                                    // column; a click on its arrow or a
+                                    // double-click on the row folds it.
                                     for c in &shown {
                                         row.col(|ui| {
                                             if c.col == ProcCol::Name {
-                                                parts::tree_chevron(ui, !g.folded, false);
+                                                if parts::tree_chevron(ui, !g.folded, false).clicked() {
+                                                    toggle_group = Some(g.group);
+                                                }
                                                 cell_text(ui, &g.group.title(g.count), CellInk::Main, false);
                                             }
                                         });
@@ -3028,6 +3031,28 @@ pub(crate) mod tests {
         assert!(folded.iter().any(|t| t == "Background processes (1)"), "the header stays");
         assert!(double_click().iter().any(|t| t == "svchost.exe"), "a second double-click unfolds it");
         assert!(actions.is_empty(), "a group header's double-click opens no Inspector: {actions:?}");
+    }
+
+    #[test]
+    fn a_click_on_a_group_arrow_folds_and_unfolds_it() {
+        let mut app = Shown::headless(crate::settings::Settings::default(), tree_sample());
+        let mut actions = Vec::new();
+        // A fresh context for each click, as for the double-click above.
+        let mut click_arrow = || {
+            let ctx = crate::test_ui::context(theme::Mode::Dark);
+            let mut draw = |events| crate::test_ui::run(&ctx, (1800.0, 900.0), events, |ui| app.page_processes(ui, &mut actions));
+            let title = text_spots(&draw(vec![])).into_iter().find(|(t, _)| t == "Background processes (1)").expect("the header").1;
+            // The arrow sits left of the title, an item gap (8 px) away.
+            let arrow = egui::pos2(title.left() - 8.0 - parts::CHEVRON_WIDTH / 2.0, title.center().y);
+            let press = |pressed| egui::Event::PointerButton { pos: arrow, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            draw(vec![egui::Event::PointerMoved(arrow), press(true)]);
+            draw(vec![press(false)]);
+            crate::test_ui::texts(&draw(vec![]))
+        };
+        let folded = click_arrow();
+        assert!(!folded.iter().any(|t| t == "svchost.exe"), "one click on the arrow folds: {folded:?}");
+        assert!(click_arrow().iter().any(|t| t == "svchost.exe"), "a second click unfolds it");
+        assert!(actions.is_empty(), "{actions:?}");
     }
 
     /// The headings of the Processes table, left to right.

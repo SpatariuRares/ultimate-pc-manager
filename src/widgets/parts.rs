@@ -628,11 +628,24 @@ pub fn sort_heading(ui: &mut Ui, text: &str, sort: Option<bool>) -> Response {
     let cell = ui.max_rect();
     let half_gap = ui.spacing().item_spacing.x / 2.0;
     ui.painter().hline((cell.left() - half_gap)..=(cell.right() + half_gap), cell.bottom() - 0.5, Stroke::new(1.0, t.line));
-    let words = match sort {
-        Some(_) => RichText::new(text).font(FontId::new(12.0, theme::semibold())).color(t.text),
-        None => RichText::new(text).font(t.fonts.label.clone()).color(t.label),
+    let (font, color) = match sort {
+        Some(_) => (FontId::new(12.0, theme::semibold()), t.text),
+        None => (t.fonts.label.clone(), t.label),
     };
-    let r = ui.add(egui::Label::new(words).sense(egui::Sense::click()));
+    // Laid out here, not as a label: a table cell truncates a label to one
+    // row, which cut "52%" over "CPU" to "52%…". A heading keeps up to two
+    // rows (its own line breaks, or a long name wrapped) and is cut only
+    // where those do not fit the column, leaving room for the sort mark.
+    let room = (cell.width() - if sort.is_some() { 18.0 } else { 0.0 }).max(8.0);
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, color));
+    job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 2, break_anywhere: true, overflow_character: Some('\u{2026}') };
+    let galley = ui.painter().layout_job(job);
+    let (rect, r) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
+    // Like a label, drawn only where it can be seen (a column scrolled out
+    // of view draws nothing).
+    if ui.is_rect_visible(rect) {
+        ui.painter().galley(rect.min, galley, color);
+    }
     if let Some(desc) = sort {
         sort_mark(ui.painter(), Pos2::new(r.rect.right() + 8.0, r.rect.center().y), desc);
     }
@@ -2266,6 +2279,43 @@ mod tests {
     }
 
     // Design A tables, sorting and load (#131).
+
+    /// What a header row with one heading `text` in a column `width` wide
+    /// draws: per text, its words, whether it was cut and its rows.
+    fn heading_drawn(text: &str, width: f32, sort: Option<bool>) -> Vec<(String, bool, usize)> {
+        use egui_extras::{Column, TableBuilder};
+        let ctx = context(Mode::Dark);
+        let out = frame(&ctx, vec![], |ui| {
+            design_table(ui, |ui| {
+                TableBuilder::new(ui).column(Column::exact(width).clip(true)).header(36.0, |mut h| {
+                    h.col(|ui| {
+                        sort_heading(ui, text, sort);
+                    });
+                });
+            });
+        });
+        crate::test_ui::flat_shapes(&out)
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.galley.elided, t.galley.rows.len())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_two_line_heading_keeps_both_lines_whole_when_its_column_has_room() {
+        for sort in [None, Some(true)] {
+            let drawn = heading_drawn("52%\nCPU", 100.0, sort);
+            assert!(drawn.contains(&("52%\nCPU".to_string(), false, 2)), "{sort:?}: two whole rows, not \"52%…\": {drawn:?}");
+        }
+    }
+
+    #[test]
+    fn a_heading_too_wide_for_its_column_is_cut_with_an_ellipsis() {
+        let drawn = heading_drawn("Hard faults per second, pages read from the disk", 60.0, None);
+        assert!(drawn.iter().any(|(_, cut, rows)| *cut && *rows <= 2), "{drawn:?}");
+    }
 
     /// Two rows ("chrome.exe" selected, busy; "Code.exe" idle) under a
     /// Name heading sorted descending and a CPU heading; returns the row
