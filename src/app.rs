@@ -2576,7 +2576,7 @@ mod tests {
         app.page = Page::Core(Core::SystemInfo);
         let texts = page_texts(&mut app);
         assert!(texts.iter().any(|t| t == "System Info"), "its title: {texts:?}");
-        assert!(texts.iter().any(|t| t == "Logical processors"), "its cards: {texts:?}");
+        assert!(texts.iter().any(|t| t == "Architecture"), "its bands: {texts:?}");
         assert!(texts.iter().any(|t| t.trim() == "Refresh"), "the header's Refresh: {texts:?}");
     }
 

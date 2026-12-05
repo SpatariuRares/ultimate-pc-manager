@@ -147,19 +147,23 @@ pub fn cpu_facts(root: &FsRoot) -> CpuInfo {
     info.virtualization = flags.map(|_| hardware || hypervisor);
     let maker = [root.read("sys/class/dmi/id/sys_vendor"), root.read("sys/class/dmi/id/product_name")].into_iter().flatten().collect::<Vec<_>>().join(" ").to_lowercase();
     info.vm = hypervisor || VM_MARKERS.iter().any(|m| maker.contains(m));
-    info.base_mhz = base_mhz(root, cpus.first().copied().unwrap_or(0), &cpuinfo);
+    (info.base_mhz, info.base_is_top) = base_mhz(root, cpus.first().copied().unwrap_or(0), &cpuinfo);
     info
 }
 
 /// The rated clock in MHz: the cpufreq base clock, else the processor's top
-/// speed, else the first clock `/proc/cpuinfo` shows; 0 when unknown.
-fn base_mhz(root: &FsRoot, cpu: usize, cpuinfo: &str) -> u32 {
+/// speed (then true: a top speed, not a base clock), else the first clock
+/// `/proc/cpuinfo` shows; 0 when unknown.
+fn base_mhz(root: &FsRoot, cpu: usize, cpuinfo: &str) -> (u32, bool) {
     let freq = |name: &str| read_number(root, &format!("{CPU_DIR}/cpu{cpu}/cpufreq/{name}")).filter(|k| *k > 0);
-    if let Some(khz) = freq("base_frequency").or_else(|| freq("cpuinfo_max_freq")) {
-        return (khz / 1000) as u32;
+    if let Some(khz) = freq("base_frequency") {
+        return ((khz / 1000) as u32, false);
+    }
+    if let Some(khz) = freq("cpuinfo_max_freq") {
+        return ((khz / 1000) as u32, true);
     }
     let shown = cpuinfo.lines().filter_map(|l| l.split_once(':')).find(|(k, _)| k.trim() == "cpu MHz");
-    shown.and_then(|(_, v)| v.trim().parse::<f64>().ok()).map_or(0, |m| m.round() as u32)
+    (shown.and_then(|(_, v)| v.trim().parse::<f64>().ok()).map_or(0, |m| m.round() as u32), false)
 }
 
 #[cfg(test)]
@@ -197,7 +201,7 @@ mod tests {
         assert_eq!((c.sockets, c.cores), (1, 4));
         // Two cores' own L1 (data and instruction) and L2; the shared L3 once.
         assert_eq!((c.l1, c.l2, c.l3), (4 * 32 * 1024, 2 * 1024 * 1024, 8 * 1024 * 1024));
-        assert_eq!(c.base_mhz, 2400);
+        assert_eq!((c.base_mhz, c.base_is_top), (2400, false));
     }
 
     #[test]
@@ -211,7 +215,7 @@ mod tests {
         let c = cpu_facts(&fixture("cpu-old"));
         assert_eq!((c.sockets, c.cores, c.l1, c.l2, c.l3), (1, 2, 0, 0, 0));
         assert_eq!((c.virtualization, c.vm), (Some(true), true));
-        assert_eq!(c.base_mhz, 2800, "the top speed when no base clock is given");
+        assert_eq!((c.base_mhz, c.base_is_top), (2800, true), "the top speed when no base clock is given, said to be one");
     }
 
     #[test]

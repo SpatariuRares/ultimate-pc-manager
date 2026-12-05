@@ -46,7 +46,7 @@ pub fn disk_info() -> Vec<DiskInfo> {
 }
 
 fn disks_of(root: &FsRoot) -> Vec<DiskInfo> {
-    crate::sensors::system_counters::linux::disk::physical_disks(root).into_iter().map(|d| DiskInfo { number: d.number, model: d.model, bus: d.kind.label(), capacity: d.capacity, ..DiskInfo::default() }).collect()
+    crate::sensors::system_counters::linux::disk::physical_disks(root).into_iter().map(|d| DiskInfo { number: d.number, model: d.model, bus: d.kind.label(), capacity: d.capacity, device: d.name, ..DiskInfo::default() }).collect()
 }
 
 /// The raw SMBIOS table: none, not available yet.
@@ -67,6 +67,7 @@ mod tests {
         assert_eq!(shown[1].2, "SSD");
         assert_eq!(shown[2].2, "HDD");
         assert_eq!(shown.len(), 3);
+        assert!(disks.iter().all(|d| !d.device.is_empty()), "each disk carries its kernel name, which its partitions start with");
         assert!(disks_of(&fixture("desktop")).is_empty());
     }
 

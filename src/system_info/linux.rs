@@ -8,9 +8,9 @@
 
 use crate::fs_root::FsRoot;
 
-/// System Info's name for the swap space, as it was.
+/// System Info's name for the swap space, as Linux names it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub const SWAP_LABEL: &str = "Page file";
+pub const SWAP_LABEL: &str = "Swap";
 
 /// Everything System Info learns from a Linux system.
 #[derive(Debug, Default, PartialEq)]

@@ -148,6 +148,12 @@ pub struct Theme {
     /// Memory's words and tags outside graphs (the graph purple, darker in
     /// the light mode for contrast).
     pub memory_ink: Color32,
+    /// The processor's, the graphics' and the disks' words outside graphs
+    /// (their graph colours, darker in the light mode for contrast), like
+    /// [`Theme::memory_ink`].
+    pub cpu_ink: Color32,
+    pub gpu_ink: Color32,
+    pub disk_ink: Color32,
     /// A replay: its words and its edge.
     pub replay: Color32,
     pub replay_line: Color32,
@@ -387,6 +393,9 @@ impl Theme {
                 well: hex(0x13151a),
                 well_line: hex(0x23262d),
                 memory_ink: hex(0xf2a65a),
+                cpu_ink: hex(0x7aa2ff),
+                gpu_ink: hex(0xe3d26f),
+                disk_ink: hex(0x4fd1c5),
                 replay: hex(0x8fb0ff),
                 replay_line: hex(0x435fbc),
                 record: hex(0xff5c5c),
@@ -434,6 +443,9 @@ impl Theme {
                 well: hex(0xffffff),
                 well_line: hex(0xdcdfe4),
                 memory_ink: hex(0x9a4f0c),
+                cpu_ink: hex(0x2f55c8),
+                gpu_ink: hex(0x6e5f00),
+                disk_ink: hex(0x0f6b63),
                 replay: hex(0x2f55c8),
                 replay_line: hex(0xa9bbef),
                 record: hex(0xff5c5c),
@@ -584,6 +596,9 @@ mod tests {
             ("link", t.link),
             ("link hover", t.link_hover),
             ("memory ink", t.memory_ink),
+            ("processor ink", t.cpu_ink),
+            ("graphics ink", t.gpu_ink),
+            ("disk ink", t.disk_ink),
             ("replay", t.replay),
         ];
         let mut pairs: Vec<(String, Color32, Color32, f32)> = Vec::new();

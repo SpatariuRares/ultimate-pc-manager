@@ -808,7 +808,7 @@ impl<'a> Frame<'a> {
                 }
                 st.section("Chip");
                 if clocks {
-                    st.fact_row("Base speed:", if c.base_mhz > 0 { format!("{:.2} GHz", c.base_mhz as f32 / 1000.0) } else { dash.into() });
+                    st.fact_row(if c.base_is_top { "Max speed:" } else { "Base speed:" }, if c.base_mhz > 0 { format!("{:.2} GHz", c.base_mhz as f32 / 1000.0) } else { dash.into() });
                 }
                 st.fact_row("Sockets:", c.sockets.max(1).to_string());
                 st.fact_row("Physical cores:", c.cores.to_string());

@@ -1,8 +1,8 @@
 //! System Info: the PC cut into layers. Under its name, model and system,
 //! each part is one full-width band: on the left its figure at display size
 //! with its measure drawn to its true count (a tick per logical processor, a
-//! cell per memory slot, the disks' fill), on the right its details in two
-//! ruled columns. Copy all puts the whole card on the clipboard as text, for
+//! cell per memory slot), on the right its details in two ruled columns, a
+//! bar of how full it is beside each disk. Copy all puts the whole card on the clipboard as text, for
 //! asking for help; Show as text shows that text on the page.
 
 use egui::{vec2, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui};
@@ -10,7 +10,7 @@ use egui::{vec2, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui};
 use crate::core_page::{CorePage, PageCtx};
 use crate::platform::Action;
 use crate::sampler::Snapshot;
-use crate::theme::{self, Mode};
+use crate::theme;
 use crate::widgets::parts;
 use crate::widgets::{cpu_brand, display_font, fmt_bytes, fmt_uptime, level_bar, local_ip};
 
@@ -56,36 +56,46 @@ impl CorePage for SystemInfoPage {
         let (computer, identity) = (field(&fields, "Computer name"), identity(&fields));
         let text = card_text(computer, &identity, &sections);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let t = theme::of_ui(ui);
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(RichText::new(computer).font(display_font(ui, 30.0)).color(t.text));
-                    ui.label(RichText::new(&identity).size(14.0).color(t.soft));
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if parts::primary_button(ui, "Copy all", true).clicked() {
-                        actions.push(Action::Copy(text.clone()));
-                    }
-                    let toggle = if self.show_text { "Hide text" } else { "Show as text" };
-                    if parts::header_button(ui, toggle, true).clicked() {
-                        self.show_text = !self.show_text;
-                    }
-                });
-            });
-            ui.add_space(14.0);
-            rule(ui, t.line);
-            if self.show_text {
-                ui.add_space(14.0);
-                egui::Frame::new().fill(t.well).corner_radius(8).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(RichText::new(&text).monospace().size(12.0).color(t.soft));
-                });
-            }
-            for (i, b) in bands.iter().enumerate() {
-                band(ui, b, i + 1 == bands.len());
-            }
+            // Room for the scroll bar, which floats over the right edge.
+            egui::Frame::new().inner_margin(egui::Margin { right: 16, ..Default::default() }).show(ui, |ui| self.content(ui, &bands, computer, &identity, field(&fields, "Up time"), &text, actions));
         });
+    }
+}
+
+impl SystemInfoPage {
+    /// The header and the bands.
+    #[allow(clippy::too_many_arguments)]
+    fn content(&mut self, ui: &mut Ui, bands: &[Band], computer: &str, identity: &str, up: &str, text: &str, actions: &mut Vec<Action>) {
+        let t = theme::of_ui(ui);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new(computer).font(display_font(ui, 30.0)).color(t.text));
+                let under = if up.is_empty() { identity.to_string() } else { format!("{identity} \u{b7} up {up}") };
+                ui.label(RichText::new(under).size(14.0).color(t.soft));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if parts::primary_button(ui, "Copy all", true).clicked() {
+                    actions.push(Action::Copy(text.to_string()));
+                }
+                let toggle = if self.show_text { "Hide text" } else { "Show as text" };
+                if parts::header_button(ui, toggle, true).clicked() {
+                    self.show_text = !self.show_text;
+                }
+            });
+        });
+        ui.add_space(14.0);
+        rule(ui, t.line);
+        if self.show_text {
+            ui.add_space(14.0);
+            egui::Frame::new().fill(t.well).corner_radius(8).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(text).monospace().size(12.0).color(t.soft));
+            });
+        }
+        for (i, b) in bands.iter().enumerate() {
+            band(ui, b, i + 1 == bands.len());
+        }
     }
 }
 
@@ -104,7 +114,6 @@ pub(crate) enum Part {
     Storage,
     Board,
     System,
-    Network,
     Security,
 }
 
@@ -115,12 +124,11 @@ pub(crate) enum Measure {
     Ticks { lit: usize, total: usize },
     /// One cell per memory slot, `used` of them filled, the others empty.
     Slots { used: u32, total: u32 },
-    /// How full the drives are, 0..=1.
-    Fill(f32),
 }
 
 /// One layer of the PC: its part, its figure and the line under it, its
-/// measure and its details (a value of several lines is one row per line).
+/// measure and its details (a value of several lines is one row per line;
+/// what the figure and the line under it say is not said again).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Band {
     pub part: Part,
@@ -129,6 +137,41 @@ pub(crate) struct Band {
     pub sub: String,
     pub measure: Option<Measure>,
     pub rows: Vec<(String, String)>,
+    /// Storage's disks, one full-width row each: its words and, when its
+    /// partitions can be told among the mounted drives, how full it is.
+    pub disks: Vec<(String, Option<f32>)>,
+}
+
+/// "2.0 TB" for a disk sold as 2 TB: sizes in powers of 1000, as on the box.
+pub(crate) fn decimal_size(b: u64) -> String {
+    let units = ["B", "KB", "MB", "GB", "TB", "PB"];
+    let (mut v, mut i) = (b as f64, 0);
+    while v >= 1000.0 && i + 1 < units.len() {
+        v /= 1000.0;
+        i += 1;
+    }
+    match i {
+        0 => format!("{b} B"),
+        _ if v >= 100.0 => format!("{v:.0} {}", units[i]),
+        _ => format!("{v:.1} {}", units[i]),
+    }
+}
+
+/// How full the physical disk `d` is, from the mounted drives on it: all
+/// but their free space is taken (partitions not mounted here, such as
+/// another system's, count as taken). None when none of them is mounted.
+pub(crate) fn disk_fill(d: &crate::perfdata::DiskInfo, drives: &[&crate::sampler::DiskRow]) -> Option<f32> {
+    let on_disk = |v: &&&crate::sampler::DiskRow| {
+        let by_name = !d.device.is_empty() && v.name.trim_start_matches("/dev/").starts_with(&d.device);
+        let by_letter = v.mount.chars().next().is_some_and(|c| d.letters.contains(&c.to_ascii_uppercase()));
+        by_name || by_letter
+    };
+    let mine: Vec<&&crate::sampler::DiskRow> = drives.iter().filter(on_disk).collect();
+    if mine.is_empty() || d.capacity == 0 {
+        return None;
+    }
+    let free: u64 = mine.iter().map(|v| v.free).sum();
+    Some(d.capacity.saturating_sub(free) as f32 / d.capacity as f32)
 }
 
 /// "Ryzen 5 7600X" for "AMD Ryzen 5 7600X 6-Core Processor": the
@@ -159,115 +202,139 @@ pub(crate) fn short_gpu(name: &str) -> String {
 }
 
 /// The card's sections as bands: each part's figure, the line under it and
-/// its measure, from the fields and the snapshot.
+/// its measure, from the fields and the snapshot. Network folds into the
+/// system's band.
 pub(crate) fn bands(sections: &[Section], s: &Snapshot) -> Vec<Band> {
     let machine = s.machine.as_deref();
     let dot = " \u{b7} ";
     let joined = |parts: Vec<String>| parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(dot);
-    sections
-        .iter()
-        .map(|sec| {
-            let get = |k: &str| sec.fields.iter().find(|(f, _)| *f == k).map(|(_, v)| v.as_str()).unwrap_or_default();
-            // The first line of a value, split at its first " · ".
-            let head = |k: &str| {
-                let line = get(k).lines().next().unwrap_or_default();
-                match line.split_once(dot) {
-                    Some((a, b)) => (a.to_string(), b.to_string()),
-                    None => (line.to_string(), String::new()),
+    // Each mounted drive once (a file system mounted at several places is
+    // one drive).
+    let mut drives: Vec<&crate::sampler::DiskRow> = Vec::new();
+    for d in &s.disks {
+        if !drives.iter().any(|seen| seen.name == d.name && !d.name.is_empty()) {
+            drives.push(d);
+        }
+    }
+    let mut out: Vec<Band> = Vec::new();
+    for sec in sections {
+        let get = |k: &str| sec.fields.iter().find(|(f, _)| *f == k).map(|(_, v)| v.as_str()).unwrap_or_default();
+        // The first line of a value, split at its first " · ".
+        let head = |k: &str| {
+            let line = get(k).lines().next().unwrap_or_default();
+            match line.split_once(dot) {
+                Some((a, b)) => (a.to_string(), b.to_string()),
+                None => (line.to_string(), String::new()),
+            }
+        };
+        // The fields the figure and the line under it already say.
+        let (part, figure, sub, measure, said): (Part, String, String, Option<Measure>, &[&str]) = match sec.title {
+            "Processor" => {
+                let cores: usize = get("Cores").parse().unwrap_or(0);
+                let threads: usize = get("Logical processors").parse().unwrap_or(0);
+                let speed = match (get("Base speed"), get("Max speed")) {
+                    ("", "") => get("Speed").to_string(),
+                    ("", top) => format!("up to {top}"),
+                    (base, _) => format!("base {base}"),
+                };
+                let sub = joined(vec![
+                    if cores > 0 { format!("{cores} cores") } else { String::new() },
+                    if threads > 0 { format!("{threads} threads") } else { String::new() },
+                    speed,
+                ]);
+                let measure = (cores > 0 && threads >= cores).then_some(Measure::Ticks { lit: cores, total: threads });
+                (Part::Processor, short_cpu(get("Processor")), sub, measure, &["Cores", "Logical processors"])
+            }
+            "Memory" => {
+                let (kind, speed) = head("Memory type");
+                let slots = machine.map(|m| (m.mem.used_slots, m.mem.slots)).filter(|(_, n)| *n > 0);
+                let installed = get("Installed memory");
+                let size = if installed.is_empty() { get("Usable memory") } else { installed };
+                let figure = joined(vec![size.to_string(), kind]).replace(dot, " ");
+                let mut sub = joined(vec![speed, slots.map(|(u, n)| format!("{u} of {n} slots used")).unwrap_or_default()]);
+                if sub.is_empty() && installed.is_empty() {
+                    // Nothing read of the modules: say what the figure is.
+                    sub = "usable by the system".into();
                 }
-            };
-            let (part, figure, sub, measure) = match sec.title {
-                "Processor" => {
-                    let cores: usize = get("Cores").parse().unwrap_or(0);
-                    let threads: usize = get("Logical processors").parse().unwrap_or(0);
-                    let speed = if get("Base speed").is_empty() { get("Speed").to_string() } else { format!("base {}", get("Base speed")) };
-                    let sub = joined(vec![
-                        if cores > 0 { format!("{cores} cores") } else { String::new() },
-                        if threads > 0 { format!("{threads} threads") } else { String::new() },
-                        speed,
-                    ]);
-                    let measure = (cores > 0 && threads >= cores).then_some(Measure::Ticks { lit: cores, total: threads });
-                    (Part::Processor, short_cpu(get("Processor")), sub, measure)
+                let said: &[&str] = if installed.is_empty() { &["Usable memory", "Memory type", "Slots"] } else { &["Installed memory", "Memory type", "Slots"] };
+                (Part::Memory, figure, sub, slots.map(|(used, total)| Measure::Slots { used, total }), said)
+            }
+            "Graphics" => {
+                let (name, rest) = head("Graphics");
+                let more = get("Graphics").lines().count().saturating_sub(1);
+                let sub = joined(vec![rest, if more > 0 { format!("plus {more} more") } else { String::new() }]);
+                (Part::Graphics, short_gpu(&name), sub, None, &[])
+            }
+            "Storage" => {
+                let physical = machine.map(|m| m.disks.as_slice()).unwrap_or_default();
+                let free: u64 = drives.iter().map(|d| d.free).sum();
+                let size: u64 = if physical.is_empty() { drives.iter().map(|d| d.total).sum() } else { physical.iter().map(|d| d.capacity).sum() };
+                let lines: Vec<&str> = get("Disks").lines().collect();
+                let count = lines.len();
+                let noun = if count == 1 { "disk" } else { "disks" };
+                let sub = joined(vec![if count > 0 { format!("{count} {noun}") } else { String::new() }, if free > 0 { format!("{} free", decimal_size(free)) } else { String::new() }]);
+                let fills: Vec<Option<f32>> = if physical.len() == count { physical.iter().map(|d| disk_fill(d, &drives)).collect() } else { vec![None; count] };
+                let disks = lines.iter().zip(fills).map(|(l, f)| (l.to_string(), f)).collect();
+                out.push(Band { part: Part::Storage, title: sec.title.to_string(), figure: if size > 0 { decimal_size(size) } else { String::new() }, sub, measure: None, rows: Vec::new(), disks });
+                continue;
+            }
+            "Motherboard & firmware" => {
+                let board = board_name(get("Board"), get("Vendor"));
+                let figure = [get("Model"), board.as_str(), get("Vendor")].into_iter().find(|v| !v.is_empty()).unwrap_or_default().to_string();
+                let sub = if figure == get("Vendor") { String::new() } else { get("Vendor").to_string() };
+                let said: &[&str] = if get("Model").is_empty() { &["Board", "Vendor"] } else { &["Model", "Vendor"] };
+                (Part::Board, figure, sub, None, said)
+            }
+            "Operating system" => {
+                let desktop = match (get("Desktop"), get("Session")) {
+                    ("", "") => String::new(),
+                    (d, "") => d.to_string(),
+                    ("", s) => s.to_string(),
+                    (d, s) => format!("{d} on {s}"),
+                };
+                (Part::System, get("Operating system").to_string(), joined(vec![get("Kernel").to_string(), desktop]), None, &["Operating system", "Kernel", "Desktop", "Session"])
+            }
+            "Network" => {
+                // Its rows join the system's band, under its own.
+                let rows: Vec<(String, String)> = sec.fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+                match out.iter_mut().find(|b| b.part == Part::System) {
+                    Some(system) => system.rows.extend(rows),
+                    None => out.push(Band { part: Part::System, title: sec.title.to_string(), figure: String::new(), sub: String::new(), measure: None, rows, disks: Vec::new() }),
                 }
-                "Memory" => {
-                    let (kind, speed) = head("Memory type");
-                    let slots = machine.map(|m| (m.mem.used_slots, m.mem.slots)).filter(|(_, n)| *n > 0);
-                    let sub = joined(vec![speed, slots.map(|(u, n)| format!("{u} of {n} slots used")).unwrap_or_default()]);
-                    let figure = joined(vec![get("Installed memory").to_string(), kind]).replace(dot, " ");
-                    (Part::Memory, figure, sub, slots.map(|(used, total)| Measure::Slots { used, total }))
+                continue;
+            }
+            _ => (Part::Security, String::new(), String::new(), None, &[]),
+        };
+        // Each line of a value is a row of its own: "NVIDIA GeForce RTX
+        // 4080" left, "16.0 GB · driver 620.85.02" right.
+        let rows = sec
+            .fields
+            .iter()
+            .filter(|(k, _)| !said.contains(k))
+            .flat_map(|(k, v)| {
+                let lines: Vec<&str> = v.lines().collect();
+                if lines.len() > 1 || *k == "Graphics" {
+                    lines.into_iter().map(|l| l.split_once(dot).map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((l.to_string(), String::new()))).collect()
+                } else {
+                    vec![(k.to_string(), v.clone())]
                 }
-                "Graphics" => {
-                    let (name, rest) = head("Graphics");
-                    let more = get("Graphics").lines().count().saturating_sub(1);
-                    let sub = joined(vec![rest, if more > 0 { format!("plus {more} more") } else { String::new() }]);
-                    (Part::Graphics, short_gpu(&name), sub, None)
-                }
-                "Storage" => {
-                    let disks = machine.map(|m| m.disks.as_slice()).unwrap_or_default();
-                    let (total, free) = s.disks.iter().fold((0u64, 0u64), |(t, f), d| (t + d.total, f + d.free));
-                    let size = if disks.is_empty() { total } else { disks.iter().map(|d| d.capacity).sum() };
-                    // As many disks as the card lists (macOS lists its own).
-                    let count = get("Disks").lines().count();
-                    let noun = if count == 1 { "disk" } else { "disks" };
-                    let sub = joined(vec![if count > 0 { format!("{count} {noun}") } else { String::new() }, if total > 0 { format!("{} free", fmt_bytes(free)) } else { String::new() }]);
-                    let fill = (total > 0).then(|| Measure::Fill((total - free.min(total)) as f32 / total as f32));
-                    (Part::Storage, if size > 0 { fmt_bytes(size) } else { String::new() }, sub, fill)
-                }
-                "Motherboard & firmware" => {
-                    let board = board_name(get("Board"), get("Vendor"));
-                    let figure = [get("Model"), board.as_str(), get("Vendor")].into_iter().find(|v| !v.is_empty()).unwrap_or_default().to_string();
-                    let sub = joined(vec![if get("Model").is_empty() { get("Vendor").to_string() } else { String::new() }, get("BIOS").to_string()]);
-                    (Part::Board, figure, sub, None)
-                }
-                "Operating system" => {
-                    let desktop = match (get("Desktop"), get("Session")) {
-                        ("", "") => String::new(),
-                        (d, "") => d.to_string(),
-                        ("", s) => s.to_string(),
-                        (d, s) => format!("{d} on {s}"),
-                    };
-                    (Part::System, get("Operating system").to_string(), joined(vec![get("Kernel").to_string(), desktop]), None)
-                }
-                "Network" => {
-                    let n = get("Network adapters");
-                    let sub = match n {
-                        "" => String::new(),
-                        "1" => "1 adapter".into(),
-                        n => format!("{n} adapters"),
-                    };
-                    (Part::Network, get("Local IP").to_string(), sub, None)
-                }
-                _ => (Part::Security, String::new(), String::new(), None),
-            };
-            // Each line of a value is a row of its own: "Samsung SSD 980 PRO
-            // 2TB" left, "NVMe · 2.0 TB · system disk" right.
-            let rows = sec
-                .fields
-                .iter()
-                .flat_map(|(k, v)| {
-                    let lines: Vec<&str> = v.lines().collect();
-                    if lines.len() > 1 || matches!(*k, "Graphics" | "Disks") {
-                        lines.into_iter().map(|l| l.split_once(dot).map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((l.to_string(), String::new()))).collect()
-                    } else {
-                        vec![(k.to_string(), v.clone())]
-                    }
-                })
-                .collect();
-            Band { part, title: sec.title.to_string(), figure, sub, measure, rows }
-        })
-        .collect()
+            })
+            .collect();
+        out.push(Band { part, title: sec.title.to_string(), figure, sub, measure, rows, disks: Vec::new() });
+    }
+    out
 }
 
-/// A band's colour: the part's own, as on Performance's graphs.
-fn part_colour(t: &theme::Theme, part: Part) -> Color32 {
+/// A band's ink: the part's own colour, as on Performance's graphs, kept
+/// dark enough to read in the light mode; the board's in the text colour.
+fn part_ink(t: &theme::Theme, part: Part) -> Color32 {
     match part {
-        Part::Processor => t.graphs.cpu,
-        Part::Memory => t.graphs.memory,
-        Part::Graphics => t.graphs.gpu,
-        Part::Storage => t.graphs.disk,
-        Part::Network => t.graphs.network,
+        Part::Processor => t.cpu_ink,
+        Part::Memory => t.memory_ink,
+        Part::Graphics => t.gpu_ink,
+        Part::Storage => t.disk_ink,
         Part::System => t.primary,
-        Part::Board => t.soft,
+        Part::Board => t.text,
         Part::Security => t.green,
     }
 }
@@ -278,16 +345,17 @@ const FIGURE_W: f32 = 300.0;
 /// One band: the figure column, then the details, then a rule unless `last`.
 fn band(ui: &mut Ui, b: &Band, last: bool) {
     let t = theme::of_ui(ui);
-    let colour = part_colour(&t, b.part);
+    let colour = part_ink(&t, b.part);
     let wide = ui.available_width() >= 760.0;
     ui.add_space(16.0);
     let figure_column = |ui: &mut Ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.label(RichText::new(&b.title).size(12.0).color(t.label));
         if !b.figure.is_empty() {
-            let size = if b.figure.chars().count() > 18 { 22.0 } else { 30.0 };
-            let ink = if t.mode == Mode::Dark { colour } else { t.text };
-            ui.add(egui::Label::new(RichText::new(&b.figure).font(display_font(ui, size)).color(ink)).wrap());
+            // The four parts that make the PC lead; the board and the system
+            // follow a step smaller.
+            let size = if matches!(b.part, Part::Processor | Part::Memory | Part::Graphics | Part::Storage) { 30.0 } else { 22.0 };
+            ui.add(egui::Label::new(RichText::new(&b.figure).font(display_font(ui, size)).color(colour)).wrap());
         }
         if !b.sub.is_empty() {
             ui.add(egui::Label::new(RichText::new(&b.sub).size(13.0).color(t.soft)).wrap());
@@ -304,13 +372,17 @@ fn band(ui: &mut Ui, b: &Band, last: bool) {
                 figure_column(ui);
             });
             ui.add_space(32.0);
-            ui.vertical(|ui| details(ui, &b.rows));
+            ui.vertical(|ui| {
+                details(ui, &b.rows);
+                disk_rows(ui, &b.disks, colour);
+            });
         });
     } else {
         ui.vertical(|ui| {
             figure_column(ui);
             ui.add_space(10.0);
             details(ui, &b.rows);
+            disk_rows(ui, &b.disks, colour);
         });
     }
     ui.add_space(16.0);
@@ -322,9 +394,6 @@ fn band(ui: &mut Ui, b: &Band, last: bool) {
 /// A measure under a figure, `width` wide.
 fn measure(ui: &mut Ui, m: Measure, colour: Color32, width: f32) {
     match m {
-        Measure::Fill(f) => {
-            level_bar(ui, width, f, colour);
-        }
         Measure::Ticks { lit, total } => cells(ui, width, 8.0, total, |p, r, i| {
             p.rect_filled(r, 2, if i < lit { colour } else { colour.gamma_multiply(0.3) });
         }),
@@ -359,34 +428,63 @@ fn cells(ui: &mut Ui, width: f32, height: f32, n: usize, paint: impl Fn(&egui::P
 }
 
 /// A band's details: label left, value right, a faint rule under each, in
-/// two columns where there is room.
+/// two columns where there is room, the first half of the rows on the left.
+/// Each column is laid out on its own, so a value that wraps moves only the
+/// rows under it.
 fn details(ui: &mut Ui, rows: &[(String, String)]) {
-    let t = theme::of_ui(ui);
     let width = ui.available_width();
-    let columns = if width >= 560.0 { 2 } else { 1 };
+    let columns = if width >= 560.0 && rows.len() > 1 { 2 } else { 1 };
     let gap = 40.0;
     let col_w = (width - gap * (columns - 1) as f32) / columns as f32;
-    for chunk in rows.chunks(columns) {
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for (i, (k, v)) in chunk.iter().enumerate() {
-                if i > 0 {
-                    ui.add_space(gap);
+    let per = rows.len().div_ceil(columns);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for (i, chunk) in rows.chunks(per.max(1)).enumerate() {
+            if i > 0 {
+                ui.add_space(gap);
+            }
+            ui.vertical(|ui| {
+                ui.set_width(col_w);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (k, v) in chunk {
+                    detail_row(ui, k, v, |_| {});
                 }
-                ui.vertical(|ui| {
-                    ui.set_width(col_w);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 16.0;
-                        ui.label(RichText::new(k).size(13.0).color(t.soft));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                            ui.add(egui::Label::new(RichText::new(v).size(13.0).color(t.text)).wrap());
-                        });
-                    });
-                    ui.add_space(6.0);
-                    rule(ui, t.line.gamma_multiply(0.6));
-                    ui.add_space(6.0);
+            });
+        }
+    });
+}
+
+/// One detail row `width` wide: `label` left, `value` right, then `after`
+/// (a disk's bar) at its right end, a faint rule under it.
+fn detail_row(ui: &mut Ui, label: &str, value: &str, after: impl FnOnce(&mut Ui)) {
+    let t = theme::of_ui(ui);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.label(RichText::new(label).size(13.0).color(t.soft));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            after(ui);
+            ui.add(egui::Label::new(RichText::new(value).size(13.0).color(t.text)).wrap());
+        });
+    });
+    ui.add_space(6.0);
+    rule(ui, t.line.gamma_multiply(0.6));
+    ui.add_space(6.0);
+}
+
+/// Storage's disks, across the whole width: "Samsung SSD 980 PRO 2TB" left,
+/// "NVMe · 2.0 TB · system disk" and a bar of how full it is right.
+fn disk_rows(ui: &mut Ui, disks: &[(String, Option<f32>)], colour: Color32) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    for (line, fill) in disks {
+        let (model, rest) = line.split_once(" \u{b7} ").unwrap_or((line.as_str(), ""));
+        detail_row(ui, model, rest, |ui| {
+            if let Some(f) = fill {
+                ui.add_space(4.0);
+                ui.allocate_ui(vec2(120.0, 16.0), |ui| {
+                    ui.add_space(4.0);
+                    level_bar(ui, 120.0, *f, colour);
                 });
+                ui.add_space(12.0);
             }
         });
     }
@@ -461,8 +559,8 @@ fn base_fields(s: &Snapshot, availability: crate::availability::Availability) ->
     });
     // The physical disks when the sensors name them, else the mounted drives.
     let disks = match machine.filter(|m| !m.disks.is_empty()) {
-        Some(m) => m.disks.iter().map(|d| joined(vec![d.model.clone(), d.bus.to_string(), fmt_bytes(d.capacity), if d.system { "system disk".into() } else { String::new() }], dot)).collect::<Vec<_>>(),
-        None => s.disks.iter().map(|d| joined(vec![d.mount.clone(), d.fs.clone(), fmt_bytes(d.total)], dot)).collect(),
+        Some(m) => m.disks.iter().map(|d| joined(vec![d.model.clone(), d.bus.to_string(), decimal_size(d.capacity), if d.system { "system disk".into() } else { String::new() }], dot)).collect::<Vec<_>>(),
+        None => s.disks.iter().map(|d| joined(vec![d.mount.clone(), d.fs.clone(), decimal_size(d.total)], dot)).collect(),
     }
     .join("\n");
     let fields = [
@@ -474,11 +572,11 @@ fn base_fields(s: &Snapshot, availability: crate::availability::Availability) ->
         ("Processor", Some(cpu_brand())),
         ("Cores", machine.map(|m| m.cpu.cores as usize).filter(|c| *c > 0).or_else(sysinfo::System::physical_core_count).map(|c| c.to_string())),
         ("Logical processors", Some(s.cpu_per_core.len().to_string())),
-        ("Base speed", machine.map(|m| ghz(m.cpu.base_mhz as u64))),
+        (if machine.is_some_and(|m| m.cpu.base_is_top) { "Max speed" } else { "Base speed" }, machine.map(|m| ghz(m.cpu.base_mhz as u64))),
         ("Speed", Some(speed(s.cpu_freq_mhz, availability))),
         ("Cache", cache),
         ("Virtualization", virtualization),
-        ("Installed memory", Some(fmt_bytes(s.mem_total))),
+        ("Usable memory", Some(fmt_bytes(s.mem_total))),
         ("Memory type", memory_type),
         ("Slots", slots),
         (crate::system_info::SWAP_LABEL, Some(fmt_bytes(s.swap_total))),
@@ -509,8 +607,8 @@ pub(crate) struct Section<'a> {
 /// Which card each System Info field sits in: the parts of the PC first,
 /// then its system, its network and its security.
 const SECTIONS: &[(&str, &[&str])] = &[
-    ("Processor", &["Processor", "Architecture", "Cores", "Logical processors", "Base speed", "Speed", "Cache", "Virtualization"]),
-    ("Memory", &["Installed memory", "Memory type", "Slots", crate::system_info::SWAP_LABEL]),
+    ("Processor", &["Processor", "Architecture", "Cores", "Logical processors", "Base speed", "Max speed", "Speed", "Cache", "Virtualization"]),
+    ("Memory", &["Installed memory", "Usable memory", "Memory type", "Slots", crate::system_info::SWAP_LABEL]),
     ("Graphics", &["Graphics"]),
     ("Storage", &["Disks"]),
     ("Motherboard & firmware", &["Model", "Vendor", "Board", "BIOS"]),
@@ -562,12 +660,13 @@ mod tests {
     fn it_draws_the_machine_facts_of_a_snapshot_without_the_app() {
         let drawn = draw(&mut snapshot_page(), &Settings::default(), &snapshot());
         let has = |t: &str| drawn.texts.iter().any(|s| s == t);
-        for card in ["Operating system", "Processor", "Memory", "Network"] {
-            assert!(has(card), "card {card}: {:?}", drawn.texts);
+        for band in ["Operating system", "Processor", "Memory"] {
+            assert!(has(band), "band {band}: {:?}", drawn.texts);
         }
-        assert!(has("Logical processors") && has("12"), "{:?}", drawn.texts);
+        assert!(has("6 cores \u{b7} 12 threads \u{b7} 3.60 GHz"), "the logical processors under the figure: {:?}", drawn.texts);
         assert!(has("Speed") && has("3.60 GHz"), "{:?}", drawn.texts);
-        assert!(has("Installed memory") && has("16.0 GB"), "{:?}", drawn.texts);
+        assert!(has("16.0 GB") && has("usable by the system"), "what the system can use, called so: {:?}", drawn.texts);
+        assert!(!has("Network"), "the network's rows sit in the system's band: {:?}", drawn.texts);
         assert!(has("Network adapters") && has("2"), "{:?}", drawn.texts);
         assert!(has("Up time"), "{:?}", drawn.texts);
     }
@@ -581,8 +680,8 @@ mod tests {
             cpu: CpuInfo { cores: 6, l1: 384 * 1024, l2: 6 * 1024 * 1024, l3: 32 * 1024 * 1024, base_mhz: 4_700, virtualization: Some(true), ..Default::default() },
             mem: MemInfo { speed_mts: Some(6_000), kind: Some("DDR5"), used_slots: 2, slots: 4, ..Default::default() },
             disks: vec![
-                DiskInfo { model: "Samsung SSD 980 PRO 2TB".into(), bus: "NVMe", capacity: 2 * 1024 * GB, system: true, ..Default::default() },
-                DiskInfo { model: "WDC WD40EZRZ".into(), bus: "SATA", capacity: 4 * 1024 * GB, ..Default::default() },
+                DiskInfo { model: "Samsung SSD 980 PRO 2TB".into(), bus: "NVMe", capacity: 2_000_398_934_016, device: "nvme0n1".into(), system: true, ..Default::default() },
+                DiskInfo { model: "WDC WD40EZRZ".into(), bus: "SATA", capacity: 4_000_787_030_016, device: "sda".into(), ..Default::default() },
             ],
             gpus: vec![GpuInfo { name: "NVIDIA GeForce RTX 4070".into(), dedicated: 12 * GB, driver: "560.35".into(), ..Default::default() }],
             ..Default::default()
@@ -608,7 +707,7 @@ mod tests {
         let has = |t: &str| drawn.texts.iter().any(|s| s == t);
         for t in [
             "workstation",
-            "ASUS PRIME B450M-A \u{b7} Ubuntu 24.04.1 LTS",
+            "ASUS PRIME B450M-A \u{b7} Ubuntu 24.04.1 LTS \u{b7} up 1:01:01:01",
             "Graphics",
             "RTX 4070",
             "NVIDIA GeForce RTX 4070",
@@ -620,7 +719,6 @@ mod tests {
             "Ryzen 5 7600X",
             "16.0 GB DDR5",
             "6000 MT/s \u{b7} 2 of 4 slots used",
-            "2 of 4 used",
             "Base speed",
             "4.70 GHz",
             "L1 384 KB \u{b7} L2 6.0 MB \u{b7} L3 32.0 MB",
@@ -635,7 +733,9 @@ mod tests {
 
     #[test]
     fn each_part_has_its_figure_and_its_measure_drawn_to_its_true_count() {
-        let snap = Snapshot { disks: vec![crate::sampler::DiskRow { total: 1000, free: 250, ..Default::default() }], ..machine_snapshot() };
+        let drive = |mount: &str| crate::sampler::DiskRow { name: "/dev/nvme0n1p2".into(), mount: mount.into(), total: 1_000_000_000_000, free: 500_000_000_000, ..Default::default() };
+        // One btrfs file system mounted twice is one drive.
+        let snap = Snapshot { disks: vec![drive("/"), drive("/home")], ..machine_snapshot() };
         let mut fields = base_fields(&snap, crate::availability::Availability::everything());
         fields = merge_fields(fields, vec![("Processor", "AMD Ryzen 5 7600X 6-Core Processor".into()), ("Vendor", "ASUS".into()), ("Board", "ASUSTeK COMPUTER INC. PRIME B450M-A".into()), ("BIOS", "AMI 3801".into())]);
         let bands = bands(&system_sections(&fields), &snap);
@@ -648,10 +748,33 @@ mod tests {
         let gpu = of(Part::Graphics);
         assert_eq!((gpu.figure.as_str(), gpu.sub.as_str()), ("RTX 4070", "12.0 GB \u{b7} driver 560.35"));
         let disk = of(Part::Storage);
-        assert_eq!((disk.figure.as_str(), disk.sub.as_str(), disk.measure), ("6.0 TB", "2 disks \u{b7} 250 B free", Some(Measure::Fill(0.75))));
-        assert!(disk.rows.contains(&("WDC WD40EZRZ".to_string(), "SATA \u{b7} 4.0 TB".to_string())), "one row per disk: {:?}", disk.rows);
+        assert_eq!((disk.figure.as_str(), disk.sub.as_str()), ("6.0 TB", "2 disks \u{b7} 500 GB free"), "sizes as on the box, one free space");
+        let fill = disk.disks[0].1.expect("the system disk's drive is mounted");
+        assert!((fill - 0.75).abs() < 0.01, "all but its free space is taken: {fill}");
+        assert_eq!(disk.disks[1], ("WDC WD40EZRZ \u{b7} SATA \u{b7} 4.0 TB".to_string(), None), "nothing mounted from it: no bar");
         let board = of(Part::Board);
-        assert_eq!((board.figure.as_str(), board.sub.as_str()), ("PRIME B450M-A", "ASUS \u{b7} AMI 3801"));
+        assert_eq!((board.figure.as_str(), board.sub.as_str()), ("PRIME B450M-A", "ASUS"));
+        assert_eq!(board.rows, [("BIOS".to_string(), "AMI 3801".to_string())], "the board and its maker are said once");
+    }
+
+    #[test]
+    fn a_top_speed_read_for_want_of_a_base_clock_is_called_one() {
+        use crate::perfdata::{CpuInfo, StaticInfo};
+        let machine = StaticInfo { cpu: CpuInfo { cores: 6, base_mhz: 5_420, base_is_top: true, ..Default::default() }, ..Default::default() };
+        let snap = Snapshot { machine: Some(std::sync::Arc::new(machine)), ..snapshot() };
+        let fields = base_fields(&snap, crate::availability::Availability::everything());
+        assert_eq!(field(&fields, "Max speed"), "5.42 GHz");
+        assert_eq!(field(&fields, "Base speed"), "", "not a base clock");
+        let bands = bands(&system_sections(&fields), &snap);
+        assert!(bands[0].sub.ends_with("up to 5.42 GHz"), "{}", bands[0].sub);
+    }
+
+    #[test]
+    fn disk_sizes_count_in_thousands_as_on_the_box() {
+        assert_eq!(decimal_size(2_000_398_934_016), "2.0 TB");
+        assert_eq!(decimal_size(512_110_190_592), "512 GB");
+        assert_eq!(decimal_size(31_000_000_000), "31.0 GB");
+        assert_eq!(decimal_size(900), "900 B");
     }
 
     #[test]
@@ -705,7 +828,8 @@ mod tests {
             "  Base speed: 4.70 GHz\n",
             "\nGraphics\n  Graphics: NVIDIA GeForce RTX 4070 \u{b7} 12.0 GB \u{b7} driver 560.35\n",
             "  Disks: Samsung SSD 980 PRO 2TB \u{b7} NVMe \u{b7} 2.0 TB \u{b7} system disk\n         WDC WD40EZRZ \u{b7} SATA \u{b7} 4.0 TB\n",
-            "  Installed memory: 16.0 GB\n",
+            "  Usable memory: 16.0 GB\n",
+            "  Slots: 2 of 4 used\n",
         ] {
             assert!(text.contains(line), "{line:?} in:\n{text}");
         }
@@ -745,10 +869,10 @@ mod tests {
         let mut page = linux_page("desktop", &[("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "GNOME")]);
         let drawn = draw(&mut page, &Settings::default(), &snapshot());
         let has = |t: &str| drawn.texts.iter().any(|s| s == t);
-        for t in ["Board", "Ubuntu 24.04.1 LTS", "6.8.0-45-generic", "Wayland", "GNOME", "workstation", "1:01:01:01", "ASUS", "American Megatrends Inc. 3801"] {
+        for t in ["PRIME B450M-A", "Ubuntu 24.04.1 LTS", "6.8.0-45-generic \u{b7} GNOME on Wayland", "workstation", "1:01:01:01", "ASUS", "American Megatrends Inc. 3801"] {
             assert!(has(t), "{t}: {:?}", drawn.texts);
         }
-        assert!(has("Logical processors"), "the snapshot's own fields stay");
+        assert!(has("Architecture"), "the snapshot's own fields stay");
     }
 
     #[test]
@@ -775,8 +899,8 @@ mod tests {
         let drawn = draw(&mut mac_page(), &Settings::default(), &snap);
         let has = |t: &str| drawn.texts.iter().any(|s| s == t);
         for t in [
-            "macOS Tahoe", "26.6.1 (25G76)", "Darwin 25.6.0", "studio.local", "1:01:01:01", "MacBook Air (Mac16,12)", "Apple M4", "16 GB",
-            "LPDDR5", "APPLE SSD AP0512Z", "NVMe \u{b7} 465.9 GB",
+            "macOS Tahoe", "26.6.1 (25G76)", "Darwin 25.6.0", "studio.local", "1:01:01:01", "MacBook Air (Mac16,12)", "Apple M4", "16 GB LPDDR5",
+            "APPLE SSD AP0512Z", "NVMe \u{b7} 465.9 GB",
         ] {
             assert!(has(t), "{t}: {:?}", drawn.texts);
         }
@@ -802,7 +926,7 @@ mod tests {
         let without_clocks = Availability::everything_without(&[SystemFacility::CpuClocks]);
         let drawn = crate::core_page::testing::draw_as(&mut snapshot_page(), &Settings::default(), &snapshot(), without_clocks);
         assert!(!drawn.texts.iter().any(|s| s == "Speed" || s == "3.60 GHz"), "{:?}", drawn.texts);
-        assert!(drawn.texts.iter().any(|s| s == "Cores"), "the rest stays: {:?}", drawn.texts);
+        assert!(drawn.texts.iter().any(|s| s == "6 cores \u{b7} 12 threads"), "the rest stays: {:?}", drawn.texts);
     }
 
     #[test]
