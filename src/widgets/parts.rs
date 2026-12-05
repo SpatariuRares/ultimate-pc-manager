@@ -417,7 +417,7 @@ pub fn link_button(ui: &mut Ui, label: &str) -> Response {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A section's title in a side panel ("File Type", "History"): Michroma 14
+/// A section's title in a side panel ("File Type", "History"): Space Grotesk 14
 /// in the text colour.
 pub fn section_title(ui: &mut Ui, text: &str) -> Response {
     let t = theme::of_ui(ui);
@@ -628,15 +628,39 @@ pub fn sort_heading(ui: &mut Ui, text: &str, sort: Option<bool>) -> Response {
     let cell = ui.max_rect();
     let half_gap = ui.spacing().item_spacing.x / 2.0;
     ui.painter().hline((cell.left() - half_gap)..=(cell.right() + half_gap), cell.bottom() - 0.5, Stroke::new(1.0, t.line));
-    let words = match sort {
-        Some(_) => RichText::new(text).font(FontId::new(12.0, theme::semibold())).color(t.text),
-        None => RichText::new(text).font(t.fonts.label.clone()).color(t.label),
+    let (font, color) = match sort {
+        Some(_) => (FontId::new(12.0, theme::semibold()), t.text),
+        None => (t.fonts.label.clone(), t.label),
     };
-    let r = ui.add(egui::Label::new(words).sense(egui::Sense::click()));
+    // Laid out here, not as a label: a table cell truncates a label to one
+    // row, which cut "52% CPU" to "52%…". A heading stays on one line where
+    // the column has room, wraps between its words to a second row where it
+    // has not, and is cut only where two rows do not fit, leaving room for
+    // the sort mark.
+    let room = (cell.width() - if sort.is_some() { 18.0 } else { 0.0 }).max(8.0);
+    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, color));
+    job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 2, break_anywhere: false, overflow_character: Some('\u{2026}') };
+    let galley = ui.painter().layout_job(job);
+    let (rect, r) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
+    // Like a label, drawn only where it can be seen (a column scrolled out
+    // of view draws nothing).
+    if ui.is_rect_visible(rect) {
+        ui.painter().galley(rect.min, galley, color);
+    }
     if let Some(desc) = sort {
         sort_mark(ui.painter(), Pos2::new(r.rect.right() + 8.0, r.rect.center().y), desc);
     }
     r
+}
+
+/// The heading of a column that sorts its table, its whole cell the
+/// target, showing `sort`'s arrow while the table is sorted by it. True on
+/// a click.
+pub fn sortable_heading(ui: &mut Ui, text: &str, sort: &crate::settings::TableSort) -> bool {
+    let cell = ui.interact(ui.max_rect(), ui.id().with(("sortable-heading", text)), egui::Sense::click());
+    let heading = sort_heading(ui, text, sort.shown(text));
+    let both = cell.union(heading).on_hover_cursor(egui::CursorIcon::PointingHand);
+    both.clicked()
 }
 
 /// The sort direction mark (the "sort-down" or "sort-up" glyph), the one
@@ -1302,16 +1326,10 @@ pub struct RailItem<'a> {
     pub status_color: Color32,
 }
 
-/// The fill of the selected rail entry: dark, the hover colour tinted 16 %
-/// towards the selection green (#282f2b, quieter than a selected row);
-/// light, the selection green itself.
+/// The fill of the selected rail entry: the selection colour, a quiet mint
+/// in both modes.
 pub fn rail_fill(t: &Theme) -> Color32 {
-    if t.mode == theme::Mode::Light {
-        return t.selected;
-    }
-    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * 0.16).round() as u8;
-    let (a, b) = (t.hover, t.selected);
-    Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
+    t.selected
 }
 
 /// Draws a [`RailItem`] across the width; click or keyboard selects it.
@@ -1500,8 +1518,9 @@ pub fn telemetry_panel(ui: &mut Ui, title: &str, sub: &str, value: &str, color: 
 }
 
 /// `text` cut into runs: the degree signs (true) apart from the rest.
-/// Michroma, the display face, draws its degree sign on the baseline, so
-/// "61.0 °C" would read "61.0 oC"; the degree sign is set in the body face.
+/// The degree sign is set in the body face: a display face may draw it on
+/// the baseline (the earlier one, Michroma, did, so "61.0 °C" read
+/// "61.0 oC"), and the body face draws it where every reader expects it.
 pub fn display_runs(text: &str) -> Vec<(&str, bool)> {
     let mut runs: Vec<(&str, bool)> = Vec::new();
     let mut start = 0;
@@ -2134,7 +2153,7 @@ mod tests {
     }
 
     #[test]
-    fn a_section_title_is_michroma_14_in_the_text_colour() {
+    fn a_section_title_is_the_display_face_at_14_in_the_text_colour() {
         for mode in [Mode::Dark, Mode::Light] {
             let t = theme::Theme::of(mode);
             let ctx = context(mode);
@@ -2271,6 +2290,69 @@ mod tests {
     }
 
     // Design A tables, sorting and load (#131).
+
+    /// What a header row with one heading `text` in a column `width` wide
+    /// draws: per text, its words, whether it was cut and its rows.
+    fn heading_drawn(text: &str, width: f32, sort: Option<bool>) -> Vec<(String, bool, usize)> {
+        use egui_extras::{Column, TableBuilder};
+        let ctx = context(Mode::Dark);
+        let out = frame(&ctx, vec![], |ui| {
+            design_table(ui, |ui| {
+                TableBuilder::new(ui).column(Column::exact(width).clip(true)).header(36.0, |mut h| {
+                    h.col(|ui| {
+                        sort_heading(ui, text, sort);
+                    });
+                });
+            });
+        });
+        crate::test_ui::flat_shapes(&out)
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Text(t) => Some((t.galley.text().to_string(), t.galley.elided, t.galley.rows.len())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_heading_stays_on_one_line_where_its_column_has_room() {
+        for sort in [None, Some(true)] {
+            let drawn = heading_drawn("52% CPU", 100.0, sort);
+            assert!(drawn.contains(&("52% CPU".to_string(), false, 1)), "{sort:?}: one whole row: {drawn:?}");
+        }
+    }
+
+    #[test]
+    fn a_heading_in_a_narrow_column_wraps_between_its_words_not_inside_them() {
+        let drawn = heading_drawn("52% Memory", 76.0, Some(true));
+        let rows: Vec<String> = crate::test_ui::flat_shapes(&{
+            let ctx = context(Mode::Dark);
+            frame(&ctx, vec![], |ui| {
+                design_table(ui, |ui| {
+                    egui_extras::TableBuilder::new(ui).column(egui_extras::Column::exact(76.0).clip(true)).header(36.0, |mut h| {
+                        h.col(|ui| {
+                            sort_heading(ui, "52% Memory", Some(true));
+                        });
+                    });
+                });
+            })
+        })
+        .iter()
+        .filter_map(|s| match s {
+            egui::Shape::Text(t) => Some(t.galley.rows.iter().map(|r| r.text().trim().to_string()).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+        assert!(drawn.iter().any(|(_, cut, n)| !*cut && *n == 2), "{drawn:?}");
+        assert_eq!(rows, ["52%", "Memory"], "split at the space");
+    }
+
+    #[test]
+    fn a_heading_too_wide_for_its_column_is_cut_with_an_ellipsis() {
+        let drawn = heading_drawn("Hard faults per second, pages read from the disk", 60.0, None);
+        assert!(drawn.iter().any(|(_, cut, rows)| *cut && *rows <= 2), "{drawn:?}");
+    }
 
     /// Two rows ("chrome.exe" selected, busy; "Code.exe" idle) under a
     /// Name heading sorted descending and a CPU heading; returns the row
@@ -2452,8 +2534,9 @@ mod tests {
 
     #[test]
     fn a_selected_rail_item_has_the_rail_fill_and_the_link_bar() {
-        assert_eq!(rail_fill(&Theme::of(Mode::Dark)), egui::Color32::from_rgb(0x28, 0x2f, 0x2b), "the dark fill");
-        assert_eq!(rail_fill(&Theme::of(Mode::Light)), Theme::of(Mode::Light).selected);
+        for mode in [Mode::Dark, Mode::Light] {
+            assert_eq!(rail_fill(&Theme::of(mode)), Theme::of(mode).selected, "{mode:?}");
+        }
         for mode in [Mode::Dark, Mode::Light] {
             let (ctx, t) = (context(mode), Theme::of(mode));
             let item = RailItem { name: "CPU", tag: Some("Added"), score: Some(("102".into(), t.amber)), status: "Not run yet", status_color: t.label };

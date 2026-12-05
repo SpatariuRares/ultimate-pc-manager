@@ -19,8 +19,8 @@ Colors pages, plus other features such as app and driver updates.
 > renames the old `MyTaskManager` data folders to `UltimatePCManager`, so settings
 > and histories are kept.
 
-The Michroma font (`assets/`) is licensed under the SIL Open Font License
-(`assets/Michroma-OFL.txt`).
+The app's fonts, Inter and Space Grotesk (`assets/`), are licensed under the
+SIL Open Font License (`assets/Inter-OFL.txt`, `assets/SpaceGrotesk-OFL.txt`).
 
 The brand assets (icon, symbol, wordmarks, banner and palette) are in
 `assets/brand/`; `assets/brand/palette.md` describes them. The wordmark uses

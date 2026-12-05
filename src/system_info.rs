@@ -38,6 +38,6 @@ mod tests {
         #[cfg(windows)]
         assert_eq!(SWAP_LABEL, "Page file");
         #[cfg(target_os = "linux")]
-        assert_eq!(SWAP_LABEL, "Page file", "as it was");
+        assert_eq!(SWAP_LABEL, "Swap");
     }
 }

@@ -31,6 +31,9 @@ pub enum Action {
     /// Opens the page of the add-on with this id (e.g. from its Summary
     /// tile); nothing when that add-on is off.
     OpenPage(&'static str),
+    /// Opens one of the core pages (e.g. Processes from Summary's "See
+    /// every process").
+    OpenCore(crate::addons::Core),
     /// Opens Processes with the process of this PID selected.
     GoToProcess(u32),
     /// Opens the page of the add-on with this id on the process `pid` (the

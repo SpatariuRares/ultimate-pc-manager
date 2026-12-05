@@ -1,21 +1,18 @@
-//! Summary: the status band, the four cards, the busiest processes and the
-//! tiles. It owns its view (built once per new sample, and again when a
+//! Summary: the verdict (is the PC fine, and if not why), one row per
+//! resource, the devices' tiles and who is using each resource. It owns its view (built once per new sample, and again when a
 //! setting it shows changes) and the latest sensor frame its tiles read;
 //! its sensors come from the host lease, asked every frame it is drawn.
 
 use std::sync::Arc;
 
-use egui::{vec2, Color32, RichText, Sense, Ui};
+use egui::{vec2, CornerRadius, Margin, RichText, Ui};
 
 use crate::addons::AddonHost;
-use crate::app::health_colour;
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
 use crate::platform::{Action, PageContext};
-use crate::sampler::ProcRow;
 use crate::sensors::Frame;
-use crate::summary_view::{Built, Metric, SummaryView};
+use crate::summary_view::{Built, Card, Consumers, Metric, Pressure, SummaryView, Verdict};
 use crate::theme::{self, Theme};
-use crate::widgets::parts::{self, Mark, StatusBand};
 use crate::widgets::*;
 
 #[derive(Default)]
@@ -112,63 +109,232 @@ impl SummaryPage {
             Metric::Cpu => rgb(ctx.settings.cpu_color),
             Metric::Memory => rgb(ctx.settings.mem_color),
             Metric::Disk => rgb(ctx.settings.disk_color),
-            Metric::Network => rgb(ctx.settings.net_color),
+            Metric::Network | Metric::Gpu => rgb(ctx.settings.net_color),
         };
-        let cards = view.cards().map(|c| (c, colour(c.metric)));
-        let band = &view.band;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            StatusBand::new(Mark::Dot(health_colour(&t, band.paused, band.providers)), &band.headline).sub(&band.sub).actions_width(0.0).show(ui, |_, _| {});
-            ui.add_space(14.0);
-            // The graphs on the left, the busiest processes beside them (under
-            // them in a narrow window), as on board P01.
-            let gap = 16.0;
-            let wide = ui.available_width() >= 900.0;
-            let aside = if wide { SUMMARY_ASIDE } else { ui.available_width() };
-            let main = if wide { ui.available_width() - aside - gap } else { ui.available_width() };
-            let graphs = |ui: &mut Ui| {
-                ui.set_width(main);
-                let w = ((main - 14.0) / 2.0).max(200.0);
-                for pair in cards.chunks(2) {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 14.0;
-                        for (c, color) in pair {
-                            card(ui, c.metric.title(), c.value_text(), *color, w, |ui| {
-                                ui.label(RichText::new(c.sub_text()).font(t.fonts.label.clone()).color(t.label));
-                                if c.metric == Metric::Cpu {
-                                    cpu_overview(ui, &t, &view, *color);
-                                } else {
-                                    graph(ui, vec2(ui.available_width(), 96.0), &c.history, c.max, *color);
-                                }
-                                if c.metric == Metric::Memory {
-                                    // "Available X · Cached Y · Swap Z".
-                                    ui.label(RichText::new(&view.memory_footer).font(t.fonts.label.clone()).color(t.label));
-                                }
-                            });
-                        }
-                    });
-                    ui.add_space(14.0);
+            // The answer first: is the PC fine, and if not, why; the data
+            // sources' state ("Updates paused" when paused) beside it.
+            verdict_panel(ui, &t, &view.verdict, &view.band.headline);
+            ui.add_space(20.0);
+            let mut resources = |ui: &mut Ui, actions: &mut Vec<Action>| {
+                heading(ui, &t, "Resources \u{b7} last minute");
+                for c in view.cards() {
+                    let detail = match c.metric {
+                        Metric::Cpu => Some(view.cpu_footer.as_str()),
+                        Metric::Memory => Some(view.memory_footer.as_str()),
+                        _ => None,
+                    };
+                    resource_row(ui, &t, c, colour(c.metric), detail);
+                }
+                ui.add_space(18.0);
+                heading(ui, &t, "Devices");
+                // The devices' tiles, then the add-ons' after them.
+                crate::summary_tiles::tile_row(ui, &view.tiles);
+                if let Some(host) = host.as_deref_mut() {
+                    let mut page = PageContext::new(ctx.settings, ctx.snapshot);
+                    host.summary_tiles(ui, &mut page);
+                    actions.append(&mut page.actions);
                 }
             };
-            if wide {
+            // "Who is using it" beside the resources, under them when narrow.
+            let gap = 28.0;
+            if ui.available_width() >= WIDE {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
-                    ui.vertical(graphs);
-                    ui.vertical(|ui| top_processes(ui, &t, aside, &view.top));
+                    let left = ((ui.available_width() - gap) * 0.6).floor();
+                    let right = ui.available_width() - left - gap;
+                    ui.vertical(|ui| {
+                        ui.set_width(left);
+                        resources(ui, actions);
+                    });
+                    ui.vertical(|ui| {
+                        ui.set_width(right);
+                        who_is_using_it(ui, &t, &view.consumers, &colour, actions);
+                    });
                 });
             } else {
-                ui.vertical(graphs);
-                top_processes(ui, &t, aside, &view.top);
-            }
-            // Summary's tiles, then the add-ons' after them.
-            crate::summary_tiles::tile_row(ui, &view.tiles);
-            if let Some(host) = host.as_deref_mut() {
-                let mut page = PageContext::new(ctx.settings, ctx.snapshot);
-                host.summary_tiles(ui, &mut page);
-                actions.append(&mut page.actions);
+                resources(ui, actions);
+                ui.add_space(18.0);
+                who_is_using_it(ui, &t, &view.consumers, &colour, actions);
             }
         });
-
     }
+}
+
+/// From this width "Who is using it" sits beside the resources.
+const WIDE: f32 = 900.0;
+
+/// The verdict on a panel tinted by how the PC is: a chip with the pressure,
+/// the headline and its reason, and the data sources' state.
+fn verdict_panel(ui: &mut Ui, t: &Theme, v: &Verdict, sources: &str) {
+    let ink = pressure_ink(t, v.pressure);
+    let tint = match v.pressure {
+        Some(Pressure::Calm) => t.calm_note,
+        Some(Pressure::Busy) => t.warm_note,
+        Some(Pressure::Saturated) => t.alert_note,
+        None => t.neutral_note,
+    };
+    let chip = verdict_chip(v.pressure);
+    egui::Frame::new().fill(tint).corner_radius(CornerRadius::same(14)).inner_margin(Margin::symmetric(24, 20)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 18.0;
+            if let Some(chip) = chip {
+                // Level with the middle of the words beside it: each line
+                // under the headline adds about 22 px to their height.
+                let lines = if v.reason.is_empty() { 1.0 } else { 2.0 };
+                ui.vertical(|ui| {
+                    ui.add_space(lines * 11.0);
+                    egui::Frame::new().fill(t.page).corner_radius(CornerRadius::same(15)).inner_margin(Margin::symmetric(12, 6)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            dot(ui, 8.0, ink);
+                            ui.label(RichText::new(chip).font(t.fonts.panel_heading.clone()).color(ink));
+                        });
+                    });
+                });
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(RichText::new(&v.headline).font(display_font(ui, 24.0)).color(t.text));
+                if !v.reason.is_empty() {
+                    ui.label(RichText::new(&v.reason).font(t.fonts.row.clone()).color(t.soft));
+                }
+                ui.label(RichText::new(sources).font(t.fonts.label.clone()).color(t.label));
+            });
+        });
+    });
+}
+
+/// The verdict chip's words for a pressure; none while nothing is judged.
+fn verdict_chip(p: Option<Pressure>) -> Option<&'static str> {
+    p.map(|p| match p {
+        Pressure::Calm => "All good",
+        Pressure::Busy => "Busy",
+        Pressure::Saturated => "Under load",
+    })
+}
+
+/// A dot of `size` in `colour`, as a colour key.
+fn dot(ui: &mut Ui, size: f32, colour: egui::Color32) {
+    let (r, _) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
+    ui.painter().circle_filled(r.center(), size / 2.0, colour);
+}
+
+/// A section heading: small capitals in the label grey.
+fn heading(ui: &mut Ui, t: &Theme, text: &str) {
+    ui.label(RichText::new(text.to_uppercase()).font(t.fonts.panel_heading.clone()).color(t.label));
+    ui.add_space(4.0);
+}
+
+/// The colour of a pressure word.
+fn pressure_ink(t: &Theme, p: Option<Pressure>) -> egui::Color32 {
+    match p {
+        Some(Pressure::Calm) => t.green,
+        Some(Pressure::Busy) => t.amber,
+        Some(Pressure::Saturated) => t.red,
+        None => t.label,
+    }
+}
+
+/// One resource's row: its colour key and name with the line under it (and
+/// for the CPU and memory their details), the pressure word, the last
+/// minute and the figure, over a hairline.
+fn resource_row(ui: &mut Ui, t: &Theme, c: &Card, color: egui::Color32, detail: Option<&str>) {
+    let (name_w, word_w, value_w) = (170.0, 96.0, 120.0);
+    let top = ui.cursor().top();
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.vertical(|ui| {
+            ui.set_width(name_w);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), egui::Sense::hover());
+                ui.painter().rect_filled(r, CornerRadius::same(3), color);
+                ui.label(RichText::new(c.metric.title()).font(t.fonts.panel_heading.clone()).color(t.text));
+            });
+            for line in std::iter::once(c.sub_text()).chain(detail).filter(|l| !l.is_empty()) {
+                ui.label(RichText::new(fitted_text(ui, line, name_w)).font(t.fonts.label.clone()).color(t.label));
+            }
+        });
+        let word = c.pressure.map_or(crate::summary_view::GAP, Pressure::word);
+        ui.add_sized(vec2(word_w, 20.0), egui::Label::new(RichText::new(word).font(t.fonts.row.clone()).color(pressure_ink(t, c.pressure))));
+        let spark = (ui.available_width() - value_w - 16.0).max(60.0);
+        trend_line(ui, vec2(spark, 34.0), &c.history, c.max, color);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.set_width(value_w);
+            ui.label(RichText::new(c.value_text()).font(display_font(ui, 20.0)).color(t.text));
+        });
+    });
+    ui.add_space(10.0);
+    let r = ui.max_rect();
+    let y = ui.cursor().top().round() - 0.5;
+    if y > top {
+        ui.painter().hline(r.left()..=r.right(), y, egui::Stroke::new(1.0, t.line));
+    }
+}
+
+/// `text` cut with an ellipsis to fit `width` in the label face.
+fn fitted_text(ui: &Ui, text: &str, width: f32) -> String {
+    let font = theme::of_ui(ui).fonts.label;
+    crate::page_perf::fit(ui.painter(), text, &font, width)
+}
+
+/// "Who is using it", on a panel: per resource, its busiest processes, each
+/// a link to the process on Processes with a bar of its share and its figure,
+/// then a link to every process.
+fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn(Metric) -> egui::Color32, actions: &mut Vec<Action>) {
+    egui::Frame::new().fill(t.panel).corner_radius(CornerRadius::same(14)).inner_margin(Margin::symmetric(20, 18)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.label(RichText::new("Who is using it").font(display_font(ui, 17.0)).color(t.text));
+        ui.add_space(6.0);
+        for g in groups {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                dot(ui, 8.0, colour(g.metric));
+                // The disk group counts the processes' reads and writes,
+                // which can be more than the disks' own throughput.
+                let (title, note) = match g.metric {
+                    Metric::Disk => ("Disk & I/O", "process reads and writes"),
+                    m => (m.title(), ""),
+                };
+                ui.label(RichText::new(title).font(t.fonts.panel_heading.clone()).color(t.text));
+                if !note.is_empty() {
+                    ui.label(RichText::new(note).font(t.fonts.label.clone()).color(t.label));
+                }
+            });
+            if g.top.is_empty() {
+                ui.label(RichText::new(format!("No process is using the {}", g.metric.noun())).font(t.fonts.label.clone()).color(t.label));
+            }
+            // A process row: its name, its bar and its figure, with a gap
+            // between each.
+            let (bar_w, figure_w, gap) = (90.0, 80.0, 10.0);
+            for p in &g.top {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    let name_w = (ui.available_width() - bar_w - figure_w - 2.0 * gap).max(60.0);
+                    ui.allocate_ui_with_layout(vec2(name_w, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.set_width(name_w);
+                        let shown = crate::page_perf::fit(ui.painter(), &p.name, &t.fonts.row, name_w);
+                        if ui.link(RichText::new(shown).font(t.fonts.row.clone())).on_hover_text(&p.name).clicked() {
+                            actions.push(Action::GoToProcess(p.pid));
+                        }
+                    });
+                    level_bar(ui, bar_w, p.share, colour(g.metric));
+                    ui.allocate_ui_with_layout(vec2(figure_w, 18.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(&p.figure).font(t.fonts.row.clone()).color(t.soft));
+                    });
+                });
+            }
+            ui.add_space(8.0);
+        }
+        if ui.link(RichText::new("See every process \u{2192}").font(t.fonts.row.clone())).clicked() {
+            actions.push(Action::OpenCore(crate::addons::Core::Processes));
+        }
+    });
 }
 
 #[cfg(test)]
@@ -207,29 +373,6 @@ impl crate::app::TaskApp {
     }
 }
 
-/// How many of the busiest processes Summary lists.
-pub(crate) const SUMMARY_TOP: usize = 25;
-/// The width of Summary's process list beside the graphs.
-const SUMMARY_ASIDE: f32 = 340.0;
-
-/// The CPU Overview card's body: utilization with the kernel time under it
-/// (in Performance's kernel colour), their legend, the per-core squares
-/// and the "N logical processors · Speed X GHz" footer.
-fn cpu_overview(ui: &mut Ui, t: &Theme, view: &crate::summary_view::SummaryView, color: Color32) {
-    let kernel = t.graphs.kernel;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 96.0), Sense::hover());
-    paint_graph(ui.painter(), rect, &[], view.cpu.max, color, true);
-    paint_series(ui.painter(), rect, &view.cpu_kernel, view.cpu.max, kernel);
-    paint_series(ui.painter(), rect, &view.cpu.history, view.cpu.max, color);
-    ui.horizontal(|ui| {
-        parts::legend_item(ui, "Utilization", color);
-        ui.add_space(8.0);
-        parts::legend_item(ui, "Kernel", kernel);
-    });
-    core_squares(ui, &view.per_core, color);
-    ui.label(RichText::new(&view.cpu_footer).font(t.fonts.label.clone()).color(t.label));
-}
-
 /// Summary's band line: "CPU 15.4% at 4.90 GHz · memory 40.5% · 389
 /// processes" (no speed without a reading).
 pub(crate) fn summary_sub(cpu: f32, freq_mhz: u64, memory: f64, procs: usize) -> String {
@@ -238,60 +381,11 @@ pub(crate) fn summary_sub(cpu: f32, freq_mhz: u64, memory: f64, procs: usize) ->
     format!("CPU {cpu:.1}%{speed} \u{b7} memory {memory:.1}% \u{b7} {procs}")
 }
 
-/// The `n` busiest processes by CPU (more memory first on a tie), without
-/// the idle process (pid 0).
-pub(crate) fn top_by_cpu(procs: &[ProcRow], n: usize) -> Vec<ProcRow> {
-    let mut top: Vec<&ProcRow> = procs.iter().filter(|p| p.pid != 0).collect();
-    top.sort_by(|a, b| b.cpu.partial_cmp(&a.cpu).unwrap_or(std::cmp::Ordering::Equal).then(b.mem.cmp(&a.mem)));
-    top.into_iter().take(n).cloned().collect()
-}
-
-/// Summary's aside: the busiest processes in a panel, PID, name, CPU and
-/// memory, under a display-face heading in the CPU colour (the link blue in the light
-/// theme), as on board P01.
-fn top_processes(ui: &mut Ui, t: &Theme, width: f32, top: &[ProcRow]) {
-    egui::Frame::new()
-        .fill(t.panel)
-        .stroke(egui::Stroke::new(1.0, t.line))
-        .corner_radius(egui::CornerRadius::same(6))
-        .inner_margin(egui::Margin::same(16))
-        .show(ui, |ui| {
-            ui.set_width(width - 32.0);
-            // The CPU colour is made for dark surfaces; the link blue reads on the light panel.
-            let heading_ink = if t.mode == theme::Mode::Dark { t.graphs.cpu } else { t.link };
-            let heading = egui::text::LayoutJob::single_section(
-                "TOP CPU PROCESSES".into(),
-                egui::TextFormat { font_id: display_font(ui, 15.0), color: heading_ink, extra_letter_spacing: 2.0, ..Default::default() },
-            );
-            ui.label(heading);
-            ui.add_space(4.0);
-            let columns = [50.0, 0.0, 46.0, 66.0];
-            let row = |ui: &mut Ui, cells: [(&str, Color32); 4], size: f32| {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size + 10.0), Sense::hover());
-                let name_w = rect.width() - columns[0] - columns[2] - columns[3] - 18.0;
-                let mut x = rect.left();
-                for (i, (text, ink)) in cells.into_iter().enumerate() {
-                    let w = if i == 1 { name_w } else { columns[i] };
-                    let galley = fitted(ui, text, size, ink, false, w);
-                    let right = i != 1;
-                    let at = if right { x + w - galley.size().x } else { x };
-                    ui.painter().galley(egui::pos2(at, rect.center().y - galley.size().y / 2.0), galley, ink);
-                    x += w + 6.0;
-                }
-                rect
-            };
-            let head = row(ui, [("PID", t.label), ("Name", t.label), ("CPU", t.label), ("Memory", t.label)], 11.5);
-            ui.painter().hline(head.x_range(), head.bottom(), egui::Stroke::new(1.0, t.line));
-            for p in top {
-                let (pid, cpu, mem) = (p.pid.to_string(), format!("{:.1}%", p.cpu), fmt_mb(p.mem));
-                row(ui, [(&pid, t.label), (&p.name, t.text), (&cpu, t.soft), (&mem, t.soft)], 12.0);
-            }
-        });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sampler::ProcRow;
+    use crate::theme;
     use crate::core_page::testing::{draw, draw_hosted_in, draw_in, Lent};
     use crate::perfdata::PerfLive;
     use crate::sampler::{NetRow, Snapshot};
@@ -331,12 +425,27 @@ mod tests {
     }
 
     #[test]
-    fn summary_draws_the_cards_and_the_busiest_processes_from_a_snapshot() {
+    fn summary_draws_the_verdict_the_rows_and_who_is_using_each_resource_from_a_snapshot() {
         let drawn = draw(&mut SummaryPage::default(), &Settings::default(), &sample());
-        for wanted in ["CPU", "Memory", "Disk", "Network", "15%", "Code.exe", "16244"] {
+        for wanted in ["RESOURCES \u{b7} LAST MINUTE", "CPU", "Memory", "Disk", "Network", "15%", "Who is using it", "Code.exe", "8.0%", "chrome.exe", "5.6 GB", "Disk & I/O", "See every process \u{2192}"] {
             assert!(has(&drawn.texts, wanted), "{wanted} is drawn: {:?}", drawn.texts);
         }
         assert!(drawn.actions.is_empty());
+    }
+
+    #[test]
+    fn the_verdict_chip_names_the_pressure_and_is_left_out_while_nothing_is_judged() {
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let t = Theme::of(theme::Mode::Dark);
+        let cases = [(Some(Pressure::Calm), Some("All good")), (Some(Pressure::Busy), Some("Busy")), (Some(Pressure::Saturated), Some("Under load")), (None, None)];
+        for (pressure, chip) in cases {
+            let v = Verdict { pressure, headline: "Headline".into(), reason: "Reason".into() };
+            let texts = crate::test_ui::texts(&crate::test_ui::run(&ctx, (900.0, 300.0), vec![], |ui| verdict_panel(ui, &t, &v, "Sources")));
+            assert!(has(&texts, "Headline") && has(&texts, "Reason") && has(&texts, "Sources"), "{texts:?}");
+            for word in ["All good", "Busy", "Under load"] {
+                assert_eq!(has(&texts, word), chip == Some(word), "{pressure:?}: {texts:?}");
+            }
+        }
     }
 
     #[test]
@@ -450,16 +559,6 @@ mod tests {
     fn the_summary_band_sums_up_cpu_speed_memory_and_processes() {
         assert_eq!(summary_sub(15.42, 4900, 40.5, 389), "CPU 15.4% at 4.90 GHz \u{b7} memory 40.5% \u{b7} 389 processes");
         assert_eq!(summary_sub(0.0, 0, 0.0, 1), "CPU 0.0% \u{b7} memory 0.0% \u{b7} 1 process", "no speed reading: no speed");
-    }
-
-    #[test]
-    fn summary_lists_the_busiest_processes_without_the_idle_one() {
-        let top: Vec<u32> = top_by_cpu(&procs(), 3).iter().map(|p| p.pid).collect();
-        assert_eq!(top, vec![16244, 4, 35308], "by CPU, the idle process (pid 0) left out");
-        let mut tied = procs();
-        tied.push(proc(77, "tied.exe", "spata", 0.2, 9_000_000_000));
-        let top: Vec<u32> = top_by_cpu(&tied, 4).iter().map(|p| p.pid).collect();
-        assert_eq!(top, vec![16244, 4, 77, 35308], "equal CPU: more memory first");
     }
 
 }

@@ -8,7 +8,7 @@
 
 use crate::app::{status_parts, ProviderState};
 use crate::core_page::{PageCtx, PerfHistory};
-use crate::page_summary::{summary_sub, top_by_cpu, SUMMARY_TOP};
+use crate::page_summary::summary_sub;
 use std::collections::VecDeque;
 
 use crate::perfdata::{counter, PERF_INFO};
@@ -38,6 +38,11 @@ fn disk_card(ctx: &PageCtx, waiting: bool) -> Card {
         metric: Metric::Disk,
         value: rw.map(|(r, w)| format!("{}/s", fmt_bytes((r + w) as u64))),
         sub: rw.map(|(r, w)| format!("R {}/s  W {}/s", fmt_bytes(r as u64), fmt_bytes(w as u64))),
+        // The busiest disk's active time says how hard the disks work.
+        pressure: (!waiting && perf.answered(counter::IDLE))
+            .then(|| perf.disks.iter().map(|d| d.active).fold(None, |m: Option<f32>, a| Some(m.map_or(a, |m| m.max(a)))))
+            .flatten()
+            .map(|active| pressure(Metric::Disk, active)),
         max: auto_max(&history, 1_048_576.0),
         history: history.into(),
     }
@@ -54,7 +59,8 @@ fn network_card(ctx: &PageCtx, waiting: bool) -> Card {
         (false, 1) => (Some(fmt_net(all.rx_bps + all.tx_bps)), Some("1 adapter".to_string())),
         (false, k) => (Some(fmt_net(all.rx_bps + all.tx_bps)), Some(format!("{k} adapters combined"))),
     };
-    Card { metric: Metric::Network, value, sub, max: auto_max(&history, 1024.0), history: history.into() }
+    // No adapter says how much it could carry, so the network has no pressure.
+    Card { metric: Metric::Network, value, sub, pressure: None, max: auto_max(&history, 1024.0), history: history.into() }
 }
 
 /// A network rate in bits per second or bytes per second, as set.
@@ -73,7 +79,7 @@ fn fmt_net(bits_per_second: bool, bytes_per_sec: f64) -> String {
     }
 }
 
-/// Which figure a Summary card shows (the page picks its colour).
+/// Which resource a Summary row stands for (the page picks its colour).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Metric {
     #[default]
@@ -81,17 +87,68 @@ pub enum Metric {
     Memory,
     Disk,
     Network,
+    /// Only in "who is using it": the GPUs have no row of their own.
+    Gpu,
 }
 
 impl Metric {
-    /// The card's title, as drawn above its value.
+    /// The row's title, as drawn at its start.
     pub fn title(self) -> &'static str {
         match self {
             Metric::Cpu => "CPU",
             Metric::Memory => "Memory",
             Metric::Disk => "Disk",
             Metric::Network => "Network",
+            Metric::Gpu => "GPU",
         }
+    }
+
+    /// The resource inside a sentence ("Most memory goes to ...").
+    pub fn noun(self) -> &'static str {
+        match self {
+            Metric::Cpu => "CPU",
+            Metric::Memory => "memory",
+            Metric::Disk => "disk",
+            Metric::Network => "network",
+            Metric::Gpu => "GPU",
+        }
+    }
+}
+
+/// How hard a resource is working, said in a word on its row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Pressure {
+    Calm,
+    Busy,
+    Saturated,
+}
+
+impl Pressure {
+    /// The word drawn on the row.
+    pub fn word(self) -> &'static str {
+        match self {
+            Pressure::Calm => "Calm",
+            Pressure::Busy => "Busy",
+            Pressure::Saturated => "Saturated",
+        }
+    }
+}
+
+/// How hard `metric` is working at `pct` percent (CPU utilization, memory
+/// in use, the busiest disk's active time).
+pub fn pressure(metric: Metric, pct: f32) -> Pressure {
+    // (busy from, saturated from). Memory in use is not a load: a PC keeps
+    // most of it busy on purpose, so it is judged only when close to full.
+    let (busy, saturated) = match metric {
+        Metric::Memory => (80.0, 92.0),
+        _ => (60.0, 90.0),
+    };
+    if pct >= saturated {
+        Pressure::Saturated
+    } else if pct >= busy {
+        Pressure::Busy
+    } else {
+        Pressure::Calm
     }
 }
 
@@ -104,6 +161,9 @@ pub struct Card {
     pub value: Option<String>,
     /// The line under the title; `None` is a gap.
     pub sub: Option<String>,
+    /// How hard the resource is working; `None` without a percentage to
+    /// judge by (the network, a failed counter, before the first sample).
+    pub pressure: Option<Pressure>,
     /// The graph's points, newest last; NaN is a sample with no reading.
     pub history: Vec<f32>,
     /// The top of the graph's scale.
@@ -133,6 +193,104 @@ pub struct Band {
     pub paused: bool,
     /// The provider state the headline and the dot show (the status bar's).
     pub providers: ProviderState,
+}
+
+/// Summary's answer to "is the PC fine?": the headline at the top of the
+/// page and the line that explains it.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Verdict {
+    /// The worst pressure among the rows; `None` with nothing to judge by.
+    pub pressure: Option<Pressure>,
+    pub headline: String,
+    pub reason: String,
+}
+
+/// The verdict on `cards` (in the order drawn; the first wins a tie),
+/// explained by the busiest process of the resource it is about. A calm
+/// PC is explained by the band's one-line summary, `calm_reason`.
+pub fn verdict(waiting: bool, cards: &[&Card], consumers: &[Consumers], calm_reason: &str) -> Verdict {
+    if waiting {
+        return Verdict { pressure: None, headline: "Waiting for the first sample".into(), reason: String::new() };
+    }
+    let worst = cards.iter().filter_map(|c| c.pressure.map(|p| (p, *c))).fold(None, |w: Option<(Pressure, &Card)>, (p, c)| match w {
+        Some((wp, _)) if wp >= p => w,
+        _ => Some((p, c)),
+    });
+    let Some((pressure, card)) = worst else {
+        return Verdict { pressure: None, headline: "Nothing to judge by yet".into(), reason: calm_reason.into() };
+    };
+    let headline = match pressure {
+        Pressure::Calm => return Verdict { pressure: Some(pressure), headline: "Your PC is running smoothly".into(), reason: calm_reason.into() },
+        Pressure::Busy => format!("Your PC is busy: {} at {}", card.metric.noun(), card.value_text()),
+        Pressure::Saturated => format!("Your PC is under load: the {} is saturated", card.metric.noun()),
+    };
+    let busiest = consumers.iter().find(|c| c.metric == card.metric).and_then(|c| c.top.first());
+    let reason = match busiest {
+        Some(p) => format!("Most {} goes to {} ({})", card.metric.noun(), p.name, p.figure),
+        None => card.sub_text().to_string(),
+    };
+    Verdict { pressure: Some(pressure), headline, reason }
+}
+
+/// One process in "who is using it".
+#[derive(Clone, Debug, PartialEq)]
+pub struct Consumer {
+    pub pid: u32,
+    pub name: String,
+    /// How much of the resource it uses, as drawn ("86.5%", "12.0 GB").
+    pub figure: String,
+    /// The length of its bar, 0 to 1: its share of the whole resource, or
+    /// for the disk (whose whole is not known) of the busiest process's I/O.
+    pub share: f32,
+}
+
+/// The busiest processes of one resource, busiest first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Consumers {
+    pub metric: Metric,
+    pub top: Vec<Consumer>,
+}
+
+/// How many processes "who is using it" names per resource.
+pub const CONSUMERS: usize = 3;
+
+/// The `n` processes with the most `key` (more memory first on a tie),
+/// without the idle process (pid 0) and processes that use none of it.
+pub(crate) fn top_by(procs: &[ProcRow], n: usize, key: impl Fn(&ProcRow) -> f64) -> Vec<&ProcRow> {
+    let mut top: Vec<&ProcRow> = procs.iter().filter(|p| p.pid != 0 && key(p) > 0.0).collect();
+    top.sort_by(|a, b| key(b).partial_cmp(&key(a)).unwrap_or(std::cmp::Ordering::Equal).then(b.mem.cmp(&a.mem)));
+    top.truncate(n);
+    top
+}
+
+/// "Who is using it": the busiest processes for the CPU, memory, disk and
+/// (when a process uses one) the GPU, without the app itself unless "Show
+/// Task Manager in Reports" is on. Only the own-process part of Settings'
+/// hiding applies here, not Hide Microsoft. Empty before the first sample.
+fn consumers(ctx: &PageCtx, waiting: bool) -> Vec<Consumers> {
+    if waiting {
+        return Vec::new();
+    }
+    let own = crate::process_view::Hide::new(ctx.settings, std::process::id(), Default::default()).own_pid;
+    let procs: Vec<ProcRow> = ctx.snapshot.procs.iter().filter(|p| Some(p.pid) != own).cloned().collect();
+    // `whole`: what the key is a share of; `None` for the busiest's.
+    let group = |metric: Metric, key: &dyn Fn(&ProcRow) -> f64, whole: Option<f64>, figure: &dyn Fn(&ProcRow) -> String| {
+        let top = top_by(&procs, CONSUMERS, key);
+        let whole = whole.or_else(|| top.first().map(|p| key(p))).filter(|w| *w > 0.0).unwrap_or(1.0);
+        let top = top.into_iter().map(|p| Consumer { pid: p.pid, name: p.name.clone(), figure: figure(p), share: (key(p) / whole).clamp(0.0, 1.0) as f32 });
+        Consumers { metric, top: top.collect() }
+    };
+    let memory = Some(ctx.snapshot.mem_total as f64).filter(|m| *m > 0.0);
+    let mut all = vec![
+        group(Metric::Cpu, &|p| p.cpu as f64, Some(100.0), &|p| format!("{:.1}%", p.cpu)),
+        group(Metric::Memory, &|p| p.mem as f64, memory, &|p| fmt_bytes(p.mem)),
+        group(Metric::Disk, &|p| p.disk_read + p.disk_write, None, &|p| format!("{}/s", fmt_bytes((p.disk_read + p.disk_write) as u64))),
+    ];
+    let gpu = group(Metric::Gpu, &|p| p.gpu as f64, Some(100.0), &|p| format!("{:.1}%", p.gpu));
+    if !gpu.top.is_empty() {
+        all.push(gpu);
+    }
+    all
 }
 
 /// What the view was built with besides the sample: when one of these
@@ -166,17 +324,15 @@ pub struct SummaryView {
     pub memory: Card,
     pub disk: Card,
     pub network: Card,
-    pub per_core: Vec<f32>,
-    /// The kernel-time history drawn beside the CPU utilization, aligned
-    /// with `cpu.history` (newest last).
-    pub cpu_kernel: Vec<f32>,
+    /// The answer at the top of the page.
+    pub verdict: Verdict,
     /// The line under the CPU card: "N logical processors · Speed X GHz".
     pub cpu_footer: String,
     /// The line under the Memory card: "Available X · Cached Y · Swap Z".
     pub memory_footer: String,
     pub band: Band,
-    /// The busiest processes, in the order shown.
-    pub top: Vec<ProcRow>,
+    /// "Who is using it", one group per resource.
+    pub consumers: Vec<Consumers>,
     /// Summary's tiles, mapped from Performance's device list.
     pub tiles: Vec<crate::summary_tiles::Tile>,
     pub built: Built,
@@ -213,8 +369,11 @@ impl SummaryView {
             summary_sub(s.cpu_total, speed_mhz.unwrap_or(0), memory, s.procs.len())
         };
         // Before the first sample, no figure is a reading.
-        let live = |text: String| (!waiting).then_some(text);
-        SummaryView {
+        fn live_if<T>(waiting: bool, value: T) -> Option<T> {
+            (!waiting).then_some(value)
+        }
+        let live = |text: String| live_if(waiting, text);
+        let mut view = SummaryView {
             waiting,
             cpu: Card {
                 metric: Metric::Cpu,
@@ -222,6 +381,7 @@ impl SummaryView {
                 // The CPU speed, the same figure as in the band; without
                 // the clocks, nothing in place of a dash.
                 sub: if clocks { speed_mhz.map(|mhz| fmt_ghz(mhz as f32)) } else { Some(String::new()) },
+                pressure: live_if(waiting, ()).map(|_| pressure(Metric::Cpu, s.cpu_total)),
                 history: ctx.histories.cpu.iter().copied().collect(),
                 max: 100.0,
             },
@@ -229,13 +389,13 @@ impl SummaryView {
                 metric: Metric::Memory,
                 value: live(format!("{memory:.0}%")),
                 sub: live(format!("{} / {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total))),
+                pressure: live_if(waiting, ()).map(|_| pressure(Metric::Memory, memory as f32)),
                 history: ctx.histories.mem.iter().copied().collect(),
                 max: 100.0,
             },
             disk: disk_card(ctx, waiting),
             network: network_card(ctx, waiting),
-            per_core: s.cpu_per_core.clone(),
-            cpu_kernel: kernel_history(ctx.histories.perf),
+            verdict: Verdict::default(),
             cpu_footer: cpu_footer(s.cpu_per_core.len(), speed_mhz, clocks),
             memory_footer: memory_footer(s),
             band: Band {
@@ -244,30 +404,13 @@ impl SummaryView {
                 paused: built.paused,
                 providers,
             },
-            top: top_without_self(ctx),
+            consumers: consumers(ctx, waiting),
             tiles: crate::summary_tiles::summary_tiles(ctx, frame),
             built,
-        }
+        };
+        view.verdict = verdict(waiting, &view.cards(), &view.consumers, &view.band.sub);
+        view
     }
-}
-
-/// Summary's top CPU list: the busiest processes without the app itself
-/// unless "Show Task Manager in Reports" is on. Only the own-process part
-/// of Settings' hiding applies here, not Hide Microsoft.
-fn top_without_self(ctx: &PageCtx) -> Vec<ProcRow> {
-    let own = crate::process_view::Hide::new(ctx.settings, std::process::id(), Default::default()).own_pid;
-    // The app is at most one row, so one spare row keeps the list full.
-    let mut top = top_by_cpu(&ctx.snapshot.procs, SUMMARY_TOP + 1);
-    top.retain(|p| Some(p.pid) != own);
-    top.truncate(SUMMARY_TOP);
-    top
-}
-
-/// The kernel-time history Performance keeps (`cpu.k`), cut to the last
-/// minute the Summary graphs show so it lines up with the utilization.
-fn kernel_history(ph: &PerfHistory) -> Vec<f32> {
-    let Some(h) = ph.get("cpu.k") else { return Vec::new() };
-    h.iter().skip(h.len().saturating_sub(HISTORY)).copied().collect()
 }
 
 /// The CPU card's footer: the logical processor count and the shared CPU
@@ -487,42 +630,141 @@ pub(crate) mod tests {
         Snapshot { procs, ..sample() }
     }
 
-    fn top_pids(view: &SummaryView) -> Vec<u32> {
-        view.top.iter().map(|p| p.pid).collect()
+    /// The PIDs "who is using it" names for `metric`.
+    fn users_of(view: &SummaryView, metric: Metric) -> Vec<u32> {
+        view.consumers.iter().find(|c| c.metric == metric).map(|c| c.top.iter().map(|p| p.pid).collect()).unwrap_or_default()
     }
 
     #[test]
-    fn the_top_cpu_list_shows_25_rows() {
+    fn who_is_using_it_names_the_three_busiest_processes_of_each_resource() {
+        let mut snap = crowded();
+        snap.procs.push(ProcRow { pid: 300, name: "writer.exe".into(), disk_write: 8.0 * MIB, ..Default::default() });
+        snap.procs.push(ProcRow { pid: 301, name: "game.exe".into(), gpu: 55.0, mem: 9_000_000_000, ..Default::default() });
+        let view = view_of(snap, 3_400);
+        assert_eq!(users_of(&view, Metric::Cpu), vec![140, 139, 138]);
+        assert_eq!(users_of(&view, Metric::Memory), vec![301, 101, 102], "most memory first; equal memory keeps the list order");
+        assert_eq!(users_of(&view, Metric::Disk), vec![300], "only processes that read or write");
+        assert_eq!(users_of(&view, Metric::Gpu), vec![301]);
+        let cpu = &view.consumers[0].top[0];
+        assert_eq!((cpu.name.as_str(), cpu.figure.as_str()), ("p40.exe", "40.0%"));
+        let disk = &view.consumers.iter().find(|c| c.metric == Metric::Disk).expect("disk group").top[0];
+        assert_eq!(disk.figure, "8.0 MB/s");
+    }
+
+    #[test]
+    fn a_bar_is_the_share_of_the_whole_resource_and_on_the_disk_of_the_busiest() {
+        let mut snap = crowded();
+        snap.mem_total = 16_000_000_000;
+        snap.procs.push(ProcRow { pid: 300, name: "writer.exe".into(), disk_write: 8.0 * MIB, ..Default::default() });
+        snap.procs.push(ProcRow { pid: 302, name: "reader.exe".into(), disk_read: 2.0 * MIB, ..Default::default() });
+        snap.procs.push(ProcRow { pid: 301, name: "game.exe".into(), gpu: 55.0, mem: 4_000_000_000, ..Default::default() });
+        let view = view_of(snap, 3_400);
+        let shares = |m: Metric| view.consumers.iter().find(|c| c.metric == m).expect("group").top.iter().map(|p| p.share).collect::<Vec<f32>>();
+        assert_eq!(shares(Metric::Cpu), [0.40, 0.39, 0.38], "a share of the whole CPU");
+        assert_eq!(shares(Metric::Memory)[0], 0.25, "4 of 16 GB");
+        assert_eq!(shares(Metric::Gpu), [0.55]);
+        assert_eq!(shares(Metric::Disk), [1.0, 0.25], "against the busiest, the whole disk being unknown");
+    }
+
+    #[test]
+    fn without_a_process_on_the_gpu_there_is_no_gpu_group() {
         let view = view_of(crowded(), 3_400);
-        assert_eq!(view.top.len(), 25, "25 rows when at least 25 processes exist");
+        assert!(view.consumers.iter().all(|c| c.metric != Metric::Gpu));
     }
 
     #[test]
-    fn the_app_itself_is_left_out_of_the_top_list() {
+    fn the_app_itself_and_the_idle_process_are_left_out_of_who_is_using_it() {
         let view = view_of(crowded(), 3_400);
-        assert!(!top_pids(&view).contains(&std::process::id()), "Show Task Manager in Reports is off");
-        assert_eq!(view.top.len(), 25, "the next busiest process takes its place");
+        let cpu = users_of(&view, Metric::Cpu);
+        assert!(!cpu.contains(&std::process::id()), "Show Task Manager in Reports is off");
+        assert!(!cpu.contains(&0), "the idle process is left out");
+        assert_eq!(cpu.len(), CONSUMERS, "the next busiest process takes the app's place");
     }
 
     #[test]
-    fn the_app_itself_is_listed_when_shown_in_reports() {
+    fn the_app_itself_is_named_when_shown_in_reports() {
         // Hide Microsoft Services and Processes does not reach Summary.
         let mut settings = Settings::default();
         settings.show_self_in_reports = true;
         settings.hide_microsoft = true;
         let view = view_with(&settings, crowded(), 3_400);
-        assert_eq!(view.top.first().map(|p| p.pid), Some(std::process::id()), "the busiest, so first");
-        assert_eq!(view.top.len(), 25);
+        assert_eq!(users_of(&view, Metric::Cpu).first(), Some(&std::process::id()), "the busiest, so first");
     }
 
     #[test]
-    fn the_top_list_goes_by_cpu_then_memory_without_the_idle_process() {
+    fn a_tie_goes_to_the_process_with_more_memory() {
         let mut snap = crowded();
-        // Ties with p40 (CPU 40): more memory first.
         snap.procs.push(ProcRow { pid: 200, name: "heavy.exe".into(), cpu: 40.0, mem: 9_000, ..Default::default() });
-        let pids = top_pids(&view_of(snap, 3_400));
-        assert!(!pids.contains(&0), "the idle process is left out");
-        assert_eq!(pids[..4], [200, 140, 139, 138], "highest CPU first, more memory first on a tie");
+        assert_eq!(users_of(&view_of(snap, 3_400), Metric::Cpu), vec![200, 140, 139]);
+    }
+
+    #[test]
+    fn before_the_first_sample_nobody_is_using_anything() {
+        assert!(view_of(Snapshot::default(), 3_400).consumers.is_empty());
+    }
+
+    /// A card for `metric` at `pressure`, showing `value`.
+    fn card(metric: Metric, pressure: Option<Pressure>, value: &str) -> Card {
+        Card { metric, pressure, value: Some(value.into()), sub: Some(format!("{} line", metric.title())), ..Default::default() }
+    }
+
+    fn uses(metric: Metric, name: &str, figure: &str) -> Consumers {
+        Consumers { metric, top: vec![Consumer { pid: 1, name: name.into(), figure: figure.into(), share: 0.5 }] }
+    }
+
+    #[test]
+    fn a_percentage_turns_busy_at_60_and_saturated_at_90_and_memory_only_near_full() {
+        for metric in [Metric::Cpu, Metric::Disk, Metric::Gpu] {
+            assert_eq!([59.9, 60.0, 89.9, 90.0].map(|p| pressure(metric, p)), [Pressure::Calm, Pressure::Busy, Pressure::Busy, Pressure::Saturated], "{metric:?}");
+        }
+        assert_eq!([66.0, 80.0, 91.9, 92.0].map(|p| pressure(Metric::Memory, p)), [Pressure::Calm, Pressure::Busy, Pressure::Busy, Pressure::Saturated]);
+    }
+
+    #[test]
+    fn a_calm_pc_says_so_with_the_band_line() {
+        let (cpu, mem) = (card(Metric::Cpu, Some(Pressure::Calm), "5%"), card(Metric::Memory, Some(Pressure::Calm), "30%"));
+        let v = verdict(false, &[&cpu, &mem], &[], "CPU 5.0% \u{b7} memory 30.0% \u{b7} 80 processes");
+        assert_eq!(v.pressure, Some(Pressure::Calm));
+        assert_eq!(v.headline, "Your PC is running smoothly");
+        assert_eq!(v.reason, "CPU 5.0% \u{b7} memory 30.0% \u{b7} 80 processes");
+    }
+
+    #[test]
+    fn the_worst_resource_makes_the_verdict_and_its_busiest_process_explains_it() {
+        let cpu = card(Metric::Cpu, Some(Pressure::Busy), "72%");
+        let mem = card(Metric::Memory, Some(Pressure::Saturated), "97%");
+        let net = card(Metric::Network, None, "1 Mbps");
+        let v = verdict(false, &[&cpu, &mem, &net], &[uses(Metric::Cpu, "rustc", "40.0%"), uses(Metric::Memory, "chrome", "12.0 GB")], "");
+        assert_eq!(v.pressure, Some(Pressure::Saturated));
+        assert_eq!(v.headline, "Your PC is under load: the memory is saturated");
+        assert_eq!(v.reason, "Most memory goes to chrome (12.0 GB)");
+    }
+
+    #[test]
+    fn on_a_tie_the_first_row_makes_the_verdict() {
+        let cpu = card(Metric::Cpu, Some(Pressure::Busy), "72%");
+        let disk = card(Metric::Disk, Some(Pressure::Busy), "40 MB/s");
+        let v = verdict(false, &[&cpu, &disk], &[], "");
+        assert_eq!(v.headline, "Your PC is busy: CPU at 72%");
+        assert_eq!(v.reason, "CPU line", "no process to name: the row's own line");
+    }
+
+    #[test]
+    fn without_a_reading_or_before_the_first_sample_there_is_no_verdict() {
+        let net = card(Metric::Network, None, "1 Mbps");
+        let v = verdict(false, &[&net], &[], "band");
+        assert_eq!((v.pressure, v.headline.as_str()), (None, "Nothing to judge by yet"));
+        let v = verdict(true, &[&net], &[], "band");
+        assert_eq!((v.pressure, v.headline.as_str(), v.reason.as_str()), (None, "Waiting for the first sample", ""));
+    }
+
+    #[test]
+    fn the_disk_pressure_is_the_busiest_disks_active_time_and_the_network_has_none() {
+        let view = view_of(traffic(), 3_400);
+        assert!(view.disk.pressure.is_some(), "the idle-time counter answered");
+        assert_eq!(view.network.pressure, None);
+        let failed = Snapshot { perf: PerfLive { unanswered: ["idle"].into_iter().collect(), ..traffic().perf }, ..traffic() };
+        assert_eq!(view_of(failed, 3_400).disk.pressure, None, "no active time: nothing to judge by");
     }
 
     /// `sample()` with these performance counters failed.
@@ -571,28 +813,6 @@ pub(crate) mod tests {
         let [status, ..] = status_parts(false, ProviderState::of(&app.snap), 1, "", 1);
         assert_eq!(status, "Native providers degraded");
         assert_eq!(view_of(with_failed(&["dread"]), 3_400).band.headline, status);
-    }
-
-    #[test]
-    fn the_cpu_graph_carries_the_kernel_series_beside_utilization() {
-        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
-        app.machine_info = Some(clocked(3_400));
-        let with_kernel = |seq: u64, cpu_total: f32, kernel_total: f32| Snapshot {
-            seq,
-            cpu_total,
-            perf: PerfLive { cpu_perf_pct: 110.0, kernel_total, ..Default::default() },
-            ..sample()
-        };
-        feed.send(with_kernel(1, 15.4, 3.0)).expect("sent");
-        app.pull_samples();
-        feed.send(with_kernel(2, 20.0, 6.5)).expect("sent");
-        app.pull_samples();
-        // A kernel reading above the utilization is capped to it, as on Performance.
-        feed.send(with_kernel(3, 4.0, 9.0)).expect("sent");
-        app.pull_samples();
-        let view = app.summary_view().clone();
-        assert_eq!(view.cpu.history, vec![15.4, 20.0, 4.0]);
-        assert_eq!(view.cpu_kernel, vec![3.0, 6.5, 4.0], "one kernel point per utilization point");
     }
 
     #[test]
@@ -674,28 +894,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_failed_kernel_counter_is_a_gap_in_the_kernel_series() {
-        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
-        let read = Snapshot { perf: PerfLive { cpu_perf_pct: 110.0, kernel_total: 3.0, ..Default::default() }, ..sample() };
-        let mut failed = Snapshot { seq: 2, ..read.clone() };
-        failed.perf.unanswered = ["kernel"].into_iter().collect();
-        failed.perf.kernel_total = 0.0;
-        for snap in [read, failed] {
-            feed.send(snap).expect("sent");
-            app.pull_samples();
-        }
-        let kernel = app.summary_view().cpu_kernel.clone();
-        assert_eq!(kernel.len(), 2, "aligned with the utilization");
-        assert_eq!(kernel[0], 3.0);
-        assert!(kernel[1].is_nan(), "the failed sample is a gap, not 0: {kernel:?}");
-    }
-
-    #[test]
-    fn the_top_list_follows_show_task_manager_in_reports_at_once() {
+    fn who_is_using_it_follows_show_task_manager_in_reports_at_once() {
         let mut app = TaskApp::headless(Settings::default(), crowded());
         app.rebuild_summary();
-        assert!(!top_pids(app.summary_view()).contains(&std::process::id()));
+        assert!(!users_of(app.summary_view(), Metric::Cpu).contains(&std::process::id()));
         app.settings.show_self_in_reports = true;
-        assert_eq!(top_pids(app.summary_view()).first(), Some(&std::process::id()), "rebuilt without waiting for a new sample");
+        assert_eq!(users_of(app.summary_view(), Metric::Cpu).first(), Some(&std::process::id()), "rebuilt without waiting for a new sample");
     }
 }

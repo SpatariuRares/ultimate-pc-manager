@@ -290,18 +290,23 @@ fn the_memory_and_disk_figures_the_provider_counted_show_as_hand_built_ones_do()
     assert_eq!(ProviderState::of(&app.snap), ProviderState::Healthy);
 }
 
+/// The newest point of Performance's kernel-time series (`cpu.k`).
+fn kernel_last(app: &TaskApp) -> Option<f32> {
+    app.ph.get("cpu.k").and_then(|h| h.back().copied())
+}
+
 #[test]
 fn kernel_time_from_the_provider_fills_the_kernel_series_and_a_failed_counter_is_a_gap() {
     let script = Script::new(counted(110.0));
     let mut app = app_filled(&script, sysinfo_part);
     pull_until(&mut app, "the first sample", |a| a.snap.seq >= 1);
-    assert_eq!(app.summary_view().cpu_kernel.last().copied(), Some(6.0), "kernel time of the whole CPU");
+    assert_eq!(kernel_last(&app), Some(6.0), "kernel time of the whole CPU");
     assert_eq!(ProviderState::of(&app.snap), ProviderState::Healthy);
 
     script.set(counted(110.0).into_iter().filter(|c| c.key != counter::KERNEL).collect());
     let seq = app.snap.seq;
     pull_until(&mut app, "a sample without the kernel counter", |a| a.snap.seq > seq && !a.snap.perf.answered(counter::KERNEL));
-    assert!(app.summary_view().cpu_kernel.last().is_some_and(|v| v.is_nan()), "a gap in the kernel series, not 0");
+    assert!(kernel_last(&app).is_some_and(|v| v.is_nan()), "a gap in the kernel series, not 0");
     assert_eq!(ProviderState::of(&app.snap), ProviderState::Degraded, "kernel time is a required counter");
 }
 
@@ -554,12 +559,12 @@ fn a_provider_that_stops_answering_turns_its_figures_into_gaps_and_degrades_the_
     let service = SensorService::grouped(vec![(ProviderGroup::Counters, fake::provider("Disk counters", &disks)), (ProviderGroup::Counters, fake::provider("System counters", &rest))]);
     let mut app = TaskApp::headless_over(settings(FAST), service, sysinfo_part);
     pull_until(&mut app, "the first sample", |a| a.snap.seq >= 1);
-    assert_eq!(app.summary_view().cpu_kernel.last().copied(), Some(6.0));
+    assert_eq!(kernel_last(&app), Some(6.0));
     assert_eq!(ProviderState::of(&app.snap), ProviderState::Healthy);
     // The system counters stop answering (a read that never ends).
     rest.slow(Duration::from_secs(20));
     pull_until(&mut app, "the read timeout", |a| !a.snap.perf.answered(counter::KERNEL));
-    assert!(app.summary_view().cpu_kernel.last().is_some_and(|v| v.is_nan()), "a gap, not 0 and not the old figure");
+    assert!(kernel_last(&app).is_some_and(|v| v.is_nan()), "a gap, not 0 and not the old figure");
     assert_eq!(ProviderState::of(&app.snap), ProviderState::Degraded);
     assert_eq!(crate::app::status_parts(false, ProviderState::of(&app.snap), 0, "", 1)[0], "Native providers degraded");
     assert!(app.snap.perf.answered(counter::DREAD), "the other provider's figures stay");
