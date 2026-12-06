@@ -67,6 +67,7 @@ From the user's point of view:
 33. As a user, I want the "View:" menu with Balls and Block, so that I can choose the drawing I read best.
 34. As a user, I want the Balls view: packed balls, colored by file type, area proportional to size, the largest in the center, so that I see the proportions at a glance.
 35. As a user, I want the Block view: rectangles proportional to size (treemap), so that I have a tidier alternative. (look from design A)
+35a. As a user, I want each folder's block in the Block view to show the blocks of its sub-folders and largest files inside it, under its name and size, down to where they become too small to draw (a nested treemap, as other disk-space tools draw it), so that I see where the space goes inside /home without entering each folder. Hovering, clicking and the context menu act on the deepest block under the pointer; a double click enters that folder. Items smaller than 1/5000 of the level are left out (their room stays the folder's), and at most 2,500 blocks are drawn inside folders, the largest levels first.
 36. As a user, I want to hover over a ball or a block and see name, size and dominant type (e.g. "713 GB · mostly Other"), so that I read the details without clicking. (design A)
 37. As a user, I want to double-click a folder on the canvas to enter it (a single click shows its chip, #223), with breadcrumbs (e.g. "C:\ › Users › spata"), so that I can drill down to where the space goes. (our addition)
 38. As a user, I want the "Parent" button to go up one level, so that I can go back up.

@@ -574,7 +574,7 @@ impl DiskSpace {
     /// The chip of the piece selected in `nav`, when it is a piece of the level.
     fn chip(t: &SpaceTree, nav: &nav::Nav, pieces: &[nav::Piece]) -> Option<Chip> {
         let key = nav.selected()?;
-        let piece = pieces.iter().find(|p| &p.key == key)?;
+        let piece = nav::find(pieces, key)?;
         let level = nav.level(t);
         let detail = match key {
             nav::Key::Folder(p) => text::files(t.find(p).map_or(0, |n| t.files(n))),
@@ -1001,7 +1001,7 @@ impl DiskSpace {
         } else {
             // The piece the page shows, else the item among the level's largest files and folders.
             let listed = |rows: &[(String, u64)]| rows.iter().find(|(p, _)| Path::new(p) == path).map(|(_, b)| *b);
-            let bytes = view.pieces.iter().find(|p| &p.key == key).map(|p| p.bytes).or_else(|| listed(&view.largest)).or_else(|| listed(&view.level));
+            let bytes = nav::find(&view.pieces, key).map(|p| p.bytes).or_else(|| listed(&view.largest)).or_else(|| listed(&view.level));
             self.trash_asked = Some(TrashQuestion { path, bytes });
         }
     }

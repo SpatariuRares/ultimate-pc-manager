@@ -73,6 +73,109 @@ impl Shape {
     }
 }
 
+/// The band on top of a folder's block that holds its name (Block view).
+const HEADER: f32 = 16.0;
+
+/// The frame around what a folder's block shows inside it.
+const BORDER: f32 = 2.0;
+
+/// A block drawn inside a folder's block: `at` leads to its piece (its
+/// index among the level's pieces, then among each [`Piece::inside`]).
+#[derive(Clone, Debug, PartialEq)]
+struct Inner {
+    tile: Tile,
+    at: Vec<usize>,
+}
+
+/// The blocks of what the folder pieces hold, inside their `tiles` (one per
+/// piece), at every depth while there is room; a parent comes before what
+/// it holds.
+fn inner_tiles(pieces: &[Piece], tiles: &[Tile]) -> Vec<Inner> {
+    let mut out = Vec::new();
+    for (i, (p, t)) in pieces.iter().zip(tiles).enumerate() {
+        nest(p, *t, &[i], &mut out);
+    }
+    out
+}
+
+/// The smallest side of the room inside a folder's block worth laying
+/// blocks out in.
+const MIN_ROOM: f32 = 8.0;
+
+/// Whether a folder's block has room for its name on top.
+fn has_header(t: Tile) -> bool {
+    t.w >= 60.0 && t.h >= 40.0
+}
+
+/// Adds the blocks of what `p` holds inside its block `t`, then theirs.
+fn nest(p: &Piece, t: Tile, at: &[usize], out: &mut Vec<Inner>) {
+    if p.inside.is_empty() {
+        return;
+    }
+    let top = if has_header(t) { HEADER } else { BORDER };
+    let room = Tile { x: t.x + BORDER, y: t.y + top, w: t.w - 2.0 * BORDER, h: t.h - top - BORDER };
+    if room.w < MIN_ROOM || room.h < MIN_ROOM {
+        return;
+    }
+    // The items too small to draw keep their share as the folder's own room.
+    let mut sizes: Vec<u64> = p.inside.iter().map(|q| q.bytes).collect();
+    sizes.push(p.bytes.saturating_sub(sizes.iter().sum()));
+    for (j, (q, b)) in p.inside.iter().zip(block::split(&sizes, room.w, room.h)).enumerate() {
+        let tile = Tile { x: room.x + b.x, y: room.y + b.y, ..b };
+        if tile.w < 2.0 || tile.h < 2.0 {
+            continue;
+        }
+        let at: Vec<usize> = at.iter().copied().chain([j]).collect();
+        out.push(Inner { tile, at: at.clone() });
+        nest(q, tile, &at, out);
+    }
+}
+
+/// The way to the deepest inner block at (`x`, `y`), canvas coordinates.
+fn deepest(inner: &[Inner], x: f32, y: f32) -> Option<&[usize]> {
+    // What a block holds comes after it and lies inside it.
+    inner.iter().rev().find(|i| i.tile.contains(x, y)).map(|i| i.at.as_slice())
+}
+
+/// The piece `at` leads to.
+fn piece_at<'a>(pieces: &'a [Piece], at: &[usize]) -> &'a Piece {
+    let mut p = &pieces[at[0]];
+    for &i in &at[1..] {
+        p = &p.inside[i];
+    }
+    p
+}
+
+/// Draws a block of the Block view in the canvas whose top left is
+/// `origin`: a folder showing what it `holds` is a darker frame with its
+/// name and size on top (when there is room), anything else a filled
+/// block with its name and size in the middle (when they fit). `over`:
+/// under the pointer.
+fn draw_block(painter: &egui::Painter, origin: Pos2, t: Tile, piece: &Piece, over: bool, holds: bool, dark: &Theme) {
+    let (r, g, b) = piece.category.colour();
+    let fill = Color32::from_rgb(r, g, b);
+    let fill = if over { brighter(fill) } else { fill };
+    // Two points between neighbours, slightly rounded corners.
+    let rect = Rect::from_min_size(origin + vec2(t.x, t.y), vec2(t.w, t.h)).shrink(if holds { 0.5 } else { 1.0 });
+    let fill = fill.gamma_multiply(if holds { 0.45 } else { 0.88 });
+    painter.rect(rect, CornerRadius::same(3), fill, Stroke::new(1.0, crate::theme::SHADING.block_line), StrokeKind::Inside);
+    if holds {
+        if has_header(t) {
+            let line = format!("{}  {}", piece.label, text::size(piece.bytes));
+            painter.text(rect.min + vec2(5.0, HEADER / 2.0), Align2::LEFT_CENTER, short(&line, t.w - 10.0, false), FontId::proportional(11.0), dark.text);
+        }
+    } else if let Some((width, big)) = Shape::Block(t).room() {
+        centred_label(painter, origin + vec2(t.x + t.w / 2.0, t.y + t.h / 2.0), piece, width, big, dark);
+    }
+}
+
+/// A piece's name and size, centred on `centre` in `width` points.
+fn centred_label(painter: &egui::Painter, centre: Pos2, piece: &Piece, width: f32, big: bool, dark: &Theme) {
+    let size = if big { 13.0 } else { 11.5 };
+    outlined_text(painter, centre - vec2(0.0, size * 0.55), &short(&piece.label, width, big), FontId::proportional(size), dark.text);
+    outlined_text(painter, centre + vec2(0.0, size * 0.65), &text::size(piece.bytes), FontId::proportional(size - 1.0), dark.text);
+}
+
 /// The empty margin kept between the canvas's edge and its pieces (it
 /// also leaves room for a ball's rim and the selection's outline).
 const PADDING: f32 = 10.0;
@@ -116,11 +219,22 @@ struct Kept {
     at: Vec<(Key, (f32, f32))>,
 }
 
+/// The last layout: what was laid out (the view, the pieces, the canvas
+/// size) and where each piece went.
+struct Laid {
+    drawing: Drawing,
+    pieces: Vec<Piece>,
+    key: [u32; 2],
+    shapes: Vec<Shape>,
+    /// The blocks inside folders' blocks (Block view).
+    inner: Vec<Inner>,
+}
+
 /// The canvas and its last layout: the same pieces in the same size and
 /// view are not laid out again.
 #[derive(Default)]
 pub struct Canvas {
-    last: Option<(Drawing, Vec<u64>, [u32; 2], Vec<Shape>)>,
+    last: Option<Laid>,
     kept: Option<Kept>,
     /// The piece whose context menu is open (right-clicked).
     menu_for: Option<Key>,
@@ -151,7 +265,7 @@ impl Canvas {
         if !(scanning && matches!(&self.kept, Some(k) if k.level == level && k.key == key)) && self.kept.take().is_some() {
             self.last = None;
         }
-        let fresh = !matches!(&self.last, Some((d, s, k, _)) if *d == drawing && *s == sizes && *k == key);
+        let fresh = !matches!(&self.last, Some(l) if l.drawing == drawing && l.pieces == v.pieces && l.key == key);
         if fresh {
             let shapes = match &self.kept {
                 Some(k) => {
@@ -164,40 +278,60 @@ impl Canvas {
                 let at = v.pieces.iter().zip(&shapes).filter_map(|(p, s)| if let Shape::Ball(b) = s { Some((p.key.clone(), (b.x, b.y))) } else { None }).collect();
                 self.kept = Some(Kept { level, key, at });
             }
-            self.last = Some((drawing, sizes.clone(), key, shapes));
+            // Block: each folder's block shows what it holds.
+            let inner = match drawing {
+                Drawing::Block => inner_tiles(&v.pieces, &shapes.iter().map(|s| if let Shape::Block(t) = s { *t } else { Tile { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }).collect::<Vec<_>>()),
+                Drawing::Balls => Vec::new(),
+            };
+            self.last = Some(Laid { drawing, pieces: v.pieces.clone(), key, shapes, inner });
         }
-        let laid = self.last.as_ref().map(|l| l.3.as_slice()).unwrap_or_default();
+        let laid = self.last.as_ref().map(|l| l.shapes.as_slice()).unwrap_or_default();
+        let inner = self.last.as_ref().map(|l| l.inner.as_slice()).unwrap_or_default();
         let pointer = response.hover_pos();
-        let mut hovered = None;
-        for (piece, shape) in v.pieces.iter().zip(laid) {
+        // The deepest block under the pointer is the piece hovered, clicked and lit.
+        let deep = pointer.and_then(|p| deepest(inner, p.x - area.min.x, p.y - area.min.y));
+        let mut hovered = deep.map(|at| piece_at(&v.pieces, at));
+        let mut outline = None;
+        for (i, (piece, shape)) in v.pieces.iter().zip(laid).enumerate() {
             let over = pointer.is_some_and(|p| shape.contains(area.min, p));
-            if over {
+            if over && hovered.is_none() {
                 hovered = Some(piece);
             }
-            let (r, g, bl) = piece.category.colour();
-            let fill = Color32::from_rgb(r, g, bl);
-            // The piece under the pointer lights up.
-            let fill = if over { brighter(fill) } else { fill };
             let chosen = selected == Some(&piece.key);
             match shape {
                 Shape::Ball(b) => {
+                    let (r, g, bl) = piece.category.colour();
+                    let fill = Color32::from_rgb(r, g, bl);
+                    // The piece under the pointer lights up.
+                    let fill = if over { brighter(fill) } else { fill };
                     let centre = area.min + vec2(b.x, b.y);
                     let rim = if chosen { Stroke::new(3.0, dark.link) } else { Stroke::new((b.r * 0.05).max(1.0), crate::theme::SHADING.ball_line) };
                     shaded_ball(&painter, centre, b.r, fill, rim);
+                    if let Some((width, big)) = shape.room() {
+                        centred_label(&painter, shape.centre(area.min), piece, width, big, &dark);
+                    }
                 }
                 Shape::Block(t) => {
-                    // Two points between neighbours, slightly rounded corners.
-                    let r = Rect::from_min_size(area.min + vec2(t.x, t.y), vec2(t.w, t.h)).shrink(1.0);
-                    let edge = if chosen { Stroke::new(3.0, dark.link) } else { Stroke::new(1.0, crate::theme::SHADING.block_line) };
-                    painter.rect(r, CornerRadius::same(3), fill.gamma_multiply(0.88), edge, StrokeKind::Inside);
+                    let holds = inner.iter().any(|n| n.at[0] == i);
+                    draw_block(&painter, area.min, *t, piece, over && deep.is_none(), holds, &dark);
+                    if chosen {
+                        outline = Some(*t);
+                    }
                 }
             }
-            if let Some((width, big)) = shape.room() {
-                let centre = shape.centre(area.min);
-                let size = if big { 13.0 } else { 11.5 };
-                outlined_text(&painter, centre - vec2(0.0, size * 0.55), &short(&piece.label, width, big), FontId::proportional(size), dark.text);
-                outlined_text(&painter, centre + vec2(0.0, size * 0.65), &text::size(piece.bytes), FontId::proportional(size - 1.0), dark.text);
+        }
+        for (k, n) in inner.iter().enumerate() {
+            let piece = piece_at(&v.pieces, &n.at);
+            let holds = inner.get(k + 1).is_some_and(|next| next.at.starts_with(&n.at));
+            draw_block(&painter, area.min, n.tile, piece, deep == Some(n.at.as_slice()), holds, &dark);
+            if selected == Some(&piece.key) {
+                outline = Some(n.tile);
             }
+        }
+        // The selected block's outline, over what it holds.
+        if let Some(t) = outline {
+            let r = Rect::from_min_size(area.min + vec2(t.x, t.y), vec2(t.w, t.h)).shrink(1.0);
+            painter.rect_stroke(r, CornerRadius::same(3), Stroke::new(3.0, dark.link), StrokeKind::Inside);
         }
         if v.pieces.is_empty() {
             painter.text(rect.center(), Align2::CENTER_CENTER, "Nothing in this folder yet.", FontId::proportional(13.0), dark.label);
@@ -210,7 +344,7 @@ impl Canvas {
             (false, false)
         };
         self.chip_rect = None;
-        if let Some((chip, anchor)) = chip_anchor(v, laid, area.min) {
+        if let Some((chip, anchor)) = chip_anchor(v, laid, inner, area.min) {
             let r = draw_chip(ui, &painter, rect, anchor, chip);
             self.chip_rect = Some(r);
             let resp = ui.interact(r, focus_id().with("chip"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(Verb::ShowInExplorer.label());
@@ -268,9 +402,11 @@ impl Canvas {
 /// The chip of `v` and where it is anchored on the canvas whose top left
 /// is `origin`: the click point while it is still on its piece (the balls
 /// keep their place during a scan, #228), else the piece's centre.
-fn chip_anchor<'a>(v: &'a View, laid: &[Shape], origin: Pos2) -> Option<(&'a Chip, Pos2)> {
+fn chip_anchor<'a>(v: &'a View, laid: &[Shape], inner: &[Inner], origin: Pos2) -> Option<(&'a Chip, Pos2)> {
     let chip = v.chip.as_ref()?;
-    let shape = v.pieces.iter().position(|p| p.key == chip.key).and_then(|i| laid.get(i))?;
+    let top = v.pieces.iter().position(|p| p.key == chip.key).and_then(|i| laid.get(i)).copied();
+    // A piece inside a folder's block (Block view).
+    let shape = top.or_else(|| inner.iter().find(|n| piece_at(&v.pieces, &n.at).key == chip.key).map(|n| Shape::Block(n.tile)))?;
     let click = chip.at.map(|[x, y]| origin + vec2(x, y)).filter(|p| shape.contains(origin, *p));
     Some((chip, click.unwrap_or_else(|| shape.centre(origin))))
 }
@@ -474,7 +610,56 @@ mod tests {
     use std::path::PathBuf;
 
     fn piece(key: Key, label: &str, bytes: u64, category: Category) -> Piece {
-        Piece { key, label: label.into(), bytes, category }
+        Piece { key, label: label.into(), bytes, category, inside: Vec::new() }
+    }
+
+    fn holding(path: &str, bytes: u64, inside: Vec<Piece>) -> Piece {
+        Piece { inside, ..piece(Key::Folder(PathBuf::from(path)), path, bytes, Category::Other) }
+    }
+
+    fn a_file(path: &str, bytes: u64) -> Piece {
+        piece(Key::File(PathBuf::from(path)), path, bytes, Category::Media)
+    }
+
+    /// Users (1000) holds movie.mkv (600) and Docs (300, holding a.pdf); 100 bytes of small items are left out.
+    fn users() -> Vec<Piece> {
+        vec![holding("C:/U", 1000, vec![a_file("C:/U/movie.mkv", 600), holding("C:/U/Docs", 300, vec![a_file("C:/U/Docs/a.pdf", 300)])])]
+    }
+
+    const TOP: Tile = Tile { x: 10.0, y: 10.0, w: 400.0, h: 300.0 };
+
+    #[test]
+    fn a_folder_block_holds_the_blocks_of_what_is_inside_it_under_its_name() {
+        let inner = inner_tiles(&users(), &[TOP]);
+        assert_eq!(inner.iter().map(|i| i.at.clone()).collect::<Vec<_>>(), [vec![0, 0], vec![0, 1], vec![0, 1, 0]]);
+        let room = Tile { x: TOP.x + BORDER, y: TOP.y + HEADER, w: TOP.w - 2.0 * BORDER, h: TOP.h - HEADER - BORDER };
+        for i in &inner[..2] {
+            let t = i.tile;
+            assert!(t.x >= room.x - 0.01 && t.y >= room.y - 0.01 && t.x + t.w <= room.x + room.w + 0.01 && t.y + t.h <= room.y + room.h + 0.01, "{t:?} leaves {room:?}");
+        }
+        // Areas follow the folder's size: the small items left out keep their room empty.
+        let share = |t: Tile| t.w * t.h / (room.w * room.h);
+        assert!((share(inner[0].tile) - 0.6).abs() < 0.01, "{}", share(inner[0].tile));
+        assert!((share(inner[1].tile) - 0.3).abs() < 0.01, "{}", share(inner[1].tile));
+        let (docs, pdf) = (inner[1].tile, inner[2].tile);
+        assert!(pdf.x >= docs.x && pdf.y > docs.y && pdf.x + pdf.w <= docs.x + docs.w + 0.01 && pdf.y + pdf.h <= docs.y + docs.h + 0.01, "{pdf:?} in {docs:?}");
+    }
+
+    #[test]
+    fn a_block_too_small_shows_nothing_inside() {
+        assert!(inner_tiles(&users(), &[Tile { x: 0.0, y: 0.0, w: 9.0, h: 9.0 }]).is_empty());
+    }
+
+    #[test]
+    fn the_pointer_picks_the_deepest_block_under_it() {
+        let inner = inner_tiles(&users(), &[TOP]);
+        let centre = |t: Tile| (t.x + t.w / 2.0, t.y + t.h / 2.0);
+        let (x, y) = centre(inner[2].tile);
+        assert_eq!(deepest(&inner, x, y), Some(&[0, 1, 0][..]));
+        let (x, y) = centre(inner[0].tile);
+        assert_eq!(deepest(&inner, x, y), Some(&[0, 0][..]));
+        assert_eq!(deepest(&inner, TOP.x + 20.0, TOP.y + 4.0), None, "the folder's name: the folder itself");
+        assert_eq!(piece_at(&users(), &[0, 1, 0]).label, "C:/U/Docs/a.pdf");
     }
 
     #[test]
@@ -653,7 +838,7 @@ mod tests {
     /// The balls drawn for `v`, by folder name.
     fn balls_of(ctx: &egui::Context, c: &mut Canvas, v: &View) -> Vec<(String, Ball)> {
         frame(ctx, vec![], |ui| c.show(ui, v, Drawing::Balls, None, &mut |_, _| {}));
-        let laid = c.last.as_ref().map(|l| l.3.clone()).unwrap_or_default();
+        let laid = c.last.as_ref().map(|l| l.shapes.clone()).unwrap_or_default();
         v.pieces
             .iter()
             .zip(laid)
@@ -735,7 +920,7 @@ mod tests {
     /// The canvas of one big ball "a": its centre, and a point of the canvas off the ball.
     fn one_ball(ctx: &egui::Context, c: &mut Canvas, v: &View) -> (Pos2, Pos2) {
         frame(ctx, vec![], |ui| c.show(ui, v, Drawing::Balls, None, &mut |_, _| {}));
-        let Some((_, _, _, shapes)) = &c.last else { panic!("nothing laid out") };
+        let Some(Laid { shapes, .. }) = &c.last else { panic!("nothing laid out") };
         let Shape::Ball(b) = shapes[0] else { panic!("not a ball") };
         let origin = ctx.read_response(focus_id()).expect("the canvas").rect.min;
         (origin + vec2(b.x, b.y), origin + vec2(4.0, 4.0))
