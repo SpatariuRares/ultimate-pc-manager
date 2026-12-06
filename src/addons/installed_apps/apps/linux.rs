@@ -107,10 +107,44 @@ fn read_listing(reading: &Reading) -> Listing {
             listing.unread.push(Unread { source, why });
         }
     }
+    // The packages of a system image change only with a new image: its
+    // package manager refuses or fails on them. Flatpaks and hand-installed
+    // entries live outside it.
+    if system_image(reading.root) {
+        for a in listing.apps.iter_mut().filter(|a| matches!(a.source, Source::Pacman | Source::Dpkg | Source::Rpm)) {
+            a.blocked = format!("{} is part of the system image: it can't be uninstalled or updated here.", a.name);
+        }
+    }
     // Last: the package rows tell which entries are theirs.
     let entries = desktop_entries::read(reading, &listing.apps);
     listing.apps.extend(entries.into_iter().filter(|a| !claimed.contains(&a.entry)));
     listing
+}
+
+/// Whether the system under `root` boots an image its package manager
+/// can't change: rpm-ostree's (Fedora Silverblue, Kinoite), or one whose
+/// package root `/usr` is mounted read-only (SteamOS, openSUSE MicroOS).
+fn system_image(root: &FsRoot) -> bool {
+    root.probe("run/ostree-booted") || read_only(root, "/usr")
+}
+
+/// Whether the mount that holds `path` is read-only, as the kernel's mount
+/// table says; unknown counts as writable.
+fn read_only(root: &FsRoot, path: &str) -> bool {
+    let Some(table) = root.read("proc/self/mountinfo") else { return false };
+    let holds = |point: &str| point == "/" || path == point || path.starts_with(&format!("{point}/"));
+    // "22 1 0:23 / / ro,relatime shared:1 - btrfs /dev/sda2 ro": its mount
+    // point, then its own options. The deepest mount holding the path is
+    // the one it is on; of two at one point, the later covers the earlier.
+    table
+        .lines()
+        .filter_map(|l| {
+            let fields: Vec<&str> = l.split_whitespace().collect();
+            Some((*fields.get(4)?, *fields.get(5)?))
+        })
+        .filter(|(point, _)| holds(point))
+        .max_by_key(|(point, _)| point.len())
+        .is_some_and(|(_, options)| options.split(',').any(|o| o == "ro"))
 }
 
 /// The last line `said`, without an "error:" in front: why a command failed.
@@ -155,10 +189,12 @@ pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
 
 /// The shape of every source's `updates`: gives the rows `of` the newer
 /// version `newer` finds for each in what `check` reported (none: it is up
-/// to date). Whether it could check: false, and the rows untouched, when
+/// to date). A row its source can't update here ([`App::blocked`]) is never
+/// given one. Whether it could check: false, and the rows untouched, when
 /// no row is `of` or `check` could not tell.
 fn give_newer<T>(apps: &mut [App], of: impl Fn(&App) -> bool, check: impl FnOnce() -> Option<T>, newer: impl Fn(&T, &App) -> Option<String>) -> bool {
-    if !apps.iter().any(&of) {
+    let of = |a: &App| of(a) && a.blocked.is_empty();
+    if !apps.iter().any(of) {
         return false;
     }
     let Some(reported) = check() else { return false };
@@ -306,6 +342,56 @@ mod tests {
         let empty = read_apps(&FsRoot::at(&dir), &runner);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!empty.no_source && empty.apps.is_empty() && empty.unread.is_empty(), "dpkg is there and lists nothing: {:?}", empty.unread);
+    }
+
+    /// The rows of the fixture `name`, read for a user without a home.
+    fn rows_of(name: &str, runner: &RecordingRunner) -> Vec<App> {
+        read_apps_in(&fixture(name), runner, &|_| None).apps
+    }
+
+    fn row<'a>(apps: &'a [App], key: &str) -> &'a App {
+        apps.iter().find(|a| a.key == key).unwrap_or_else(|| panic!("no row {key}: {:?}", apps.iter().map(|a| &a.key).collect::<Vec<_>>()))
+    }
+
+    /// The Flatpak and hand-installed rows of `apps` are there and offer
+    /// their actions.
+    fn others_keep_their_actions(apps: &[App]) {
+        for source in [Source::Flatpak, Source::DesktopEntry] {
+            let rows: Vec<&App> = apps.iter().filter(|a| a.source == source).collect();
+            assert!(!rows.is_empty(), "{source:?} rows are listed");
+            assert!(rows.iter().all(|a| a.uninstall_blocker().is_none()), "{source:?}: {:?}", rows.iter().map(|a| a.uninstall_blocker()).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn on_an_rpm_ostree_system_rpm_rows_belong_to_the_system_image() {
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("-qa".into()), 0, "firefox\t133.0-1.fc41\tx86_64\tFedora Project\tFedora Project\t250000000\t1733011200\n");
+        runner.prepare(When::Arg("-qf".into()), 1, "/usr/share/applications/firefox.desktop\tfirefox\nfile /usr/share/applications/some-appimage.desktop is not owned by any package\n");
+        let apps = rows_of("installed-image-ostree", &runner);
+        assert_eq!(row(&apps, "rpm\\firefox").uninstall_blocker().as_deref(), Some("Firefox is part of the system image: it can't be uninstalled or updated here."));
+        others_keep_their_actions(&apps);
+    }
+
+    #[test]
+    fn on_a_read_only_package_root_package_rows_offer_no_action_and_say_why() {
+        let apps = rows_of("installed-image-pacman", &RecordingRunner::default());
+        assert_eq!(row(&apps, "pacman\\firefox").uninstall_blocker().as_deref(), Some("Firefox is part of the system image: it can't be uninstalled or updated here."));
+        let pacman: Vec<&App> = apps.iter().filter(|a| a.source == Source::Pacman).collect();
+        assert!(pacman.iter().all(|a| a.uninstall_blocker().is_some_and(|b| b.ends_with("is part of the system image: it can't be uninstalled or updated here."))));
+        others_keep_their_actions(&apps);
+        let writable = rows_of("installed-pacman", &RecordingRunner::default());
+        assert!(writable.iter().all(|a| a.uninstall_blocker().is_none()), "a package root that is not read-only");
+    }
+
+    #[test]
+    fn a_system_image_package_is_never_offered_an_update() {
+        let mut apps = rows_of("installed-image-pacman", &RecordingRunner::default());
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Nth(0), 0, "firefox 133.0-1 -> 134.0-1\n");
+        updates(&ctx, &mut apps);
+        let offered: Vec<&str> = apps.iter().filter(|a| a.source == Source::Pacman && a.has_update()).map(|a| a.key.as_str()).collect();
+        assert!(offered.is_empty(), "{offered:?}");
     }
 }
 

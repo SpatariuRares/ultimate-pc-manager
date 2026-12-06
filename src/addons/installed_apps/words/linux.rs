@@ -28,7 +28,8 @@ installations, snap and rpm's database (dnf, yum or zypper removes and updates i
 pkexec: do not start this app as root; your own Flatpaks ask nothing. Newer versions are checked with checkupdates, which needs \
 the internet, with snap, in the package lists apt already downloaded, in the metadata dnf, yum or zypper already downloaded, and for Flatpaks in the metadata Flatpak already \
 fetched. Desktop entries no package owns (AppImages and other hand-installed apps) are listed too; uninstalling one moves it, \
-and its AppImage, to your trash, or to root's trash for one installed for everyone.",
+and its AppImage, to your trash, or to root's trash for one installed for everyone. On image-based systems (rpm-ostree, or a \
+read-only /usr) the image's packages are listed without Uninstall or Update.",
         ),
     },
     nothing_reported: Some("The package sources on this PC list no package."),
