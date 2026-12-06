@@ -28,13 +28,15 @@ pub const PACKAGE_VIEW: bool = true;
 
 /// What every source's reader is given: the root its records are under,
 /// the runner that asks the sources whose records are not plain files, the
-/// user's environment (their own folders), and who owns a file under the
-/// root (what tells the system's desktop entries from the user's).
+/// user's environment (their own folders), who owns a file under the root
+/// and who the user is (what tells the system's desktop entries from the
+/// user's).
 pub(super) struct Reading<'a> {
     root: &'a FsRoot,
     runner: &'a dyn ProcessRunner,
     env: &'a dyn Fn(&str) -> Option<String>,
     owner: &'a dyn Fn(&std::path::Path) -> Option<desktop_entries::Owner>,
+    user: &'a desktop_entries::User,
 }
 
 /// What a package source's `read` found.
@@ -79,7 +81,7 @@ pub fn read_apps(root: &FsRoot, runner: &dyn ProcessRunner) -> Listing {
 /// [`read_apps`] for the user whose environment is `env` (their own
 /// application folder).
 pub fn read_apps_in(root: &FsRoot, runner: &dyn ProcessRunner, env: &dyn Fn(&str) -> Option<String>) -> Listing {
-    read_listing(&Reading { root, runner, env, owner: &desktop_entries::owner_on_disk })
+    read_listing(&Reading { root, runner, env, owner: &desktop_entries::owner_on_disk, user: &desktop_entries::User::current() })
 }
 
 /// The rows of every source `reading` finds.

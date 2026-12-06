@@ -200,6 +200,10 @@ pub struct App {
     /// is shown by; empty for the default installations.
     pub installation: String,
     pub installation_name: String,
+    /// Linux desktop-entry rows: why neither the user nor root removes its
+    /// files (another user's, a read-only store's); empty when one does.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub not_removable: String,
 }
 
 impl App {
@@ -262,6 +266,9 @@ impl App {
 
     /// Why it can't be uninstalled, if it can't.
     pub fn uninstall_blocker(&self) -> Option<String> {
+        if !self.not_removable.is_empty() {
+            return Some(self.not_removable.clone());
+        }
         if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
             return Some(why.replace("%1", &self.name));
         }

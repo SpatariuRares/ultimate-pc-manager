@@ -6,52 +6,147 @@ use super::*;
 use std::collections::HashSet;
 use std::path::Path;
 
-/// Who owns a file or folder, and its permission bits: what tells whether
-/// only root can change it.
+/// Who owns a file or folder, its group and its permission bits: what tells
+/// who can change it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Owner {
     pub uid: u32,
+    pub gid: u32,
     pub mode: u32,
+    /// It is, or a link to, a file of a read-only store (Nix's, Guix's)
+    /// that only the store's own tool changes.
+    pub store: bool,
+}
+
+/// The user reading the entries: their user id and every group they are in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct User {
+    pub uid: u32,
+    pub groups: Vec<u32>,
+}
+
+impl User {
+    /// The user this app runs as.
+    pub fn current() -> User {
+        // SAFETY: plain queries of this process's own identity; getgroups
+        // writes at most the length it is given.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let count = unsafe { libc::getgroups(0, std::ptr::null_mut()) }.max(0);
+        let mut groups = vec![0 as libc::gid_t; count as usize];
+        let count = unsafe { libc::getgroups(count, groups.as_mut_ptr()) }.max(0);
+        groups.truncate(count as usize);
+        groups.push(gid);
+        User { uid, groups }
+    }
 }
 
 impl Owner {
-    /// Only root can change it: root owns it, and neither its group nor
-    /// the others may write it.
-    pub fn root_only(self) -> bool {
-        self.uid == 0 && self.mode & 0o022 == 0
+    /// Whether `user` may add and remove files in it, as a folder: its
+    /// owner's, its group's or the others' write and search bits, by who
+    /// the user is (root may always).
+    fn changeable_by(self, user: &User) -> bool {
+        let bits = if user.uid == 0 {
+            return true;
+        } else if self.uid == user.uid {
+            self.mode >> 6
+        } else if user.groups.contains(&self.gid) {
+            self.mode >> 3
+        } else {
+            self.mode
+        };
+        bits & 0o3 == 0o3
     }
 }
 
 /// The owner of `path` on disk: a link's own (a link's permission bits
-/// mean nothing, its owner and its folder decide), not its target's.
+/// mean nothing, its owner and its folder decide), not its target's; it is
+/// in a store when its real path is.
 pub(super) fn owner_on_disk(path: &Path) -> Option<Owner> {
     use std::os::unix::fs::MetadataExt;
     let meta = std::fs::symlink_metadata(path).ok()?;
     let mode = if meta.file_type().is_symlink() { meta.mode() & !0o777 } else { meta.mode() };
-    Some(Owner { uid: meta.uid(), mode })
+    let store = std::fs::canonicalize(path).is_ok_and(|real| in_store(&real));
+    Some(Owner { uid: meta.uid(), gid: meta.gid(), mode, store })
 }
 
-/// Whether only root can change the file `rel` under the reading's root:
-/// root alone can write it and every folder above it, so nothing the user
-/// writes can swap it for another file. Unknown owners are the user's.
-fn root_only(reading: &Reading, rel: &str) -> bool {
-    let mut rel = rel.trim_matches('/');
+/// Whether the real path `path` is in a read-only store: Nix's or Guix's.
+fn in_store(path: &Path) -> bool {
+    path.starts_with("/nix/store") || path.starts_with("/gnu/store")
+}
+
+/// Who can remove a hand-installed file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Removal {
+    /// The user, without root.
+    User,
+    /// Root alone: no folder above it is one the user can change.
+    System,
+    /// Neither: another user owns it or a folder above it.
+    OtherUser,
+    /// Neither: it is in a read-only store.
+    Store,
+    /// Neither safely: only root can remove it, but the user can change a
+    /// folder above it, so the file root would remove could be swapped.
+    Unsafe,
+}
+
+/// Who can remove the file `rel` under the reading's root, by the folder
+/// it is in (its write bits, and a sticky folder's owners) and every folder
+/// above it. Unknown owners are the user's.
+fn removal(reading: &Reading, rel: &str) -> Removal {
+    let owner = |rel: &str| (reading.owner)(&reading.root.path(rel));
+    let parent = |rel: &str| rel.rsplit_once('/').map_or("", |(parent, _)| parent).to_string();
+    let user = reading.user;
+    let rel = rel.trim_matches('/');
+    let Some(file) = owner(rel) else { return Removal::User };
+    if file.store {
+        return Removal::Store;
+    }
+    let mut dir = parent(rel);
+    let Some(folder) = owner(&dir) else { return Removal::User };
+    let sticky = folder.mode & 0o1000 != 0;
+    if folder.changeable_by(user) && (!sticky || user.uid == 0 || [folder.uid, file.uid].contains(&user.uid)) {
+        return Removal::User;
+    }
+    let others = |o: Owner| o.uid != 0 && o.uid != user.uid;
+    let mut other_user = others(file);
+    let mut changeable = false;
     loop {
-        if !(reading.owner)(&reading.root.path(rel)).is_some_and(Owner::root_only) {
-            return false;
+        let Some(folder) = owner(&dir) else { return Removal::User };
+        other_user |= others(folder);
+        changeable |= folder.uid != 0 || folder.changeable_by(user);
+        if dir.is_empty() {
+            break;
         }
-        if rel.is_empty() {
-            return true;
+        dir = parent(&dir);
+    }
+    if other_user {
+        Removal::OtherUser
+    } else if changeable {
+        Removal::Unsafe
+    } else {
+        Removal::System
+    }
+}
+
+impl Removal {
+    /// Why `name` offers no Uninstall, when it does not.
+    fn blocker(self, name: &str) -> Option<String> {
+        match self {
+            Removal::User | Removal::System => None,
+            Removal::OtherUser => Some(format!("{name} belongs to another user: only they can uninstall it.")),
+            Removal::Store => Some(format!("{name} is in a read-only store, such as Nix's: the tool that installed it removes it.")),
+            Removal::Unsafe => Some(format!("Only root can remove {name}, but from a folder you can change: it is not removed as root from there.")),
         }
-        rel = rel.rsplit_once('/').map_or("", |(parent, _)| parent);
     }
 }
 
 /// The rows of the visible desktop entries in the application folders under
 /// the root that no package owns. `packages` are the rows the package
 /// sources listed: a package's recorded entries ([`App::entries`]) are its
-/// own. An entry only root can change is the system's (removed through
-/// pkexec); any other is the user's, wherever its folder is. Without rows of
+/// own. An entry the user can remove is theirs, wherever its folder is;
+/// one only root can is the system's (removed through pkexec); any other
+/// offers no Uninstall and says why. Without rows of
 /// the system's package database nothing tells who owns the system's
 /// entries: only the user's are listed then.
 pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
@@ -70,40 +165,41 @@ pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
             if !entry.visible() || owned.contains(entry.path.as_str()) {
                 continue;
             }
-            let system = root_only(reading, &entry.path);
-            if system && !native_read {
+            let scope = removal(reading, &entry.path);
+            if scope == Removal::System && !native_read {
                 continue;
             }
-            apps.push(row(reading, &entry, !system));
+            apps.push(row(reading, &entry, scope));
         }
     }
     apps
 }
 
-/// The row of the hand-installed `entry`, of the user's own scope or of the
-/// system's.
-fn row(reading: &Reading, entry: &DesktopEntry, user_scope: bool) -> App {
+/// The row of the hand-installed `entry`, which `scope` removes.
+fn row(reading: &Reading, entry: &DesktopEntry, scope: Removal) -> App {
     let root = reading.root;
     let path = root.path(&entry.path).display().to_string();
     // The program, when the entry names it by its full path.
     let program = entry.programs().into_iter().find(|p| p.starts_with('/')).map(|p| p.trim_start_matches('/').to_string());
     let mut files = vec![path.clone()];
-    // Its AppImage goes with it only when it has the entry's scope: a
+    // Its AppImage goes with it only when the same one removes it: a
     // system entry (removed as root) never takes a file the user can write.
     let appimage = program.as_deref().filter(|p| p.to_lowercase().ends_with(".appimage") && root.probe(p));
-    if let Some(program) = appimage.filter(|p| root_only(reading, p) != user_scope) {
+    if let Some(program) = appimage.filter(|p| removal(reading, p) == scope) {
         files.push(root.path(program).display().to_string());
     }
+    let name = row_name(Some(entry), entry.id.trim_end_matches(".desktop"));
     let location = program.as_deref().and_then(|p| p.rsplit_once('/')).map(|(dir, _)| root.path(dir).display().to_string()).unwrap_or_default();
     App {
         key: Source::DesktopEntry.row_key(&path),
-        name: row_name(Some(entry), entry.id.trim_end_matches(".desktop")),
+        not_removable: scope.blocker(&name).unwrap_or_default(),
+        name,
         icon: entry.icon.clone(),
         location,
         source: Source::DesktopEntry,
         entry: path.clone(),
         package: path,
-        user_scope,
+        user_scope: scope == Removal::User,
         desktop_app: true,
         files,
         ..Default::default()
@@ -127,17 +223,32 @@ mod tests {
         }
     }
 
+    /// The user "me": uid 1000, in their own group (1000) only.
+    fn me() -> User {
+        User { uid: 1000, groups: vec![1000] }
+    }
+
+    /// A file or folder of `uid` and its group `gid`, with the permission bits `mode`.
+    fn owned(uid: u32, gid: u32, mode: u32) -> Option<Owner> {
+        Some(Owner { uid, gid, mode, store: false })
+    }
+
     /// The owners of the fixture `root`: the user "me" (uid 1000) owns
     /// their home, root owns the rest; nothing is writable by others.
     fn owners(root: &FsRoot) -> impl Fn(&Path) -> Option<Owner> {
         let home = root.path("home/me");
-        move |path| Some(Owner { uid: if path.starts_with(&home) { 1000 } else { 0 }, mode: 0o755 })
+        move |path| if path.starts_with(&home) { owned(1000, 1000, 0o755) } else { owned(0, 0, 0o755) }
     }
 
     /// The desktop-entry rows of the fixture `root`, by key.
     fn entry_rows(root: &FsRoot, runner: &RecordingRunner) -> Vec<App> {
-        let owner = owners(root);
-        let mut apps: Vec<App> = read_listing(&Reading { root, runner, env: &env, owner: &owner }).apps.into_iter().filter(|a| a.source == Source::DesktopEntry).collect();
+        rows_for(root, runner, &owners(root), &me())
+    }
+
+    /// The desktop-entry rows of the fixture `root` read by `user`, `owner`
+    /// telling who owns each file, by key.
+    fn rows_for(root: &FsRoot, runner: &RecordingRunner, owner: &dyn Fn(&Path) -> Option<Owner>, user: &User) -> Vec<App> {
+        let mut apps: Vec<App> = read_listing(&Reading { root, runner, env: &env, owner, user }).apps.into_iter().filter(|a| a.source == Source::DesktopEntry).collect();
         apps.sort_by(|a, b| a.key.cmp(&b.key));
         apps
     }
@@ -181,14 +292,70 @@ mod tests {
     #[test]
     fn the_scope_follows_who_can_write_the_entry_and_every_folder_above_it() {
         let root = fixture("installed-desktop");
-        let reading = |owner: &dyn Fn(&Path) -> Option<Owner>| root_only(&Reading { root: &root, runner: &RecordingRunner::default(), env: &env, owner }, "usr/share/applications/tool.desktop");
-        let root_owned = |_: &Path| Some(Owner { uid: 0, mode: 0o755 });
-        assert!(reading(&root_owned));
+        let reading = |owner: &dyn Fn(&Path) -> Option<Owner>| removal(&Reading { root: &root, runner: &RecordingRunner::default(), env: &env, owner, user: &me() }, "usr/share/applications/tool.desktop");
+        assert_eq!(reading(&|_: &Path| owned(0, 0, 0o755)), Removal::System);
         let user_share = root.path("usr/share");
-        assert!(!reading(&|p: &Path| Some(Owner { uid: if p == user_share { 1000 } else { 0 }, mode: 0o755 })), "a folder above it the user owns");
-        assert!(!reading(&|p: &Path| Some(Owner { uid: 0, mode: if p == user_share { 0o777 } else { 0o755 } })), "a folder above it anyone can write");
-        assert!(!reading(&|p: &Path| Some(Owner { uid: 0, mode: if p == user_share { 0o775 } else { 0o755 } })), "a folder above it its group can write");
-        assert!(!reading(&|p: &Path| (p != user_share).then_some(Owner { uid: 0, mode: 0o755 })), "an owner that can't be read");
+        let apps = root.path("usr/share/applications");
+        assert_eq!(reading(&|p: &Path| if p == user_share { owned(1000, 1000, 0o755) } else { owned(0, 0, 0o755) }), Removal::Unsafe, "a folder above it the user owns");
+        assert_eq!(reading(&|p: &Path| owned(0, 0, if p == user_share { 0o777 } else { 0o755 })), Removal::Unsafe, "a folder above it anyone can write");
+        assert_eq!(reading(&|p: &Path| owned(0, 0, if p == user_share { 0o775 } else { 0o755 })), Removal::System, "a folder above it a group the user is not in can write");
+        assert_eq!(reading(&|p: &Path| owned(0, 0, if p == apps { 0o777 } else { 0o755 })), Removal::User, "its folder anyone can write");
+        assert_eq!(reading(&|p: &Path| if p == apps { owned(0, 0, 0o1777) } else { owned(0, 0, 0o755) }), Removal::Unsafe, "a sticky folder anyone can write: the user removes only their own files there, and root does not remove from it");
+        assert_eq!(reading(&|p: &Path| (p != user_share).then_some(Owner { uid: 0, gid: 0, mode: 0o755, store: false })), Removal::User, "an owner that can't be read");
+    }
+
+    #[test]
+    fn an_entry_in_a_group_writable_folder_is_the_users_only_if_they_are_in_its_group() {
+        let root = fixture("installed-desktop");
+        let home = root.path("home/me");
+        // Debian's /usr/local: root:staff (gid 50), its group may write it.
+        let staff = root.path("usr/share/applications");
+        let owner = move |p: &Path| if p.starts_with(&home) { owned(1000, 1000, 0o755) } else if p == staff { owned(0, 50, 0o2775) } else { owned(0, 0, 0o755) };
+        let tool = |user: &User| named(&rows_for(&root, &RecordingRunner::default(), &owner, user), "Tool").clone();
+        let outsider = tool(&me());
+        assert!(!outsider.user_scope, "not in staff: only root can remove it");
+        let (commands, _) = uninstall(vec![outsider]);
+        assert_eq!(commands[0][..2], ["/usr/bin/pkexec", "/usr/bin/gio"]);
+        let member = tool(&User { uid: 1000, groups: vec![1000, 50] });
+        assert!(member.user_scope, "in staff: theirs to remove");
+        let (commands, _) = uninstall(vec![member]);
+        assert_eq!(commands, [vec!["gio".to_string(), "trash".into(), "--".into(), real(&root, "usr/share/applications/tool.desktop")]]);
+    }
+
+    #[test]
+    fn an_entry_another_user_owns_offers_no_uninstall_and_says_why() {
+        let root = fixture("installed-desktop");
+        let home = root.path("home/me");
+        let theirs = root.path("usr/share/applications");
+        let owner = move |p: &Path| if p.starts_with(&home) { owned(1000, 1000, 0o755) } else if p.starts_with(&theirs) { owned(1001, 1001, 0o755) } else { owned(0, 0, 0o755) };
+        let tool = named(&rows_for(&root, &RecordingRunner::default(), &owner, &me()), "Tool").clone();
+        assert_eq!(tool.uninstall_blocker().as_deref(), Some("Tool belongs to another user: only they can uninstall it."));
+        let (commands, message) = uninstall(vec![tool]);
+        assert!(commands.is_empty(), "{commands:?}");
+        assert_eq!(message, Some(("Tool belongs to another user: only they can uninstall it.".into(), true)));
+    }
+
+    #[test]
+    fn an_entry_in_a_read_only_store_offers_no_uninstall_and_says_why() {
+        let root = fixture("installed-desktop");
+        let home = root.path("home/me");
+        // ~/.nix-profile's entries are links into /nix/store.
+        let linked = root.path("home/me/.nix-profile/share/applications/nix-tool.desktop");
+        let owner = move |p: &Path| if p == linked { Some(Owner { uid: 1000, gid: 1000, mode: 0o120000, store: true }) } else if p.starts_with(&home) { owned(1000, 1000, 0o755) } else { owned(0, 0, 0o755) };
+        let nix = named(&rows_for(&root, &RecordingRunner::default(), &owner, &me()), "Nix Tool").clone();
+        let why = "Nix Tool is in a read-only store, such as Nix's: the tool that installed it removes it.";
+        assert_eq!(nix.uninstall_blocker().as_deref(), Some(why));
+        let (commands, message) = uninstall(vec![nix]);
+        assert!(commands.is_empty(), "{commands:?}");
+        assert_eq!(message, Some((why.into(), true)));
+    }
+
+    #[test]
+    fn a_file_whose_real_path_is_in_nix_or_guix_store_is_in_a_read_only_store() {
+        assert!(in_store(Path::new("/nix/store/abc-tool/share/applications/tool.desktop")));
+        assert!(in_store(Path::new("/gnu/store/abc-tool/share/applications/tool.desktop")));
+        assert!(!in_store(Path::new("/home/me/.nix-profile/share/applications/tool.desktop")));
+        assert!(!in_store(Path::new("/nix/var/nix/profiles/default")));
     }
 
     #[test]
@@ -209,7 +376,7 @@ mod tests {
     fn without_a_package_database_read_only_the_users_own_entries_are_listed() {
         let root = fixture("installed-desktop");
         let owner = owners(&root);
-        let names: Vec<String> = read(&Reading { root: &root, runner: &RecordingRunner::default(), env: &env, owner: &owner }, &[]).into_iter().map(|a| a.name).collect();
+        let names: Vec<String> = read(&Reading { root: &root, runner: &RecordingRunner::default(), env: &env, owner: &owner, user: &me() }, &[]).into_iter().map(|a| a.name).collect();
         assert_eq!(names, ["Some AppImage", "Nix Tool"], "a system entry may be a package's that no reader listed");
     }
 
