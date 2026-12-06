@@ -117,7 +117,8 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
         };
         let newer = |newer: &Vec<(String, String)>, a: &App| {
             let app_ref = format!("app/{}/", a.package);
-            newer.iter().find(|(r, _)| *r == a.package || r.starts_with(&app_ref)).map(|(_, v)| if v.is_empty() { "newer build".to_string() } else { v.clone() })
+            // No version, or the installed one: a rebuild of the same version.
+            newer.iter().find(|(r, _)| *r == a.package || r.starts_with(&app_ref)).map(|(_, v)| if v.is_empty() || *v == a.version { "newer build".to_string() } else { v.clone() })
         };
         // Each installation is asked: `|`, not `||`.
         checked |= give_newer(apps, |a| a.source == Source::Flatpak && a.installation == installation, check, newer);
@@ -524,6 +525,19 @@ mod tests {
         let (commands, _) = uninstall(apps, &["flatpak\\system\\org.mozilla.firefox", "flatpak\\system\\org.gimp.GIMP", "flatpak\\user\\org.gnome.Maps"]);
         let removals: Vec<_> = commands.iter().filter(|c| c.contains(&"uninstall".to_string())).collect();
         assert_eq!(removals, [&words(&["/usr/bin/pkexec", "/usr/bin/flatpak", "uninstall", "--system", "--noninteractive", "--", "org.mozilla.firefox", "org.gimp.GIMP"]), &words(&["flatpak", "uninstall", "--user", "--noninteractive", "--", "org.gnome.Maps"])]);
+    }
+
+    #[test]
+    fn a_newer_commit_that_keeps_the_installed_version_is_a_newer_build() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(crate::platform::When::Arg("--system".into()), 0, "app/com.heroicgameslauncher.hgl/x86_64/stable\tv2.22.4\napp/org.mozilla.firefox/x86_64/stable\t134.0\n");
+        runner.prepare(crate::platform::When::Arg("--user".into()), 0, "");
+        let heroic = App { version: "v2.22.4".into(), ..flatpak_row("com.heroicgameslauncher.hgl", "Heroic", false) };
+        let firefox = App { version: "133.0".into(), ..flatpak_row("org.mozilla.firefox", "Firefox", false) };
+        let mut apps = vec![heroic, firefox];
+        assert!(updates(&ctx, &mut apps), "Flatpak could check");
+        let available: Vec<&str> = apps.iter().map(|a| a.available.as_str()).collect();
+        assert_eq!(available, ["newer build", "134.0"], "the same version is a newer build; a different one is shown");
     }
 
     #[test]
