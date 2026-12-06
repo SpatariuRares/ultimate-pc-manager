@@ -77,6 +77,14 @@ fn command(work: PackageWork, catalog: &str) -> Option<Vec<String>> {
             args.pop(); // the empty path
             std::iter::once(program.to_string()).chain(args).collect()
         }
+        // snapd authorises a non-root caller through polkit itself, but the
+        // `snap` command lets polkit ask for a password only when its input
+        // is a terminal (it sends snapd X-Allow-Interaction only then, and
+        // snapd's API defaults it to false). The runner starts it without
+        // one, so snapd would refuse with "access denied (try with sudo)":
+        // pkexec asks instead, as for the other system-wide sources.
+        ("snap", PackageWork::Remove) => words(&["snap", "remove"]),
+        ("snap", PackageWork::Update) => words(&["snap", "refresh"]),
         _ => return None,
     })
 }

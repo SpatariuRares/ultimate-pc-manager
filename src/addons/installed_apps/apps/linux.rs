@@ -7,6 +7,8 @@ use super::*;
 use crate::fs_root::FsRoot;
 use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
 
+mod snap;
+
 /// The sources' records stand for the uninstall registry on Linux.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
 /// Linux records no last use or launch count of an app.
@@ -33,8 +35,9 @@ pub fn read_apps(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> 
 
 /// [`read_apps`] for the user whose environment is `env` (their own
 /// application folder).
-pub fn read_apps_in(root: &FsRoot, _runner: &dyn crate::platform::ProcessRunner, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
+pub fn read_apps_in(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
     let mut apps = pacman(root);
+    apps.extend(snap::read(root, runner));
     // Last: the package rows tell which entries are theirs.
     apps.extend(desktop_entries::read(root, env, &apps));
     apps
@@ -115,6 +118,12 @@ pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 /// pacman through `checkupdates` (pacman-contrib), which syncs a copy of
 /// them. Whether any source could check (else the Updates group is hidden).
 pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
+    // Every source is asked: `|`, not `||`.
+    pacman_updates(ctx, apps) | snap::updates(ctx, apps)
+}
+
+/// pacman's part of [`updates`].
+fn pacman_updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
     if !apps.iter().any(|a| a.source == Source::Pacman) {
         return false;

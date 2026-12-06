@@ -93,7 +93,8 @@ mod tests {
         let root = fixture("installed-desktop");
         let runner = RecordingRunner::default();
         let apps = entry_rows(&root, &runner);
-        assert!(runner.launches().is_empty(), "read from the files, no command: {:?}", runner.launches());
+        let others: Vec<_> = runner.launches().into_iter().filter(|l| !matches!(l, crate::platform::Launch::Run { program, .. } if program == "snap")).collect();
+        assert!(others.is_empty(), "read from the files, no command but snapd's own list: {others:?}");
         let shown: Vec<(&str, &str, bool)> = apps.iter().map(|a| (a.name.as_str(), a.icon.as_str(), a.user_scope)).collect();
         assert_eq!(shown, [("Some AppImage", "some-appimage", true), ("Tool", "tool", false)], "the user's folder first (its path sorts first)");
         let appimage = &apps[0];

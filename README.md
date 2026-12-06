@@ -99,7 +99,11 @@ Optional, only for some features:
   installed for the whole system asks for your password through `pkexec`
   (polkit). Newer versions are shown only when `checkupdates` (pacman-contrib)
   is installed. The list shows the desktop apps by default; a setting lists
-  every package. Desktop entries no package owns (AppImages and other
+  every package.
+  Snaps are listed with `snap list` when snapd is installed; `snap refresh
+  --list` shows their newer versions, and `snap remove` and `snap refresh`
+  run through `pkexec`.
+  Desktop entries no package owns (AppImages and other
   hand-installed apps, in the system's or your own application folder) are
   listed as **Desktop entry** rows; uninstalling one moves the entry, and the
   AppImage it starts, to the trash with `gio` (your own entries ask for no
