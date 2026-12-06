@@ -430,8 +430,8 @@ fn status_band(ui: &mut Ui, v: &View, m: &Menu, link: Link, asked: &mut Option<A
                 item_row(ui, &cells, nav::Key::File(PathBuf::from(path)), false, &t, &mut *link, asked);
             }
             ui.spacing_mut().item_spacing.y = 8.0;
-            if let Some(f) = &v.finished {
-                ui.add(egui::Label::new(RichText::new(f).font(t.fonts.label.clone()).color(t.label)).wrap());
+            for line in v.finished.iter().chain(&v.unmeasured) {
+                ui.add(egui::Label::new(RichText::new(line).font(t.fonts.label.clone()).color(t.label)).wrap());
             }
             if let Some(note) = &v.skipped {
                 dismissed = skipped_note(ui, note, v.skipped_why.as_deref(), &v.skipped_examples, &t);

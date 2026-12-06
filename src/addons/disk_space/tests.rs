@@ -491,6 +491,24 @@ fn a_drive_scan_shows_its_progress_against_the_used_space() {
     assert_eq!(v.where_it_goes.as_deref(), Some(format!("a holds 600 B, most of what the scan counted on {}.", host("C:\\")).as_str()));
 }
 
+#[test]
+fn a_finished_drive_scan_says_how_much_of_the_space_in_use_it_did_not_count() {
+    let d = DiskSpace::default();
+    let (go, wait_go) = channel::<()>();
+    d.scan_with(host("C:\\"), Some(1000), move |job| {
+        deliver(job, vec![file(host("C:\\a\\x"), 600), file(host("C:\\b\\y"), 40)]);
+        let _ = wait_go.recv();
+    });
+    assert_eq!(d.view().unmeasured, None, "not while running");
+    go.send(()).unwrap();
+    let v = wait_idle(&d);
+    assert_eq!(v.unmeasured, text::unmeasured(1000, 640, host("C:\\")));
+    assert!(v.unmeasured.is_some());
+    // A folder: no space in use to compare with.
+    let v = finished_scan(vec![file(host("R:\\a"), 10)]);
+    assert_eq!(v.unmeasured, None);
+}
+
 fn args(list: &[&str]) -> Vec<String> {
     std::iter::once("app.exe").chain(list.iter().copied()).map(String::from).collect()
 }

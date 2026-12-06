@@ -155,6 +155,8 @@ pub struct View {
     pub finished: Option<String>,
     /// The status band's sentence, once finished.
     pub where_it_goes: Option<String>,
+    /// Once a drive scan finished: the space in use it did not count (see [`text::unmeasured`]).
+    pub unmeasured: Option<String>,
     /// Every sub-folder of the level shown, largest first.
     pub level: Vec<(String, u64)>,
     /// The breadcrumbs from the root to the level shown.
@@ -549,6 +551,7 @@ impl DiskSpace {
         });
         let root_text = v.root.as_deref().unwrap_or_default();
         v.where_it_goes = s.done.as_ref().and(cache.big.as_ref()).map(|(name, b)| text::where_it_goes(name, *b, bytes, root_text));
+        v.unmeasured = s.done.as_ref().and(s.expected).and_then(|in_use| text::unmeasured(in_use, bytes, root_text));
         v.skipped = match (s.dismissed, s.unreadable_unknown) {
             (true, _) => None,
             (false, true) => Some(text::Skipped { heading: None, count: None, sentence: text::unreadable_unknown() }),
