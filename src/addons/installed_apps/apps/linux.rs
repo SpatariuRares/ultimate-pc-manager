@@ -529,9 +529,29 @@ mod tests {
         let runner = RecordingRunner::default();
         runner.prepare(When::Arg("-qa".into()), 0, "firefox\t133.0-1.fc41\tx86_64\tFedora Project\tFedora Project\t250000000\t1733011200\n");
         runner.prepare(When::Arg("-qf".into()), 1, "/usr/share/applications/firefox.desktop\tfirefox\nfile /usr/share/applications/some-appimage.desktop is not owned by any package\n");
-        let apps = rows_of("installed-image-ostree", &runner);
+        let mut apps = rows_of("installed-image-ostree", &runner);
         assert_eq!(row(&apps, "rpm\\firefox").uninstall_blocker().as_deref(), Some("Firefox is part of the system image: it can't be uninstalled or updated here."));
         others_keep_their_actions(&apps);
+        assert_eq!(rpm_updates_offered(&mut apps), Vec::<String>::new(), "no Update either");
+    }
+
+    /// The rpm rows of `apps` given a newer version, every front end's
+    /// cached check reporting a newer firefox.
+    fn rpm_updates_offered(apps: &mut [App]) -> Vec<String> {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("check-update".into()), 100, "firefox.x86_64    134.0-1    updates\n");
+        runner.prepare(When::Arg("list-updates".into()), 0, "v | Main | firefox | 133.0-1.1 | 134.0-1.1 | x86_64\n");
+        updates(&ctx, apps);
+        apps.iter().filter(|a| a.source == Source::Rpm && a.has_update()).map(|a| a.key.clone()).collect()
+    }
+
+    #[test]
+    fn on_a_read_only_package_root_zypper_rows_offer_no_uninstall_and_no_update() {
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("-qa".into()), 0, "firefox\t133.0-1.1\tx86_64\topenSUSE\topenSUSE\t250000000\t1733011200\n");
+        let mut apps = rows_of("installed-image-zypper", &runner);
+        assert_eq!(row(&apps, "rpm\\firefox").uninstall_blocker().as_deref(), Some("firefox is part of the system image: it can't be uninstalled or updated here."), "zypper is installed, but /usr is read-only");
+        assert_eq!(rpm_updates_offered(&mut apps), Vec::<String>::new());
     }
 
     #[test]

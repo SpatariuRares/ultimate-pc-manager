@@ -1,0 +1,5 @@
+22 1 0:23 / / ro,relatime shared:1 - btrfs /dev/nvme0n1p4 ro,space_cache=v2,subvolid=5,subvol=/
+23 22 0:5 / /dev rw,nosuid shared:2 - devtmpfs devtmpfs rw,size=8000000k,mode=755
+45 22 259:8 /@ /home rw,relatime shared:20 - ext4 /dev/nvme0n1p8 rw
+46 22 259:8 /@var /var rw,relatime shared:21 - ext4 /dev/nvme0n1p8 rw
+47 22 259:8 /@usrlocal /usr/local rw,relatime shared:22 - ext4 /dev/nvme0n1p8 rw
