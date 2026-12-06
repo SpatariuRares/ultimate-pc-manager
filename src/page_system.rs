@@ -85,7 +85,7 @@ impl SystemInfoPage {
             });
         });
         ui.add_space(14.0);
-        rule(ui, t.line);
+        parts::rule(ui, t.line);
         if self.show_text {
             ui.add_space(14.0);
             egui::Frame::new().fill(t.well).corner_radius(8).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
@@ -97,12 +97,6 @@ impl SystemInfoPage {
             band(ui, b, i + 1 == bands.len());
         }
     }
-}
-
-/// A 1 px rule across the width left in `ui`.
-fn rule(ui: &mut Ui, color: Color32) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, color));
 }
 
 /// The part a band shows, which sets its colour.
@@ -387,7 +381,7 @@ fn band(ui: &mut Ui, b: &Band, last: bool) {
     }
     ui.add_space(16.0);
     if !last {
-        rule(ui, t.line);
+        parts::rule(ui, t.line);
     }
 }
 
@@ -448,28 +442,11 @@ fn details(ui: &mut Ui, rows: &[(String, String)]) {
                 ui.set_width(col_w);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (k, v) in chunk {
-                    detail_row(ui, k, v, |_| {});
+                    parts::detail_row(ui, k, v, theme::of_ui(ui).text, |_| {});
                 }
             });
         }
     });
-}
-
-/// One detail row `width` wide: `label` left, `value` right, then `after`
-/// (a disk's bar) at its right end, a faint rule under it.
-fn detail_row(ui: &mut Ui, label: &str, value: &str, after: impl FnOnce(&mut Ui)) {
-    let t = theme::of_ui(ui);
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 16.0;
-        ui.label(RichText::new(label).size(13.0).color(t.soft));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            after(ui);
-            ui.add(egui::Label::new(RichText::new(value).size(13.0).color(t.text)).wrap());
-        });
-    });
-    ui.add_space(6.0);
-    rule(ui, t.line.gamma_multiply(0.6));
-    ui.add_space(6.0);
 }
 
 /// Storage's disks, across the whole width: "Samsung SSD 980 PRO 2TB" left,
@@ -478,7 +455,7 @@ fn disk_rows(ui: &mut Ui, disks: &[(String, Option<f32>)], colour: Color32) {
     ui.spacing_mut().item_spacing.y = 0.0;
     for (line, fill) in disks {
         let (model, rest) = line.split_once(" \u{b7} ").unwrap_or((line.as_str(), ""));
-        detail_row(ui, model, rest, |ui| {
+        parts::detail_row(ui, model, rest, theme::of_ui(ui).text, |ui| {
             if let Some(f) = fill {
                 ui.add_space(4.0);
                 ui.allocate_ui(vec2(120.0, 16.0), |ui| {

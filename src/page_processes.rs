@@ -15,7 +15,6 @@ use crate::addons::{AddonHost, Core, ProcessColumn};
 use crate::app::{Action, ProcCol};
 use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
-use crate::page_perf::fmt_bytes_rate;
 use crate::process_menu::{menu_label, process_menu, read_menu_state, MenuState};
 #[cfg(test)]
 use crate::process_menu::{end_entries, menu_entries, process_links, MenuEntry, END_ITEMS, PROCESS_MENU, RESOURCE_VALUES};
@@ -25,12 +24,15 @@ use crate::settings::{Settings, SPEEDS};
 use crate::signature::Signatures;
 use crate::system_actions::SystemActions;
 use crate::theme::{self, Theme};
-use crate::widgets::parts::{self, cell_text, BandArea, CellInk, Mark, SidePanel, StatusBand, TABLE_ROW_HEIGHT};
+use crate::widgets::parts::{self, cell_text, CellInk, TABLE_ROW_HEIGHT};
 use crate::widgets::*;
 
 /// Shown when "Go to the process" targets one that Hide Microsoft Services
 /// and Processes keeps out of the table.
 pub const SHOW_MICROSOFT_QUESTION: &str = "Processes does not list this process while Hide Microsoft Services and Processes is on. Turn it off?";
+
+/// The details' words while no single process is selected.
+pub const PICK_A_PROCESS: &str = "Pick a process to see what it is, what it uses and what started it.";
 
 /// Asked once a memory dump is written.
 pub const DUMP_QUESTION: &str = "Show it in File Explorer?";
@@ -300,49 +302,25 @@ impl CorePage for ProcessesPage {
 
         let s = ctx.snapshot;
         let band = ProcessesBand::of(&s.procs, view.shown, &q);
-        let load = format!(
-            "CPU {:.0}% \u{b7} Memory {:.0}% \u{b7} Disk {:.1} MB/s",
-            s.cpu_total,
-            pct(s.mem_used, s.mem_total),
-            (s.disk_read_bps + s.disk_write_bps) / 1_048_576.0
-        );
-        let sub = band.shown.clone().map_or(load.clone(), |shown| format!("{shown} \u{b7} {load}"));
-        StatusBand::new(Mark::None, &band.headline).sub(&sub).actions_width(340.0).show(ui, |ui, area| {
-            if area == BandArea::Actions {
-                let busiest: Vec<(&str, &String)> = [("Most memory", &band.most_memory), ("Most CPU now", &band.most_cpu)]
-                    .into_iter()
-                    .filter_map(|(label, value)| value.as_ref().map(|v| (label, v)))
-                    .collect();
-                // The band's actions column is right-aligned; lay the pairs out left to right in it.
-                ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
-                    ui.spacing_mut().item_spacing.x = 22.0;
-                    for (label, value) in &busiest {
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.label(RichText::new(*label).font(t.fonts.label.clone()).color(t.label));
-                            ui.label(RichText::new(shorten(value, 34)).font(t.fonts.row.clone()).color(t.link));
-                        });
-                    }
-                });
-            }
-        });
+        load_strip(ui, &t, &band, s, actions);
         ui.add_space(12.0);
 
         // The columns shown, in the user's order. CPU, Memory and the disk
         // columns carry the machine's total before their title, "46% CPU",
-        // on one line where the column has room for it.
-        let headers: Vec<(ProcCol, String)> = shown
+        // the total in its part's colour, on one line where the column has
+        // room for it.
+        let headers: Vec<Heading> = shown
             .iter()
             .filter_map(|p| column_of(&cols, p.col))
             .map(|&ProcColumn { col: c, title, .. }| {
                 let total = match c {
-                    ProcCol::Cpu => Some(format!("{:.0}%", s.cpu_total)),
-                    ProcCol::Mem => Some(format!("{:.0}%", pct(s.mem_used, s.mem_total))),
-                    ProcCol::DiskRead => Some(fmt_bytes_rate(s.disk_read_bps)),
-                    ProcCol::DiskWrite => Some(fmt_bytes_rate(s.disk_write_bps)),
+                    ProcCol::Cpu => Some((format!("{:.0}%", s.cpu_total), t.cpu_ink)),
+                    ProcCol::Mem => Some((format!("{:.0}%", pct(s.mem_used, s.mem_total)), t.memory_ink)),
+                    ProcCol::DiskRead => Some((fmt_rate(s.disk_read_bps), t.disk_ink)),
+                    ProcCol::DiskWrite => Some((fmt_rate(s.disk_write_bps), t.disk_ink)),
                     _ => None,
                 };
-                (c, total.map_or(title.to_string(), |v| format!("{v} {title}")))
+                (c, total, title)
             })
             .collect();
         // Resource values ▸ Percents: figures as a share of the machine's.
@@ -391,6 +369,8 @@ impl CorePage for ProcessesPage {
         let mut speed = None;
         let mut export = false;
         ui.horizontal(|ui| {
+            // Every control of the toolbar as tall as the header's buttons.
+            ui.spacing_mut().interact_size.y = parts::HEADER_BUTTON_HEIGHT;
             ui.menu_button(columns_label_in(&cols, &table_layout), |ui| column_menu(ui, &cols, &mut table_layout));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 export = parts::link_button(ui, "Export to CSV").clicked();
@@ -407,7 +387,7 @@ impl CorePage for ProcessesPage {
                 ui.add_space(12.0);
                 // Paused, the button resumes at the default speed.
                 let (label, to) = if paused { ("Resume", crate::settings::Settings::default().speed) } else { ("Pause", SPEEDS.iter().position(|s| s.1 == 0).unwrap_or(SPEEDS.len() - 1)) };
-                if parts::link_outline_button(ui, label, true).clicked() {
+                if parts::header_button(ui, label, true).clicked() {
                     speed = Some(to);
                 }
             });
@@ -421,7 +401,7 @@ impl CorePage for ProcessesPage {
         }
         ui.add_space(6.0);
         // The table, then the selected process's details under it.
-        let detail_h = 240.0;
+        let detail_h = 280.0;
         let table_h = (ui.available_height() - detail_h - 12.0).max(120.0);
         let width = ui.available_width();
         // A filter that hides every row says how to get them back.
@@ -449,14 +429,14 @@ impl CorePage for ProcessesPage {
                     .auto_shrink([false, false])
                     .max_scroll_height(f32::INFINITY)
                     .header(36.0, |mut header| {
-                        for (c, label) in headers.iter() {
+                        for (c, total, label) in headers.iter() {
                             header.col(|ui| {
                                 let cell_rect = ui.max_rect();
                                 drawn.push((*c, cell_rect.width(), cell_rect.x_range()));
                                 // Drag a header to move its column; right-click
                                 // for the chooser.
                                 let cell = ui.interact(cell_rect, ui.id().with(("processes-header", *c)), Sense::click_and_drag());
-                                let heading = parts::sort_heading(ui, label, (sort.0 == *c).then_some(sort.1));
+                                let heading = parts::sort_heading_total(ui, total.as_ref().map(|(v, ink)| (v.as_str(), *ink)), label, (sort.0 == *c).then_some(sort.1));
                                 if heading.clicked() || cell.clicked() {
                                     new_sort = Some(*c);
                                 }
@@ -1251,15 +1231,16 @@ fn column_menu(ui: &mut Ui, columns: &[ProcColumn], saved: &mut crate::settings:
 fn proc_cell(ui: &mut Ui, col: ProcCol, l: &ProcessLine, on: bool, totals: &Totals, percents: bool, figures: &Figures, files: &FileTexts) {
     let p = &l.row;
     let mem_total = totals.mem.max(1);
-    // The shading of the columns of load.
+    // The shading of the columns of load, each in its part's colour.
+    let t = theme::of_ui(ui);
     match col {
         ProcCol::Cpu if l.lit => parts::lit_cell(ui),
-        ProcCol::Cpu => parts::heat_cell(ui, p.cpu / 100.0 * 4.0),
-        ProcCol::Mem => parts::heat_cell(ui, p.mem as f32 / mem_total as f32 * 10.0),
-        ProcCol::DiskRead => parts::heat_cell(ui, (p.disk_read / 1_048_576.0) as f32 / 20.0),
-        ProcCol::DiskWrite => parts::heat_cell(ui, (p.disk_write / 1_048_576.0) as f32 / 20.0),
-        ProcCol::Gpu if !l.exited => parts::heat_cell(ui, p.gpu / 100.0 * 4.0),
-        ProcCol::PeakMem => parts::heat_cell(ui, p.peak_mem as f32 / mem_total as f32 * 10.0),
+        ProcCol::Cpu => parts::heat_cell(ui, p.cpu / 100.0 * 4.0, t.cpu_ink),
+        ProcCol::Mem => parts::heat_cell(ui, p.mem as f32 / mem_total as f32 * 10.0, t.memory_ink),
+        ProcCol::DiskRead => parts::heat_cell(ui, (p.disk_read / 1_048_576.0) as f32 / 20.0, t.disk_ink),
+        ProcCol::DiskWrite => parts::heat_cell(ui, (p.disk_write / 1_048_576.0) as f32 / 20.0, t.disk_ink),
+        ProcCol::Gpu if !l.exited => parts::heat_cell(ui, p.gpu / 100.0 * 4.0, t.gpu_ink),
+        ProcCol::PeakMem => parts::heat_cell(ui, p.peak_mem as f32 / mem_total as f32 * 10.0, t.memory_ink),
         _ => {}
     }
     let soft = matches!(col, ProcCol::Status | ProcCol::Priority | ProcCol::Arch | ProcCol::Cmd | ProcCol::Publisher | ProcCol::Description) || (col == ProcCol::Gpu && l.exited);
@@ -1283,13 +1264,13 @@ fn cell_value(col: ProcCol, l: &ProcessLine, totals: &Totals, percents: bool, fi
         ProcCol::Status => p.status.clone(),
         ProcCol::User => p.user.clone(),
         ProcCol::Cpu => format!("{:.1}%", p.cpu),
-        ProcCol::Mem => shown(fmt_mb(p.mem)),
-        ProcCol::DiskRead => shown(fmt_bytes_rate(p.disk_read)),
-        ProcCol::DiskWrite => shown(fmt_bytes_rate(p.disk_write)),
+        ProcCol::Mem => shown(fmt_bytes(p.mem)),
+        ProcCol::DiskRead => shown(fmt_rate(p.disk_read)),
+        ProcCol::DiskWrite => shown(fmt_rate(p.disk_write)),
         ProcCol::Threads => p.threads.to_string(),
         ProcCol::Gpu if l.exited => "Unavailable".into(),
         ProcCol::Gpu => format!("{:.1}%", p.gpu),
-        ProcCol::PeakMem => shown(fmt_mb(p.peak_mem)),
+        ProcCol::PeakMem => shown(fmt_bytes(p.peak_mem)),
         ProcCol::CpuTime => fmt_cpu_time(p.cpu_time),
         ProcCol::PageFaults => p.page_faults.to_string(),
         ProcCol::Handles => p.handles.to_string(),
@@ -1347,33 +1328,105 @@ fn starts_descending(col: ProcCol) -> bool {
     !matches!(col, ProcCol::Name | ProcCol::Pid | ProcCol::Status | ProcCol::User | ProcCol::Arch | ProcCol::Cmd | ProcCol::Publisher | ProcCol::Description)
 }
 
-/// What the Processes band says: how many run, how many the filter shows,
-/// and the busiest processes now.
+/// A column heading of the table: its column, the machine's total before
+/// its title with the total's part colour, and its title.
+type Heading<'a> = (ProcCol, Option<(String, egui::Color32)>, &'a str);
+
+/// What the strip over the table says: how many processes run, how many
+/// the filter shows, and the busiest processes now.
 #[derive(Debug, PartialEq)]
 struct ProcessesBand {
-    headline: String,
+    count: usize,
+    /// "process" or "processes", after the count.
+    noun: &'static str,
     /// "12 shown for "chrome"" while a filter is typed.
     shown: Option<String>,
-    most_cpu: Option<String>,
-    most_memory: Option<String>,
+    most_cpu: Option<Busiest>,
+    most_memory: Option<Busiest>,
+}
+
+/// One of the busiest processes: a link to it and its figure.
+#[derive(Debug, PartialEq)]
+struct Busiest {
+    pid: u32,
+    name: String,
+    /// "8.0% CPU", "5.6 GB memory".
+    figure: String,
 }
 
 impl ProcessesBand {
     fn of(procs: &[ProcRow], shown: usize, query: &str) -> Self {
         let real = || procs.iter().filter(|p| p.pid != 0);
-        let n = real().count();
-        let headline = match n {
-            1 => "1 process is running".to_string(),
-            n => format!("{n} processes are running"),
-        };
+        let count = real().count();
+        let busiest = |p: &ProcRow, figure: String| Busiest { pid: p.pid, name: p.name.clone(), figure };
         let most_cpu = real()
             .filter(|p| p.cpu > 0.0)
             .max_by(|a, b| a.cpu.partial_cmp(&b.cpu).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|p| format!("{}, {:.1}%", p.name, p.cpu));
-        let most_memory = real().filter(|p| p.mem > 0).max_by_key(|p| p.mem).map(|p| format!("{}, {}", p.name, fmt_bytes(p.mem)));
+            .map(|p| busiest(p, format!("{:.1}% CPU", p.cpu)));
+        let most_memory = real().filter(|p| p.mem > 0).max_by_key(|p| p.mem).map(|p| busiest(p, format!("{} memory", fmt_bytes(p.mem))));
         let shown = (!query.is_empty()).then(|| format!("{shown} shown for \u{201c}{query}\u{201d}"));
-        ProcessesBand { headline, shown, most_cpu, most_memory }
+        ProcessesBand { count, noun: if count == 1 { "process" } else { "processes" }, shown, most_cpu, most_memory }
     }
+}
+
+/// The strip over the table, on the page's ground (DESIGN.md: figures in
+/// Space Grotesk, each part in its colour): the count of processes, the
+/// processor, memory and disk load with a line under each, and the busiest
+/// processes as links to them; a rule under it. A line the system does not
+/// give is left out.
+fn load_strip(ui: &mut Ui, t: &Theme, band: &ProcessesBand, s: &crate::sampler::Snapshot, actions: &mut Vec<Action>) {
+    let ghz = s.average_clock_ghz();
+    let logical = s.cpu_freqs.len();
+    let cpu_sub = [(ghz > 0.0).then(|| format!("{ghz:.2} GHz")), (logical > 0).then(|| format!("{logical} logical processors"))];
+    let mem_sub = (s.mem_total > 0).then(|| format!("{} of {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total)));
+    let disk_sub = format!("read {} \u{b7} write {}", fmt_rate(s.disk_read_bps), fmt_rate(s.disk_write_bps));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(40.0, 12.0);
+        // A block: its label, its figure (with a word after it) and the
+        // line under it.
+        let block = |ui: &mut Ui, label: &str, figure: &str, size: f32, ink: egui::Color32, word: Option<&str>, sub: &[Option<String>]| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new(label).font(t.fonts.label.clone()).color(t.label));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.label(RichText::new(figure).font(display_font(ui, size)).color(ink));
+                    if let Some(word) = word {
+                        ui.label(RichText::new(word).size(14.0).color(t.soft));
+                    }
+                });
+                let line: Vec<&str> = sub.iter().flatten().map(String::as_str).collect();
+                if !line.is_empty() {
+                    ui.label(RichText::new(line.join(" \u{b7} ")).font(t.fonts.row.clone()).color(t.soft));
+                }
+            });
+        };
+        block(ui, "Running now", &band.count.to_string(), 30.0, t.text, Some(band.noun), std::slice::from_ref(&band.shown));
+        block(ui, "Processor", &format!("{:.0}%", s.cpu_total), 22.0, t.cpu_ink, None, &cpu_sub);
+        block(ui, "Memory", &format!("{:.0}%", pct(s.mem_used, s.mem_total)), 22.0, t.memory_ink, None, &[mem_sub]);
+        block(ui, "Disk", &fmt_rate(s.disk_read_bps + s.disk_write_bps), 22.0, t.disk_ink, None, &[Some(disk_sub)]);
+        let busiest: Vec<(&Busiest, egui::Color32)> = [(&band.most_cpu, t.cpu_ink), (&band.most_memory, t.memory_ink)].into_iter().filter_map(|(b, ink)| b.as_ref().map(|b| (b, ink))).collect();
+        if !busiest.is_empty() {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(RichText::new("Busiest now").font(t.fonts.label.clone()).color(t.label));
+                for (b, ink) in busiest {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                        ui.painter().circle_filled(r.center(), 4.0, ink);
+                        if ui.link(RichText::new(shorten(&b.name, 34)).font(t.fonts.row.clone())).on_hover_text(&b.name).clicked() {
+                            actions.push(Action::GoToProcess(b.pid));
+                        }
+                        ui.label(RichText::new(&b.figure).font(t.fonts.row.clone()).color(t.soft));
+                    });
+                }
+            });
+        }
+    });
+    ui.add_space(16.0);
+    parts::rule(ui, t.line);
+    ui.add_space(14.0);
 }
 
 /// The rows of the selected processes that still run, in the snapshot's
@@ -1543,9 +1596,9 @@ fn detail_groups(p: &ProcRow, procs: &[ProcRow]) -> Vec<DetailGroup> {
             f("Base priority", p.base_priority.to_string()),
         ]),
         ("MEMORY", vec![
-            f("Working set", fmt_mb(p.working_set)),
-            f("Peak working set", fmt_mb(p.peak_mem)),
-            f("Commit size", fmt_mb(p.commit)),
+            f("Working set", fmt_bytes(p.working_set)),
+            f("Peak working set", fmt_bytes(p.peak_mem)),
+            f("Commit size", fmt_bytes(p.commit)),
             f("Page faults", p.page_faults.to_string()),
             f("Handles", p.handles.to_string()),
         ]),
@@ -1570,40 +1623,58 @@ fn detail_groups(p: &ProcRow, procs: &[ProcRow]) -> Vec<DetailGroup> {
     groups
 }
 
-/// The details pane under the Processes table: with exactly one row in
-/// `chosen`, its name and PID, its image path, End task and its grouped
-/// fields; otherwise "Select a single entry for detail information.". True when End task was clicked: the page asks before
-/// ending.
+/// The details under the Processes table, on the page's ground after a
+/// rule (System Info's grammar): with exactly one row in `chosen`, its name
+/// and PID, its image path, End task and its grouped fields as detail rows,
+/// a field the system leaves empty left out; otherwise a line asking to pick
+/// one. True when End task was clicked: the page asks before ending it.
 fn process_details(ui: &mut Ui, t: &Theme, chosen: &[&ProcRow], procs: &[ProcRow], availability: Availability) -> bool {
     let mut end = false;
-    SidePanel::new("process-detail").show(ui, (chosen.len() == 1).then(|| chosen[0]), |ui, p| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(&p.name).font(t.fonts.figure_small.clone()).color(t.text));
-            ui.label(RichText::new(format!("({})", p.pid)).font(t.fonts.figure_small.clone()).color(t.label));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if availability.is_available(SystemFacility::ProcessControl) {
-                    end = parts::destructive_button(ui, "End task", true).clicked();
-                }
-            });
-        });
-        let program = if p.exe.is_empty() { &p.cmd } else { &p.exe };
-        if !program.is_empty() {
-            ui.add(egui::Label::new(RichText::new(program).font(t.fonts.label.clone()).color(t.label)).truncate());
-        }
-        let groups = detail_groups(p, procs);
-        ui.columns(groups.len(), |cols| {
-            for (i, (col, (heading, fields))) in cols.iter_mut().zip(groups.iter()).enumerate() {
-                col.label(RichText::new(*heading).font(t.fonts.label.clone()).color(t.label));
-                egui::Grid::new(("process-detail-group", i)).num_columns(2).spacing(vec2(8.0, 2.0)).show(col, |ui| {
-                    for (k, v, dim) in fields {
-                        ui.label(RichText::new(*k).font(t.fonts.label.clone()).color(t.label));
-                        let ink = if *dim { t.soft } else { t.text };
-                        ui.add(egui::Label::new(RichText::new(v.as_str()).font(t.fonts.row.clone()).color(ink)).truncate());
-                        ui.end_row();
-                    }
-                });
+    parts::rule(ui, t.line);
+    ui.add_space(12.0);
+    let [p] = chosen else {
+        let words = if chosen.is_empty() { PICK_A_PROCESS.to_string() } else { format!("{} processes selected. Pick one to see its details.", chosen.len()) };
+        ui.label(RichText::new(words).font(t.fonts.row.clone()).color(t.faint));
+        return false;
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        ui.label(RichText::new(&p.name).font(t.fonts.figure_large.clone()).color(t.text));
+        ui.label(RichText::new(format!("PID {}", p.pid)).font(t.fonts.row.clone()).color(t.faint));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if availability.is_available(SystemFacility::ProcessControl) {
+                end = parts::destructive_button(ui, "End task", true).clicked();
             }
         });
+    });
+    let program = if p.exe.is_empty() { &p.cmd } else { &p.exe };
+    if !program.is_empty() {
+        ui.add(egui::Label::new(RichText::new(program).font(t.fonts.row.clone()).color(t.soft)).truncate());
+    }
+    ui.add_space(10.0);
+    let groups = detail_groups(p, procs);
+    egui::ScrollArea::vertical().id_salt("process-detail").auto_shrink([false, false]).show(ui, |ui| {
+        // As many columns of at least 220 px as fit, 40 px apart.
+        let (gap, least) = (40.0, 220.0);
+        let per_row = (((ui.available_width() + gap) / (least + gap)).floor() as usize).clamp(1, groups.len().max(1));
+        let col_w = (ui.available_width() - gap * (per_row - 1) as f32) / per_row as f32;
+        for row in groups.chunks(per_row) {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (heading, fields) in row {
+                    ui.vertical(|ui| {
+                        ui.set_width(col_w);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new(*heading).font(t.fonts.label.clone()).color(t.label));
+                        ui.add_space(4.0);
+                        for (k, v, dim) in fields.iter().filter(|(_, v, _)| !v.is_empty()) {
+                            parts::detail_row(ui, k, v, if *dim { t.soft } else { t.text }, |_| {});
+                        }
+                    });
+                }
+            });
+            ui.add_space(10.0);
+        }
     });
     end
 }
@@ -1781,7 +1852,7 @@ pub(crate) mod tests {
         for value in ["9916 (exited)", "1:02.40", "4:18.61", "591.8 MB", "622.2 MB", "333.0 MB", "1.2 GB", "312.0 MB", "48.0 MB", "91204", "23877"] {
             assert!(has(value), "{value} in {texts:?}");
         }
-        assert!(!has(parts::EMPTY_DETAIL), "a selected process shows its details");
+        assert!(!has(PICK_A_PROCESS), "a selected process shows its details");
     }
 
     #[test]
@@ -1793,18 +1864,19 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_details_pane_says_select_a_single_entry_for_none_or_several() {
+    fn the_details_pane_asks_to_pick_one_process_for_none_or_several() {
         let (a, b) = (nordvpn(), proc(4, "System", "SYSTEM", 0.0, 0));
-        for chosen in [vec![], vec![&a, &b]] {
+        for (chosen, says) in [(vec![], PICK_A_PROCESS.to_string()), (vec![&a, &b], "2 processes selected. Pick one to see its details.".to_string())] {
             let texts = details(&chosen, &[a.clone(), b.clone()]);
-            assert!(texts.iter().any(|t| t == "Select a single entry for detail information."), "{} selected: {texts:?}", chosen.len());
+            assert!(texts.contains(&says), "{} selected: {texts:?}", chosen.len());
             assert!(!texts.iter().any(|t| t == "Kernel time"), "no fields with {} selected", chosen.len());
         }
+        assert_eq!(PICK_A_PROCESS, "Pick a process to see what it is, what it uses and what started it.");
         // The page with nothing selected says the same.
         let mut app = Shown::headless(crate::settings::Settings::default(), crate::sampler::Snapshot { procs: vec![a], ..Default::default() });
         let ctx = crate::test_ui::context(theme::Mode::Dark);
         let out = crate::test_ui::run(&ctx, (1800.0, 1000.0), vec![], |ui| app.page_processes(ui, &mut Vec::new()));
-        assert!(crate::test_ui::texts(&out).iter().any(|t| t == parts::EMPTY_DETAIL));
+        assert!(crate::test_ui::texts(&out).iter().any(|t| t == PICK_A_PROCESS));
     }
 
     #[test]
@@ -2047,14 +2119,14 @@ pub(crate) mod tests {
     #[test]
     fn the_processes_band_counts_the_processes_and_names_the_busiest() {
         let band = ProcessesBand::of(&sample(), 4, "");
-        assert_eq!(band.headline, "4 processes are running");
+        assert_eq!((band.count, band.noun), (4, "processes"));
         assert_eq!(band.shown, None);
-        assert_eq!(band.most_cpu.as_deref(), Some("Code.exe, 8.0%"), "the idle process is not a process");
-        assert_eq!(band.most_memory.as_deref(), Some(format!("chrome.exe, {}", fmt_bytes(6_000_000_000)).as_str()));
+        assert_eq!(band.most_cpu, Some(Busiest { pid: 16244, name: "Code.exe".into(), figure: "8.0% CPU".into() }), "the idle process is not a process");
+        assert_eq!(band.most_memory, Some(Busiest { pid: 35308, name: "chrome.exe".into(), figure: format!("{} memory", fmt_bytes(6_000_000_000)) }));
         let filtered = ProcessesBand::of(&sample(), 1, "code");
         assert_eq!(filtered.shown.as_deref(), Some("1 shown for \u{201c}code\u{201d}"));
-        assert_eq!(ProcessesBand::of(&sample()[..2], 1, "").headline, "1 process is running");
-        assert_eq!(ProcessesBand::of(&[], 0, ""), ProcessesBand { headline: "0 processes are running".into(), shown: None, most_cpu: None, most_memory: None });
+        assert_eq!(ProcessesBand::of(&sample()[..2], 1, "").noun, "process");
+        assert_eq!(ProcessesBand::of(&[], 0, ""), ProcessesBand { count: 0, noun: "processes", shown: None, most_cpu: None, most_memory: None });
     }
 
     /// Three processes whose disk reads and writes run in opposite orders.
@@ -2068,7 +2140,8 @@ pub(crate) mod tests {
     }
 
     /// Where each text shape was painted, by its words.
-    fn text_spots(out: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
+    /// Every text one frame drew, with where.
+    fn all_text_spots(out: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
         crate::test_ui::flat_shapes(out)
             .iter()
             .filter_map(|s| match s {
@@ -2076,6 +2149,19 @@ pub(crate) mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The texts of the header, then of the toolbar, table and details:
+    /// not the load strip's, whose "Memory", "8.0% CPU" and busiest names
+    /// would pass for headings and rows.
+    fn text_spots(out: &egui::FullOutput) -> Vec<(String, egui::Rect)> {
+        let all = all_text_spots(out);
+        let strip = all.iter().find(|(t, _)| t == "Running now").map(|(_, r)| r.top());
+        let toolbar = all.iter().find(|(t, _)| t.starts_with("Columns ")).map(|(_, r)| r.top());
+        match (strip, toolbar) {
+            (Some(from), Some(to)) => all.into_iter().filter(|(_, r)| !(r.top() >= from - 1.0 && r.top() < to - 1.0)).collect(),
+            _ => all,
+        }
     }
 
     /// A column heading's words end with its title (CPU, Memory and the
@@ -2147,7 +2233,7 @@ pub(crate) mod tests {
         let ctx = crate::test_ui::context(theme::Mode::Dark);
         let out = crate::test_ui::run(&ctx, (1800.0, 900.0), vec![], |ui| app.page_processes(ui, &mut Vec::new()));
         let texts = crate::test_ui::texts(&out);
-        for shown in ["512 B/sec", "2.00 KB/sec", "37", "1204", "300.0 MB", "98765", "5:21.01", "0:00:03", "Above normal", "x64"] {
+        for shown in ["512 B/s", "2 KB/s", "37", "1204", "300.0 MB", "98765", "5:21.01", "0:00:03", "Above normal", "x64"] {
             assert!(texts.iter().any(|t| t == shown), "{shown} in {texts:?}");
         }
     }
@@ -2184,15 +2270,88 @@ pub(crate) mod tests {
         assert!(!processes_texts(&mut app).iter().any(|t| t == CLEAR), "no filter, no rows: nothing to clear");
     }
 
-    #[test]
-    fn the_band_still_names_the_busiest_processes() {
-        let snap = crate::sampler::Snapshot { procs: sample(), mem_total: 16_000_000_000, ..Default::default() };
-        let mut app = Shown::headless(crate::settings::Settings::default(), snap);
-        let texts = processes_texts(&mut app);
-        for shown in ["Most memory", "Most CPU now", "Code.exe, 8.0%"] {
-            assert!(texts.iter().any(|t| t == shown), "{shown} in {texts:?}");
+    /// A loaded machine: 43% CPU, a quarter of 16 GB used, 1 MB/s read and
+    /// 2 MB/s written, the `sample()` processes.
+    fn loaded() -> crate::sampler::Snapshot {
+        crate::sampler::Snapshot {
+            procs: sample(),
+            cpu_total: 43.0,
+            mem_total: 16 * 1_073_741_824,
+            mem_used: 4 * 1_073_741_824,
+            disk_read_bps: 1_048_576.0,
+            disk_write_bps: 2_097_152.0,
+            ..Default::default()
         }
-        assert!(texts.iter().any(|t| t.starts_with("chrome.exe, ")), "{texts:?}");
+    }
+
+    /// The colour of the first section of every text `s` one frame drew.
+    fn colours_of(out: &egui::FullOutput, s: &str) -> Vec<egui::Color32> {
+        crate::test_ui::flat_shapes(out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(g) if g.galley.text() == s => g.galley.job.sections.first().map(|sec| sec.format.color),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn page_frame(ctx: &egui::Context, app: &mut Shown, events: Vec<egui::Event>, actions: &mut Vec<Action>) -> egui::FullOutput {
+        crate::test_ui::run(ctx, (1800.0, 900.0), events, |ui| app.page_processes(ui, actions))
+    }
+
+    #[test]
+    fn the_load_strip_counts_the_processes_and_shows_each_part_in_its_colour() {
+        for mode in [theme::Mode::Dark, theme::Mode::Light] {
+            let t = Theme::of(mode);
+            let mut app = Shown::headless(crate::settings::Settings::default(), loaded());
+            let out = page_frame(&crate::test_ui::context(mode), &mut app, vec![], &mut Vec::new());
+            let texts = crate::test_ui::texts(&out);
+            for shown in ["Running now", "4", "processes", "Processor", "Memory", "Disk", "4.0 GB of 16.0 GB", "read 1.0 MB/s \u{b7} write 2.0 MB/s", "Busiest now"] {
+                assert!(texts.iter().any(|x| x == shown), "{shown} in {texts:?}, {mode:?}");
+            }
+            assert_eq!(colours_of(&out, "43%"), [t.cpu_ink], "{mode:?}");
+            assert_eq!(colours_of(&out, "25%"), [t.memory_ink], "{mode:?}");
+            assert_eq!(colours_of(&out, "3.0 MB/s"), [t.disk_ink], "{mode:?}");
+            assert!(!texts.iter().any(|x| x.ends_with("processes are running")), "the old band is gone: {texts:?}");
+        }
+    }
+
+    #[test]
+    fn the_busiest_processes_are_links_that_go_to_them() {
+        let mut app = Shown::headless(crate::settings::Settings::default(), loaded());
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let out = page_frame(&ctx, &mut app, vec![], &mut Vec::new());
+        let texts = crate::test_ui::texts(&out);
+        assert!(texts.iter().any(|x| x == "8.0% CPU"), "{texts:?}");
+        assert!(texts.iter().any(|x| x == "5.6 GB memory"), "{texts:?}");
+        assert!(texts.iter().any(|x| x == "5.6 GB"), "the table's memory in GB past 1 GB, as on Summary: {texts:?}");
+        // The strip's "Code.exe" sits above the table's.
+        let at = all_text_spots(&out).into_iter().filter(|(x, _)| x == "Code.exe").map(|(_, r)| r).min_by(|a, b| a.top().total_cmp(&b.top())).expect("Code.exe").center();
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut actions = Vec::new();
+        page_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at), press(true)], &mut actions);
+        page_frame(&ctx, &mut app, vec![press(false)], &mut actions);
+        assert!(actions.contains(&Action::GoToProcess(16244)), "{actions:?}");
+    }
+
+    #[test]
+    fn a_filter_says_how_many_rows_it_shows_in_the_strip() {
+        let mut app = Shown::headless(crate::settings::Settings::default(), loaded());
+        app.page.search = "code".into();
+        let texts = processes_texts(&mut app);
+        assert!(texts.iter().any(|x| x == "1 shown for \u{201c}code\u{201d}"), "{texts:?}");
+    }
+
+    #[test]
+    fn the_column_totals_take_their_part_colour() {
+        for mode in [theme::Mode::Dark, theme::Mode::Light] {
+            let t = Theme::of(mode);
+            let mut app = Shown::headless(crate::settings::Settings::default(), loaded());
+            let out = page_frame(&crate::test_ui::context(mode), &mut app, vec![], &mut Vec::new());
+            assert_eq!(colours_of(&out, "43% CPU"), [t.cpu_ink], "{mode:?}");
+            assert_eq!(colours_of(&out, "25% Memory"), [t.memory_ink], "{mode:?}");
+            assert_eq!(colours_of(&out, "1.0 MB/s Disk read"), [t.disk_ink], "{mode:?}");
+        }
     }
 
     /// A process busy on the GPU, one less so and one without GPU engines.
@@ -3024,7 +3183,8 @@ pub(crate) mod tests {
             draw(vec![press(false)]);
             draw(vec![press(true)]);
             draw(vec![press(false)]);
-            crate::test_ui::texts(&draw(vec![]))
+            // The table's rows, not the strip's busiest names.
+            text_spots(&draw(vec![])).into_iter().map(|(t, _)| t).collect::<Vec<_>>()
         };
         let folded = double_click();
         assert!(!folded.iter().any(|t| t == "svchost.exe"), "{folded:?}");
@@ -3047,7 +3207,8 @@ pub(crate) mod tests {
             let press = |pressed| egui::Event::PointerButton { pos: arrow, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
             draw(vec![egui::Event::PointerMoved(arrow), press(true)]);
             draw(vec![press(false)]);
-            crate::test_ui::texts(&draw(vec![]))
+            // The table's rows, not the strip's busiest names.
+            text_spots(&draw(vec![])).into_iter().map(|(t, _)| t).collect::<Vec<_>>()
         };
         let folded = click_arrow();
         assert!(!folded.iter().any(|t| t == "svchost.exe"), "one click on the arrow folds: {folded:?}");
