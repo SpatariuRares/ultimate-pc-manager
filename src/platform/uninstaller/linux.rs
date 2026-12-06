@@ -51,6 +51,13 @@ fn words(work: PackageWork) -> (&'static str, &'static str, &'static str) {
 /// own (`installation`, which also names the Flatpak installation they are
 /// in). A set `stop` ends it. `name` names the packages in the messages.
 pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], installation: &Installation, name: &str, stop: &AtomicBool) -> Result<(), String> {
+    run_package_in(ctx, work, source, ids, installation, name, stop, &|name| std::env::var_os(name))
+}
+
+/// [`run_package`] for the user whose environment is `env` (their trash,
+/// when gio is missing).
+#[allow(clippy::too_many_arguments)]
+fn run_package_in(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], installation: &Installation, name: &str, stop: &AtomicBool, env: crate::app_folders::Env) -> Result<(), String> {
     let (done, doing, verb) = words(work);
     let user_scope = installation.is_user();
     let Some(front_end) = FrontEnd::of(ctx, source) else {
@@ -88,7 +95,7 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
         Ran::Exited(127) if !user_scope => Err(format!("{name} was not {done}: permission was not granted.")),
         Ran::Exited(code) => Err(front_end.refusal(name, (done, verb), code, &said)),
         // gio is missing: the user's own files go to their trash all the same.
-        Ran::NotStarted(_) if front_end == FrontEnd::Trash && user_scope => trash::move_to_users_trash(ids, name),
+        Ran::NotStarted(_) if front_end == FrontEnd::Trash && user_scope => trash::move_to_users_trash(ids, name, env),
         Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
         Ran::Stopped => Err(format!("Stopped {doing} {name}.")),
     }
@@ -366,9 +373,8 @@ mod tests {
         if let Some(code) = gio {
             runner.prepare(When::Arg("trash".into()), code, "");
         }
-        trash::DATA_HOME.with(|d| *d.borrow_mut() = Some(data.to_path_buf()));
-        let result = run_package(&ctx, PackageWork::Remove, PackageSource::DesktopEntry, files, if user_scope { &Installation::User } else { &Installation::System }, "Some AppImage", &AtomicBool::new(false));
-        trash::DATA_HOME.with(|d| *d.borrow_mut() = None);
+        let env = |name: &str| (name == "XDG_DATA_HOME").then(|| data.as_os_str().to_owned());
+        let result = run_package_in(&ctx, PackageWork::Remove, PackageSource::DesktopEntry, files, if user_scope { &Installation::User } else { &Installation::System }, "Some AppImage", &AtomicBool::new(false), &env);
         let commands = runner
             .launches()
             .into_iter()

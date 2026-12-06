@@ -10,30 +10,12 @@ use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 
-#[cfg(test)]
-thread_local! {
-    /// In tests: the folder standing in for the user's data folder
-    /// (`XDG_DATA_HOME`) on this thread; none when unset.
-    pub(super) static DATA_HOME: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
-}
-
-/// The user's environment variable `name`.
-#[cfg(not(test))]
-fn env(name: &str) -> Option<OsString> {
-    std::env::var_os(name)
-}
-
-/// The test's environment: its data folder alone.
-#[cfg(test)]
-fn env(name: &str) -> Option<OsString> {
-    DATA_HOME.with(|d| d.borrow().clone()).filter(|_| name == "XDG_DATA_HOME").map(std::path::PathBuf::into_os_string)
-}
-
-/// Moves `files` to the user's trash (`$XDG_DATA_HOME/Trash`, else
-/// `~/.local/share/Trash`), one after another; `name` names them in the
-/// messages. The files moved before one that could not be stay in the trash.
-pub(super) fn move_to_users_trash(files: &[String], name: &str) -> Result<(), String> {
-    let Some(trash) = crate::app_folders::xdg_data_home(&env).map(|data| data.join("Trash")) else {
+/// Moves `files` to the trash of the user whose environment is `env`
+/// (`$XDG_DATA_HOME/Trash`, else `~/.local/share/Trash`), one after
+/// another; `name` names them in the messages. The files moved before one
+/// that could not be stay in the trash.
+pub(super) fn move_to_users_trash(files: &[String], name: &str, env: crate::app_folders::Env) -> Result<(), String> {
+    let Some(trash) = crate::app_folders::xdg_data_home(env).map(|data| data.join("Trash")) else {
         return Err(format!("{name} was not uninstalled: gio is missing and your trash folder is unknown (no HOME)."));
     };
     let deleted = crate::platform::iso_text(crate::platform::local_secs());
