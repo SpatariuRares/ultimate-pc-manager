@@ -1,0 +1,86 @@
+Package: bash
+Essential: yes
+Status: install ok installed
+Priority: required
+Section: shells
+Installed-Size: 1864
+Maintainer: Matthias Klose <doko@debian.org>
+Architecture: amd64
+Multi-Arch: foreign
+Version: 5.2.15-2+b7
+Description: GNU Bourne Again SHell
+ Bash is an sh-compatible command language interpreter.
+
+Package: firefox-esr
+Status: install ok installed
+Priority: optional
+Section: web
+Installed-Size: 250413
+Maintainer: Maintainers of Mozilla-related packages <team+pkg-mozilla@tracker.debian.org>
+Architecture: amd64
+Version: 128.5.0esr-1~deb12u1
+Depends: libc6 (>= 2.36)
+Description: Mozilla Firefox web browser - Extended Support Release (ESR)
+ Firefox ESR is a powerful, extensible web browser.
+
+Package: gimp
+Status: install ok installed
+Priority: optional
+Section: graphics
+Installed-Size: 19876
+Maintainer: Debian GNOME Maintainers <pkg-gnome-maintainers@lists.alioth.debian.org>
+Architecture: amd64
+Version: 2.10.34-1+deb12u2
+Description: GNU Image Manipulation Program
+
+Package: libc6
+Status: install ok installed
+Priority: optional
+Section: libs
+Installed-Size: 12991
+Maintainer: GNU Libc Maintainers <debian-glibc@lists.debian.org>
+Architecture: amd64
+Multi-Arch: same
+Version: 2.36-9+deb12u9
+Description: GNU C Library: Shared libraries
+
+Package: libc6
+Status: install ok installed
+Priority: optional
+Section: libs
+Installed-Size: 12425
+Maintainer: GNU Libc Maintainers <debian-glibc@lists.debian.org>
+Architecture: i386
+Multi-Arch: same
+Version: 2.36-9+deb12u9
+Description: GNU C Library: Shared libraries
+
+Package: helper-tool
+Status: install ok installed
+Priority: optional
+Installed-Size: 40
+Maintainer: Someone <someone@example.org>
+Architecture: all
+Version: 1.0-1
+Description: A tool with a hidden menu entry
+
+Package: oldapp
+Status: deinstall ok config-files
+Priority: optional
+Section: misc
+Installed-Size: 300
+Maintainer: Someone <someone@example.org>
+Architecture: amd64
+Version: 0.9-1
+Conffiles:
+ /etc/oldapp.conf 0123456789abcdef0123456789abcdef
+Description: Removed, its configuration kept
+
+Package: halfway
+Status: install ok half-configured
+Priority: optional
+Installed-Size: 10
+Maintainer: Someone <someone@example.org>
+Architecture: amd64
+Version: 1.0
+Description: Interrupted while configuring

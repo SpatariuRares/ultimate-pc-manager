@@ -1,11 +1,13 @@
 //! Linux: the software of every source present on the PC (spec #271), read
 //! from the sources' own records on disk through an [`FsRoot`]. pacman's
-//! local database is read so far. There is no Store package, UserAssist or
+//! local database and dpkg's status file are read so far. There is no Store package, UserAssist or
 //! last-opened record here.
 
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
+
+mod dpkg;
 
 /// The sources' records stand for the uninstall registry on Linux.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
@@ -28,7 +30,9 @@ pub fn list_registry() -> Vec<App> {
 /// The rows of every source found under `root`; a source that is not there
 /// lists nothing. `runner` answers what the records on disk do not.
 pub fn read_apps(root: &FsRoot, _runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
-    pacman(root)
+    let mut apps = pacman(root);
+    apps.extend(dpkg::read(root));
+    apps
 }
 
 /// pacman's local database: one folder per installed package, its `desc`
@@ -98,10 +102,16 @@ pub fn user_assist() -> Vec<Opened> {
 pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 
 /// Gives each row the newer version its source reports, where the source
-/// can tell without root and without syncing the system's databases:
-/// pacman through `checkupdates` (pacman-contrib), which syncs a copy of
-/// them. Whether any source could check (else the Updates group is hidden).
+/// can tell without root and without syncing the system's databases.
+/// Whether any source could check (else the Updates group is hidden).
 pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
+    // Every source checks, even after one could.
+    [pacman_updates(ctx, apps), dpkg::updates(ctx, apps)].contains(&true)
+}
+
+/// pacman's newer versions through `checkupdates` (pacman-contrib), which
+/// syncs a copy of the databases.
+fn pacman_updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
     if !apps.iter().any(|a| a.source == Source::Pacman) {
         return false;

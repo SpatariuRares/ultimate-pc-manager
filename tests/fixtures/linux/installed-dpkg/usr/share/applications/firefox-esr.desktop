@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox ESR
+Exec=/usr/lib/firefox-esr/firefox-esr %u
+Icon=firefox-esr

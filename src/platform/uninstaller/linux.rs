@@ -7,6 +7,8 @@ use super::PackageWork;
 use crate::platform::winget::join_names;
 use crate::platform::{AddonContext, Ran};
 
+mod dpkg;
+
 /// Linux has no uninstall registry entries: nothing lists one, so "still
 /// listed" is never asked.
 pub fn still_listed(_: &str) -> bool {
@@ -41,6 +43,9 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
     let Some(mut command) = command(work, catalog) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
+    if catalog == "dpkg" && work == PackageWork::Remove {
+        dpkg::check_removal(ctx, ids, name, stop)?;
+    }
     command.extend(ids.iter().map(String::as_str));
     if !user_scope {
         command.insert(0, "pkexec");
@@ -68,6 +73,7 @@ fn command(work: PackageWork, catalog: &str) -> Option<Vec<&'static str>> {
         // Arch does not support partial upgrades: the databases are synced
         // and the whole system is upgraded together with the packages asked for.
         ("pacman", PackageWork::Update) => vec!["pacman", "-Syu", "--needed", "--noconfirm"],
+        ("dpkg", work) => dpkg::command(work),
         _ => return None,
     })
 }
@@ -75,6 +81,9 @@ fn command(work: PackageWork, catalog: &str) -> Option<Vec<&'static str>> {
 /// Why the source refused, in plain words: the packages that need the one
 /// being removed, else the source's last line.
 fn refusal(catalog: &str, name: &str, (done, verb): (&str, &str), code: i32, said: &str) -> String {
+    if catalog == "dpkg" {
+        return dpkg::refusal(name, (done, verb), code, said);
+    }
     // pacman: ":: removing gtk3 breaks dependency 'gtk3' required by gimp".
     let mut removed: Vec<&str> = Vec::new();
     let mut by: Vec<String> = Vec::new();

@@ -95,10 +95,12 @@ Optional, only for some features:
 - **winget** (App Installer, from the Microsoft Store) to search for and install
   new versions of apps on the Installed Apps page.
 - **Linux, Installed Apps:** the packages are read from pacman's local
-  database (other sources follow). Uninstalling or updating a package
+  database and dpkg's status file (other sources follow); dpkg packages are
+  removed and updated with apt. Uninstalling or updating a package
   installed for the whole system asks for your password through `pkexec`
-  (polkit). Newer versions are shown only when `checkupdates` (pacman-contrib)
-  is installed. The list shows the desktop apps by default; a setting lists
+  (polkit). Newer pacman versions are shown only when `checkupdates`
+  (pacman-contrib) is installed; newer dpkg versions come from the package
+  lists apt already downloaded. The list shows the desktop apps by default; a setting lists
   every package.
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,

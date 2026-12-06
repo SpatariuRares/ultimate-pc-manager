@@ -51,8 +51,7 @@ pub enum Source {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Pacman,
     /// Linux: a package of dpkg's database (apt).
-    // Read by the later sources' readers (spec #271).
-    #[allow(dead_code)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Dpkg,
     /// Linux: a package of the rpm database (dnf or zypper).
     // Read by the later sources' readers (spec #271).
@@ -227,6 +226,9 @@ impl App {
 
     /// Why it can't be uninstalled, if it can't.
     pub fn uninstall_blocker(&self) -> Option<String> {
+        if self.no_remove && self.source == Source::Dpkg {
+            return Some(format!("{} is essential to the system: apt does not remove it.", self.name));
+        }
         if self.no_remove {
             return Some(format!("Windows marks {} as an application that cannot be uninstalled.", self.name));
         }
