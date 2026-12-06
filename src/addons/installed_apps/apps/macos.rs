@@ -39,8 +39,8 @@ pub fn user_assist() -> Vec<Opened> {
 }
 
 /// No source of the list checks for newer versions here.
-pub fn updates(_: &AddonContext, _: &mut [App]) -> bool {
-    false
+pub fn updates(_: &AddonContext, _: &mut [App]) -> Checked {
+    Checked::default()
 }
 
 /// Gives each app bundle the time Spotlight last saw it opened, asked of

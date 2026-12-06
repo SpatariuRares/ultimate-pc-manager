@@ -354,6 +354,10 @@ pub struct State {
     /// The sources of the last read whose records could not be read: the
     /// list is incomplete without their rows.
     pub unread: Vec<Unread>,
+    /// The sources of the list that could not check for newer versions,
+    /// and why (Linux: pacman without pacman-contrib): their rows show no
+    /// update even when there is one.
+    pub unchecked: Vec<Unread>,
     /// The last read found no package source on this PC (Linux).
     pub no_source: bool,
 }
@@ -377,7 +381,17 @@ impl From<Vec<App>> for Listing {
     }
 }
 
-/// A source whose records are on the PC but could not be read.
+/// What the list's sources said of newer versions.
+#[derive(Default)]
+pub struct Checked {
+    /// A source could check, so the Updates group means something.
+    pub any: bool,
+    /// The sources that could not check, and why (Linux).
+    pub unchecked: Vec<Unread>,
+}
+
+/// A source whose records are on the PC but could not be read (or, in
+/// [`State::unchecked`], that could not check for newer versions).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unread {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -605,7 +619,8 @@ impl Hub {
     fn publish_checked(&self, apps: &mut [App]) {
         let checked = system::updates(&self.ctx, apps);
         if let Some(mut st) = self.live() {
-            st.sources_checked = checked;
+            st.sources_checked = checked.any;
+            st.unchecked = checked.unchecked;
         }
         self.publish(apps, true);
     }

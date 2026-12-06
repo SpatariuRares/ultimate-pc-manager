@@ -92,11 +92,15 @@ fn fields(text: &str) -> Vec<(&str, String)> {
 
 /// Gives the pacman rows the newer versions `checkupdates` (pacman-contrib)
 /// lists: it syncs a copy of the databases, without root. Whether it could
-/// check.
-pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
+/// check; without checkupdates, `unchecked` is told what is missing.
+pub(super) fn updates(ctx: &AddonContext, apps: &mut [App], unchecked: &mut Vec<Unread>) -> bool {
+    use crate::addons::package_manager::readiness::{ask, Answer};
+    let mut missing = false;
     // 0: newer versions listed; 2: none; anything else: no check.
     let check = || {
-        let text = ctx_reply(ctx, "checkupdates", &[], |code| matches!(code, 0 | 2))?;
+        let answer = ask(ctx, "checkupdates", &[], &std::sync::atomic::AtomicBool::new(false));
+        missing = matches!(answer, Some(Answer::NotStarted));
+        let text = accepted(answer, |code| matches!(code, 0 | 2))?;
         // "firefox 133.0-1 -> 134.0-1"
         let newer: HashMap<String, String> = text
             .lines()
@@ -108,7 +112,11 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
             .collect();
         Some(newer)
     };
-    give_newer(apps, |a| a.source == Source::Pacman, check, |newer, a| newer.get(&a.package).cloned())
+    let checked = give_newer(apps, |a| a.source == Source::Pacman, check, |newer, a| newer.get(&a.package).cloned());
+    if missing {
+        unchecked.push(Unread { source: Source::Pacman, why: "update checks need pacman-contrib (checkupdates is not installed)".into() });
+    }
+    checked
 }
 
 #[cfg(test)]
@@ -279,6 +287,32 @@ mod tests {
         let (rows, checked, _) = listed_with_updates(None);
         assert!(rows.iter().all(|(_, newer)| newer.is_empty()));
         assert!(!checked, "the Updates group stays hidden");
+    }
+
+    /// What the hub of pacman rows tells the page about sources that could
+    /// not check, `checkupdates` answering `reply` (none: not installed).
+    fn unchecked_with(reply: Option<(i32, &str)>) -> Vec<Unread> {
+        let (ctx, runner) = AddonContext::recording();
+        if let Some((code, text)) = reply {
+            runner.prepare(crate::platform::When::Nth(0), code, text);
+        }
+        let hub = hub_of(ctx, vec![pacman_row("firefox", "Firefox")]);
+        hub.refresh();
+        crate::addons::until("the list is read", || !hub.lock().listing);
+        let unchecked = hub.lock().unchecked.clone();
+        unchecked
+    }
+
+    #[test]
+    fn without_checkupdates_the_page_is_told_that_update_checks_need_pacman_contrib() {
+        let why = "update checks need pacman-contrib (checkupdates is not installed)";
+        assert_eq!(unchecked_with(None), [Unread { source: Source::Pacman, why: why.into() }]);
+    }
+
+    #[test]
+    fn with_checkupdates_there_is_no_note() {
+        assert_eq!(unchecked_with(Some((2, ""))), [], "nothing newer");
+        assert_eq!(unchecked_with(Some((0, "firefox 133.0-1 -> 134.0-1\n"))), []);
     }
 
     #[test]

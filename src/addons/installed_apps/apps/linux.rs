@@ -134,10 +134,12 @@ pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 /// them; dpkg from the package lists apt already downloaded; rpm through
 /// its front end's cached metadata; Flatpak from the metadata it already
 /// fetched. Whether any source could check (else the Updates group is
-/// hidden).
-pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
+/// hidden), and the sources that could not for want of a program.
+pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> Checked {
+    let mut unchecked = Vec::new();
     // Every source is asked: `|`, not `||`.
-    pacman::updates(ctx, apps) | dpkg::updates(ctx, apps) | rpm::updates(ctx, apps) | snap::updates(ctx, apps) | flatpak::updates(ctx, apps)
+    let any = pacman::updates(ctx, apps, &mut unchecked) | dpkg::updates(ctx, apps) | rpm::updates(ctx, apps) | snap::updates(ctx, apps) | flatpak::updates(ctx, apps);
+    Checked { any, unchecked }
 }
 
 /// The shape of every source's `updates`: gives the rows `of` the newer

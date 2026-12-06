@@ -449,6 +449,8 @@ impl AppsPage {
         let output = st.output.clone();
         // The sources that could not be read, named under the list.
         let unread: Vec<String> = st.unread.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
+        // And those that could not check for newer versions.
+        let unchecked: Vec<String> = st.unchecked.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
         let no_source = st.no_source;
         drop(st);
         let idle = busy.is_none();
@@ -543,18 +545,21 @@ impl AppsPage {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
         let side_w = 370.0f32.min(area.width() * 0.38);
-        // The unread sources' lines take the bottom of the list's column.
-        let notes_h = if unread.is_empty() { 0.0 } else { 8.0 + 18.0 * (unread.len() + 1) as f32 };
+        // The unread and unchecked sources' lines take the bottom of the list's column.
+        let lines = if unread.is_empty() { 0 } else { unread.len() + 1 } + unchecked.len();
+        let notes_h = if lines == 0 { 0.0 } else { 8.0 + 18.0 * lines as f32 };
         let list_rect = Rect::from_min_max(area.min, Pos2::new(area.right() - side_w - 16.0, (area.bottom() - notes_h).max(area.top())));
         let side_rect = Rect::from_min_max(Pos2::new(area.right() - side_w, area.top()), area.max);
         let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut side_ui = ui.new_child(egui::UiBuilder::new().max_rect(side_rect));
         self.apps_list(&mut list_ui, group, shown, list.len(), listing, no_source, t);
-        if !unread.is_empty() {
+        if lines > 0 {
             let notes_rect = Rect::from_min_max(Pos2::new(list_rect.left(), list_rect.bottom() + 8.0), Pos2::new(list_rect.right(), area.bottom()));
             let mut notes_ui = ui.new_child(egui::UiBuilder::new().max_rect(notes_rect));
-            notes_ui.label(RichText::new("The list is incomplete: some sources could not be read.").size(12.0).color(th.amber));
-            for line in &unread {
+            if !unread.is_empty() {
+                notes_ui.label(RichText::new("The list is incomplete: some sources could not be read.").size(12.0).color(th.amber));
+            }
+            for line in unread.iter().chain(&unchecked) {
                 notes_ui.label(RichText::new(line).size(12.0).color(th.label));
             }
         }
@@ -1858,6 +1863,17 @@ mod linux_tests {
 
         let words = words_of_page(vec![package("firefox", "Firefox", true)], |_| {});
         assert!(!has(&words, "could not be read"), "{words:?}");
+    }
+
+    #[test]
+    fn a_source_that_could_not_check_for_newer_versions_is_named_under_the_list() {
+        let unchecked = vec![apps::Unread { source: Source::Pacman, why: "update checks need pacman-contrib (checkupdates is not installed)".into() }];
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |p| p.apps.lock().unchecked = unchecked);
+        assert!(has(&words, "pacman: update checks need pacman-contrib (checkupdates is not installed)."), "{words:?}");
+        assert!(!has(&words, "The list is incomplete"), "every row was read: {words:?}");
+
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |_| {});
+        assert!(!has(&words, "pacman-contrib (checkupdates is not installed)"), "{words:?}");
     }
 
     #[test]
