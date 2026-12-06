@@ -1156,8 +1156,8 @@ impl AppsPage {
                 fact("Package", a.package.clone());
             }
             fact("Installation", a.installation.name().unwrap_or_default().to_string());
-            if a.held {
-                fact("Held","apt keeps it at this version: updates leave it as it is (apt-mark hold).".into());
+            if let Some(held) = WORDS.held_package.filter(|_| a.held) {
+                fact("Held", held.into());
             }
             fact("Desktop entry", a.entry.clone());
             fact("Registry key", a.registry_key().into());

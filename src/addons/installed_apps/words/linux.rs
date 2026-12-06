@@ -36,5 +36,7 @@ image-based systems (rpm-ostree, or a read-only /usr) the image's packages are l
     no_source: Some("No package source was found on this PC: no pacman, dpkg or rpm database, no Flatpak installation and no snapd."),
     // Only dpkg marks a package essential.
     essential_package: Some("%1 is essential to the system: apt does not remove it."),
+    // Only dpkg holds a package (apt-mark hold).
+    held_package: Some("apt keeps it at this version: updates leave it as it is (apt-mark hold)."),
     settings_link: None,
 };
