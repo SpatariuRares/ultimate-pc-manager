@@ -103,6 +103,9 @@ pub struct ScanState {
     dismissed: bool,
     /// A saved scan that does not say how many folders could not be read.
     unreadable_unknown: bool,
+    /// The results shown are in History: a saved scan opened, or this
+    /// scan once its save succeeded.
+    saved: bool,
     /// Where the user is in the measured tree (canvas, lists, legend).
     /// It goes with the tree: a new one (a Start, a saved scan opened)
     /// is shown from its root with nothing selected.
@@ -186,6 +189,8 @@ pub struct View {
     /// The selection chip on the canvas, while a piece of the level is
     /// selected (#223).
     pub chip: Option<Chip>,
+    /// The results shown are in History (see [`View::history_note`]).
+    pub saved: bool,
 }
 
 /// The selection chip on the canvas:
@@ -287,10 +292,25 @@ pub struct Row {
 impl View {
     /// The status strip's right-hand words: when the results shown
     /// finished ("Done today at 14:03") or were stopped ("Partial …"),
-    /// or "Not scanned".
+    /// "Not scanned" before any scan, nothing while a scan runs.
     pub fn strip_last(&self) -> String {
+        if self.running.is_some() {
+            return String::new();
+        }
         let prefix = if matches!(self.phase, Phase::Stopping | Phase::Stopped) { "Partial" } else { "Done" };
         self.last_scan.as_ref().map_or_else(|| "Not scanned".into(), |at| format!("{prefix} {at}"))
+    }
+
+    /// The History note under the strip: what will happen before any
+    /// scan, "Saved to History" once the results shown are there, nothing
+    /// otherwise (measuring, being saved, stopped).
+    pub fn history_note(&self) -> Option<&'static str> {
+        match (self.running.is_some(), self.saved, self.phase) {
+            (true, _, _) => None,
+            (false, true, _) => Some(history::SAVED),
+            (false, false, Phase::Idle) => Some(history::SAVED_NOTE),
+            _ => None,
+        }
     }
 
     /// How much of the status strip's LED bar is lit (0 to 1): the share
@@ -568,6 +588,7 @@ impl DiskSpace {
         v.phase = s.phase;
         v.last_scan = s.done.as_ref().or(s.stopped.as_ref()).map(|d| format!("{} at {}", text::day_word(d.day, crate::platform::local_secs().div_euclid(86_400)), d.at));
         v.chip = Self::chip(t, &s.nav, &v.pieces);
+        v.saved = s.saved;
         v
     }
 
@@ -681,6 +702,7 @@ impl DiskSpace {
                 serial: Some(serial),
                 dismissed: false,
                 unreadable_unknown: false,
+                saved: false,
                 nav: nav::Nav::default(),
             };
             (Job::new(&self.state, &self.generation), serial)
@@ -724,6 +746,14 @@ impl DiskSpace {
                 ending();
             }
             let saved = store.save(&snapshot);
+            // Said before History lists it, so the page never shows the
+            // entry without the note.
+            if saved.is_ok() {
+                let mut s = lock_state(&state);
+                if s.serial == Some(serial) {
+                    s.saved = true;
+                }
+            }
             // Past the "keepScans" setting the oldest go; History is
             // listed again from the folder so it shows what is left.
             let listed = keep.map(|k| store.prune(k).map(|_| store.list()));
@@ -888,7 +918,7 @@ impl DiskSpace {
             match store.load(&id) {
                 Ok(saved) => {
                     let secs = (saved.finished - saved.started).max(0) as u64;
-                    let loaded = ScanState { tree: Some(Arc::new(saved.tree(keep))), done: Some(Done::at(saved.finished, secs)), phase: Phase::Finished, unreadable_unknown: saved.unreadable_count.is_none(), ..ScanState::default() };
+                    let loaded = ScanState { tree: Some(Arc::new(saved.tree(keep))), done: Some(Done::at(saved.finished, secs)), phase: Phase::Finished, unreadable_unknown: saved.unreadable_count.is_none(), saved: true, ..ScanState::default() };
                     job.publish(|s| {
                         if s.running.is_none() {
                             *s = loaded;
