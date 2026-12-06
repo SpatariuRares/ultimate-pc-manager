@@ -11,6 +11,7 @@ use crate::platform::{AddonContext, Ran};
 
 mod dpkg;
 mod rpm;
+mod trash;
 
 /// Linux has no uninstall registry entries: nothing lists one, so "still
 /// listed" is never asked.
@@ -78,6 +79,8 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
         Ran::Exited(126) if !user_scope => Err(format!("{name} was not {done}: the password prompt was closed.")),
         Ran::Exited(127) if !user_scope => Err(format!("{name} was not {done}: permission was not granted.")),
         Ran::Exited(code) => Err(front_end.refusal(name, (done, verb), code, &said)),
+        // gio is missing: the user's own files go to their trash all the same.
+        Ran::NotStarted(_) if front_end == FrontEnd::Trash && user_scope => trash::move_to_users_trash(ids, name),
         Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
         Ran::Stopped => Err(format!("Stopped {doing} {name}.")),
     }
@@ -288,6 +291,128 @@ mod tests {
             _ => None,
         });
         commands.last().unwrap_or_default()
+    }
+
+    /// A new, empty folder of the test `tag` under the system's temporary
+    /// folder (outside the worktree), standing in for the user's files.
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("upcm-trash-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Uninstalls the desktop entry whose files are `files`, of the user's
+    /// own scope or the system's, with `data` as the user's data folder;
+    /// gio answers `gio` (exit code) or is missing. The result and the
+    /// commands run.
+    fn uninstall_entry(data: &std::path::Path, files: &[String], user_scope: bool, gio: Option<i32>) -> (Result<(), String>, Vec<Vec<String>>) {
+        let (ctx, runner) = AddonContext::recording();
+        if let Some(code) = gio {
+            runner.prepare(When::Arg("trash".into()), code, "");
+        }
+        trash::DATA_HOME.with(|d| *d.borrow_mut() = Some(data.to_path_buf()));
+        let result = run_package(&ctx, PackageWork::Remove, PackageSource::DesktopEntry, files, user_scope, "Some AppImage", &AtomicBool::new(false));
+        trash::DATA_HOME.with(|d| *d.borrow_mut() = None);
+        let commands = runner
+            .launches()
+            .into_iter()
+            .filter_map(|l| match l {
+                Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect()),
+                _ => None,
+            })
+            .collect();
+        (result, commands)
+    }
+
+    /// A hand-installed AppImage under `dir`: its entry and its AppImage
+    /// (in a folder whose name needs escaping).
+    fn appimage_in(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let entry = dir.join("applications/appimagekit-some.desktop");
+        let appimage = dir.join("My Apps/Some.AppImage");
+        for (file, text) in [(&entry, "[Desktop Entry]\n"), (&appimage, "ELF")] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        (entry, appimage)
+    }
+
+    fn names(files: &[&std::path::PathBuf]) -> Vec<String> {
+        files.iter().map(|f| f.display().to_string()).collect()
+    }
+
+    /// The permission bits of `path`.
+    fn mode(path: &std::path::Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn without_gio_a_user_entry_and_its_appimage_go_to_the_users_trash_with_their_trash_info() {
+        let dir = scratch("no-gio");
+        let data = dir.join("data");
+        let (entry, appimage) = appimage_in(&dir);
+        let (result, commands) = uninstall_entry(&data, &names(&[&entry, &appimage]), true, None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(commands, [["gio", "trash", "--", &entry.display().to_string(), &appimage.display().to_string()]], "gio is tried first");
+        assert!(!entry.exists() && !appimage.exists(), "both moved");
+        let trash = data.join("Trash");
+        assert_eq!(std::fs::read_to_string(trash.join("files/appimagekit-some.desktop")).unwrap(), "[Desktop Entry]\n");
+        assert_eq!(std::fs::read_to_string(trash.join("files/Some.AppImage")).unwrap(), "ELF");
+        for (name, path) in [("appimagekit-some.desktop", format!("{}/applications/appimagekit-some.desktop", dir.display())), ("Some.AppImage", format!("{}/My%20Apps/Some.AppImage", dir.display()))] {
+            let info = std::fs::read_to_string(trash.join(format!("info/{name}.trashinfo"))).unwrap();
+            let lines: Vec<&str> = info.lines().collect();
+            assert_eq!(lines[..2], ["[Trash Info]", &format!("Path={path}")], "{info}");
+            let date = lines[2].strip_prefix("DeletionDate=").unwrap_or_else(|| panic!("{info}"));
+            let shape: String = date.chars().map(|c| if c.is_ascii_digit() { '9' } else { c }).collect();
+            assert_eq!(shape, "9999-99-99T99:99:99", "local time: {date}");
+            assert_eq!(lines.len(), 3, "{info}");
+        }
+        assert_eq!([mode(&trash), mode(&trash.join("files")), mode(&trash.join("info"))], [0o700; 3], "the trash is the user's alone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_gio_a_name_already_in_the_trash_gets_a_new_one() {
+        let dir = scratch("clash");
+        let data = dir.join("data");
+        let trash = data.join("Trash");
+        std::fs::create_dir_all(trash.join("files")).unwrap();
+        std::fs::create_dir_all(trash.join("info")).unwrap();
+        std::fs::write(trash.join("files/Some.AppImage"), "older").unwrap();
+        std::fs::write(trash.join("info/Some.AppImage.trashinfo"), "[Trash Info]\nPath=/elsewhere/Some.AppImage\nDeletionDate=2026-01-01T00:00:00\n").unwrap();
+        let (_, appimage) = appimage_in(&dir);
+        let (result, _) = uninstall_entry(&data, &names(&[&appimage]), true, None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(std::fs::read_to_string(trash.join("files/Some.AppImage")).unwrap(), "older", "the trashed file stays");
+        assert_eq!(std::fs::read_to_string(trash.join("files/Some.2.AppImage")).unwrap(), "ELF");
+        let info = std::fs::read_to_string(trash.join("info/Some.2.AppImage.trashinfo")).unwrap();
+        assert!(info.contains(&format!("\nPath={}/My%20Apps/Some.AppImage\n", dir.display())), "{info}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn with_gio_the_entry_goes_to_the_trash_through_gio_alone() {
+        let dir = scratch("gio");
+        let data = dir.join("data");
+        let (entry, appimage) = appimage_in(&dir);
+        let (result, commands) = uninstall_entry(&data, &names(&[&entry, &appimage]), true, Some(0));
+        assert_eq!(result, Ok(()));
+        assert_eq!(commands.len(), 1);
+        assert!(entry.exists() && appimage.exists() && !data.join("Trash").exists(), "gio moves them, not the app");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_gio_a_system_entry_keeps_its_route() {
+        let dir = scratch("system");
+        let data = dir.join("data");
+        let (entry, _) = appimage_in(&dir);
+        let (result, commands) = uninstall_entry(&data, &names(&[&entry]), false, None);
+        assert_eq!(commands, [["/usr/bin/pkexec", "/usr/bin/gio", "trash", "--", &entry.display().to_string()]]);
+        assert_eq!(result, Err("Some AppImage was not uninstalled: /usr/bin/pkexec did not start (Not launched: test executor.).".into()));
+        assert!(entry.exists() && !data.join("Trash").exists(), "never the user's trash");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -119,7 +119,8 @@ Optional, only for some features:
   hand-installed apps, in the system's or your own application folder) are
   listed as **Desktop entry** rows; uninstalling one moves the entry, and the
   AppImage it starts, to the trash with `gio` (your own entries ask for no
-  password; one installed for everyone goes to root's trash). An entry is
+  password, and go to your trash even without `gio`; one installed for
+  everyone goes to root's trash). An entry is
   yours when you can remove it (you, your group or everyone may write its
   folder), and the system's when only root can and you can change no folder
   above it; an entry of another user's, or in a read-only store such as Nix's,
