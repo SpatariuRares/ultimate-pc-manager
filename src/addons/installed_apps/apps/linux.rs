@@ -33,12 +33,22 @@ pub fn list_registry() -> Vec<App> {
 /// The rows of every source found under `root`; a source that is not there
 /// lists nothing. `runner` answers what the records on disk do not.
 pub fn read_apps(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
+    read_apps_in(root, runner, &|name| std::env::var(name).ok())
+}
+
+/// [`read_apps`] for the user whose environment is `env` (their own
+/// application folder).
+pub fn read_apps_in(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
     let mut apps = pacman(root);
     apps.extend(rpm::rpm(root, runner));
     apps.extend(snap::read(root, runner));
-    apps.extend(flatpak::apps(root, &|name| std::env::var(name).ok()));
+    apps.extend(flatpak::apps(root, env));
+    // Last: the package rows tell which entries are theirs.
+    apps.extend(desktop_entries::read(root, env, &apps));
     apps
 }
+
+mod desktop_entries;
 
 /// pacman's local database: one folder per installed package, its `desc`
 /// file holding the package's details.
@@ -59,7 +69,8 @@ fn pacman(root: &FsRoot) -> Vec<App> {
         let Some(desc) = root.read(&format!("{PACMAN_LOCAL}/{dir}/desc")) else { continue };
         // The package's files, as pacman recorded them when it installed it.
         let files = root.read(&format!("{PACMAN_LOCAL}/{dir}/files")).unwrap_or_default();
-        let entry = files.lines().map(str::trim).filter(|f| f.ends_with(".desktop")).filter_map(|f| entries.get(f)).find(|e| e.visible());
+        let owned: Vec<String> = files.lines().map(str::trim).filter(|f| f.ends_with(".desktop")).map(String::from).collect();
+        let entry = owned.iter().filter_map(|f| entries.get(f.as_str())).find(|e| e.visible());
         let fields = pacman_fields(&desc);
         let field = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str()).unwrap_or_default();
         let name = field("NAME");
@@ -76,6 +87,7 @@ fn pacman(root: &FsRoot) -> Vec<App> {
             installed: field("INSTALLDATE").parse::<i64>().map(ymd).unwrap_or_default(),
             source: Source::Pacman,
             package: name.to_string(),
+            entries: owned,
             ..Default::default()
         });
     }
@@ -167,7 +179,7 @@ mod tests {
         assert!(runner.launches().is_empty(), "read from the files, no command: {:?}", runner.launches());
         let glibc = row("pacman\\glibc", "glibc", "2.40-1", "Frederik Schwan", 48_000_000, "2023-07-22");
         assert!(rows(&apps).contains(&glibc), "{:?}", rows(&apps));
-        assert_eq!(apps.len(), 5, "one row per installed package");
+        assert_eq!(apps.iter().filter(|a| a.source == Source::Pacman).count(), 5, "one row per installed package");
         let tool = apps.iter().find(|a| a.package == "helper-tool").expect("an AUR package is a pacman row");
         assert_eq!((tool.publisher.as_str(), tool.source), ("Unknown Packager", Source::Pacman));
     }
@@ -186,7 +198,7 @@ mod tests {
         assert_eq!(shown(&apps, "glibc"), ("glibc".into(), false), "no desktop entry: the package name");
         assert_eq!(shown(&apps, "helper-tool"), ("helper-tool".into(), false), "its only entry has NoDisplay=true");
         assert_eq!(shown(&apps, "ghost"), ("ghost".into(), false), "its only entry has Hidden=true");
-        assert_eq!(apps.len(), 5, "an entry no package owns adds no pacman row");
+        assert_eq!(apps.iter().filter(|a| a.source == Source::Pacman).count(), 5, "an entry no package owns adds no pacman row");
     }
 
     fn pacman_row(package: &str, name: &str) -> App {

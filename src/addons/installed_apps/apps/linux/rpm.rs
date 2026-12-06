@@ -148,13 +148,19 @@ mod tests {
         runner
     }
 
+    /// The package rows of `apps`: hand-installed desktop entries are
+    /// another source's.
+    fn packages(apps: Vec<App>) -> Vec<App> {
+        apps.into_iter().filter(|a| a.source != Source::DesktopEntry).collect()
+    }
+
     fn of<'a>(apps: &'a [App], key: &str) -> &'a App {
         apps.iter().find(|a| a.key == key).unwrap_or_else(|| panic!("no row {key}: {:?}", apps.iter().map(|a| &a.key).collect::<Vec<_>>()))
     }
 
     #[test]
     fn the_rpm_reader_lists_every_installed_package_with_its_details() {
-        let apps = read_apps(&fixture("installed-rpm"), &runner());
+        let apps = packages(read_apps(&fixture("installed-rpm"), &runner()));
         let firefox = of(&apps, "rpm\\firefox");
         assert_eq!(
             (firefox.package.as_str(), firefox.version.as_str(), firefox.publisher.as_str(), firefox.size_reported, firefox.installed.as_str(), firefox.source, firefox.user_scope),
@@ -194,7 +200,7 @@ mod tests {
     #[test]
     fn without_an_rpm_database_the_source_is_skipped_and_the_others_still_list() {
         let runner = runner();
-        let apps = read_apps(&fixture("installed-pacman"), &runner);
+        let apps = packages(read_apps(&fixture("installed-pacman"), &runner));
         assert!(runner.launches().is_empty(), "rpm is not asked: {:?}", runner.launches());
         assert_eq!(apps.len(), 5, "the pacman rows are all there");
         assert!(apps.iter().all(|a| a.source == Source::Pacman));

@@ -43,13 +43,14 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
     let Some(mut command) = command(ctx, work, catalog, user_scope, stop) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
-    let front_end = command[0];
-    command.extend(ids.iter().map(String::as_str));
+    let front_end = command[0].clone();
+    command.extend(ids.iter().cloned());
     if !user_scope {
-        command.insert(0, "pkexec");
+        command.insert(0, "pkexec".into());
     }
     let output = output_file();
-    let ran = ctx.run(command[0], &command[1..], &output, stop, &mut |_| {});
+    let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
+    let ran = ctx.run(&command[0], &args, &output, stop, &mut |_| {});
     let said = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     let _ = std::fs::remove_file(&output);
     match ran {
@@ -58,7 +59,7 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
         // not granted.
         Ran::Exited(126) if !user_scope => Err(format!("{name} was not {done}: the password prompt was closed.")),
         Ran::Exited(127) if !user_scope => Err(format!("{name} was not {done}: permission was not granted.")),
-        Ran::Exited(code) => Err(refusal(front_end, name, (done, verb), code, &said)),
+        Ran::Exited(code) => Err(refusal(&front_end, name, (done, verb), code, &said)),
         Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
         Ran::Stopped => Err(format!("Stopped {doing} {name}.")),
     }
@@ -66,24 +67,32 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
 
 /// The source's own command for `work` on packages of the user's own
 /// installation or of the system's, before the package ids.
-fn command(ctx: &AddonContext, work: PackageWork, catalog: &str, user_scope: bool, stop: &AtomicBool) -> Option<Vec<&'static str>> {
+fn command(ctx: &AddonContext, work: PackageWork, catalog: &str, user_scope: bool, stop: &AtomicBool) -> Option<Vec<String>> {
+    let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect();
     let scope = if user_scope { "--user" } else { "--system" };
     Some(match (catalog, work) {
-        ("rpm", work) => rpm::command(ctx, work, stop),
-        ("pacman", PackageWork::Remove) => vec!["pacman", "-R", "--noconfirm"],
+        ("rpm", work) => words(&rpm::command(ctx, work, stop)),
+        ("pacman", PackageWork::Remove) => words(&["pacman", "-R", "--noconfirm"]),
         // Arch does not support partial upgrades: the databases are synced
         // and the whole system is upgraded together with the packages asked for.
-        ("pacman", PackageWork::Update) => vec!["pacman", "-Syu", "--needed", "--noconfirm"],
-        ("flatpak", PackageWork::Remove) => vec!["flatpak", "uninstall", scope, "--noninteractive"],
-        ("flatpak", PackageWork::Update) => vec!["flatpak", "update", scope, "--noninteractive"],
+        ("pacman", PackageWork::Update) => words(&["pacman", "-Syu", "--needed", "--noconfirm"]),
+        ("flatpak", PackageWork::Remove) => words(&["flatpak", "uninstall", scope, "--noninteractive"]),
+        ("flatpak", PackageWork::Update) => words(&["flatpak", "update", scope, "--noninteractive"]),
+        // A hand-installed desktop entry's ids are its files: they go to the
+        // trash with Disk Space's own trash command, which takes several.
+        ("desktop", PackageWork::Remove) => {
+            let (program, mut args) = crate::addons::disk_space::actions::trash_command(std::path::Path::new(""))?;
+            args.pop(); // the empty path
+            std::iter::once(program.to_string()).chain(args).collect()
+        }
         // snapd authorises a non-root caller through polkit itself, but the
         // `snap` command lets polkit ask for a password only when its input
         // is a terminal (it sends snapd X-Allow-Interaction only then, and
         // snapd's API defaults it to false). The runner starts it without
         // one, so snapd would refuse with "access denied (try with sudo)":
         // pkexec asks instead, as for the other system-wide sources.
-        ("snap", PackageWork::Remove) => vec!["snap", "remove"],
-        ("snap", PackageWork::Update) => vec!["snap", "refresh"],
+        ("snap", PackageWork::Remove) => words(&["snap", "remove"]),
+        ("snap", PackageWork::Update) => words(&["snap", "refresh"]),
         _ => return None,
     })
 }

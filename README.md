@@ -107,6 +107,11 @@ Optional, only for some features:
   Snaps are listed with `snap list` when snapd is installed; `snap refresh
   --list` shows their newer versions, and `snap remove` and `snap refresh`
   run through `pkexec`.
+  Desktop entries no package owns (AppImages and other
+  hand-installed apps, in the system's or your own application folder) are
+  listed as **Desktop entry** rows; uninstalling one moves the entry, and the
+  AppImage it starts, to the trash with `gio` (your own entries ask for no
+  password).
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,
   Windows asks for it with the UAC window.
