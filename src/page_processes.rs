@@ -1228,13 +1228,6 @@ fn column_menu(ui: &mut Ui, columns: &[ProcColumn], saved: &mut crate::settings:
     }
 }
 
-/// Draws one process's cell of line `l` in column `col`: CPU, Memory,
-/// Disk, GPU and Peak memory shaded by load, the CPU cell lit green while
-/// the row is lit, Memory, Disk and Peak memory as shares of `totals`
-/// with `percents` (Resource values), and an exited process's GPU
-/// "Unavailable". Publisher and Description show the program file's
-/// `files` texts.
-#[allow(clippy::too_many_arguments)]
 /// A process's icon before its name, or its empty room for a process the
 /// system gives none, so the names stay aligned.
 fn process_icon(ui: &mut Ui, texture: Option<egui::TextureId>) {
@@ -1246,6 +1239,13 @@ fn process_icon(ui: &mut Ui, texture: Option<egui::TextureId>) {
     }
 }
 
+/// Draws one process's cell of line `l` in column `col`: CPU, Memory,
+/// Disk, GPU and Peak memory shaded by load, the CPU cell lit green while
+/// the row is lit, Memory, Disk and Peak memory as shares of `totals`
+/// with `percents` (Resource values), and an exited process's GPU
+/// "Unavailable". Publisher and Description show the program file's
+/// `files` texts.
+#[allow(clippy::too_many_arguments)]
 fn proc_cell(ui: &mut Ui, col: ProcCol, l: &ProcessLine, on: bool, totals: &Totals, percents: bool, figures: &Figures, files: &FileTexts) {
     let p = &l.row;
     let mem_total = totals.mem.max(1);

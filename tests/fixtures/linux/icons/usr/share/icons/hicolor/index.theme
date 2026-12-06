@@ -12,7 +12,9 @@ Type=Threshold
 
 [256x256/apps]
 Size=256
-Type=Threshold
+MinSize=64
+MaxSize=256
+Type=Scalable
 
 [scalable/apps]
 Size=128

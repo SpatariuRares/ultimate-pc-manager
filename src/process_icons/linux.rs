@@ -139,8 +139,10 @@ fn icon_file_in(root: &FsRoot, places: &Places, key: &str, size: u32) -> Option<
     })
 }
 
-/// Icon `name` in `theme`: a scalable one, else the smallest at least
-/// `size`, else the largest; the first found on a tie.
+/// Icon `name` in `theme`: an SVG of a scalable folder, else the smallest
+/// at least `size`, else the largest; the first found on a tie. A PNG
+/// counts at its folder's size even in a folder the theme calls scalable
+/// (hicolor's 256x256 is one).
 fn in_theme(root: &FsRoot, places: &Places, theme: &Theme, name: &str, size: u32) -> Option<String> {
     let mut found = Vec::new();
     for dir in &theme.dirs {
@@ -149,7 +151,7 @@ fn in_theme(root: &FsRoot, places: &Places, theme: &Theme, name: &str, size: u32
                 let file = format!("{base}/{}/{}/{name}.{ext}", theme.name, dir.path);
                 if root.probe(&file) {
                     let rank = match () {
-                        _ if dir.scalable => (0, 0),
+                        _ if dir.scalable && ext == "svg" => (0, 0),
                         _ if dir.size >= size => (1, dir.size - size),
                         _ => (2, size - dir.size),
                     };

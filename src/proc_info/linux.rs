@@ -244,7 +244,8 @@ pub fn app_id_of(cgroup: &str) -> Option<String> {
         None => body.strip_suffix(".service")?.split('@').next()?,
     };
     let id = unescape_unit(name.rsplit('-').next()?);
-    (!id.is_empty()).then_some(id)
+    // An AppImage's unit names its file's path, not a desktop id.
+    (!id.is_empty() && !id.contains('/')).then_some(id)
 }
 
 /// A unit name's `\xNN` escapes written back as their characters.
@@ -761,6 +762,7 @@ mod tests {
         assert_eq!(id(&format!("{user}app-org.kde.dolphin@0a1b.service")).as_deref(), Some("org.kde.dolphin"));
         assert_eq!(id("/user.slice/user-1000.slice/user@1000.service/session.slice/pipewire.service"), None, "a service is no app");
         assert_eq!(id("/system.slice/sshd.service"), None);
+        assert_eq!(id(&format!("{user}app-\\x2fhome\\x2fme\\x2forca\\x2dlinux.appimage@1a2b.service")), None, "an AppImage's path is no desktop id");
     }
 
     #[test]
