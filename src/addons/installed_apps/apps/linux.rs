@@ -193,7 +193,7 @@ pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> Checked {
 
 /// The shape of every source's `updates`: gives the rows `of` the newer
 /// version `newer` finds for each in what `check` reported (none: it is up
-/// to date). A row its source can't update here ([`App::blocked`]) is never
+/// to date). A row that offers no Update here ([`App::blocked`]) is never
 /// given one. Whether it could check: false, and the rows untouched, when
 /// no row is `of` or `check` could not tell.
 fn give_newer<T>(apps: &mut [App], of: impl Fn(&App) -> bool, check: impl FnOnce() -> Option<T>, newer: impl Fn(&T, &App) -> Option<String>) -> bool {

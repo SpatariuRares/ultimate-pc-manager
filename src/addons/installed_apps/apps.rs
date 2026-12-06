@@ -186,8 +186,12 @@ pub struct App {
     /// package owns it.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub entries: Vec<String>,
-    /// Linux: why its source can't uninstall or update it on this system,
-    /// in a sentence; empty when it can.
+    /// Linux: why the row offers no Uninstall and no Update here, in a
+    /// sentence; empty when it offers them. A package its source can't
+    /// change on this system (no front end, a system image), or a
+    /// desktop entry neither the user nor root removes (another user's, a
+    /// read-only store's). [`App::uninstall_blocker`] reports it first and
+    /// no newer version is given to it.
     pub blocked: String,
     /// Linux: the file of the desktop entry the row is named after, as the
     /// system names it; empty when it has none.
@@ -204,10 +208,6 @@ pub struct App {
     /// is shown by; empty for the default installations.
     pub installation: String,
     pub installation_name: String,
-    /// Linux desktop-entry rows: why neither the user nor root removes its
-    /// files (another user's, a read-only store's); empty when one does.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub not_removable: String,
 }
 
 impl App {
@@ -270,9 +270,6 @@ impl App {
 
     /// Why it can't be uninstalled, if it can't.
     pub fn uninstall_blocker(&self) -> Option<String> {
-        if !self.not_removable.is_empty() {
-            return Some(self.not_removable.clone());
-        }
         if !self.blocked.is_empty() {
             return Some(self.blocked.clone());
         }
