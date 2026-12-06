@@ -30,6 +30,10 @@ pub struct AddonContext {
     /// Tests: the recording runner that also records each dialog asked for.
     #[cfg(test)]
     recorder: Option<Arc<RecordingRunner>>,
+    /// Tests: the root the programs run as root are found under (Linux),
+    /// instead of the default fixture.
+    #[cfg(test)]
+    programs: Option<crate::fs_root::FsRoot>,
 }
 
 impl AddonContext {
@@ -48,6 +52,8 @@ impl AddonContext {
             availability,
             #[cfg(test)]
             recorder: None,
+            #[cfg(test)]
+            programs: None,
         }
     }
 
@@ -68,7 +74,7 @@ impl AddonContext {
         let leases = Leases::new(sensors.clone());
         let availability = Availability::everything();
         let recorder = Some(runner.clone());
-        (AddonContext { runner: runner.clone(), admin: false, dialogs: false, sensors, leases, queue: Default::default(), availability, recorder }, runner)
+        (AddonContext { runner: runner.clone(), admin: false, dialogs: false, sensors, leases, queue: Default::default(), availability, recorder, programs: None }, runner)
     }
 
     /// The same context on a system with `availability` (a test's
@@ -77,6 +83,21 @@ impl AddonContext {
     pub fn on(mut self, availability: Availability) -> Self {
         self.availability = availability;
         self
+    }
+
+    /// The same context on a system whose programs run as root are the
+    /// ones under `root` (Linux: which package front ends are installed).
+    #[cfg(test)]
+    pub fn with_programs(mut self, root: crate::fs_root::FsRoot) -> Self {
+        self.programs = Some(root);
+        self
+    }
+
+    /// The root [`AddonContext::with_programs`] set, if any.
+    #[cfg(test)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn programs(&self) -> Option<&crate::fs_root::FsRoot> {
+        self.programs.as_ref()
     }
 
     /// The system facilities the add-ons may offer: what to show, and what

@@ -1,35 +1,34 @@
 //! The rpm database's packages are removed and updated by its installed
 //! front end: dnf when present (Fedora, RHEL 8 and later), else yum (RHEL
-//! and CentOS 7), else zypper (openSUSE).
+//! and CentOS 7), else zypper (openSUSE). Which one is installed is told
+//! by the folders only root writes, for the rows, the jobs and the update
+//! check alike.
 
 use std::sync::atomic::AtomicBool;
 
 use super::super::PackageWork;
-use super::refuse_dependents;
+use super::{refuse_dependents, root_program};
 use crate::addons::package_manager::readiness::run_reading_untranslated;
+use crate::fs_root::FsRoot;
 use crate::platform::{AddonContext, Ran};
 
 /// The rpm database's front end on this PC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FrontEnd {
+pub(crate) enum FrontEnd {
     Dnf,
     Yum,
     Zypper,
 }
 
 impl FrontEnd {
-    /// dnf when it starts, else yum when it starts, else zypper. (With
-    /// none of them installed the rows offer no action at all.)
-    pub(super) fn of(ctx: &AddonContext, stop: &AtomicBool) -> Self {
-        for (program, front_end) in [("dnf", FrontEnd::Dnf), ("yum", FrontEnd::Yum)] {
-            if let (Ran::Exited(0), _) = run_reading_untranslated(ctx, program, &["--version"], stop) {
-                return front_end;
-            }
-        }
-        FrontEnd::Zypper
+    /// The front end installed under `root`, by its full path in the
+    /// folders only root writes ([`root_program`]): dnf, else yum, else
+    /// zypper; none without them (its rows then offer no action).
+    pub(crate) fn of(root: &FsRoot) -> Option<(FrontEnd, String)> {
+        [FrontEnd::Dnf, FrontEnd::Yum, FrontEnd::Zypper].into_iter().find_map(|f| Some((f, root_program(root, f.program())?)))
     }
 
-    pub(super) fn program(self) -> &'static str {
+    pub(crate) fn program(self) -> &'static str {
         match self {
             FrontEnd::Dnf => "dnf",
             FrontEnd::Yum => "yum",

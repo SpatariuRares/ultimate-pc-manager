@@ -323,10 +323,11 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 use linux as system;
-/// Where a program run as root is found (Installed Apps tells from it
-/// whether a source's front end is installed).
+/// Where the programs run as root are found, and the rpm database's front
+/// end among them: Installed Apps tells from it whether its rows offer
+/// actions and which front end checks for newer versions.
 #[cfg(target_os = "linux")]
-pub(crate) use linux::root_program;
+pub(crate) use linux::{programs_root, RpmFrontEnd};
 #[cfg(target_os = "macos")]
 use macos as system;
 #[cfg(windows)]

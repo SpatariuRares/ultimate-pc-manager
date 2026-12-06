@@ -461,13 +461,17 @@ mod tests {
         for root in ["installed-rpm", "installed-snap"] {
             read_apps(&fixture(root), &reading);
         }
-        let (ctx, checking) = AddonContext::recording();
         let row = |source: Source, user_scope: bool| App { key: format!("{}\\tool", source.label()), package: "tool".into(), source, user_scope, installation: if user_scope { Installation::User } else { Installation::System }, ..Default::default() };
         let mut apps = [Source::Pacman, Source::Dpkg, Source::Rpm, Source::Snap, Source::Flatpak].map(|s| row(s, false)).to_vec();
         apps.push(row(Source::Flatpak, true));
         apps.push(App { installation: Installation::Named { id: "sdcard".into(), name: "SD card".into() }, ..row(Source::Flatpak, false) });
-        updates(&ctx, &mut apps);
-        let runs: Vec<crate::platform::Launch> = reading.launches().into_iter().chain(checking.launches()).collect();
+        let mut runs: Vec<crate::platform::Launch> = reading.launches();
+        // Each rpm front end's check: dnf's, yum's and zypper's systems.
+        for programs in ["root-programs", "root-programs-yum", "root-programs-zypper"] {
+            let (ctx, checking) = AddonContext::recording();
+            updates(&ctx.with_programs(fixture(programs)), &mut apps.clone());
+            runs.extend(checking.launches());
+        }
         let programs: std::collections::BTreeSet<String> = runs
             .iter()
             .filter_map(|l| match l {
@@ -475,14 +479,14 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(programs.into_iter().collect::<Vec<_>>(), ["apt-get", "checkupdates", "dnf", "flatpak", "rpm", "snap", "yum", "zypper"], "every reading and every update check");
+        assert_eq!(programs.into_iter().collect::<Vec<_>>(), ["/usr/bin/dnf", "/usr/bin/yum", "/usr/sbin/zypper", "apt-get", "checkupdates", "flatpak", "rpm", "snap"], "every reading and every update check");
         // rpm's "is not owned by any package" and yum's cached check are
         // read in English too.
         let ran = |program: &str, first: &[&str]| {
             runs.iter().any(|l| matches!(l, crate::platform::Launch::Run { program: p, args, .. } if p == program && args.iter().zip(first).all(|(a, b)| a == b) && args.len() >= first.len()))
         };
         assert!(ran("rpm", &["-qf", "--queryformat"]), "rpm's owners of the desktop entries: {runs:?}");
-        assert!(ran("yum", &["-C", "-q", "check-update"]), "yum's cached check: {runs:?}");
+        assert!(ran("/usr/bin/yum", &["-C", "-q", "check-update"]), "yum's cached check: {runs:?}");
         assert!(
             runs.iter().any(|l| matches!(l, crate::platform::Launch::Run { args, .. } if args.iter().any(|a| a == "--installation=sdcard"))),
             "a Flatpak installation is asked too: {runs:?}"

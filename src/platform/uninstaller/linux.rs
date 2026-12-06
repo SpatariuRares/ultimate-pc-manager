@@ -13,6 +13,8 @@ mod dpkg;
 mod rpm;
 mod trash;
 
+pub(crate) use rpm::FrontEnd as RpmFrontEnd;
+
 /// Linux has no uninstall registry entries: nothing lists one, so "still
 /// listed" is never asked.
 pub fn still_listed(_: &str) -> bool {
@@ -51,7 +53,9 @@ fn words(work: PackageWork) -> (&'static str, &'static str, &'static str) {
 pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], installation: &Installation, name: &str, stop: &AtomicBool) -> Result<(), String> {
     let (done, doing, verb) = words(work);
     let user_scope = installation.is_user();
-    let front_end = FrontEnd::of(ctx, source, stop);
+    let Some(front_end) = FrontEnd::of(ctx, source) else {
+        return Err(format!("{name} was not {done}: no supported package manager (dnf, yum or zypper) was found."));
+    };
     let Some(mut command) = front_end.command(work, installation) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
@@ -63,7 +67,7 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
         return Err(format!("{name} was not {done}: {} can't take the package name \"{id}\".", front_end.program()));
     }
     if !user_scope {
-        elevate(&programs_root(), &mut command, name, done)?;
+        elevate(&programs_root(ctx), &mut command, name, done)?;
     }
     if work == PackageWork::Remove {
         front_end.check_removal(ctx, ids, name, stop)?;
@@ -118,15 +122,16 @@ fn no_authentication_agent(said: &str) -> bool {
 }
 
 /// The root the programs run as root are looked for under: the system's
-/// (in the app's tests, a fixture holding each front end).
+/// (in the app's tests, the context's, else a fixture holding each front
+/// end).
 #[cfg(not(test))]
-fn programs_root() -> FsRoot {
+pub(crate) fn programs_root(_: &AddonContext) -> FsRoot {
     FsRoot::system()
 }
 
 #[cfg(test)]
-fn programs_root() -> FsRoot {
-    crate::fs_root::fixture("root-programs")
+pub(crate) fn programs_root(ctx: &AddonContext) -> FsRoot {
+    ctx.programs().cloned().unwrap_or_else(|| crate::fs_root::fixture("root-programs"))
 }
 
 /// `program`'s full path in the first of [`ROOT_BIN_DIRS`] under `root`
@@ -163,16 +168,17 @@ enum FrontEnd {
 }
 
 impl FrontEnd {
-    /// The front end of `source` on this PC.
-    fn of(ctx: &AddonContext, source: PackageSource, stop: &AtomicBool) -> Self {
-        match source {
+    /// The front end of `source` on this PC; none when the rpm database's
+    /// is not installed.
+    fn of(ctx: &AddonContext, source: PackageSource) -> Option<Self> {
+        Some(match source {
             PackageSource::Pacman => FrontEnd::Pacman,
             PackageSource::Dpkg => FrontEnd::Apt,
-            PackageSource::Rpm => FrontEnd::Rpm(rpm::FrontEnd::of(ctx, stop)),
+            PackageSource::Rpm => FrontEnd::Rpm(rpm::FrontEnd::of(&programs_root(ctx))?.0),
             PackageSource::Flatpak => FrontEnd::Flatpak,
             PackageSource::Snap => FrontEnd::Snap,
             PackageSource::DesktopEntry => FrontEnd::Trash,
-        }
+        })
     }
 
     /// Its command for `work` on packages of `installation`, before the
@@ -303,7 +309,8 @@ mod tests {
     use super::*;
     use crate::platform::{Launch, When};
 
-    /// Every job of every source: (source, work, whether dnf is installed).
+    /// Every job of every source: (source, work, whether dnf is installed,
+    /// else zypper alone).
     const JOBS: [(PackageSource, PackageWork, bool); 13] = [
         (PackageSource::Pacman, PackageWork::Remove, false),
         (PackageSource::Pacman, PackageWork::Update, false),
@@ -321,12 +328,10 @@ mod tests {
     ];
 
     /// The runs `run_package` asked for `source` (dnf installed when `dnf`
-    /// is set), its dry runs answering yes.
+    /// is set, else zypper alone), its dry runs answering yes.
     fn launched(source: PackageSource, work: PackageWork, dnf: bool, scope: &Installation) -> Vec<Launch> {
         let (ctx, runner) = AddonContext::recording();
-        if dnf {
-            runner.prepare(When::Arg("--version".into()), 0, "");
-        }
+        let ctx = if source == PackageSource::Rpm && !dnf { ctx.with_programs(crate::fs_root::fixture("root-programs-zypper")) } else { ctx };
         runner.prepare(When::Arg("--test".into()), 0, "");
         runner.prepare(When::Arg("--simulate".into()), 0, "");
         let _ = run_package(&ctx, work, source, &["tool".into()], scope, "Tool", &AtomicBool::new(false));
@@ -483,7 +488,6 @@ mod tests {
     #[test]
     fn in_a_translated_locale_rpm_still_names_the_packages_that_need_the_removed_one() {
         let (ctx, runner) = AddonContext::recording();
-        runner.prepare(When::Arg("--version".into()), 0, "4.21.1\n");
         // rpm on Fedora 41 with LANG=it_IT.UTF-8, and untranslated.
         let english = "error: Failed dependencies:\n\tlibgtk-3.so.0()(64bit) is needed by (installed) gimp-2.10.38-1.fc41.x86_64\n";
         let italian = "errore: Dipendenze fallite:\n\tlibgtk-3.so.0()(64bit) è necessario a (installato) gimp-2.10.38-1.fc41.x86_64\n";
