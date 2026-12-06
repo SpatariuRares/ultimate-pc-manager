@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=GIMP
+Exec=/usr/bin/gimp

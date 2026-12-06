@@ -10,7 +10,7 @@
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::platform::ProcessRunner;
-use crate::version_info::{application_dirs, desktop_entries_in, name_locales, DesktopEntry};
+use crate::version_info::{application_dirs, desktop_entries_in, desktop_file_ids_in, name_locales, user_application_dir, DesktopEntry};
 
 mod desktop_entries;
 mod dpkg;
@@ -185,7 +185,8 @@ impl SystemEntries {
     fn read(reading: &Reading) -> Self {
         let dirs = application_dirs(&|_| None);
         let locales = name_locales(reading.env);
-        SystemEntries(desktop_entries_in(reading.root, &dirs).map(|e| (e.path.clone(), e.localized(&locales))).collect())
+        let overrides = Overrides::read(reading, &locales);
+        SystemEntries(desktop_entries_in(reading.root, &dirs).filter_map(|e| overrides.apply(e.localized(&locales))).map(|e| (e.path.clone(), e)).collect())
     }
 
     /// The first visible one among `owned` (paths relative to the root), the
@@ -201,6 +202,37 @@ impl SystemEntries {
         let folder = |e: &DesktopEntry| dirs.iter().position(|d| e.path.starts_with(d.trim_start_matches('/'))).unwrap_or(usize::MAX);
         visible.sort_by(|a, b| folder(a).cmp(&folder(b)).then(a.path.cmp(&b.path)));
         visible
+    }
+}
+
+/// The user's copies of other folders' desktop entries (a menu editor's
+/// overrides, with the same id), by id: an override is not an app of its
+/// own, its name and visibility are those of the entry it overrides.
+struct Overrides {
+    /// The user's own applications folder, relative to the root.
+    dir: Option<String>,
+    entries: HashMap<String, DesktopEntry>,
+}
+
+impl Overrides {
+    /// The overrides in the user's applications folder, named for `locales`.
+    fn read(reading: &Reading, locales: &[String]) -> Self {
+        let Some(dir) = user_application_dir(reading.env) else { return Overrides { dir: None, entries: HashMap::new() } };
+        // Every other folder, the system's defaults (where packages install) included.
+        let mut others = application_dirs(reading.env);
+        others.extend(application_dirs(&|_| None));
+        others.retain(|d| *d != dir);
+        let ids: std::collections::HashSet<String> = desktop_file_ids_in(reading.root, &others).collect();
+        let user = [dir.clone()];
+        let entries = desktop_entries_in(reading.root, &user).filter(|e| ids.contains(&e.id)).map(|e| (e.id.clone(), e.localized(locales))).collect();
+        Overrides { dir: Some(dir.trim_start_matches('/').to_string()), entries }
+    }
+
+    /// `entry` as its override leaves it; `None` when it is an override.
+    fn apply(&self, entry: DesktopEntry) -> Option<DesktopEntry> {
+        let Some(user) = self.entries.get(&entry.id) else { return Some(entry) };
+        let in_user_dir = self.dir.as_ref().is_some_and(|d| entry.path.strip_prefix(d.as_str()).is_some_and(|rest| rest.starts_with('/')));
+        (!in_user_dir).then(|| entry.overridden_by(user))
     }
 }
 
@@ -295,6 +327,27 @@ mod tests {
         assert_eq!(names_with_locale(&[("LANG", "de_DE.UTF-8"), ("LC_MESSAGES", "it_IT.UTF-8")]).0, "Editor di testo");
         assert_eq!(names_with_locale(&[("LANG", "it_IT.UTF-8"), ("LC_MESSAGES", "it_IT.UTF-8"), ("LC_ALL", "pt_BR.UTF-8")]).0, "Editor de textos");
         assert_eq!(names_with_locale(&[("LANG", "it_IT.UTF-8"), ("LC_MESSAGES", "")]).0, "Editor di testo", "an empty variable is not set");
+    }
+
+    /// (name, desktop app) of the pacman row of `package` in the fixture
+    /// whose user "me" has a menu editor's copies of the system's entries.
+    fn overridden(package: &str) -> (String, bool) {
+        let env = |name: &str| (name == "HOME").then(|| "/home/me".to_string());
+        let apps = read_apps_in(&fixture("desktop-overrides"), &RecordingRunner::default(), &env).apps;
+        let a = apps.iter().find(|a| a.key == format!("pacman\\{package}")).unwrap_or_else(|| panic!("no row {package}"));
+        (a.name.clone(), a.desktop_app)
+    }
+
+    #[test]
+    fn a_user_override_that_hides_its_entry_hides_the_package_from_the_desktop_apps_view() {
+        assert_eq!(overridden("gimp"), ("gimp".into(), false), "Hidden=true");
+        assert_eq!(overridden("vlc"), ("vlc".into(), false), "NoDisplay=true");
+    }
+
+    #[test]
+    fn a_user_override_names_the_package_row_it_overrides() {
+        assert_eq!(overridden("firefox"), ("My Firefox".into(), true));
+        assert_eq!(overridden("kate"), ("Kate (mine)".into(), true), "by id: kde4/kate.desktop is kde4-kate.desktop");
     }
 
     #[test]

@@ -30,11 +30,10 @@ pub fn application_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
 /// themes in their `icons`.
 pub fn data_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let set = |name: &str| env(name).filter(|v| !v.is_empty());
-    let home = set("XDG_DATA_HOME").or_else(|| set("HOME").map(|h| format!("{}/.local/share", h.trim_end_matches('/'))));
     let system = set("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let flatpak = ["/var/lib/flatpak/exports/share".to_string()];
     let mut dirs: Vec<String> = Vec::new();
-    for base in home.into_iter().chain(system.split(':').map(String::from)).chain(flatpak) {
+    for base in data_home(env).into_iter().chain(system.split(':').map(String::from)).chain(flatpak) {
         let base = base.trim_end_matches('/').to_string();
         if !base.is_empty() && !dirs.contains(&base) {
             dirs.push(base);
@@ -68,6 +67,19 @@ pub(crate) fn name_locales(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> 
     }
     locales.push(lang.to_string());
     locales
+}
+
+/// The user's own data folder: `XDG_DATA_HOME`, else `~/.local/share`.
+fn data_home(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let set = |name: &str| env(name).filter(|v| !v.is_empty());
+    let home = set("XDG_DATA_HOME").or_else(|| set("HOME").map(|h| format!("{}/.local/share", h.trim_end_matches('/'))))?;
+    Some(home.trim_end_matches('/').to_string()).filter(|h| !h.is_empty())
+}
+
+/// The user's own applications folder, the first of [`application_dirs`]:
+/// where menu editors write their copies of the system's entries.
+pub(crate) fn user_application_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    data_home(env).map(|home| format!("{home}/applications"))
 }
 
 /// [`description`] over the folders `dirs` of `root`.
@@ -118,6 +130,12 @@ pub(crate) fn desktop_entries_in<'a>(root: &'a FsRoot, dirs: &'a [String]) -> im
             Some(DesktopEntry { id: file.replace('/', "-"), path, ..DesktopEntry::parse(&text) })
         })
     })
+}
+
+/// The desktop file ids of the entries of the folders `dirs` of `root`,
+/// from their file names alone (no file is read).
+pub(crate) fn desktop_file_ids_in<'a>(root: &'a FsRoot, dirs: &'a [String]) -> impl Iterator<Item = String> + 'a {
+    dirs.iter().flat_map(move |dir| entry_files(root, dir.trim_start_matches('/'))).map(|file| file.replace('/', "-"))
 }
 
 /// The `.desktop` files under the folder `dir` of `root`, relative to it,
@@ -202,6 +220,18 @@ impl DesktopEntry {
         if let Some((_, name)) = localized {
             self.name = name.clone();
         }
+        self
+    }
+
+    /// The entry as the user's copy `user` of it (with its id, in an
+    /// earlier folder) overrides it: the copy's name, when it has one, and
+    /// the copy's visibility.
+    pub(crate) fn overridden_by(mut self, user: &DesktopEntry) -> Self {
+        if !user.name.is_empty() {
+            self.name = user.name.clone();
+        }
+        self.no_display = user.no_display;
+        self.hidden = user.hidden;
         self
     }
 
