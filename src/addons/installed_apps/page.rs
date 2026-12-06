@@ -656,8 +656,12 @@ impl AppsPage {
                 }
             }
             BandArea::Actions => {
-                if waiting && parts::outline_button(ui, "Stop", true).clicked() {
-                    self.apps.stop_waiting();
+                if waiting {
+                    if parts::outline_button(ui, "Stop", true).clicked() {
+                        self.apps.stop_waiting();
+                    }
+                } else if checked && busy.is_none() && n > 0 && parts::primary_button(ui, &format!("Update all ({n})"), true).clicked() {
+                    self.update_all(list);
                 }
             }
             BandArea::Below => {}
@@ -1236,6 +1240,13 @@ impl AppsPage {
         }
     }
 
+    /// The sources band's "Update all": every listed row with a newer
+    /// version, confirmed first (it may ask for permission once per source
+    /// and upgrade the whole system for pacman).
+    fn update_all(&mut self, list: &[App]) {
+        self.apps_ui.confirm_update = Some(list.iter().filter(|a| a.has_update()).map(|a| a.key.clone()).collect());
+    }
+
     fn apps_dialogs(&mut self, ui: &mut Ui, list: &[App]) {
         let th = theme::of_ui(ui);
         if let Some(keys) = self.apps_ui.confirm_update.clone() {
@@ -1248,10 +1259,20 @@ impl AppsPage {
                 .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
                 .show(ui.ctx(), |ui| {
                     ui.set_max_width(480.0);
-                    match targets.iter().find(|a| a.source.catalog().is_some()) {
-                        Some(a) => ui.label(update_note(a.source)),
-                        None => ui.label("winget downloads and runs each installer in turn. Installers may ask for administrator permission, and an app that is open may need to be closed first."),
-                    };
+                    // What each of the targets' sources does, once.
+                    let mut notes: Vec<&str> = Vec::new();
+                    for a in targets.iter().filter(|a| a.source.catalog().is_some()) {
+                        let note = update_note(a.source);
+                        if !notes.contains(&note) {
+                            notes.push(note);
+                        }
+                    }
+                    if notes.is_empty() {
+                        ui.label("winget downloads and runs each installer in turn. Installers may ask for administrator permission, and an app that is open may need to be closed first.");
+                    }
+                    for note in notes {
+                        ui.label(note);
+                    }
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                         for a in &targets {
@@ -1913,6 +1934,51 @@ mod linux_tests {
 
         let words = words_of_page(vec![gimp], |p| p.apps_ui.confirm_update = Some(vec!["pacman\\gimp".into()]));
         assert!(has(&words, "upgrades the whole system"), "{words:?}");
+    }
+
+    #[test]
+    fn the_sources_band_offers_update_all_when_rows_have_a_newer_version() {
+        let newer = || vec![App { available: "2.0-1".into(), ..package("firefox", "Firefox", true) }, App { available: "3.0-1".into(), ..package("gimp", "GIMP", true) }, package("vlc", "VLC", true)];
+        let words = words_of_page(newer(), |p| p.apps.lock().sources_checked = true);
+        assert!(has(&words, "Update all (2)"), "the rows with a newer version: {words:?}");
+
+        let words = words_of_page(newer(), |p| p.apps.lock().sources_checked = false);
+        assert!(!has(&words, "Update all"), "no source could check: {words:?}");
+        let words = words_of_page(vec![package("vlc", "VLC", true)], |p| p.apps.lock().sources_checked = true);
+        assert!(!has(&words, "Update all"), "nothing is newer: {words:?}");
+        let words = words_of_page(newer(), |p| {
+            let mut st = p.apps.lock();
+            st.sources_checked = true;
+            st.busy = Some("Updating Firefox".into());
+        });
+        assert!(!has(&words, "Update all"), "a job is running: {words:?}");
+    }
+
+    #[test]
+    fn update_all_asks_first_for_every_listed_row_with_a_newer_version() {
+        let (ctx, runner) = AddonContext::recording();
+        let hub = Hub::new(ctx.clone());
+        let firefox = App { available: "2.0-1".into(), ..package("firefox", "Firefox", true) };
+        let gimp = App { available: "3.0-1".into(), ..package("gimp", "GIMP", true) };
+        let list = vec![firefox, package("vlc", "VLC", true), gimp];
+        hub.lock().apps = list.clone();
+        let mut page = AppsPage::new(hub, ctx);
+        page.update_all(&list);
+        assert_eq!(page.apps_ui.confirm_update, Some(vec!["pacman\\firefox".to_string(), "pacman\\gimp".into()]));
+        assert!(!page.apps.running() && runner.launches().is_empty(), "nothing starts before the confirmation");
+    }
+
+    #[test]
+    fn confirming_updates_from_several_sources_says_what_each_source_does() {
+        let maps = App { key: "flatpak\\org.gnome.Maps".into(), name: "Maps".into(), package: "org.gnome.Maps".into(), version: "46".into(), available: "47".into(), source: Source::Flatpak, desktop_app: true, ..Default::default() };
+        let gimp = App { available: "3.0-1".into(), ..package("gimp", "GIMP", true) };
+        // The side panel shows Maps, whose note is not pacman's.
+        let words = words_of_page(vec![maps, gimp], |p| {
+            p.apps_ui.selected = Some("flatpak\\org.gnome.Maps".into());
+            p.apps_ui.confirm_update = Some(vec!["flatpak\\org.gnome.Maps".into(), "pacman\\gimp".into()]);
+        });
+        assert!(has(&words, "upgrades the whole system"), "pacman's note, though its row is not first: {words:?}");
+        assert!(has(&words, "Their source updates them"), "the other source's note: {words:?}");
     }
 
     #[test]
