@@ -57,6 +57,7 @@ fn root_only(reading: &Reading, rel: &str) -> bool {
 pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
     let owned: HashSet<&str> = packages.iter().flat_map(|a| a.entries.iter().map(String::as_str)).collect();
     let native_read = packages.iter().any(|a| matches!(a.source, Source::Pacman | Source::Dpkg | Source::Rpm));
+    let locales = name_locales(reading.env);
     let mut apps = Vec::new();
     for dir in application_dirs(reading.env) {
         // Flatpak's and snapd's exported entries belong to their apps.
@@ -71,7 +72,7 @@ pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
             if system && !native_read {
                 continue;
             }
-            apps.push(row(reading, &entry, !system));
+            apps.push(row(reading, &entry.localized(&locales), !system));
         }
     }
     apps

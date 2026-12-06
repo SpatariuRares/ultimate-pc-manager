@@ -10,7 +10,7 @@
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::platform::ProcessRunner;
-use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
+use crate::version_info::{application_dirs, desktop_entries_in, name_locales, DesktopEntry};
 
 mod desktop_entries;
 mod dpkg;
@@ -178,13 +178,14 @@ fn accepted(answer: Option<crate::addons::package_manager::readiness::Answer>, o
 
 /// The desktop entries of the system's application folders, by path: the
 /// desktop specification's defaults, where a package installs its entries
-/// (never in a user's own folder).
+/// (never in a user's own folder). Named in the user's language.
 struct SystemEntries(HashMap<String, DesktopEntry>);
 
 impl SystemEntries {
-    fn read(root: &FsRoot) -> Self {
+    fn read(reading: &Reading) -> Self {
         let dirs = application_dirs(&|_| None);
-        SystemEntries(desktop_entries_in(root, &dirs).map(|e| (e.path.clone(), e)).collect())
+        let locales = name_locales(reading.env);
+        SystemEntries(desktop_entries_in(reading.root, &dirs).map(|e| (e.path.clone(), e.localized(&locales))).collect())
     }
 
     /// The first visible one among `owned` (paths relative to the root), the
@@ -252,6 +253,48 @@ mod tests {
         let kate = listing.apps.iter().find(|a| a.key == "pacman\\kate").expect("kate's row");
         assert_eq!((kate.name.as_str(), kate.desktop_app), ("Kate", true));
         assert_eq!(kate.entry, root.path("usr/share/applications/kde4/kate.desktop").display().to_string());
+    }
+
+    /// The names of the package row "editor" and of the hand-installed
+    /// entry "notes" of the fixture, for a user "me" whose locale
+    /// variables are `vars`.
+    fn names_with_locale(vars: &[(&str, &str)]) -> (String, String) {
+        let env = |name: &str| if name == "HOME" { Some("/home/me".to_string()) } else { vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string()) };
+        let apps = read_apps_in(&fixture("desktop-localized"), &RecordingRunner::default(), &env).apps;
+        let name = |found: &dyn Fn(&App) -> bool| apps.iter().find(|a| found(a)).map(|a| a.name.clone()).expect("the row");
+        (name(&|a| a.key == "pacman\\editor"), name(&|a| a.source == Source::DesktopEntry && a.package.ends_with("/notes.desktop")))
+    }
+
+    fn names(editor: &str, notes: &str) -> (String, String) {
+        (editor.to_string(), notes.to_string())
+    }
+
+    #[test]
+    fn with_an_italian_locale_rows_take_the_italian_name() {
+        assert_eq!(names_with_locale(&[("LANG", "it_IT.UTF-8")]), names("Editor di testo", "Appunti"));
+    }
+
+    #[test]
+    fn with_a_locale_no_entry_has_a_name_for_rows_take_the_plain_name() {
+        for vars in [&[("LANG", "de_DE.UTF-8")][..], &[("LANG", "C.UTF-8")], &[]] {
+            assert_eq!(names_with_locale(vars), names("Text Editor", "Notes"), "{vars:?}");
+        }
+    }
+
+    #[test]
+    fn a_locale_falls_back_from_its_country_to_its_language_then_to_the_plain_name() {
+        assert_eq!(names_with_locale(&[("LANG", "pt_BR.UTF-8")]).0, "Editor de textos", "Name[pt_BR]");
+        assert_eq!(names_with_locale(&[("LANG", "pt_PT.UTF-8")]).0, "Editor de texto", "no Name[pt_PT]: Name[pt]");
+        assert_eq!(names_with_locale(&[("LANG", "sr_RS@latin")]).0, "Uređivač teksta", "no Name[sr_RS@latin] nor Name[sr_RS]: Name[sr@latin]");
+        assert_eq!(names_with_locale(&[("LANG", "sr_RS.UTF-8")]).0, "Уређивач текста", "Name[sr]");
+        assert_eq!(names_with_locale(&[("LANG", "pt_BR.UTF-8")]).1, "Notes", "no Name[pt_BR] nor Name[pt]: Name");
+    }
+
+    #[test]
+    fn the_messages_locale_is_lc_all_else_lc_messages_else_lang() {
+        assert_eq!(names_with_locale(&[("LANG", "de_DE.UTF-8"), ("LC_MESSAGES", "it_IT.UTF-8")]).0, "Editor di testo");
+        assert_eq!(names_with_locale(&[("LANG", "it_IT.UTF-8"), ("LC_MESSAGES", "it_IT.UTF-8"), ("LC_ALL", "pt_BR.UTF-8")]).0, "Editor de textos");
+        assert_eq!(names_with_locale(&[("LANG", "it_IT.UTF-8"), ("LC_MESSAGES", "")]).0, "Editor di testo", "an empty variable is not set");
     }
 
     #[test]

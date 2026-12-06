@@ -43,6 +43,33 @@ pub fn data_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     dirs
 }
 
+/// The locales a localized key (`Name[it]`) is looked up by, best first,
+/// for the user's messages locale (`LC_ALL`, else `LC_MESSAGES`, else
+/// `LANG`), as the desktop specification orders them: lang_COUNTRY@MODIFIER,
+/// lang_COUNTRY, lang@MODIFIER, lang. None for the C locale.
+pub(crate) fn name_locales(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let Some(value) = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(|name| env(name).filter(|v| !v.is_empty())) else { return Vec::new() };
+    // lang_COUNTRY.ENCODING@MODIFIER: the encoding plays no part.
+    let (rest, modifier) = value.split_once('@').map_or((value.as_str(), None), |(r, m)| (r, Some(m)));
+    let rest = rest.split('.').next().unwrap_or_default();
+    let (lang, country) = rest.split_once('_').map_or((rest, None), |(l, c)| (l, Some(c)));
+    if lang.is_empty() || lang == "C" || lang == "POSIX" {
+        return Vec::new();
+    }
+    let mut locales = Vec::new();
+    if let (Some(country), Some(modifier)) = (country, modifier) {
+        locales.push(format!("{lang}_{country}@{modifier}"));
+    }
+    if let Some(country) = country {
+        locales.push(format!("{lang}_{country}"));
+    }
+    if let Some(modifier) = modifier {
+        locales.push(format!("{lang}@{modifier}"));
+    }
+    locales.push(lang.to_string());
+    locales
+}
+
 /// [`description`] over the folders `dirs` of `root`.
 pub fn description_in(root: &FsRoot, dirs: &[String], path: &str) -> Option<String> {
     entry_value_in(root, dirs, path, DesktopEntry::description)
@@ -127,6 +154,8 @@ pub(crate) struct DesktopEntry {
     pub(crate) icon: String,
     no_display: bool,
     hidden: bool,
+    /// The localized names (`Name[it]`), by locale.
+    names: Vec<(String, String)>,
 }
 
 impl DesktopEntry {
@@ -139,6 +168,10 @@ impl DesktopEntry {
             } else if inside {
                 let Some((key, value)) = line.split_once('=') else { continue };
                 let value = value.trim();
+                if let Some(locale) = key.trim().strip_prefix("Name[").and_then(|k| k.strip_suffix(']')) {
+                    entry.names.push((locale.to_string(), value.to_string()));
+                    continue;
+                }
                 let field = match key.trim() {
                     "Exec" => &mut entry.exec,
                     "TryExec" => &mut entry.try_exec,
@@ -160,6 +193,16 @@ impl DesktopEntry {
             }
         }
         entry
+    }
+
+    /// The entry with the name of the first of `locales` ([`name_locales`])
+    /// it has a localized name for; its plain name without one.
+    pub(crate) fn localized(mut self, locales: &[String]) -> Self {
+        let localized = locales.iter().find_map(|l| self.names.iter().find(|(k, v)| k == l && !v.is_empty()));
+        if let Some((_, name)) = localized {
+            self.name = name.clone();
+        }
+        self
     }
 
     /// Shown in the application menu: not `NoDisplay=true`, not `Hidden=true`.

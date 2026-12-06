@@ -18,7 +18,7 @@ pub(super) fn read(reading: &Reading) -> Read {
             continue;
         }
         found = true;
-        let (rows, why) = installation(reading.root, &base, user);
+        let (rows, why) = installation(reading.root, &base, user, &name_locales(reading.env));
         apps.extend(rows);
         failed.extend(why);
     }
@@ -64,9 +64,9 @@ fn user_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
 }
 
 /// The rows of the installation `base`: each app's current deployment, and
-/// every deployed runtime (one row per branch); and why a folder of it
-/// could not be read.
-fn installation(root: &FsRoot, base: &str, user: bool) -> (Vec<App>, Option<String>) {
+/// every deployed runtime (one row per branch), named for the user's
+/// `locales`; and why a folder of it could not be read.
+fn installation(root: &FsRoot, base: &str, user: bool, locales: &[String]) -> (Vec<App>, Option<String>) {
     let mut apps = Vec::new();
     let mut failed = None;
     for kind in ["app", "runtime"] {
@@ -86,7 +86,7 @@ fn installation(root: &FsRoot, base: &str, user: bool) -> (Vec<App>, Option<Stri
             }
             for (arch, branch) in deployed {
                 let dir = format!("{base}/{kind}/{id}/{arch}/{branch}/active");
-                if let Some(app) = row(root, &dir, kind == "app", &id, (&arch, &branch), user) {
+                if let Some(app) = row(root, &dir, kind == "app", &id, (&arch, &branch), user, locales) {
                     apps.push(app);
                 }
             }
@@ -118,11 +118,11 @@ fn deployments(root: &FsRoot, dir: &str) -> Vec<(String, String)> {
 }
 
 /// One deployment's row, from its `deploy` record.
-fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &str), user: bool) -> Option<App> {
+fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &str), user: bool, locales: &[String]) -> Option<App> {
     let deploy = Deploy::parse(&std::fs::read(root.path(&format!("{dir}/deploy"))).ok()?)?;
     let scope = if user { "user" } else { "system" };
     let exported = [format!("/{dir}/export/share/applications")];
-    let entry = desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty());
+    let entry = desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty()).map(|e| e.localized(locales));
     Some(App {
         key: if app { Source::Flatpak.row_key(&format!("{scope}\\{id}")) } else { Source::Flatpak.row_key(&format!("{scope}\\{id}/{arch}/{branch}")) },
         name: deploy.name.clone().or_else(|| entry.as_ref().map(|e| e.name.clone())).unwrap_or_else(|| id.to_string()),
