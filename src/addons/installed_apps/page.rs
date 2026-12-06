@@ -895,8 +895,8 @@ impl AppsPage {
                     if a.held {
                         pubs.push_str(" \u{00b7} held");
                     }
-                    if !a.installation_name.is_empty() {
-                        pubs.push_str(&format!(" \u{00b7} {}", a.installation_name));
+                    if let Some(installation) = a.installation.name() {
+                        pubs.push_str(&format!(" \u{00b7} {installation}"));
                     }
                     let s = fit(p, &pubs, &text(11.5), cols[0]);
                     p.text(Pos2::new(r.left() + xs[0], y2), Align2::LEFT_CENTER, s, text(11.5), parts::sub_colour(&th, selected));
@@ -1155,7 +1155,7 @@ impl AppsPage {
             if a.source.catalog().is_some() && a.source != Source::DesktopEntry {
                 fact("Package", a.package.clone());
             }
-            fact("Installation", a.installation_name.clone());
+            fact("Installation", a.installation.name().unwrap_or_default().to_string());
             if a.held {
                 fact("Held","apt keeps it at this version: updates leave it as it is (apt-mark hold).".into());
             }
@@ -1405,10 +1405,10 @@ fn single_uninstall_note(a: &App) -> &'static str {
         apps::Source::Registry => REGISTRY_UNINSTALL_NOTE,
         #[cfg(any(windows, test))]
         apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
-        apps::Source::DesktopEntry if a.user_scope => "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
+        apps::Source::DesktopEntry if a.installation.is_user() => "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
         // pkexec runs gio as root: the files land in root's trash.
         apps::Source::DesktopEntry => "The files below are moved to root's trash once you give your password, not to your own: you can't put them back from your trash. This can't be undone from here.",
-        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap if a.user_scope => {
+        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap if a.installation.is_user() => {
             "It is removed from your account by its own source; no password is asked. This can't be undone from here."
         }
         apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap => {
@@ -1427,6 +1427,7 @@ fn trash_list(targets: &[&App]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::uninstaller::Installation;
 
     #[test]
     fn the_store_group_holds_microsoft_store_and_mac_app_store_apps() {
@@ -1448,7 +1449,7 @@ mod tests {
     #[test]
     fn the_confirmation_names_the_files_a_desktop_entry_moves_to_the_trash() {
         let files = vec!["/home/me/.local/share/applications/some.desktop".to_string(), "/home/me/Apps/Some.AppImage".to_string()];
-        let entry = App { source: apps::Source::DesktopEntry, user_scope: true, files, ..Default::default() };
+        let entry = App { source: apps::Source::DesktopEntry, installation: Installation::User, files, ..Default::default() };
         let note = single_uninstall_note(&entry);
         assert!(note.contains("moved to the trash") && note.contains("no password"), "{note}");
         let listed = trash_list(&[&entry]).expect("the files are named");
@@ -1458,7 +1459,7 @@ mod tests {
 
     #[test]
     fn a_system_desktop_entry_goes_to_roots_trash_not_the_users() {
-        let entry = App { source: apps::Source::DesktopEntry, user_scope: false, ..Default::default() };
+        let entry = App { source: apps::Source::DesktopEntry, installation: Installation::System, ..Default::default() };
         let note = single_uninstall_note(&entry);
         assert!(note.contains("root's trash") && note.contains("password"), "{note}");
         assert!(!note.contains("You can put them back from the trash"), "your own trash does not hold them: {note}");
@@ -1753,6 +1754,7 @@ mod unavailable_registry_tests {
 #[cfg(all(test, target_os = "linux"))]
 mod linux_tests {
     use super::*;
+    use crate::platform::uninstaller::Installation;
 
     fn package(package: &str, name: &str, desktop_app: bool) -> App {
         App { key: format!("pacman\\{package}"), name: name.into(), package: package.into(), version: "1.0-1".into(), source: Source::Pacman, desktop_app, ..Default::default() }
@@ -1945,7 +1947,7 @@ mod linux_tests {
     #[test]
     fn a_flatpak_of_another_installation_names_it_on_its_row_and_in_the_side_panel() {
         let key = "flatpak\\installation=sdcard\\org.mozilla.firefox";
-        let sd = App { key: key.into(), publisher: "flathub".into(), installation: "sdcard".into(), installation_name: "SD card".into(), ..flatpak("org.mozilla.firefox", "Firefox", false) };
+        let sd = App { key: key.into(), publisher: "flathub".into(), installation: Installation::Named { id: "sdcard".into(), name: "SD card".into() }, ..flatpak("org.mozilla.firefox", "Firefox", false) };
         let words = words_of_page(vec![sd.clone()], |_| {});
         assert!(has(&words, "flathub \u{00b7} SD card"), "the row: {words:?}");
         let words = words_of_page(vec![sd], |p| p.apps_ui.selected = Some(key.into()));

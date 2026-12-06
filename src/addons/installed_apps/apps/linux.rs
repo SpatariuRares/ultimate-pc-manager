@@ -462,10 +462,10 @@ mod tests {
             read_apps(&fixture(root), &reading);
         }
         let (ctx, checking) = AddonContext::recording();
-        let row = |source: Source, user_scope: bool| App { key: format!("{}\\tool", source.label()), package: "tool".into(), source, user_scope, ..Default::default() };
+        let row = |source: Source, user_scope: bool| App { key: format!("{}\\tool", source.label()), package: "tool".into(), source, user_scope, installation: if user_scope { Installation::User } else { Installation::System }, ..Default::default() };
         let mut apps = [Source::Pacman, Source::Dpkg, Source::Rpm, Source::Snap, Source::Flatpak].map(|s| row(s, false)).to_vec();
         apps.push(row(Source::Flatpak, true));
-        apps.push(App { installation: "sdcard".into(), ..row(Source::Flatpak, false) });
+        apps.push(App { installation: Installation::Named { id: "sdcard".into(), name: "SD card".into() }, ..row(Source::Flatpak, false) });
         updates(&ctx, &mut apps);
         let runs: Vec<crate::platform::Launch> = reading.launches().into_iter().chain(checking.launches()).collect();
         let programs: std::collections::BTreeSet<String> = runs

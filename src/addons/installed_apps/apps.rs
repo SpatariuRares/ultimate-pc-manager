@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::addons::plural;
 use crate::availability::SystemFacility;
 use crate::platform::uninstaller::expand_env;
-use crate::platform::uninstaller::{not_registered, PackageSource, Target, Uninstaller};
+use crate::platform::uninstaller::{not_registered, Installation, PackageSource, Target, Uninstaller};
 use crate::platform::winget::{describe, last_lines, match_rows, uninstall_summary, update_summary, InstalledEntry};
 use crate::platform::winget::{parse_winget_table, WingetRow};
 use crate::platform::install_queue::{Request, Work};
@@ -162,6 +162,8 @@ pub struct App {
     /// MSI product code ("{…}") when Windows Installer manages it.
     pub msi_code: String,
     pub source: Source,
+    /// What the Scope column shows: installed for the current user, else
+    /// for the whole machine.
     pub user_scope: bool,
     pub bits32: bool,
     pub about_url: String,
@@ -202,12 +204,11 @@ pub struct App {
     /// Linux: its source holds it at its version (dpkg: `apt-mark hold`),
     /// so an update of the system leaves it as it is.
     pub held: bool,
-    /// Linux Flatpak rows of an installation configured besides the
-    /// system's and the user's (`/etc/flatpak/installations.d`): its id,
-    /// which its commands take as `--installation=<id>`, and the name it
-    /// is shown by; empty for the default installations.
-    pub installation: String,
-    pub installation_name: String,
+    /// Linux package rows: where its source's commands act, the
+    /// system's installation (through pkexec), the user's own or a Flatpak
+    /// installation configured besides those (named on the row).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub installation: Installation,
 }
 
 impl App {
@@ -313,7 +314,7 @@ impl App {
         if self.source == Source::Msix {
             Target::Msix { package: self.package.clone() }
         } else if let Some(source) = self.source.package_source() {
-            Target::Package { source, ids: self.package_ids(), user_scope: self.user_scope, installation: self.installation.clone() }
+            Target::Package { source, ids: self.package_ids(), installation: self.installation.clone() }
         } else {
             Target::Registry { key: self.key.clone(), command: self.uninstall.clone(), msi_code: self.msi_code.clone() }
         }
@@ -946,14 +947,14 @@ fn queue_request(work: Work, items: Vec<(String, String)>) -> Request {
     Request { addon: super::ID, name: super::NAME, work, items }
 }
 
-/// The apps to work on in turn: the rows of one Linux source, scope and
+/// The apps to work on in turn: the rows of one Linux source and
 /// installation together (their source takes several ids in one command),
 /// every other app on its own.
 fn batches(apps: &[App]) -> Vec<Vec<App>> {
     let mut out: Vec<Vec<App>> = Vec::new();
     for a in apps {
         if a.source.catalog().is_some() && a.uninstall_blocker().is_none() {
-            if let Some(b) = out.iter_mut().find(|b| b[0].source == a.source && b[0].user_scope == a.user_scope && b[0].installation == a.installation && b[0].uninstall_blocker().is_none()) {
+            if let Some(b) = out.iter_mut().find(|b| b[0].source == a.source && b[0].installation == a.installation && b[0].uninstall_blocker().is_none()) {
                 b.push(a.clone());
                 continue;
             }
@@ -978,7 +979,7 @@ fn batch_name(batch: &[App]) -> String {
 fn batch_target(batch: &[App]) -> Target {
     let a = &batch[0];
     match a.source.package_source() {
-        Some(source) => Target::Package { source, ids: batch.iter().flat_map(App::package_ids).collect(), user_scope: a.user_scope, installation: a.installation.clone() },
+        Some(source) => Target::Package { source, ids: batch.iter().flat_map(App::package_ids).collect(), installation: a.installation.clone() },
         None => a.uninstall_target(),
     }
 }
@@ -987,7 +988,7 @@ fn batch_target(batch: &[App]) -> Target {
 /// user's stop can end, else that it runs as root (a system-wide package,
 /// through pkexec, whose root child a user's stop can't end).
 fn follow_batch<'a>(hub: &'a Hub, batch: &[App]) -> impl FnMut(bool) + 'a {
-    let as_root = batch[0].source.package_source().is_some() && !batch[0].user_scope;
+    let as_root = batch[0].source.package_source().is_some() && !batch[0].installation.is_user();
     move |running| {
         let mut st = hub.follow();
         st.waiting = running && !as_root;

@@ -3,7 +3,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use super::{PackageSource, PackageWork};
+use super::{Installation, PackageSource, PackageWork};
 use crate::addons::package_manager::readiness::run_reading_untranslated;
 use crate::fs_root::FsRoot;
 use crate::platform::winget::join_names;
@@ -46,13 +46,13 @@ fn words(work: PackageWork) -> (&'static str, &'static str, &'static str) {
 
 /// Runs the source's own command on its packages `ids` through the
 /// context's process runner, behind `pkexec` unless they are the user's
-/// own (`user_scope`); `installation` names the Flatpak installation they
-/// are in when it is not a default one. A set `stop` ends it. `name` names
-/// the packages in the messages.
-pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], (user_scope, installation): (bool, &str), name: &str, stop: &AtomicBool) -> Result<(), String> {
+/// own (`installation`, which also names the Flatpak installation they are
+/// in). A set `stop` ends it. `name` names the packages in the messages.
+pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], installation: &Installation, name: &str, stop: &AtomicBool) -> Result<(), String> {
     let (done, doing, verb) = words(work);
+    let user_scope = installation.is_user();
     let front_end = FrontEnd::of(ctx, source, stop);
-    let Some(mut command) = front_end.command(work, user_scope, installation) else {
+    let Some(mut command) = front_end.command(work, installation) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
     // An id must never be read as an option of the command run as root:
@@ -175,16 +175,11 @@ impl FrontEnd {
         }
     }
 
-    /// Its command for `work` on packages of the user's own installation, of
-    /// the system's or of the Flatpak `installation` named (when not
-    /// empty), before the package ids.
-    fn command(self, work: PackageWork, user_scope: bool, installation: &str) -> Option<Vec<String>> {
+    /// Its command for `work` on packages of `installation`, before the
+    /// package ids.
+    fn command(self, work: PackageWork, installation: &Installation) -> Option<Vec<String>> {
         let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect();
-        let scope = match user_scope {
-            _ if !installation.is_empty() => &format!("--installation={installation}"),
-            true => "--user",
-            false => "--system",
-        };
+        let scope = &installation.flatpak_option();
         Some(match (self, work) {
             (FrontEnd::Rpm(front_end), work) => words(&front_end.command(work)),
             (FrontEnd::Pacman, PackageWork::Remove) => words(&["pacman", "-R", "--noconfirm"]),
@@ -327,7 +322,7 @@ mod tests {
 
     /// The runs `run_package` asked for `source` (dnf installed when `dnf`
     /// is set), its dry runs answering yes.
-    fn launched(source: PackageSource, work: PackageWork, dnf: bool, scope: (bool, &str)) -> Vec<Launch> {
+    fn launched(source: PackageSource, work: PackageWork, dnf: bool, scope: &Installation) -> Vec<Launch> {
         let (ctx, runner) = AddonContext::recording();
         if dnf {
             runner.prepare(When::Arg("--version".into()), 0, "");
@@ -341,7 +336,7 @@ mod tests {
     /// The last command `run_package` ran for the system-wide `source`
     /// (dnf installed when `dnf` is set), its dry runs answering yes.
     fn elevated(source: PackageSource, work: PackageWork, dnf: bool) -> Vec<String> {
-        let commands = launched(source, work, dnf, (false, "")).into_iter().filter_map(|l| match l {
+        let commands = launched(source, work, dnf, &Installation::System).into_iter().filter_map(|l| match l {
             Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect::<Vec<String>>()),
             _ => None,
         });
@@ -367,7 +362,7 @@ mod tests {
             runner.prepare(When::Arg("trash".into()), code, "");
         }
         trash::DATA_HOME.with(|d| *d.borrow_mut() = Some(data.to_path_buf()));
-        let result = run_package(&ctx, PackageWork::Remove, PackageSource::DesktopEntry, files, (user_scope, ""), "Some AppImage", &AtomicBool::new(false));
+        let result = run_package(&ctx, PackageWork::Remove, PackageSource::DesktopEntry, files, if user_scope { &Installation::User } else { &Installation::System }, "Some AppImage", &AtomicBool::new(false));
         trash::DATA_HOME.with(|d| *d.borrow_mut() = None);
         let commands = runner
             .launches()
@@ -475,8 +470,8 @@ mod tests {
         for (source, work, dnf) in JOBS {
             // System-wide, the user's own, and a Flatpak installation named
             // by `--installation=<id>`.
-            for scope in [(false, ""), (true, ""), (false, "sdcard")] {
-                let runs = launched(source, work, dnf, scope);
+            for scope in [Installation::System, Installation::User, Installation::Named { id: "sdcard".into(), name: "SD card".into() }] {
+                let runs = launched(source, work, dnf, &scope);
                 assert!(!runs.is_empty(), "{source:?} {work:?}");
                 for run in runs {
                     assert!(matches!(run, Launch::Run { untranslated: true, .. }), "{source:?} {work:?}: {run:?}");
@@ -493,7 +488,7 @@ mod tests {
         let english = "error: Failed dependencies:\n\tlibgtk-3.so.0()(64bit) is needed by (installed) gimp-2.10.38-1.fc41.x86_64\n";
         let italian = "errore: Dipendenze fallite:\n\tlibgtk-3.so.0()(64bit) è necessario a (installato) gimp-2.10.38-1.fc41.x86_64\n";
         runner.prepare_translated(When::Arg("--test".into()), 1, english, italian);
-        let ran = run_package(&ctx, PackageWork::Remove, PackageSource::Rpm, &["gtk3".into()], (false, ""), "GTK", &AtomicBool::new(false));
+        let ran = run_package(&ctx, PackageWork::Remove, PackageSource::Rpm, &["gtk3".into()], &Installation::System, "GTK", &AtomicBool::new(false));
         assert_eq!(ran, Err("GTK was not uninstalled: gimp needs it.".into()));
     }
 
@@ -549,7 +544,7 @@ mod tests {
         for (code, said, why) in cases {
             let (ctx, runner) = AddonContext::recording();
             runner.prepare(When::Arg("--noconfirm".into()), code, said);
-            let ran = run_package(&ctx, PackageWork::Remove, PackageSource::Pacman, &["tool".into()], (false, ""), "Tool", &AtomicBool::new(false));
+            let ran = run_package(&ctx, PackageWork::Remove, PackageSource::Pacman, &["tool".into()], &Installation::System, "Tool", &AtomicBool::new(false));
             assert_eq!(ran, Err(format!("Tool was not uninstalled: {why}.")), "pkexec {code}: {said:?}");
         }
     }

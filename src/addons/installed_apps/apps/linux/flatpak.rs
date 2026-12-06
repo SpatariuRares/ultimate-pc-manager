@@ -4,15 +4,11 @@
 
 use super::*;
 
-/// One Flatpak installation: its folder (relative to the root) and how its
-/// rows and commands name it.
-struct Installation {
+/// One Flatpak installation on disk: its folder (relative to the root) and
+/// which installation it is.
+struct Place {
     base: String,
-    user: bool,
-    /// An installation of `installations.d`: its id and the name it is
-    /// shown by; empty for the system's and the user's.
-    id: String,
-    name: String,
+    installation: Installation,
 }
 
 /// The apps and runtimes of the system and user installations, and of
@@ -24,8 +20,8 @@ pub(super) fn read(reading: &Reading) -> Read {
     let mut apps = Vec::new();
     let mut failed = Vec::new();
     let set = |name: &str| (reading.env)(name).filter(|v| !v.is_empty());
-    let system = Installation { base: set("FLATPAK_SYSTEM_DIR").unwrap_or_else(|| SYSTEM.to_string()), user: false, id: String::new(), name: String::new() };
-    let user = user_dir(reading.env).map(|base| Installation { base, user: true, id: String::new(), name: String::new() });
+    let system = Place { base: set("FLATPAK_SYSTEM_DIR").unwrap_or_else(|| SYSTEM.to_string()), installation: Installation::System };
+    let user = user_dir(reading.env).map(|base| Place { base, installation: Installation::User });
     for mut place in std::iter::once(system).chain(user).chain(configured(reading.root)) {
         place.base = place.base.trim_start_matches('/').to_string();
         if !reading.root.probe(&place.base) {
@@ -46,34 +42,49 @@ pub(super) fn read(reading: &Reading) -> Read {
 /// ones (flatpak-installation(5)).
 const INSTALLATIONS_D: &str = "etc/flatpak/installations.d";
 
+/// One `[Installation "<id>"]` group of a `.conf` file, as read so far.
+#[derive(Default)]
+struct Group {
+    id: String,
+    path: String,
+    display_name: String,
+}
+
+impl Group {
+    /// The installation it configures, when it has an id and its mandatory
+    /// `Path`; shown by its `DisplayName`, else by its id.
+    fn place(self) -> Option<Place> {
+        if self.id.is_empty() || self.path.is_empty() {
+            return None;
+        }
+        let name = if self.display_name.is_empty() { self.id.clone() } else { self.display_name };
+        Some(Place { base: self.path, installation: Installation::Named { id: self.id, name } })
+    }
+}
+
 /// The installations its `.conf` files configure: each `[Installation
 /// "<id>"]` group with its mandatory `Path` and its `DisplayName`.
-fn configured(root: &FsRoot) -> Vec<Installation> {
+fn configured(root: &FsRoot) -> Vec<Place> {
     let mut files: Vec<String> = root.list_dir(INSTALLATIONS_D).into_iter().filter(|f| f.ends_with(".conf")).collect();
     files.sort();
     let mut found = Vec::new();
     for file in files {
         let text = root.read(&format!("{INSTALLATIONS_D}/{file}")).unwrap_or_default();
-        let mut group: Option<(String, String, String)> = None;
-        let close = |group: Option<(String, String, String)>, found: &mut Vec<Installation>| {
-            if let Some((id, path, name)) = group.filter(|(id, path, _)| !id.is_empty() && !path.is_empty()) {
-                found.push(Installation { base: path, user: false, name: if name.is_empty() { id.clone() } else { name }, id });
-            }
-        };
+        let mut group: Option<Group> = None;
         for line in text.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
             if line.starts_with('[') {
-                close(group.take(), &mut found);
+                found.extend(group.take().and_then(Group::place));
                 let id = line.strip_prefix("[Installation \"").and_then(|l| l.strip_suffix("\"]"));
-                group = id.map(|id| (id.to_string(), String::new(), String::new()));
-            } else if let (Some((_, path, name)), Some((key, value))) = (group.as_mut(), line.split_once('=')) {
+                group = id.map(|id| Group { id: id.to_string(), ..Default::default() });
+            } else if let (Some(group), Some((key, value))) = (group.as_mut(), line.split_once('=')) {
                 match key.trim() {
-                    "Path" => *path = value.trim().to_string(),
-                    "DisplayName" => *name = value.trim().to_string(),
+                    "Path" => group.path = value.trim().to_string(),
+                    "DisplayName" => group.display_name = value.trim().to_string(),
                     _ => {}
                 }
             }
         }
-        close(group, &mut found);
+        found.extend(group.and_then(Group::place));
     }
     found
 }
@@ -85,15 +96,15 @@ fn configured(root: &FsRoot) -> Vec<Installation> {
 pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     let mut checked = false;
     // The default installations, then each other one a row is in.
-    let mut places: Vec<(String, bool, String)> = vec![("--system".into(), false, String::new()), ("--user".into(), true, String::new())];
-    for a in apps.iter().filter(|a| a.source == Source::Flatpak && !a.installation.is_empty()) {
-        if !places.iter().any(|(_, _, id)| *id == a.installation) {
-            places.push((format!("--installation={}", a.installation), false, a.installation.clone()));
+    let mut installations = vec![Installation::System, Installation::User];
+    for a in apps.iter().filter(|a| a.source == Source::Flatpak) {
+        if !installations.contains(&a.installation) {
+            installations.push(a.installation.clone());
         }
     }
-    for (flag, user, id) in places {
+    for installation in installations {
         let check = || {
-            let text = ctx_reply(ctx, "flatpak", &["remote-ls", "--updates", "--cached", &flag, "--columns=ref,version"], |code| code == 0)?;
+            let text = ctx_reply(ctx, "flatpak", &["remote-ls", "--updates", "--cached", &installation.flatpak_option(), "--columns=ref,version"], |code| code == 0)?;
             // "app/org.mozilla.firefox/x86_64/stable\t134.0"
             let newer: Vec<(String, String)> = text.lines().map(|l| l.split_once('\t').unwrap_or((l, ""))).map(|(r, v)| (r.trim().to_string(), v.trim().to_string())).filter(|(r, _)| !r.is_empty()).collect();
             Some(newer)
@@ -103,7 +114,7 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
             newer.iter().find(|(r, _)| *r == a.package || r.starts_with(&app_ref)).map(|(_, v)| if v.is_empty() { "newer build".to_string() } else { v.clone() })
         };
         // Each installation is asked: `|`, not `||`.
-        checked |= give_newer(apps, |a| a.source == Source::Flatpak && a.user_scope == user && a.installation == id, check, newer);
+        checked |= give_newer(apps, |a| a.source == Source::Flatpak && a.installation == installation, check, newer);
     }
     checked
 }
@@ -123,7 +134,7 @@ fn user_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
 /// The rows of the installation `place`: each app's current deployment,
 /// and every deployed runtime (one row per branch), named for the user's
 /// `locales`; and why a folder of it could not be read.
-fn installation(root: &FsRoot, place: &Installation, locales: &[String]) -> (Vec<App>, Option<String>) {
+fn installation(root: &FsRoot, place: &Place, locales: &[String]) -> (Vec<App>, Option<String>) {
     let base = &place.base;
     let mut apps = Vec::new();
     let mut failed = None;
@@ -132,10 +143,10 @@ fn installation(root: &FsRoot, place: &Installation, locales: &[String]) -> (Vec
         // An installation without apps (or runtimes) has no such folder.
         if let Err(e) = std::fs::read_dir(root.path(&folder)).map(drop) {
             if e.kind() != std::io::ErrorKind::NotFound {
-                let scope = match place.user {
-                    _ if !place.id.is_empty() => format!("the installation {}", place.name),
-                    true => "your installation".into(),
-                    false => "the system installation".into(),
+                let scope = match &place.installation {
+                    Installation::System => "the system installation".into(),
+                    Installation::User => "your installation".into(),
+                    Installation::Named { name, .. } => format!("the installation {name}"),
                 };
                 failed = Some(format!("{scope}'s {kind} folder could not be read ({e})"));
             }
@@ -180,14 +191,10 @@ fn deployments(root: &FsRoot, dir: &str) -> Vec<(String, String)> {
 }
 
 /// One deployment's row, from its `deploy` record.
-fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &str), place: &Installation, locales: &[String]) -> Option<App> {
+fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &str), place: &Place, locales: &[String]) -> Option<App> {
     let deploy = Deploy::parse(&std::fs::read(root.path(&format!("{dir}/deploy"))).ok()?)?;
-    let user = place.user;
-    let scope = match user {
-        _ if !place.id.is_empty() => format!("installation={}", place.id),
-        true => "user".into(),
-        false => "system".into(),
-    };
+    // "system", "user" or "installation=<id>".
+    let scope = place.installation.flatpak_option().trim_start_matches('-').to_string();
     let exported = [format!("/{dir}/export/share/applications")];
     let entry = desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty()).map(|e| e.localized(locales));
     Some(App {
@@ -201,9 +208,8 @@ fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &st
         source: Source::Flatpak,
         // What `flatpak uninstall` takes: an app's id, a runtime's full ref.
         package: if app { id.to_string() } else { format!("runtime/{id}/{arch}/{branch}") },
-        user_scope: user,
-        installation: place.id.clone(),
-        installation_name: place.name.clone(),
+        user_scope: place.installation.is_user(),
+        installation: place.installation.clone(),
         desktop_app: app,
         location: root.path(dir).to_string_lossy().into_owned(),
         ..Default::default()
@@ -374,10 +380,10 @@ mod tests {
     fn the_apps_of_an_installation_configured_in_installations_d_are_listed_marked_with_it() {
         let apps = apps(&fixture("installed-flatpak-installations"), &|_| None);
         let firefox = row(&apps, "flatpak\\installation=sdcard\\org.mozilla.firefox");
-        let fields = |a: &App| (a.name.clone(), a.version.clone(), a.user_scope, a.package.clone(), a.installation.clone(), a.installation_name.clone());
-        assert_eq!(fields(firefox), ("Firefox".into(), "133.0".into(), false, "org.mozilla.firefox".into(), "sdcard".into(), "SD card".into()));
+        let fields = |a: &App| (a.name.clone(), a.version.clone(), a.user_scope, a.package.clone(), a.installation.clone());
+        assert_eq!(fields(firefox), ("Firefox".into(), "133.0".into(), false, "org.mozilla.firefox".into(), sdcard()));
         let system = row(&apps, "flatpak\\system\\org.gnome.Platform/x86_64/46");
-        assert_eq!((system.installation.as_str(), system.installation_name.as_str()), ("", ""), "the default installations are not marked");
+        assert_eq!(system.installation.name(), None, "the default installations are not marked");
     }
 
     #[test]
@@ -388,8 +394,12 @@ mod tests {
         assert_eq!(keys(&root, &|_| None), ["flatpak\\installation=sdcard\\org.mozilla.firefox", "flatpak\\system\\org.gnome.Platform/x86_64/46"]);
     }
 
+    fn sdcard() -> Installation {
+        Installation::Named { id: "sdcard".into(), name: "SD card".into() }
+    }
+
     fn sdcard_row(id: &str, name: &str) -> App {
-        App { key: format!("flatpak\\installation=sdcard\\{id}"), installation: "sdcard".into(), installation_name: "SD card".into(), ..flatpak_row(id, name, false) }
+        App { key: format!("flatpak\\installation=sdcard\\{id}"), installation: sdcard(), ..flatpak_row(id, name, false) }
     }
 
     #[test]
@@ -415,7 +425,8 @@ mod tests {
 
     fn flatpak_row(id: &str, name: &str, user: bool) -> App {
         let scope = if user { "user" } else { "system" };
-        App { key: format!("flatpak\\{scope}\\{id}"), name: name.into(), package: id.into(), source: Source::Flatpak, user_scope: user, desktop_app: true, ..Default::default() }
+        let installation = if user { Installation::User } else { Installation::System };
+        App { key: format!("flatpak\\{scope}\\{id}"), name: name.into(), package: id.into(), source: Source::Flatpak, user_scope: user, installation, desktop_app: true, ..Default::default() }
     }
 
     /// Runs `job` on the hub listing `apps` (read again as they are after

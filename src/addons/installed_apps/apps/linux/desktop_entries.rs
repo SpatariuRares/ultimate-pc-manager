@@ -200,6 +200,7 @@ fn row(reading: &Reading, entry: &DesktopEntry, scope: Removal) -> App {
         entry: path.clone(),
         package: path,
         user_scope: scope == Removal::User,
+        installation: if scope == Removal::User { Installation::User } else { Installation::System },
         desktop_app: true,
         files,
         ..Default::default()
