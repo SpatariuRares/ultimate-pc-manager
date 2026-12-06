@@ -328,18 +328,16 @@ mod tests {
         assert_eq!(hub.lock().message.clone(), Some(("Updated Firefox and GIMP.".into(), false)));
     }
 
-    /// Reads this PC's pacman database (read-only, no command).
+    /// Reads this PC's pacman database (read-only, no command); skipped
+    /// where there is none.
     #[test]
     #[ignore]
     fn real_linux_lists_its_pacman_packages() {
-        let t = std::time::Instant::now();
-        let apps = read_apps(&FsRoot::system(), &crate::platform::SystemRunner).apps;
-        println!("{} packages in {:?}, {} desktop apps", apps.len(), t.elapsed(), apps.iter().filter(|a| a.desktop_app).count());
+        let Some(apps) = super::super::testing::real_rows(Source::Pacman) else { return };
         for a in apps.iter().filter(|a| a.desktop_app) {
             println!("{:<40} {:<24} {:<10} {:>12} {:<28} {}", a.name, a.version, a.installed, a.size_reported, a.publisher, a.package);
         }
-        assert!(!apps.is_empty(), "this test runs on a pacman system");
-        assert!(apps.iter().all(|a| a.source == Source::Pacman && !a.version.is_empty()));
+        assert!(apps.iter().all(|a| !a.version.is_empty() && !a.package.is_empty()));
     }
 
     #[test]

@@ -331,22 +331,15 @@ mod tests {
     }
 
     /// Reads this PC's dpkg database (read-only, no command); skipped
-    /// where there is none.
+    /// where it lists nothing (none, or an empty one beside another
+    /// package manager).
     #[test]
     #[ignore]
     fn real_linux_lists_its_dpkg_packages() {
-        let root = FsRoot::system();
-        if !root.probe(STATUS) {
-            println!("no dpkg database on this PC: skipped");
-            return;
-        }
-        let t = std::time::Instant::now();
-        let apps: Vec<App> = read_apps(&root, &crate::platform::SystemRunner).apps.into_iter().filter(|a| a.source == Source::Dpkg).collect();
-        println!("{} dpkg packages in {:?}, {} desktop apps", apps.len(), t.elapsed(), apps.iter().filter(|a| a.desktop_app).count());
+        let Some(apps) = super::super::testing::real_rows(Source::Dpkg) else { return };
         for a in apps.iter().filter(|a| a.desktop_app) {
             println!("{:<40} {:<24} {:<10} {:>12} {:<28} {}", a.name, a.version, a.installed, a.size_reported, a.publisher, a.package);
         }
-        assert!(!apps.is_empty(), "a dpkg database lists its packages");
-        assert!(apps.iter().all(|a| !a.version.is_empty()));
+        assert!(apps.iter().all(|a| !a.version.is_empty() && !a.package.is_empty()));
     }
 }

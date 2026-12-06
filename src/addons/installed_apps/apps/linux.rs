@@ -589,4 +589,22 @@ mod testing {
     pub fn words(w: &[&str]) -> Vec<String> {
         w.iter().map(|s| s.to_string()).collect()
     }
+
+    /// This PC's rows of `source`, read as the app reads them, for the
+    /// ignored `real_linux_` tests: only that source's rows, whatever else
+    /// the PC has. None, and the test says it is skipped, when the source
+    /// has nothing to read here.
+    pub fn real_rows(source: Source) -> Option<Vec<App>> {
+        let t = std::time::Instant::now();
+        let listing = read_apps(&FsRoot::system(), &crate::platform::SystemRunner);
+        let unread: Vec<&Unread> = listing.unread.iter().filter(|u| u.source == source).collect();
+        assert!(unread.is_empty(), "{} could not be read: {unread:?}", source.label());
+        let apps: Vec<App> = listing.apps.into_iter().filter(|a| a.source == source).collect();
+        if apps.is_empty() {
+            println!("nothing from {} on this PC: skipped", source.label());
+            return None;
+        }
+        println!("{} rows from {} in {:?}, {} desktop apps", apps.len(), source.label(), t.elapsed(), apps.iter().filter(|a| a.desktop_app).count());
+        Some(apps)
+    }
 }
