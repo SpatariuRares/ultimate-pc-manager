@@ -59,7 +59,7 @@ impl FrontEnd {
 /// where dnf 4 asks for root before its own dry run. `name` names the
 /// packages in the messages.
 pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
-    let mut args = vec!["--erase", "--test"];
+    let mut args = vec!["--erase", "--test", "--"];
     args.extend(ids.iter().map(String::as_str));
     let (ran, said) = run_reading(ctx, "rpm", &args, stop);
     match ran {

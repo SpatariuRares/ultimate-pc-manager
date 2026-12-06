@@ -339,11 +339,11 @@ mod tests {
     #[test]
     fn a_user_flatpak_is_uninstalled_without_pkexec_and_a_system_one_with_it() {
         let (commands, message) = uninstall(vec![flatpak_row("org.mozilla.firefox", "Firefox", true)], &["flatpak\\user\\org.mozilla.firefox"]);
-        assert_eq!(commands[0], words(&["flatpak", "uninstall", "--user", "--noninteractive", "org.mozilla.firefox"]));
+        assert_eq!(commands[0], words(&["flatpak", "uninstall", "--user", "--noninteractive", "--", "org.mozilla.firefox"]));
         assert_eq!(message, Some(("Firefox was uninstalled.".into(), false)));
 
         let (commands, _) = uninstall(vec![flatpak_row("org.mozilla.firefox", "Firefox", false)], &["flatpak\\system\\org.mozilla.firefox"]);
-        assert_eq!(commands[0], words(&["pkexec", "flatpak", "uninstall", "--system", "--noninteractive", "org.mozilla.firefox"]));
+        assert_eq!(commands[0], words(&["pkexec", "flatpak", "uninstall", "--system", "--noninteractive", "--", "org.mozilla.firefox"]));
     }
 
     #[test]
@@ -351,7 +351,7 @@ mod tests {
         let apps = vec![flatpak_row("org.mozilla.firefox", "Firefox", false), flatpak_row("org.gimp.GIMP", "GIMP", false), flatpak_row("org.gnome.Maps", "Maps", true)];
         let (commands, _) = uninstall(apps, &["flatpak\\system\\org.mozilla.firefox", "flatpak\\system\\org.gimp.GIMP", "flatpak\\user\\org.gnome.Maps"]);
         let removals: Vec<_> = commands.iter().filter(|c| c.contains(&"uninstall".to_string())).collect();
-        assert_eq!(removals, [&words(&["pkexec", "flatpak", "uninstall", "--system", "--noninteractive", "org.mozilla.firefox", "org.gimp.GIMP"]), &words(&["flatpak", "uninstall", "--user", "--noninteractive", "org.gnome.Maps"])]);
+        assert_eq!(removals, [&words(&["pkexec", "flatpak", "uninstall", "--system", "--noninteractive", "--", "org.mozilla.firefox", "org.gimp.GIMP"]), &words(&["flatpak", "uninstall", "--user", "--noninteractive", "--", "org.gnome.Maps"])]);
     }
 
     #[test]
@@ -385,8 +385,8 @@ mod tests {
         let with_update = |id: &str, name: &str, user: bool| App { available: "2".into(), ..flatpak_row(id, name, user) };
         let apps = vec![with_update("org.mozilla.firefox", "Firefox", true), with_update("org.gimp.GIMP", "GIMP", false)];
         let (commands, message) = job(apps, "update", 0, |hub| hub.update(vec!["flatpak\\user\\org.mozilla.firefox".into(), "flatpak\\system\\org.gimp.GIMP".into()]));
-        assert_eq!(commands[0], words(&["flatpak", "update", "--user", "--noninteractive", "org.mozilla.firefox"]));
-        assert_eq!(commands[1], words(&["pkexec", "flatpak", "update", "--system", "--noninteractive", "org.gimp.GIMP"]));
+        assert_eq!(commands[0], words(&["flatpak", "update", "--user", "--noninteractive", "--", "org.mozilla.firefox"]));
+        assert_eq!(commands[1], words(&["pkexec", "flatpak", "update", "--system", "--noninteractive", "--", "org.gimp.GIMP"]));
         assert_eq!(message, Some(("Updated Firefox and GIMP.".into(), false)));
     }
 

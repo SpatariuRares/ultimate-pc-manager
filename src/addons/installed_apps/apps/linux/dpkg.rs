@@ -210,8 +210,8 @@ mod tests {
         let apps = vec![dpkg_row("firefox-esr", "Firefox ESR"), dpkg_row("gimp", "GIMP")];
         let simulated = "NOTE: This is only a simulation!\nRemv firefox-esr [128.5.0esr-1~deb12u1]\nRemv gimp [2.10.34-1+deb12u2]\n";
         let (commands, message, _) = uninstall(apps, &["dpkg\\firefox-esr", "dpkg\\gimp"], &[("--simulate", 0, simulated), ("--yes", 0, "")]);
-        assert_eq!(commands[0], words(&["apt-get", "--simulate", "remove", "firefox-esr", "gimp"]), "first what apt would remove, without root");
-        assert_eq!(commands[1], words(&["pkexec", "apt-get", "remove", "--yes", "firefox-esr", "gimp"]));
+        assert_eq!(commands[0], words(&["apt-get", "--simulate", "remove", "--", "firefox-esr", "gimp"]), "first what apt would remove, without root");
+        assert_eq!(commands[1], words(&["pkexec", "apt-get", "remove", "--yes", "--", "firefox-esr", "gimp"]));
         assert_eq!(commands.iter().filter(|c| c[0] == "pkexec").count(), 1, "one command: {commands:?}");
         assert_eq!(message, Some(("2 of 2 applications were uninstalled.".into(), false)));
     }
@@ -279,7 +279,7 @@ mod tests {
         let with_update = |package: &str, name: &str| App { available: "2".into(), ..dpkg_row(package, name) };
         let apps = vec![with_update("firefox-esr", "Firefox ESR"), with_update("gimp", "GIMP")];
         let (commands, message, _) = job(apps, &[("--only-upgrade", 0, "")], |hub| hub.update(vec!["dpkg\\firefox-esr".into(), "dpkg\\gimp".into()]));
-        assert_eq!(commands[0], words(&["pkexec", "apt-get", "install", "--only-upgrade", "--yes", "firefox-esr", "gimp"]));
+        assert_eq!(commands[0], words(&["pkexec", "apt-get", "install", "--only-upgrade", "--yes", "--", "firefox-esr", "gimp"]));
         assert_eq!(message, Some(("Updated Firefox ESR and GIMP.".into(), false)));
     }
 

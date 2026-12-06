@@ -163,7 +163,7 @@ snapd     2.61.1         20671  latest/stable    canonical✓    snapd
         let hub = hub_of(ctx, vec![snap_row("firefox", "Firefox"), snap_row("jq", "jq")]);
         hub.uninstall(vec!["snap\\firefox".into(), "snap\\jq".into()]);
         until_idle(&hub);
-        assert_eq!(commands(&runner)[0], words(&["pkexec", "snap", "remove", "firefox", "jq"]));
+        assert_eq!(commands(&runner)[0], words(&["pkexec", "snap", "remove", "--", "firefox", "jq"]));
         assert_eq!(hub.lock().message.clone(), Some(("2 of 2 applications were uninstalled.".into(), false)));
     }
 
@@ -197,7 +197,7 @@ snapd     2.61.1         20671  latest/stable    canonical✓    snapd
         runner.prepare(crate::platform::When::Arg("firefox".into()), 0, "");
         hub.update(vec!["snap\\firefox".into()]);
         until_idle(&hub);
-        assert_eq!(commands(&runner)[1], words(&["pkexec", "snap", "refresh", "firefox"]));
+        assert_eq!(commands(&runner)[1], words(&["pkexec", "snap", "refresh", "--", "firefox"]));
     }
 
     #[test]

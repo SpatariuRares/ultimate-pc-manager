@@ -247,8 +247,8 @@ mod tests {
     fn with_dnf_ticked_rpm_rows_are_removed_by_dnf_through_pkexec_in_one_command() {
         let (commands, message) = uninstall(true, &["rpm\\firefox", "rpm\\gimp"], 0, "");
         assert_eq!(commands[0], words(&["dnf", "--version"]), "which front end is installed");
-        assert_eq!(commands[1], words(&["rpm", "--erase", "--test", "firefox", "gimp"]), "first what the removal would break, without root");
-        assert_eq!(commands[2], words(&["pkexec", "dnf", "remove", "-y", "firefox", "gimp"]));
+        assert_eq!(commands[1], words(&["rpm", "--erase", "--test", "--", "firefox", "gimp"]), "first what the removal would break, without root");
+        assert_eq!(commands[2], words(&["pkexec", "dnf", "remove", "-y", "--", "firefox", "gimp"]));
         assert_eq!(commands.iter().filter(|c| c[0] == "pkexec").count(), 1, "one command: {commands:?}");
         assert_eq!(message, Some(("2 of 2 applications were uninstalled.".into(), false)));
     }
@@ -258,6 +258,14 @@ mod tests {
         let (commands, message) = uninstall(false, &["rpm\\firefox"], 0, "");
         assert_eq!(commands[2], words(&["pkexec", "zypper", "--non-interactive", "remove", "firefox"]));
         assert_eq!(message, Some(("Firefox was uninstalled.".into(), false)));
+    }
+
+    #[test]
+    fn zypper_refuses_a_package_id_that_looks_like_an_option_and_runs_nothing() {
+        let apps = vec![rpm_row("--root=/x", "X")];
+        let (commands, message) = job(apps, false, &[], |hub| hub.uninstall(vec!["rpm\\--root=/x".into()]));
+        assert!(commands.iter().all(|c| !c.contains(&"--root=/x".to_string())), "nothing is checked or removed: {commands:?}");
+        assert_eq!(message, Some(("X was not uninstalled: zypper can't take the package name \"--root=/x\".".into(), true)));
     }
 
     #[test]
@@ -339,7 +347,7 @@ mod tests {
         let with_update = |package: &str, name: &str| App { available: "2".into(), ..rpm_row(package, name) };
         let apps = vec![with_update("firefox", "Firefox"), with_update("gimp", "GIMP")];
         let (commands, message) = job(apps.clone(), true, &[("upgrade", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into(), "rpm\\gimp".into()]));
-        assert_eq!(commands[1], words(&["pkexec", "dnf", "upgrade", "-y", "firefox", "gimp"]));
+        assert_eq!(commands[1], words(&["pkexec", "dnf", "upgrade", "-y", "--", "firefox", "gimp"]));
         assert_eq!(message, Some(("Updated Firefox and GIMP.".into(), false)));
         let (commands, _) = job(apps, false, &[("update", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into()]));
         assert_eq!(commands[1], words(&["pkexec", "zypper", "--non-interactive", "update", "firefox"]));

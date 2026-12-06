@@ -21,7 +21,7 @@ pub(super) fn command(work: PackageWork) -> Vec<&'static str> {
 /// the packages that need them too, so the removal is refused when any
 /// other package would go. `name` names the packages in the messages.
 pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
-    let mut args = vec!["--simulate", "remove"];
+    let mut args = vec!["--simulate", "remove", "--"];
     args.extend(ids.iter().map(String::as_str));
     let (ran, said) = run_reading(ctx, "apt-get", &args, stop);
     match ran {

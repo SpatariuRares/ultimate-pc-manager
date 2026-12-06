@@ -51,8 +51,18 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
     let Some(mut command) = front_end.command(work, user_scope) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
+    // An id must never be read as an option of the command run as root:
+    // "--" ends the options where the front end takes it, and an id that
+    // starts with a dash is refused where it does not.
+    let ends_options = front_end.ends_options();
+    if let Some(id) = ids.iter().find(|id| !ends_options && id.starts_with('-')) {
+        return Err(format!("{name} was not {done}: {} can't take the package name \"{id}\".", front_end.program()));
+    }
     if work == PackageWork::Remove {
         front_end.check_removal(ctx, ids, name, stop)?;
+    }
+    if ends_options {
+        command.push("--".into());
     }
     command.extend(ids.iter().cloned());
     if !user_scope {
@@ -113,7 +123,7 @@ impl FrontEnd {
             (FrontEnd::Flatpak, PackageWork::Update) => words(&["flatpak", "update", scope, "--noninteractive"]),
             // A hand-installed desktop entry's ids are its files: they go to the
             // trash with the command Disk Space uses on Linux, which takes several.
-            (FrontEnd::Trash, PackageWork::Remove) => words(&["gio", "trash", "--"]),
+            (FrontEnd::Trash, PackageWork::Remove) => words(&["gio", "trash"]),
             (FrontEnd::Trash, PackageWork::Update) => return None,
             // snapd authorises a non-root caller through polkit itself, but the
             // `snap` command lets polkit ask for a password only when its input
@@ -124,6 +134,12 @@ impl FrontEnd {
             (FrontEnd::Snap, PackageWork::Remove) => words(&["snap", "remove"]),
             (FrontEnd::Snap, PackageWork::Update) => words(&["snap", "refresh"]),
         })
+    }
+
+    /// Whether it takes "--" as the end of its options. pacman, apt-get,
+    /// dnf (4 and 5), flatpak, snap and gio do; zypper is not relied on to.
+    fn ends_options(self) -> bool {
+        self != FrontEnd::Rpm(rpm::FrontEnd::Zypper)
     }
 
     /// Before removing `ids`: asks the front end, without root, what else
