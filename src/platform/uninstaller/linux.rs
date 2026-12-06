@@ -348,8 +348,10 @@ mod tests {
     #[test]
     fn every_command_of_a_job_runs_in_the_fixed_locale() {
         for (source, work, dnf) in JOBS {
-            for user_scope in [false, true] {
-                let runs = launched(source, work, dnf, (user_scope, ""));
+            // System-wide, the user's own, and a Flatpak installation named
+            // by `--installation=<id>`.
+            for scope in [(false, ""), (true, ""), (false, "sdcard")] {
+                let runs = launched(source, work, dnf, scope);
                 assert!(!runs.is_empty(), "{source:?} {work:?}");
                 for run in runs {
                     assert!(matches!(run, Launch::Run { untranslated: true, .. }), "{source:?} {work:?}: {run:?}");

@@ -412,6 +412,7 @@ mod tests {
         let row = |source: Source, user_scope: bool| App { key: format!("{}\\tool", source.label()), package: "tool".into(), source, user_scope, ..Default::default() };
         let mut apps = [Source::Pacman, Source::Dpkg, Source::Rpm, Source::Snap, Source::Flatpak].map(|s| row(s, false)).to_vec();
         apps.push(row(Source::Flatpak, true));
+        apps.push(App { installation: "sdcard".into(), ..row(Source::Flatpak, false) });
         updates(&ctx, &mut apps);
         let runs: Vec<crate::platform::Launch> = reading.launches().into_iter().chain(checking.launches()).collect();
         let programs: std::collections::BTreeSet<String> = runs
@@ -422,6 +423,10 @@ mod tests {
             })
             .collect();
         assert_eq!(programs.into_iter().collect::<Vec<_>>(), ["apt-get", "checkupdates", "dnf", "flatpak", "rpm", "snap", "zypper"], "every reading and every update check");
+        assert!(
+            runs.iter().any(|l| matches!(l, crate::platform::Launch::Run { args, .. } if args.iter().any(|a| a == "--installation=sdcard"))),
+            "a Flatpak installation is asked too: {runs:?}"
+        );
         for run in runs {
             assert!(matches!(run, crate::platform::Launch::Run { untranslated: true, .. }), "{run:?}");
         }
