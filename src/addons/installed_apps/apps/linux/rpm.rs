@@ -35,6 +35,7 @@ pub(super) fn read(reading: &Reading) -> Vec<App> {
             key: Source::Rpm.row_key(&package),
             name: row_name(entry, name),
             desktop_app: entry.is_some(),
+            entry: entry_file(root, entry),
             version: version.to_string(),
             publisher: if vendor.is_empty() { without_email(&set(packager)) } else { vendor },
             size_reported: size.parse().unwrap_or(0),

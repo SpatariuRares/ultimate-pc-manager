@@ -185,6 +185,9 @@ pub struct App {
     /// entry no row records is hand-installed.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub entries: Vec<String>,
+    /// Linux: the file of the desktop entry the row is named after, as the
+    /// system names it; empty when it has none.
+    pub entry: String,
     /// Linux desktop-entry rows: the files Uninstall moves to the trash
     /// (the entry, and the AppImage it starts).
     pub files: Vec<String>,

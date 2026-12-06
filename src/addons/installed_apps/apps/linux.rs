@@ -159,6 +159,12 @@ fn row_name(entry: Option<&DesktopEntry>, id: &str) -> String {
     entry.map(|e| e.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string())
 }
 
+/// The file of a row's desktop entry under `root`, as the system names it
+/// ([`App::entry`]); empty without one.
+fn entry_file(root: &FsRoot, entry: Option<&DesktopEntry>) -> String {
+    entry.map(|e| root.path(&e.path).display().to_string()).unwrap_or_default()
+}
+
 /// "Jan Steffens <jan@example.org>" → "Jan Steffens".
 fn without_email(packager: &str) -> String {
     packager.split('<').next().unwrap_or_default().trim().to_string()

@@ -1122,6 +1122,11 @@ impl AppsPage {
             fact("Scope", a.scope_text());
             fact("Installed", if a.installed.is_empty() { String::new() } else { long_date(&a.installed) });
             fact("Source", a.source.label().into());
+            // A Linux row's package id (a desktop entry's id is its file, below).
+            if a.source.catalog().is_some() && a.source != Source::DesktopEntry {
+                fact("Package", a.package.clone());
+            }
+            fact("Desktop entry", a.entry.clone());
             fact("Registry key", a.registry_key().into());
             fact("Folder", a.folder().unwrap_or_default());
             fact("winget id", a.winget_id.clone());
@@ -1780,6 +1785,17 @@ mod linux_tests {
         let words = words_of_page(Vec::new(), |_| {});
         assert!(has(&words, "No installed applications were reported"), "{words:?}");
         assert!(has(&words, "No software source"), "{words:?}");
+    }
+
+    #[test]
+    fn the_side_panel_names_the_package_id_and_the_desktop_entry() {
+        let gimp = App { entry: "/usr/share/applications/gimp.desktop".into(), ..package("gimp", "GNU Image Manipulation Program", true) };
+        let words = words_of_page(vec![gimp], |p| p.apps_ui.selected = Some("pacman\\gimp".into()));
+        assert!(has(&words, "Package") && words.iter().any(|w| w == "gimp"), "{words:?}");
+        assert!(has(&words, "Desktop entry") && has(&words, "/usr/share/applications/gimp.desktop"), "{words:?}");
+
+        let words = words_of_page(vec![package("glibc", "glibc", true)], |p| p.apps_ui.selected = Some("pacman\\glibc".into()));
+        assert!(!has(&words, "Desktop entry"), "none recorded: {words:?}");
     }
 
     #[test]

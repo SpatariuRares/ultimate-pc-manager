@@ -52,6 +52,7 @@ fn row(root: &FsRoot, entry: &DesktopEntry, user_scope: bool) -> App {
         icon: entry.icon.clone(),
         location,
         source: Source::DesktopEntry,
+        entry: path.clone(),
         package: path,
         user_scope,
         desktop_app: true,

@@ -34,6 +34,7 @@ pub(super) fn read(reading: &Reading) -> Vec<App> {
             key: Source::Snap.row_key(name),
             name: row_name(entry, name),
             desktop_app: entry.is_some() || !system,
+            entry: entry_file(root, entry),
             version: version.to_string(),
             // "canonical✓" (verified), "snapcrafters✪" (starred), "mvo*"
             // (the same marks outside a UTF-8 terminal).

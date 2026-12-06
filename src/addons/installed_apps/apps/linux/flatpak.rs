@@ -98,10 +98,11 @@ fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &st
     let deploy = Deploy::parse(&std::fs::read(root.path(&format!("{dir}/deploy"))).ok()?)?;
     let scope = if user { "user" } else { "system" };
     let exported = [format!("/{dir}/export/share/applications")];
-    let entry_name = || desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty()).map(|e| e.name);
+    let entry = desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty());
     Some(App {
         key: if app { Source::Flatpak.row_key(&format!("{scope}\\{id}")) } else { Source::Flatpak.row_key(&format!("{scope}\\{id}/{arch}/{branch}")) },
-        name: deploy.name.clone().or_else(entry_name).unwrap_or_else(|| id.to_string()),
+        name: deploy.name.clone().or_else(|| entry.as_ref().map(|e| e.name.clone())).unwrap_or_else(|| id.to_string()),
+        entry: entry_file(root, entry.as_ref()),
         version: deploy.version.clone().unwrap_or_else(|| if app { String::new() } else { branch.to_string() }),
         publisher: deploy.origin,
         size_reported: deploy.size,

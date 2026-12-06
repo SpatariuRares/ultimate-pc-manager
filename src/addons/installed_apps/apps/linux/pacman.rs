@@ -32,6 +32,7 @@ pub(super) fn read(reading: &Reading) -> Vec<App> {
             key: Source::Pacman.row_key(name),
             name: row_name(entry, name),
             desktop_app: entry.is_some(),
+            entry: entry_file(root, entry),
             version: field("VERSION").to_string(),
             publisher: without_email(field("PACKAGER")),
             size_reported: field("SIZE").parse().unwrap_or(0),
@@ -125,6 +126,15 @@ mod tests {
         assert_eq!(shown(&apps, "helper-tool"), ("helper-tool".into(), false), "its only entry has NoDisplay=true");
         assert_eq!(shown(&apps, "ghost"), ("ghost".into(), false), "its only entry has Hidden=true");
         assert_eq!(apps.iter().filter(|a| a.source == Source::Pacman).count(), 5, "an entry no package owns adds no pacman row");
+    }
+
+    #[test]
+    fn a_desktop_app_row_names_the_file_of_its_desktop_entry() {
+        let root = fixture("installed-pacman");
+        let apps = read_apps(&root, &crate::platform::RecordingRunner::default());
+        let entry = |package: &str| apps.iter().find(|a| a.package == package).map(|a| a.entry.clone()).unwrap_or_default();
+        assert_eq!(entry("gimp"), root.path("usr/share/applications/gimp.desktop").display().to_string());
+        assert_eq!(entry("helper-tool"), "", "no visible entry");
     }
 
     fn pacman_row(package: &str, name: &str) -> App {

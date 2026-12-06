@@ -40,6 +40,7 @@ pub(super) fn read(reading: &Reading) -> Vec<App> {
             key: Source::Dpkg.row_key(&package),
             name: row_name(entry, name),
             desktop_app: entry.is_some(),
+            entry: entry_file(root, entry),
             version: field("Version").to_string(),
             publisher: without_email(field("Maintainer")),
             // dpkg records KiB.
