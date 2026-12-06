@@ -20,7 +20,7 @@ pub(super) fn read(reading: &Reading) -> Read {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(e) => return Read::failed(format!("its status file could not be read ({e})")),
     };
-    let entries = SystemEntries::read(root);
+    let entries = SystemEntries::read(reading);
     let mut apps = Vec::new();
     for paragraph in status.split("\n\n") {
         let fields = fields(paragraph);

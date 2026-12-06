@@ -42,7 +42,7 @@ pub(super) fn read(reading: &Reading) -> Read {
     if let Err(e) = std::fs::read_dir(root.path(&local)) {
         return Read::failed(format!("its local database could not be read ({e})"));
     }
-    let entries = SystemEntries::read(root);
+    let entries = SystemEntries::read(reading);
     let mut apps = Vec::new();
     let mut unreadable = 0;
     // One folder per package (beside a file with the database's version).
@@ -159,7 +159,8 @@ mod tests {
 
     #[test]
     fn a_package_owning_a_visible_desktop_entry_is_a_desktop_app_named_after_it() {
-        let apps = read_apps(&fixture("installed-pacman"), &crate::platform::RecordingRunner::default()).apps;
+        // No locale: the plain names, whatever the locale running the tests.
+        let apps = read_apps_in(&fixture("installed-pacman"), &crate::platform::RecordingRunner::default(), &|_| None).apps;
         assert_eq!(shown(&apps, "firefox"), ("Firefox".into(), true));
         assert_eq!(shown(&apps, "gimp"), ("GNU Image Manipulation Program".into(), true));
         assert_eq!(shown(&apps, "glibc"), ("glibc".into(), false), "no desktop entry: the package name");

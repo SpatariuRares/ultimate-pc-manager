@@ -10,7 +10,7 @@
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::platform::ProcessRunner;
-use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
+use crate::version_info::{application_dirs, desktop_entries_in, desktop_file_ids_in, name_locales, user_application_dir, DesktopEntry};
 
 mod desktop_entries;
 mod dpkg;
@@ -180,13 +180,15 @@ fn accepted(answer: Option<crate::addons::package_manager::readiness::Answer>, o
 
 /// The desktop entries of the system's application folders, by path: the
 /// desktop specification's defaults, where a package installs its entries
-/// (never in a user's own folder).
+/// (never in a user's own folder). Named in the user's language.
 struct SystemEntries(HashMap<String, DesktopEntry>);
 
 impl SystemEntries {
-    fn read(root: &FsRoot) -> Self {
+    fn read(reading: &Reading) -> Self {
         let dirs = application_dirs(&|_| None);
-        SystemEntries(desktop_entries_in(root, &dirs).map(|e| (e.path.clone(), e)).collect())
+        let locales = name_locales(reading.env);
+        let overrides = Overrides::read(reading, &locales);
+        SystemEntries(desktop_entries_in(reading.root, &dirs).filter_map(|e| overrides.apply(e.localized(&locales))).map(|e| (e.path.clone(), e)).collect())
     }
 
     /// The first visible one among `owned` (paths relative to the root), the
@@ -202,6 +204,37 @@ impl SystemEntries {
         let folder = |e: &DesktopEntry| dirs.iter().position(|d| e.path.starts_with(d.trim_start_matches('/'))).unwrap_or(usize::MAX);
         visible.sort_by(|a, b| folder(a).cmp(&folder(b)).then(a.path.cmp(&b.path)));
         visible
+    }
+}
+
+/// The user's copies of other folders' desktop entries (a menu editor's
+/// overrides, with the same id), by id: an override is not an app of its
+/// own, its name and visibility are those of the entry it overrides.
+struct Overrides {
+    /// The user's own applications folder, relative to the root.
+    dir: Option<String>,
+    entries: HashMap<String, DesktopEntry>,
+}
+
+impl Overrides {
+    /// The overrides in the user's applications folder, named for `locales`.
+    fn read(reading: &Reading, locales: &[String]) -> Self {
+        let Some(dir) = user_application_dir(reading.env) else { return Overrides { dir: None, entries: HashMap::new() } };
+        // Every other folder, the system's defaults (where packages install) included.
+        let mut others = application_dirs(reading.env);
+        others.extend(application_dirs(&|_| None));
+        others.retain(|d| *d != dir);
+        let ids: std::collections::HashSet<String> = desktop_file_ids_in(reading.root, &others).collect();
+        let user = [dir.clone()];
+        let entries = desktop_entries_in(reading.root, &user).filter(|e| ids.contains(&e.id)).map(|e| (e.id.clone(), e.localized(locales))).collect();
+        Overrides { dir: Some(dir.trim_start_matches('/').to_string()), entries }
+    }
+
+    /// `entry` as its override leaves it; `None` when it is an override.
+    fn apply(&self, entry: DesktopEntry) -> Option<DesktopEntry> {
+        let Some(user) = self.entries.get(&entry.id) else { return Some(entry) };
+        let in_user_dir = self.dir.as_ref().is_some_and(|d| entry.path.strip_prefix(d.as_str()).is_some_and(|rest| rest.starts_with('/')));
+        (!in_user_dir).then(|| entry.overridden_by(user))
     }
 }
 
@@ -245,6 +278,78 @@ mod tests {
     /// The unread sources of `listing`, by label.
     fn unread(listing: &Listing) -> Vec<&'static str> {
         listing.unread.iter().map(|u| u.source.label()).collect()
+    }
+
+    #[test]
+    fn a_package_owning_an_entry_in_a_subfolder_is_a_desktop_app() {
+        let root = fixture("desktop-subfolders");
+        let listing = read_apps_in(&root, &RecordingRunner::default(), &|name| (name == "HOME").then(|| "/home/me".to_string()));
+        let kate = listing.apps.iter().find(|a| a.key == "pacman\\kate").expect("kate's row");
+        assert_eq!((kate.name.as_str(), kate.desktop_app), ("Kate", true));
+        assert_eq!(kate.entry, root.path("usr/share/applications/kde4/kate.desktop").display().to_string());
+    }
+
+    /// The names of the package row "editor" and of the hand-installed
+    /// entry "notes" of the fixture, for a user "me" whose locale
+    /// variables are `vars`.
+    fn names_with_locale(vars: &[(&str, &str)]) -> (String, String) {
+        let env = |name: &str| if name == "HOME" { Some("/home/me".to_string()) } else { vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string()) };
+        let apps = read_apps_in(&fixture("desktop-localized"), &RecordingRunner::default(), &env).apps;
+        let name = |found: &dyn Fn(&App) -> bool| apps.iter().find(|a| found(a)).map(|a| a.name.clone()).expect("the row");
+        (name(&|a| a.key == "pacman\\editor"), name(&|a| a.source == Source::DesktopEntry && a.package.ends_with("/notes.desktop")))
+    }
+
+    fn names(editor: &str, notes: &str) -> (String, String) {
+        (editor.to_string(), notes.to_string())
+    }
+
+    #[test]
+    fn with_an_italian_locale_rows_take_the_italian_name() {
+        assert_eq!(names_with_locale(&[("LANG", "it_IT.UTF-8")]), names("Editor di testo", "Appunti"));
+    }
+
+    #[test]
+    fn with_a_locale_no_entry_has_a_name_for_rows_take_the_plain_name() {
+        for vars in [&[("LANG", "de_DE.UTF-8")][..], &[("LANG", "C.UTF-8")], &[]] {
+            assert_eq!(names_with_locale(vars), names("Text Editor", "Notes"), "{vars:?}");
+        }
+    }
+
+    #[test]
+    fn a_locale_falls_back_from_its_country_to_its_language_then_to_the_plain_name() {
+        assert_eq!(names_with_locale(&[("LANG", "pt_BR.UTF-8")]).0, "Editor de textos", "Name[pt_BR]");
+        assert_eq!(names_with_locale(&[("LANG", "pt_PT.UTF-8")]).0, "Editor de texto", "no Name[pt_PT]: Name[pt]");
+        assert_eq!(names_with_locale(&[("LANG", "sr_RS@latin")]).0, "Uređivač teksta", "no Name[sr_RS@latin] nor Name[sr_RS]: Name[sr@latin]");
+        assert_eq!(names_with_locale(&[("LANG", "sr_RS.UTF-8")]).0, "Уређивач текста", "Name[sr]");
+        assert_eq!(names_with_locale(&[("LANG", "pt_BR.UTF-8")]).1, "Notes", "no Name[pt_BR] nor Name[pt]: Name");
+    }
+
+    #[test]
+    fn the_messages_locale_is_lc_all_else_lc_messages_else_lang() {
+        assert_eq!(names_with_locale(&[("LANG", "de_DE.UTF-8"), ("LC_MESSAGES", "it_IT.UTF-8")]).0, "Editor di testo");
+        assert_eq!(names_with_locale(&[("LANG", "it_IT.UTF-8"), ("LC_MESSAGES", "it_IT.UTF-8"), ("LC_ALL", "pt_BR.UTF-8")]).0, "Editor de textos");
+        assert_eq!(names_with_locale(&[("LANG", "it_IT.UTF-8"), ("LC_MESSAGES", "")]).0, "Editor di testo", "an empty variable is not set");
+    }
+
+    /// (name, desktop app) of the pacman row of `package` in the fixture
+    /// whose user "me" has a menu editor's copies of the system's entries.
+    fn overridden(package: &str) -> (String, bool) {
+        let env = |name: &str| (name == "HOME").then(|| "/home/me".to_string());
+        let apps = read_apps_in(&fixture("desktop-overrides"), &RecordingRunner::default(), &env).apps;
+        let a = apps.iter().find(|a| a.key == format!("pacman\\{package}")).unwrap_or_else(|| panic!("no row {package}"));
+        (a.name.clone(), a.desktop_app)
+    }
+
+    #[test]
+    fn a_user_override_that_hides_its_entry_hides_the_package_from_the_desktop_apps_view() {
+        assert_eq!(overridden("gimp"), ("gimp".into(), false), "Hidden=true");
+        assert_eq!(overridden("vlc"), ("vlc".into(), false), "NoDisplay=true");
+    }
+
+    #[test]
+    fn a_user_override_names_the_package_row_it_overrides() {
+        assert_eq!(overridden("firefox"), ("My Firefox".into(), true));
+        assert_eq!(overridden("kate"), ("Kate (mine)".into(), true), "by id: kde4/kate.desktop is kde4-kate.desktop");
     }
 
     #[test]

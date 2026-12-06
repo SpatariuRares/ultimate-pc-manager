@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Notepad
+Exec=env WINEPREFIX="/home/me/.wine" wine C:\\windows\\notepad.exe
+Type=Application
+Icon=notepad

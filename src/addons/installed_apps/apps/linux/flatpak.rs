@@ -32,7 +32,7 @@ pub(super) fn read(reading: &Reading) -> Read {
             continue;
         }
         found = true;
-        let (rows, why) = installation(reading.root, &place);
+        let (rows, why) = installation(reading.root, &place, &name_locales(reading.env));
         apps.extend(rows);
         failed.extend(why);
     }
@@ -121,9 +121,9 @@ fn user_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
 }
 
 /// The rows of the installation `place`: each app's current deployment,
-/// and every deployed runtime (one row per branch); and why a folder of it
-/// could not be read.
-fn installation(root: &FsRoot, place: &Installation) -> (Vec<App>, Option<String>) {
+/// and every deployed runtime (one row per branch), named for the user's
+/// `locales`; and why a folder of it could not be read.
+fn installation(root: &FsRoot, place: &Installation, locales: &[String]) -> (Vec<App>, Option<String>) {
     let base = &place.base;
     let mut apps = Vec::new();
     let mut failed = None;
@@ -148,7 +148,7 @@ fn installation(root: &FsRoot, place: &Installation) -> (Vec<App>, Option<String
             }
             for (arch, branch) in deployed {
                 let dir = format!("{base}/{kind}/{id}/{arch}/{branch}/active");
-                if let Some(app) = row(root, &dir, kind == "app", &id, (&arch, &branch), place) {
+                if let Some(app) = row(root, &dir, kind == "app", &id, (&arch, &branch), place, locales) {
                     apps.push(app);
                 }
             }
@@ -180,7 +180,7 @@ fn deployments(root: &FsRoot, dir: &str) -> Vec<(String, String)> {
 }
 
 /// One deployment's row, from its `deploy` record.
-fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &str), place: &Installation) -> Option<App> {
+fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &str), place: &Installation, locales: &[String]) -> Option<App> {
     let deploy = Deploy::parse(&std::fs::read(root.path(&format!("{dir}/deploy"))).ok()?)?;
     let user = place.user;
     let scope = match user {
@@ -189,7 +189,7 @@ fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &st
         false => "system".into(),
     };
     let exported = [format!("/{dir}/export/share/applications")];
-    let entry = desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty());
+    let entry = desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty()).map(|e| e.localized(locales));
     Some(App {
         key: if app { Source::Flatpak.row_key(&format!("{scope}\\{id}")) } else { Source::Flatpak.row_key(&format!("{scope}\\{id}/{arch}/{branch}")) },
         name: deploy.name.clone().or_else(|| entry.as_ref().map(|e| e.name.clone())).unwrap_or_else(|| id.to_string()),

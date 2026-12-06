@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+Name[it]=Editor di testo
+Name[pt]=Editor de texto
+Name[pt_BR]=Editor de textos
+Name[sr]=Уређивач текста
+Name[sr@latin]=Uređivač teksta
+Comment=Edit text files
+Exec=/usr/bin/editor %U
