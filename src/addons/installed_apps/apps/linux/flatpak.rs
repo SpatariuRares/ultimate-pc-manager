@@ -562,15 +562,15 @@ mod tests {
         assert_eq!(message, Some(("Updated Firefox and GIMP.".into(), false)));
     }
 
-    /// Reads this PC's Flatpak installations (read-only, no command).
+    /// Reads this PC's Flatpak installations (read-only, no command);
+    /// skipped where they hold nothing.
     #[test]
     #[ignore]
     fn real_linux_lists_its_flatpaks() {
-        let apps = apps(&FsRoot::system(), &|name| std::env::var(name).ok());
+        let Some(apps) = super::super::testing::real_rows(Source::Flatpak) else { return };
         for a in &apps {
             println!("{:<40} {:<14} {:<10} {:>12} {:<12} {:<6} {}", a.name, a.version, a.installed, a.size_reported, a.publisher, a.scope_label(), a.package);
         }
-        assert!(!apps.is_empty(), "this test runs on a PC with Flatpak apps");
-        assert!(apps.iter().all(|a| a.source == Source::Flatpak && !a.publisher.is_empty() && a.size_reported > 0));
+        assert!(apps.iter().all(|a| !a.publisher.is_empty() && a.size_reported > 0));
     }
 }

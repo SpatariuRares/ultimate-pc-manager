@@ -494,11 +494,12 @@ mod tests {
         assert_eq!(commands[0], ["/usr/bin/pkexec", "/usr/bin/gio", "trash", "--", &real(&root, "usr/share/applications/tool.desktop")]);
     }
 
-    /// Reads this PC's hand-installed desktop entries (read-only, no command).
+    /// Reads this PC's hand-installed desktop entries (read-only, no
+    /// command); skipped where there are none.
     #[test]
     #[ignore]
     fn real_linux_lists_its_hand_installed_desktop_entries() {
-        let apps: Vec<App> = super::super::read_apps(&FsRoot::system(), &crate::platform::SystemRunner).apps.into_iter().filter(|a| a.source == Source::DesktopEntry).collect();
+        let Some(apps) = super::super::testing::real_rows(Source::DesktopEntry) else { return };
         for a in &apps {
             println!("{:<40} {:<12} {:<60} {}", a.name, a.scope_label(), a.package, a.files.join(" "));
         }

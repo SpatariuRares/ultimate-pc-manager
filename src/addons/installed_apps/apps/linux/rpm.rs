@@ -505,23 +505,15 @@ mod tests {
         assert_eq!(message, Some(("Updated Firefox.".into(), false)));
     }
 
-    /// Reads this PC's rpm database through rpm (read-only); a system
-    /// without one has nothing to read and the test says so.
+    /// Reads this PC's rpm database through rpm (read-only); skipped where
+    /// there is none.
     #[test]
     #[ignore]
     fn real_linux_lists_its_rpm_packages() {
-        let root = FsRoot::system();
-        if !Database::Rpm.present(&root) {
-            println!("no rpm database on this PC: nothing to read");
-            return;
-        }
-        let t = std::time::Instant::now();
-        let apps = read_apps(&root, &crate::platform::SystemRunner).apps.into_iter().filter(|a| a.source == Source::Rpm).collect::<Vec<_>>();
-        println!("{} packages in {:?}, {} desktop apps", apps.len(), t.elapsed(), apps.iter().filter(|a| a.desktop_app).count());
+        let Some(apps) = super::super::testing::real_rows(Source::Rpm) else { return };
         for a in apps.iter().filter(|a| a.desktop_app) {
             println!("{:<40} {:<28} {:<10} {:>12} {:<24} {}", a.name, a.version, a.installed, a.size_reported, a.publisher, a.package);
         }
-        assert!(!apps.is_empty(), "an rpm database lists its packages");
-        assert!(apps.iter().all(|a| a.source == Source::Rpm && !a.version.is_empty()));
+        assert!(apps.iter().all(|a| !a.version.is_empty() && !a.package.is_empty()));
     }
 }

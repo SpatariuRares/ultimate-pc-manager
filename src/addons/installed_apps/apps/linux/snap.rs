@@ -212,20 +212,15 @@ snapd     2.61.1         20671  latest/stable    canonical✓    snapd
         assert!(hub.lock().apps.iter().all(|a| a.available.is_empty()));
     }
 
-    /// Reads this PC's snaps through `snap list`, when snapd is here.
+    /// Reads this PC's snaps through `snap list`; skipped where there are
+    /// none.
     #[test]
     #[ignore]
     fn real_linux_lists_its_snaps() {
-        let root = FsRoot::system();
-        if !root.probe(SNAPD) {
-            println!("snapd is not on this PC: skipped");
-            return;
-        }
-        let apps = read_apps(&root, &crate::platform::SystemRunner).apps.into_iter().filter(|a| a.source == Source::Snap).collect::<Vec<_>>();
-        println!("{} snaps, {} desktop apps", apps.len(), apps.iter().filter(|a| a.desktop_app).count());
+        let Some(apps) = super::super::testing::real_rows(Source::Snap) else { return };
         for a in &apps {
             println!("{:<32} {:<20} {:>12} {:<20} {} {}", a.name, a.version, a.size_reported, a.publisher, a.package, a.desktop_app);
         }
-        assert!(apps.iter().all(|a| a.source == Source::Snap && !a.version.is_empty() && !a.package.is_empty()));
+        assert!(apps.iter().all(|a| !a.version.is_empty() && !a.package.is_empty()));
     }
 }
