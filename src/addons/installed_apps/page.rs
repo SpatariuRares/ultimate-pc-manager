@@ -1729,6 +1729,22 @@ mod linux_tests {
         assert!(has(&words, "2.0-1"), "{words:?}");
     }
 
+    fn flatpak(id: &str, name: &str, runtime: bool) -> App {
+        App { key: format!("flatpak\\system\\{id}"), name: name.into(), package: id.into(), version: "1".into(), source: Source::Flatpak, desktop_app: !runtime, ..Default::default() }
+    }
+
+    #[test]
+    fn flatpak_apps_are_store_apps_and_runtimes_only_packages() {
+        let apps = || vec![flatpak("org.mozilla.firefox", "Firefox", false), flatpak("org.gnome.Platform", "GNOME Platform", true), package("gimp", "GIMP", true)];
+        let words = words_of_page(apps(), |p| p.apps_ui.list_group = Some(ListGroup::Store));
+        assert!(has(&words, "Firefox") && !has(&words, "GIMP"), "the Flatpak app, not the pacman one: {words:?}");
+        assert!(!has(&words, "GNOME Platform"), "a runtime is hidden among desktop apps: {words:?}");
+        assert!(has(&words, "1 package hidden"), "{words:?}");
+
+        let words = words_of_page(apps(), |p| p.all_packages = true);
+        assert!(has(&words, "GNOME Platform") && has(&words, "Firefox"), "{words:?}");
+    }
+
     #[test]
     fn the_empty_list_says_why_in_linux_words() {
         let words = words_of_page(Vec::new(), |_| {});

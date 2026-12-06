@@ -271,8 +271,9 @@ impl App {
 
     /// The folder its files live in, when it is specific to this app.
     pub fn folder(&self) -> Option<String> {
-        // A macOS app is its bundle (or its cask's folder).
-        if self.is_mac_app() {
+        // A macOS app is its bundle (or its cask's folder); a Flatpak its
+        // deployment folder.
+        if self.is_mac_app() || self.source == Source::Flatpak {
             return (!self.location.is_empty() && std::path::Path::new(&self.location).is_dir()).then(|| self.location.clone());
         }
         let loc = clean_path(&self.location);

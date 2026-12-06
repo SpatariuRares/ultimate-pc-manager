@@ -38,7 +38,7 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
         PackageWork::Remove => ("uninstalled", "uninstalling", "uninstall"),
         PackageWork::Update => ("updated", "updating", "update"),
     };
-    let Some(mut command) = command(work, catalog) else {
+    let Some(mut command) = command(work, catalog, user_scope) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
     command.extend(ids.iter().map(String::as_str));
@@ -61,13 +61,17 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
     }
 }
 
-/// The source's own command for `work`, before the package ids.
-fn command(work: PackageWork, catalog: &str) -> Option<Vec<&'static str>> {
+/// The source's own command for `work` on packages of the user's own
+/// installation or of the system's, before the package ids.
+fn command(work: PackageWork, catalog: &str, user_scope: bool) -> Option<Vec<&'static str>> {
+    let scope = if user_scope { "--user" } else { "--system" };
     Some(match (catalog, work) {
         ("pacman", PackageWork::Remove) => vec!["pacman", "-R", "--noconfirm"],
         // Arch does not support partial upgrades: the databases are synced
         // and the whole system is upgraded together with the packages asked for.
         ("pacman", PackageWork::Update) => vec!["pacman", "-Syu", "--needed", "--noconfirm"],
+        ("flatpak", PackageWork::Remove) => vec!["flatpak", "uninstall", scope, "--noninteractive"],
+        ("flatpak", PackageWork::Update) => vec!["flatpak", "update", scope, "--noninteractive"],
         _ => return None,
     })
 }

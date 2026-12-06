@@ -95,10 +95,11 @@ Optional, only for some features:
 - **winget** (App Installer, from the Microsoft Store) to search for and install
   new versions of apps on the Installed Apps page.
 - **Linux, Installed Apps:** the packages are read from pacman's local
-  database (other sources follow). Uninstalling or updating a package
-  installed for the whole system asks for your password through `pkexec`
-  (polkit). Newer versions are shown only when `checkupdates` (pacman-contrib)
-  is installed. The list shows the desktop apps by default; a setting lists
+  database and the Flatpak installations (system and your own); other sources
+  follow. Uninstalling or updating a package installed for the whole system
+  asks for your password through `pkexec` (polkit); your own Flatpaks ask
+  nothing. Newer versions are shown when `checkupdates` (pacman-contrib) is
+  installed, and for Flatpaks from the metadata Flatpak already fetched. The list shows the desktop apps by default; a setting lists
   every package.
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,

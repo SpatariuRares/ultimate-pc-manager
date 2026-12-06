@@ -1,6 +1,6 @@
 //! Linux: the software of every source present on the PC (spec #271), read
-//! from the sources' own records on disk through an [`FsRoot`]. pacman's
-//! local database is read so far. There is no Store package, UserAssist or
+//! from the sources' own records on disk through an [`FsRoot`]: pacman's
+//! local database and Flatpak's installations so far. There is no Store package, UserAssist or
 //! last-opened record here.
 
 use super::*;
@@ -28,8 +28,12 @@ pub fn list_registry() -> Vec<App> {
 /// The rows of every source found under `root`; a source that is not there
 /// lists nothing. `runner` answers what the records on disk do not.
 pub fn read_apps(root: &FsRoot, _runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
-    pacman(root)
+    let mut apps = pacman(root);
+    apps.extend(flatpak::apps(root, &|name| std::env::var(name).ok()));
+    apps
 }
+
+mod flatpak;
 
 /// pacman's local database: one folder per installed package, its `desc`
 /// file holding the package's details.
@@ -100,8 +104,15 @@ pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 /// Gives each row the newer version its source reports, where the source
 /// can tell without root and without syncing the system's databases:
 /// pacman through `checkupdates` (pacman-contrib), which syncs a copy of
-/// them. Whether any source could check (else the Updates group is hidden).
+/// them; Flatpak from the metadata it already fetched. Whether any source could check (else the Updates group is hidden).
 pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
+    let pacman = pacman_updates(ctx, apps);
+    let flatpak = flatpak::updates(ctx, apps);
+    pacman || flatpak
+}
+
+/// [`updates`] of the pacman rows, through `checkupdates`.
+fn pacman_updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
     if !apps.iter().any(|a| a.source == Source::Pacman) {
         return false;
