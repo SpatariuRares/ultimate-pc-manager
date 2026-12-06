@@ -161,10 +161,18 @@ pub fn ask(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBo
     answer(run_reading(context, program, args, stop))
 }
 
-/// [`ask`] through `runner` (a reader given only the process runner).
+/// [`ask`] for a program whose output is parsed: it runs in a fixed,
+/// untranslated locale (see [`crate::platform::ProcessRunner::run_untranslated`]).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn ask_with(runner: &dyn ProcessRunner, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Answer> {
-    answer(capture(|output| runner.run(program, args, output, stop, &mut |_| {})))
+pub fn ask_untranslated(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Answer> {
+    answer(run_reading_untranslated(context, program, args, stop))
+}
+
+/// [`ask_untranslated`] through `runner` (a reader given only the process
+/// runner).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn ask_untranslated_with(runner: &dyn ProcessRunner, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Answer> {
+    answer(capture(|output| runner.run_untranslated(program, args, output, stop, &mut |_| {})))
 }
 
 fn answer((ran, text): (Ran, String)) -> Option<Answer> {
@@ -180,6 +188,13 @@ fn answer((ran, text): (Ran, String)) -> Option<Answer> {
 /// it printed.
 pub fn run_reading(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> (Ran, String) {
     capture(|output| context.run(program, args, output, stop, &mut |_| {}))
+}
+
+/// [`run_reading`] for a program whose output is parsed: it runs in a
+/// fixed, untranslated locale (see [`crate::platform::ProcessRunner::run_untranslated`]).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn run_reading_untranslated(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> (Ran, String) {
+    capture(|output| context.run_untranslated(program, args, output, stop, &mut |_| {}))
 }
 
 /// What `run` printed into the temporary file it is given (deleted
@@ -239,6 +254,16 @@ mod tests {
         assert_eq!(judge(&Answer::NotStarted, Some(&exited(0, "1.21.3482.0\r\n"))), Readiness::NotRegistered);
         assert_eq!(judge(&Answer::NotStarted, Some(&exited(0, "\r\n"))), Readiness::Missing);
         assert_eq!(judge(&Answer::NotStarted, Some(&Answer::NotStarted)), Readiness::Missing);
+    }
+
+    #[test]
+    fn the_check_asks_winget_in_the_users_own_locale() {
+        use crate::platform::{Launch, When};
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("--version".into()), 0, "v1.9.25200\n");
+        assert_eq!(check(&ctx, &AtomicBool::new(false)), Some(Readiness::Ready("1.9.25200".into())));
+        let launches = runner.launches();
+        assert!(matches!(&launches[..], [Launch::Run { program, untranslated: false, .. }] if program == "winget"), "{launches:?}");
     }
 
     #[test]

@@ -39,7 +39,7 @@ mod tests {
         runner.prepare(When::Arg("list".into()), 0, "Name Id\n");
         assert_eq!(super::run(&ctx, &["list", "--disable-interactivity"]), Ok((0, "Name Id\n".into())));
         let launches = runner.launches();
-        let [Launch::Run { program, args, output }] = &launches[..] else { panic!("one run expected, got {launches:?}") };
+        let [Launch::Run { program, args, output, .. }] = &launches[..] else { panic!("one run expected, got {launches:?}") };
         assert_eq!((program.as_str(), args.as_slice()), ("winget", &["list".to_string(), "--disable-interactivity".to_string()][..]));
         assert!(output.starts_with(crate::platform::windows::jobs_dir().unwrap()), "{}", output.display());
         assert!(!output.exists(), "the output file is deleted");

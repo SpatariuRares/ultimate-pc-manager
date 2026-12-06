@@ -58,11 +58,11 @@ pub(super) fn read(reading: &Reading) -> Read {
 /// `check-update --cacheonly`, else zypper's `list-updates --no-refresh`.
 /// Whether either could check.
 pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
-    use crate::addons::package_manager::readiness::{ask, Answer};
+    use crate::addons::package_manager::readiness::{ask_untranslated, Answer};
     // Each newer package as (name.arch, name, version).
     let check = || -> Option<Vec<(String, String, String)>> {
         let stop = std::sync::atomic::AtomicBool::new(false);
-        Some(match ask(ctx, "dnf", &["check-update", "--cacheonly", "--quiet"], &stop)? {
+        Some(match ask_untranslated(ctx, "dnf", &["check-update", "--cacheonly", "--quiet"], &stop)? {
             // 100: newer versions listed; 0: none.
             Answer::Exited(0 | 100, text) => text
                 .lines()

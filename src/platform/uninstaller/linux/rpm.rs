@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use super::super::PackageWork;
 use super::refuse_dependents;
-use crate::addons::package_manager::readiness::run_reading;
+use crate::addons::package_manager::readiness::run_reading_untranslated;
 use crate::platform::{AddonContext, Ran};
 
 /// The rpm database's front end on this PC.
@@ -18,7 +18,7 @@ pub(super) enum FrontEnd {
 impl FrontEnd {
     /// dnf when it starts, else zypper.
     pub(super) fn of(ctx: &AddonContext, stop: &AtomicBool) -> Self {
-        match run_reading(ctx, "dnf", &["--version"], stop) {
+        match run_reading_untranslated(ctx, "dnf", &["--version"], stop) {
             (Ran::Exited(0), _) => FrontEnd::Dnf,
             _ => FrontEnd::Zypper,
         }
@@ -61,7 +61,7 @@ impl FrontEnd {
 pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
     let mut args = vec!["--erase", "--test", "--"];
     args.extend(ids.iter().map(String::as_str));
-    let (ran, said) = run_reading(ctx, "rpm", &args, stop);
+    let (ran, said) = run_reading_untranslated(ctx, "rpm", &args, stop);
     match ran {
         Ran::Exited(0) => return Ok(()),
         Ran::Exited(_) => {}

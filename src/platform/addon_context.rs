@@ -122,6 +122,13 @@ impl AddonContext {
         self.runner.run(program, args, output, stop, on_line)
     }
 
+    /// [`AddonContext::run`] for a program whose output is parsed: it runs
+    /// in a fixed, untranslated locale (see [`ProcessRunner::run_untranslated`]).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn run_untranslated(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+        self.runner.run_untranslated(program, args, output, stop, on_line)
+    }
+
     /// Starts `program` with `args` (each passed as one argument; the system
     /// may ask for permission when the program needs it) and waits for it
     /// and every process it starts, until `stop` is set.
