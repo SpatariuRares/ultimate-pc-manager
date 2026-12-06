@@ -7,6 +7,10 @@ use winreg::RegKey;
 
 /// The uninstall registry is Windows' own.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
+/// UserAssist records what was opened, when and how often.
+pub const USE_RECORDED: bool = true;
+/// The uninstall registry lists programs, not packages.
+pub const PACKAGE_VIEW: bool = false;
 
 const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 const UNINSTALL32: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -193,3 +197,9 @@ fn now() -> i64 {
 
 /// The last use comes from UserAssist ([`user_assist`]): nothing more to add.
 pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
+
+/// The newer versions come from winget, asked on its own: no source of the
+/// list checks for them.
+pub fn updates(_: &AddonContext, _: &mut [App]) -> Checked {
+    Checked::default()
+}

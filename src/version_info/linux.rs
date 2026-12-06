@@ -22,50 +22,158 @@ pub fn description(path: &str) -> Option<String> {
 /// The folders (relative to the root) the desktop entries are read from: the
 /// user's data folder, the system's data folders and Flatpak's exports.
 pub fn application_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    data_dirs(env).into_iter().map(|base| format!("{base}/applications")).collect()
+}
+
+/// The data folders, most important first: the user's, the system's and
+/// Flatpak's exports. Desktop entries live in their `applications`, icon
+/// themes in their `icons`.
+pub fn data_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let set = |name: &str| env(name).filter(|v| !v.is_empty());
-    let home = set("XDG_DATA_HOME").or_else(|| set("HOME").map(|h| format!("{}/.local/share", h.trim_end_matches('/'))));
     let system = set("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let flatpak = ["/var/lib/flatpak/exports/share".to_string()];
     let mut dirs: Vec<String> = Vec::new();
-    for base in home.into_iter().chain(system.split(':').map(String::from)).chain(flatpak) {
-        let dir = format!("{}/applications", base.trim_end_matches('/'));
-        if !base.is_empty() && !dirs.contains(&dir) {
-            dirs.push(dir);
+    for base in data_home(env).into_iter().chain(system.split(':').map(String::from)).chain(flatpak) {
+        let base = base.trim_end_matches('/').to_string();
+        if !base.is_empty() && !dirs.contains(&base) {
+            dirs.push(base);
         }
     }
     dirs
 }
 
+/// The locales a localized key (`Name[it]`) is looked up by, best first,
+/// for the user's messages locale (`LC_ALL`, else `LC_MESSAGES`, else
+/// `LANG`), as the desktop specification orders them: lang_COUNTRY@MODIFIER,
+/// lang_COUNTRY, lang@MODIFIER, lang. None for the C locale.
+pub(crate) fn name_locales(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let Some(value) = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(|name| env(name).filter(|v| !v.is_empty())) else { return Vec::new() };
+    // lang_COUNTRY.ENCODING@MODIFIER: the encoding plays no part.
+    let (rest, modifier) = value.split_once('@').map_or((value.as_str(), None), |(r, m)| (r, Some(m)));
+    let rest = rest.split('.').next().unwrap_or_default();
+    let (lang, country) = rest.split_once('_').map_or((rest, None), |(l, c)| (l, Some(c)));
+    if lang.is_empty() || lang == "C" || lang == "POSIX" {
+        return Vec::new();
+    }
+    let mut locales = Vec::new();
+    if let (Some(country), Some(modifier)) = (country, modifier) {
+        locales.push(format!("{lang}_{country}@{modifier}"));
+    }
+    if let Some(country) = country {
+        locales.push(format!("{lang}_{country}"));
+    }
+    if let Some(modifier) = modifier {
+        locales.push(format!("{lang}@{modifier}"));
+    }
+    locales.push(lang.to_string());
+    locales
+}
+
+/// The user's own data folder ([`crate::app_folders::xdg_data_home`]:
+/// `XDG_DATA_HOME`, else `~/.local/share`) for the environment `env`.
+pub(crate) fn data_home(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let home = crate::app_folders::xdg_data_home(&|name| env(name).map(Into::into))?;
+    Some(home.to_string_lossy().trim_end_matches('/').to_string()).filter(|h| !h.is_empty())
+}
+
+/// The user's own applications folder, the first of [`application_dirs`]:
+/// where menu editors write their copies of the system's entries.
+pub(crate) fn user_application_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    data_home(env).map(|home| format!("{home}/applications"))
+}
+
 /// [`description`] over the folders `dirs` of `root`.
 pub fn description_in(root: &FsRoot, dirs: &[String], path: &str) -> Option<String> {
+    entry_value_in(root, dirs, path, DesktopEntry::description)
+}
+
+/// The icon (a theme's icon name, or a file) named by the desktop entry
+/// of the program at `path`, found as [`description_in`] finds its entry.
+pub fn icon_in(root: &FsRoot, dirs: &[String], path: &str) -> Option<String> {
+    entry_value_in(root, dirs, path, DesktopEntry::icon)
+}
+
+/// The icon named by the desktop entry `<id>.desktop` of an app's id.
+pub fn icon_of_app_in(root: &FsRoot, dirs: &[String], id: &str) -> Option<String> {
+    dirs.iter().find_map(|dir| DesktopEntry::parse(&root.read(&format!("{dir}/{id}.desktop"))?).icon())
+}
+
+/// `value` of the desktop entry that launches the program at `path`: the
+/// entry naming its full path, else the first naming its file name.
+fn entry_value_in(root: &FsRoot, dirs: &[String], path: &str, value: fn(&DesktopEntry) -> Option<String>) -> Option<String> {
     let file_name = path.rsplit('/').next().filter(|n| !n.is_empty())?;
     let mut by_name = None;
-    for dir in dirs {
-        let dir = dir.trim_start_matches('/');
-        for entry in root.list_dir(dir).into_iter().filter(|n| n.ends_with(".desktop")) {
-            let Some(text) = root.read(&format!("{dir}/{entry}")) else { continue };
-            let entry = DesktopEntry::parse(&text);
-            let Some(text) = entry.description() else { continue };
-            let programs = entry.programs();
-            if programs.iter().any(|p| p == path) {
-                return Some(text);
-            }
-            if by_name.is_none() && programs.iter().any(|p| !p.contains('/') && p == file_name) {
-                by_name = Some(text);
-            }
+    for entry in desktop_entries_in(root, dirs) {
+        let Some(text) = value(&entry) else { continue };
+        let programs = entry.programs();
+        if programs.iter().any(|p| p == path) {
+            return Some(text);
+        }
+        if by_name.is_none() && programs.iter().any(|p| !p.contains('/') && p == file_name) {
+            by_name = Some(text);
         }
     }
     by_name
 }
 
-/// The keys of a desktop entry's `[Desktop Entry]` group this reader uses.
+/// The desktop entries (`.desktop` files) of the folders `dirs` of `root`,
+/// their subfolders' too, in folder order, each folder's by file name; read
+/// one at a time.
+pub(crate) fn desktop_entries_in<'a>(root: &'a FsRoot, dirs: &'a [String]) -> impl Iterator<Item = DesktopEntry> + 'a {
+    dirs.iter().flat_map(move |dir| {
+        let dir = dir.trim_start_matches('/');
+        entry_files(root, dir).into_iter().filter_map(move |file| {
+            let path = format!("{dir}/{file}");
+            let text = root.read(&path)?;
+            // The desktop specification's id: the file under its folder,
+            // subfolders joined by '-' ("wine/Programs/x.desktop" is "wine-Programs-x.desktop").
+            Some(DesktopEntry { id: file.replace('/', "-"), path, ..DesktopEntry::parse(&text) })
+        })
+    })
+}
+
+/// The desktop file ids of the entries of the folders `dirs` of `root`,
+/// from their file names alone (no file is read).
+pub(crate) fn desktop_file_ids_in<'a>(root: &'a FsRoot, dirs: &'a [String]) -> impl Iterator<Item = String> + 'a {
+    dirs.iter().flat_map(move |dir| entry_files(root, dir.trim_start_matches('/'))).map(|file| file.replace('/', "-"))
+}
+
+/// The `.desktop` files under the folder `dir` of `root`, relative to it,
+/// by name, each subfolder's in its place. A link to a folder is not
+/// followed: it could lead back up.
+fn entry_files(root: &FsRoot, dir: &str) -> Vec<String> {
+    let mut files = Vec::new();
+    for name in root.list_dir(dir) {
+        let path = format!("{dir}/{name}");
+        if std::fs::symlink_metadata(root.path(&path)).is_ok_and(|m| m.is_dir()) {
+            files.extend(entry_files(root, &path).into_iter().map(|f| format!("{name}/{f}")));
+        } else if name.ends_with(".desktop") {
+            files.push(name);
+        }
+    }
+    files
+}
+
+/// The keys of a desktop entry's `[Desktop Entry]` group the app reads.
 #[derive(Default)]
-struct DesktopEntry {
+pub(crate) struct DesktopEntry {
+    /// Its file, relative to the root ("usr/share/applications/gimp.desktop").
+    pub(crate) path: String,
+    /// Its desktop file id: its file under its applications folder, a
+    /// subfolder's with '-' for '/' ("wine-Programs-notepad.desktop").
+    pub(crate) id: String,
     exec: String,
     try_exec: String,
     comment: String,
     generic_name: String,
-    name: String,
+    /// The name the application menu shows.
+    pub(crate) name: String,
+    /// Its icon: a theme icon name or a file path.
+    pub(crate) icon: String,
+    no_display: bool,
+    hidden: bool,
+    /// The localized names (`Name[it]`), by locale.
+    names: Vec<(String, String)>,
 }
 
 impl DesktopEntry {
@@ -77,30 +185,76 @@ impl DesktopEntry {
                 inside = line == "[Desktop Entry]";
             } else if inside {
                 let Some((key, value)) = line.split_once('=') else { continue };
+                let value = value.trim();
+                if let Some(locale) = key.trim().strip_prefix("Name[").and_then(|k| k.strip_suffix(']')) {
+                    entry.names.push((locale.to_string(), value.to_string()));
+                    continue;
+                }
                 let field = match key.trim() {
                     "Exec" => &mut entry.exec,
                     "TryExec" => &mut entry.try_exec,
                     "Comment" => &mut entry.comment,
                     "GenericName" => &mut entry.generic_name,
                     "Name" => &mut entry.name,
+                    "Icon" => &mut entry.icon,
+                    "NoDisplay" => {
+                        entry.no_display = value == "true";
+                        continue;
+                    }
+                    "Hidden" => {
+                        entry.hidden = value == "true";
+                        continue;
+                    }
                     _ => continue,
                 };
-                *field = value.trim().to_string();
+                *field = value.to_string();
             }
         }
         entry
     }
 
+    /// The entry with the name of the first of `locales` ([`name_locales`])
+    /// it has a localized name for; its plain name without one.
+    pub(crate) fn localized(mut self, locales: &[String]) -> Self {
+        let localized = locales.iter().find_map(|l| self.names.iter().find(|(k, v)| k == l && !v.is_empty()));
+        if let Some((_, name)) = localized {
+            self.name = name.clone();
+        }
+        self
+    }
+
+    /// The entry as the user's copy `user` of it (with its id, in an
+    /// earlier folder) overrides it: the copy's name, when it has one, and
+    /// the copy's visibility.
+    pub(crate) fn overridden_by(mut self, user: &DesktopEntry) -> Self {
+        if !user.name.is_empty() {
+            self.name = user.name.clone();
+        }
+        self.no_display = user.no_display;
+        self.hidden = user.hidden;
+        self
+    }
+
+    /// Shown in the application menu: not `NoDisplay=true`, not `Hidden=true`.
+    pub(crate) fn visible(&self) -> bool {
+        !self.no_display && !self.hidden
+    }
+
     /// What the entry says the program is: its comment, else its generic
     /// name, else its name.
-    fn description(&self) -> Option<String> {
+    pub(crate) fn description(&self) -> Option<String> {
         [&self.comment, &self.generic_name, &self.name].into_iter().find(|t| !t.is_empty()).cloned()
+    }
+
+    /// The icon the entry names, if any.
+    fn icon(&self) -> Option<String> {
+        (!self.icon.is_empty()).then(|| self.icon.clone())
     }
 
     /// The programs the entry launches, leaving out the generic launchers:
     /// an entry that starts `flatpak` or `python3` describes what it was
     /// given to run, not every process of that program.
-    fn programs(&self) -> Vec<String> {
+    pub(crate) fn programs(&self) -> Vec<String> {
         [exec_program(&self.exec), exec_program(&self.try_exec)].into_iter().flatten().filter(|p| !is_generic_launcher(p)).collect()
     }
 }
@@ -195,6 +349,12 @@ mod tests {
             assert_eq!(describe(program), None, "{program}");
         }
         assert_eq!(describe("/usr/bin/gedit").as_deref(), Some("Text Editor"), "an entry that names its own program still describes it");
+    }
+
+    #[test]
+    fn an_entry_in_a_subfolder_describes_its_program_too() {
+        let dirs = ["usr/share/applications".to_string()];
+        assert_eq!(description_in(&fixture("desktop-subfolders"), &dirs, "/usr/bin/kate").as_deref(), Some("Advanced text editor"), "kde4/kate.desktop");
     }
 
     #[test]

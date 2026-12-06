@@ -16,6 +16,17 @@ pub struct Words {
     /// were reported"; none when the system's own availability wording
     /// already says why.
     pub nothing_reported: Option<&'static str>,
+    /// Why the list is empty when no source of software was found on the
+    /// PC at all; none where the system always has its list.
+    pub no_source: Option<&'static str>,
+    /// Why a package its own source will not remove (one the system needs
+    /// to run) is not uninstalled, `%1` standing for its name; none where
+    /// no source marks a package so.
+    pub essential_package: Option<&'static str>,
+    /// What the side panel says of a package its source holds at its
+    /// version ([`super::apps::App::held`]); none where no source holds
+    /// packages.
+    pub held_package: Option<&'static str>,
     /// The system's own list of installed apps, under More actions: its
     /// label and link.
     pub settings_link: Option<(&'static str, &'static str)>,

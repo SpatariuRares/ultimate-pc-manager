@@ -359,13 +359,17 @@ fn matches(p: &ProcRow, q: &str) -> bool {
 
 /// The parent of each row among `rows`, by index. A parent must be listed
 /// and at least as old as its child: a younger process with the parent's
-/// PID reused it after the real parent ended.
+/// PID reused it after the real parent ended. An app's process is never
+/// put under a background one: on Linux every process descends from
+/// systemd, and the apps it starts would vanish inside Background
+/// processes; a background child of an app still stays with the app.
 fn parents(rows: &[&ProcRow]) -> Vec<Option<usize>> {
     let at: HashMap<u32, usize> = rows.iter().enumerate().map(|(i, p)| (p.pid, i)).collect();
     rows.iter()
         .map(|p| {
             let i = *at.get(&p.parent?)?;
-            (rows[i].pid != p.pid && rows[i].run_time >= p.run_time).then_some(i)
+            let q = rows[i];
+            (q.pid != p.pid && q.run_time >= p.run_time && (q.app || !p.app)).then_some(i)
         })
         .collect()
 }
@@ -991,6 +995,25 @@ mod tests {
         let background = w.iter().position(|l| l.starts_with("# Background")).unwrap();
         assert!(at("gpu-helper.exe") < background, "a window-less child of an app stays with the app: {w:?}");
         assert!(at("dllhost.exe") > background);
+    }
+
+    #[test]
+    fn an_app_under_a_background_parent_keeps_its_place_under_apps() {
+        // Linux: every process descends from systemd, a background process;
+        // the apps it starts must not disappear inside it.
+        let rows = vec![
+            row(1, None, "systemd", 10),
+            row(40, Some(1), "systemd-journald", 20),
+            app(row(500, Some(1), "chrome", 700)),
+            app(row(510, Some(500), "chrome", 300)),
+            row(520, Some(500), "chrome_crashpad", 5),
+        ];
+        let mut open = ViewState::default();
+        open.expand_all(&rows);
+        let v = view(&rows, &ViewOptions::default(), &open);
+        assert_eq!(words(&v), ["# Apps (3)", "v chrome", "  chrome", "  chrome_crashpad", "# Background processes (2)", "v systemd", "  systemd-journald"]);
+        let systemd = v.processes().find(|p| p.row.pid == 1).unwrap();
+        assert_eq!(systemd.row.mem, 30, "the app's memory is no longer counted in systemd's total");
     }
 
     #[test]

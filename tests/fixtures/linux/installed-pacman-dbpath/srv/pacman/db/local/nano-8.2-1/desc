@@ -1,0 +1,21 @@
+%NAME%
+nano
+
+%VERSION%
+8.2-1
+
+%DESC%
+Pico editor clone with enhancements
+
+%ARCH%
+x86_64
+
+%INSTALLDATE%
+1690000000
+
+%PACKAGER%
+Levente Polyak <anthraxx@archlinux.org>
+
+%SIZE%
+2600000
+

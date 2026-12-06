@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Kate
+Comment=Advanced text editor
+Exec=/usr/bin/kate %U
+Icon=kate

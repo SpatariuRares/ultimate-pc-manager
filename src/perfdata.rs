@@ -286,6 +286,9 @@ pub struct CpuInfo {
     pub l2: u64,
     pub l3: u64,
     pub base_mhz: u32,
+    /// `base_mhz` is the processor's top speed, not its base clock: the
+    /// system gives no base clock (Linux without `base_frequency`).
+    pub base_is_top: bool,
     pub virtualization: Option<bool>,
     pub vm: bool,
     pub fast_startup: Option<bool>,
@@ -308,6 +311,9 @@ pub struct DiskInfo {
     pub model: String,
     pub bus: &'static str,
     pub capacity: u64,
+    /// The kernel's name for the disk ("nvme0n1", "sda"), where the system
+    /// names disks so; its partitions' device names start with it.
+    pub device: String,
     pub letters: Vec<char>,
     pub formatted: u64,
     pub system: bool,

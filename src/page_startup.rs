@@ -7,12 +7,13 @@ use egui_extras::{Column, TableBuilder};
 use crate::addons::Core;
 use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{page_title, CorePage, PageCtx};
-use crate::list_pages::{fact_values, panel_title, summary_band, GAP};
+use crate::list_pages::{by_words, fact_values, panel_title, summary_band, GAP};
 use crate::platform::Action;
+use crate::settings::SettingsChange;
 use crate::theme;
 use crate::system_lists::{StartupRow, SystemLists};
 use crate::widgets::parts::{
-    self, cell_text, column_heading, design_table, facts, list_with_panel, CellInk, Mark, SidePanel, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
+    self, cell_text, design_table, facts, list_with_panel, CellInk, Mark, SidePanel, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
 };
 use crate::widgets::{first_path, refresh_button};
 
@@ -84,6 +85,12 @@ impl CorePage for StartupPage {
             ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).size(12.5));
         }
         let selected = self.selected;
+        // The rows by the column last clicked; a row keeps its place in
+        // `list`, so the choice follows it.
+        let sort = &ctx.settings.startup_sort;
+        let mut order: Vec<usize> = (0..list.len()).collect();
+        order.sort_by(|&a, &b| sort.directed(startup_order(&list[a], &list[b], &sort.column)));
+        let mut new_sort = None;
         let mut panel_action = None;
         let new_sel = list_with_panel(
             ui,
@@ -100,12 +107,16 @@ impl CorePage for StartupPage {
                         .column(Column::remainder().clip(true))
                         .header(TABLE_HEADER_HEIGHT, |mut h| {
                             for t in ["Name", "Status", "Location", "Command"] {
-                                h.col(|ui| column_heading(ui, t));
+                                h.col(|ui| {
+                                    if parts::sortable_heading(ui, t, sort) {
+                                        new_sort = Some(sort.clicked(t));
+                                    }
+                                });
                             }
                         })
                         .body(|body| {
                             body.rows(TABLE_ROW_HEIGHT, list.len(), |mut row| {
-                                let i = row.index();
+                                let i = order[row.index()];
                                 let r = &list[i];
                                 let on = selected == Some(i);
                                 row.set_selected(on);
@@ -155,9 +166,26 @@ impl CorePage for StartupPage {
             },
         );
         actions.extend(panel_action);
+        if let Some(sort) = new_sort {
+            let mut after = ctx.settings.clone();
+            after.startup_sort = sort;
+            actions.push(Action::ChangeSettings(SettingsChange::new(ctx.settings, after)));
+        }
         if new_sel.is_some() {
             self.selected = new_sel;
         }
+    }
+}
+
+/// Two entries in the order of the column headed `column`, A to Z; equal
+/// for a column the list is not sorted by.
+fn startup_order(a: &StartupRow, b: &StartupRow, column: &str) -> std::cmp::Ordering {
+    match column {
+        "Name" => by_words(&a.name, &b.name),
+        "Status" => by_words(status_word(a), status_word(b)),
+        "Location" => by_words(&a.location, &b.location),
+        "Command" => by_words(&a.command, &b.command),
+        _ => std::cmp::Ordering::Equal,
     }
 }
 
@@ -232,6 +260,36 @@ mod tests {
 
     fn words(draw: impl FnMut(&mut Ui)) -> Vec<String> {
         crate::test_ui::texts(&crate::test_ui::run(&ui_ctx(), (1300.0, 800.0), vec![], draw))
+    }
+
+    /// The names in the order the list shows them.
+    fn names_shown(shown: &[String], names: &[&str]) -> Vec<String> {
+        shown.iter().filter(|w| names.contains(&w.as_str())).cloned().collect()
+    }
+
+    #[test]
+    fn a_click_on_a_heading_sorts_by_its_column_and_a_second_click_turns_it_around() {
+        let mut env = Env::new();
+        env.system.script_startup(vec![entry("b", "Discord", true), entry("a", "steam", false), entry("c", "Alacritty", true)]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        let names = ["Discord", "steam", "Alacritty"];
+        assert_eq!(names_shown(&texts(&ui, &mut page, &env.ctx()), &names), names, "the order as read, before any click");
+        for (want, descending) in [(["Alacritty", "Discord", "steam"], false), (["steam", "Discord", "Alacritty"], true)] {
+            let actions = click(&ui, &mut page, &env.ctx(), "Name");
+            let [Action::ChangeSettings(change)] = actions.as_slice() else { panic!("one settings change: {actions:?}") };
+            change.apply(&mut env.settings);
+            assert_eq!(env.settings.startup_sort, crate::settings::TableSort { column: "Name".into(), descending }, "saved");
+            assert_eq!(names_shown(&texts(&ui, &mut page, &env.ctx()), &names), want, "A to Z, ignoring case, then Z to A");
+        }
+        // The status sorts too, and a choice follows its row, not its place.
+        click(&ui, &mut page, &env.ctx(), "Alacritty");
+        let actions = click(&ui, &mut page, &env.ctx(), "Status");
+        let [Action::ChangeSettings(change)] = actions.as_slice() else { panic!("{actions:?}") };
+        change.apply(&mut env.settings);
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert_eq!(names_shown(&shown, &names).first().map(String::as_str), Some("steam"), "Disabled before Enabled: {shown:?}");
+        assert!(has(&shown, "Disable"), "Alacritty, enabled, is still the chosen one: {shown:?}");
     }
 
     #[test]

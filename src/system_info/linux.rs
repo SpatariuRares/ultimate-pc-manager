@@ -8,9 +8,9 @@
 
 use crate::fs_root::FsRoot;
 
-/// System Info's name for the swap space, as it was.
+/// System Info's name for the swap space, as Linux names it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub const SWAP_LABEL: &str = "Page file";
+pub const SWAP_LABEL: &str = "Swap";
 
 /// Everything System Info learns from a Linux system.
 #[derive(Debug, Default, PartialEq)]
@@ -32,8 +32,12 @@ pub struct LinuxFacts {
     pub vendor: Option<String>,
     /// The board: DMI vendor and name, else the device-tree model.
     pub board: Option<String>,
-    /// The firmware: DMI BIOS vendor and version.
+    /// The firmware's maker: DMI `bios_vendor`.
+    pub bios_maker: Option<String>,
+    /// The firmware: DMI BIOS version and its date ("3057 · 2024-10-29").
     pub bios: Option<String>,
+    /// The graphics cards, one line each ([`graphics`]).
+    pub graphics: Option<String>,
 }
 
 impl LinuxFacts {
@@ -70,13 +74,18 @@ impl LinuxFacts {
             uptime: root.read("proc/uptime").and_then(|t| t.split_whitespace().next()?.parse::<f64>().ok()).map(|s| s as u64),
             vendor: dmi_value("sys_vendor"),
             board,
-            bios: join(dmi_value("bios_vendor"), dmi_value("bios_version")),
+            bios_maker: dmi_value("bios_vendor"),
+            bios: match (dmi_value("bios_version"), dmi_value("bios_date").map(|d| iso_date(&d))) {
+                (Some(v), Some(d)) => Some(format!("{v} \u{b7} {d}")),
+                (v, d) => v.or(d),
+            },
+            graphics: graphics(root),
         }
     }
 
     /// The facts as System Info fields (named like the page's own), in page order.
     pub fn fields(&self) -> Vec<(&'static str, String)> {
-        let items: [(&'static str, Option<String>); 10] = [
+        let items: [(&'static str, Option<String>); 12] = [
             ("Computer name", self.host_name.clone()),
             ("Operating system", self.distribution.clone()),
             ("Version", self.version.clone()),
@@ -86,10 +95,84 @@ impl LinuxFacts {
             ("Desktop", self.desktop.clone()),
             ("Vendor", self.vendor.clone()),
             ("Board", self.board.clone()),
+            ("BIOS maker", self.bios_maker.clone()),
             ("BIOS", self.bios.clone()),
+            ("Graphics", self.graphics.clone()),
         ];
         items.into_iter().filter_map(|(k, v)| Some((k, v?))).collect()
     }
+}
+
+/// "2024-10-29" for the firmware's "10/29/2024"; any other date as it is.
+fn iso_date(dmi: &str) -> String {
+    match dmi.split('/').collect::<Vec<_>>()[..] {
+        [m, d, y] if y.len() == 4 && m.len() == 2 && d.len() == 2 => format!("{y}-{m}-{d}"),
+        _ => dmi.to_string(),
+    }
+}
+
+/// The graphics cards of `sys/class/drm`, one line each in System Info's
+/// form, "NVIDIA GeForce RTX 4080 · driver 620.85.02"; None when there are
+/// none.
+///
+/// A card is named by the NVIDIA driver when it drives it, else by the PCI
+/// ID list (`hwdata`'s `pci.ids`), else by its maker ("AMD graphics"). Its
+/// memory is the VRAM the driver reports (`mem_info_vram_total`), its
+/// driver the kernel's (with the NVIDIA module's version). A separate card
+/// (NVIDIA, or one with 2 GB of its own or more) comes before the
+/// processor's.
+pub fn graphics(root: &FsRoot) -> Option<String> {
+    let mut names: Vec<String> = root.list_dir("sys/class/drm").into_iter().filter(|n| n.strip_prefix("card").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))).collect();
+    names.sort_by_key(|n| n[4..].parse::<u32>().unwrap_or(u32::MAX));
+    let ids = std::cell::OnceCell::new();
+    let mut cards: Vec<(bool, String)> = Vec::new();
+    for card in names {
+        let device = |file: &str| root.read(&format!("sys/class/drm/{card}/device/{file}"));
+        let Some(vendor) = device("vendor").map(|v| v.trim_start_matches("0x").to_ascii_lowercase()) else { continue };
+        let uevent = device("uevent").unwrap_or_default();
+        let event = |key: &str| uevent.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(str::to_string);
+        let driver = event("DRIVER").unwrap_or_default();
+        let maker = match vendor.as_str() {
+            "10de" => "NVIDIA",
+            "1002" => "AMD",
+            "8086" => "Intel",
+            _ => "",
+        };
+        let by_driver = event("PCI_SLOT_NAME").and_then(|slot| root.read(&format!("proc/driver/nvidia/gpus/{slot}/information"))).and_then(|info| info.lines().find_map(|l| l.strip_prefix("Model:")).map(|m| m.trim().to_string()));
+        let by_list = || {
+            let id = device("device")?.trim_start_matches("0x").to_ascii_lowercase();
+            let list = ids.get_or_init(|| root.read_first(&["usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"]).unwrap_or_default());
+            let (vendor_name, model) = pci_name(list, &vendor, &id)?;
+            // "Raphael [Radeon 610M]": the bracket holds the name it is sold by.
+            let sold = model.rsplit_once('[').and_then(|(_, b)| b.strip_suffix(']')).unwrap_or(&model).to_string();
+            let maker = if maker.is_empty() { vendor_name } else { maker.to_string() };
+            Some(if sold.starts_with(&maker) { sold } else { format!("{maker} {sold}") })
+        };
+        let name = by_driver.or_else(by_list).unwrap_or_else(|| if maker.is_empty() { "Graphics".to_string() } else { format!("{maker} graphics") });
+        let vram: u64 = device("mem_info_vram_total").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let version = if driver == "nvidia" { root.read("sys/module/nvidia/version") } else { None };
+        let driver = match (version, driver.is_empty()) {
+            (Some(v), _) => format!("driver {v}"),
+            (None, false) => format!("driver {driver}"),
+            (None, true) => String::new(),
+        };
+        let size = if vram > 0 { crate::widgets::fmt_bytes(vram) } else { String::new() };
+        let line = [name, size, driver].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
+        cards.push((vendor == "10de" || vram >= 2 << 30, line));
+    }
+    // Separate cards first, each group in card order.
+    cards.sort_by_key(|(separate, _)| !separate);
+    (!cards.is_empty()).then(|| cards.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("\n"))
+}
+
+/// The vendor's and the device's names in a PCI ID list: a vendor line
+/// ("1002  Advanced Micro Devices…") holds its devices on the lines under
+/// it, one tab in ("\t164e  Raphael [Radeon 610M]").
+fn pci_name(list: &str, vendor: &str, device: &str) -> Option<(String, String)> {
+    let mut lines = list.lines().skip_while(|l| !l.starts_with(&format!("{vendor}  ")));
+    let vendor_name = lines.next()?[vendor.len()..].trim().to_string();
+    let model = lines.take_while(|l| l.starts_with('\t') || l.starts_with('#') || l.is_empty()).find_map(|l| l.strip_prefix('\t')?.strip_prefix(&format!("{device}  ")))?;
+    Some((vendor_name, model.trim().to_string()))
 }
 
 /// The running system's facts (production: root `/`, the process environment).
@@ -118,7 +201,8 @@ mod tests {
         assert_eq!(f.uptime, Some(90_061));
         assert_eq!(f.vendor.as_deref(), Some("ASUS"));
         assert_eq!(f.board.as_deref(), Some("ASUSTeK COMPUTER INC. PRIME B450M-A"));
-        assert_eq!(f.bios.as_deref(), Some("American Megatrends Inc. 3801"));
+        assert_eq!(f.bios_maker.as_deref(), Some("American Megatrends Inc."));
+        assert_eq!(f.bios.as_deref(), Some("3801 \u{b7} 2024-03-15"), "the version and its date, the date as year-month-day");
     }
 
     #[test]
@@ -142,7 +226,7 @@ mod tests {
         assert!(!root.probe("sys/class/dmi/id"));
         let f = LinuxFacts::read(&root, &env(&[]));
         assert_eq!(f.board.as_deref(), Some("Raspberry Pi 4 Model B Rev 1.4"));
-        assert_eq!((f.vendor, f.bios), (None, None));
+        assert_eq!((f.vendor, f.bios_maker, f.bios), (None, None, None));
         assert_eq!(f.host_name.as_deref(), Some("pi"), "etc/hostname when the proc file is missing");
         assert_eq!(f.distribution.as_deref(), Some("Debian GNU/Linux 12 (bookworm)"));
         assert_eq!((f.session, f.desktop), (None, None));
@@ -152,6 +236,61 @@ mod tests {
     fn fields_the_system_does_not_expose_are_not_listed() {
         let names: Vec<_> = LinuxFacts::read(&fixture("arm-board"), &env(&[])).fields().into_iter().map(|(k, _)| k).collect();
         assert_eq!(names, ["Computer name", "Operating system", "Version", "Kernel", "Up time", "Board"]);
+    }
+
+    /// The `gpu-names` tree with the NVIDIA driver's file of the card at
+    /// PCI slot 0000:01:00.0, in a scratch copy removed when dropped. The
+    /// slot's folder name holds colons, which a Windows checkout cannot
+    /// create, so it is not kept in git.
+    struct NvidiaTree(std::path::PathBuf);
+
+    impl NvidiaTree {
+        fn new() -> Self {
+            fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+                std::fs::create_dir_all(to).unwrap();
+                for e in std::fs::read_dir(from).unwrap().flatten() {
+                    let target = to.join(e.file_name());
+                    if e.path().is_dir() {
+                        copy_tree(&e.path(), &target);
+                    } else {
+                        std::fs::copy(e.path(), target).unwrap();
+                    }
+                }
+            }
+            let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/linux");
+            let at = std::env::temp_dir().join(format!("upcm-gpu-names-{}-{:?}", std::process::id(), std::thread::current().id()));
+            let _ = std::fs::remove_dir_all(&at);
+            copy_tree(&fixtures.join("gpu-names"), &at);
+            let slot = at.join("proc/driver/nvidia/gpus/0000:01:00.0");
+            std::fs::create_dir_all(&slot).unwrap();
+            std::fs::copy(fixtures.join("gpu-names-nvidia-information"), slot.join("information")).unwrap();
+            NvidiaTree(at)
+        }
+    }
+
+    impl Drop for NvidiaTree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "the PCI slot's folder holds colons, which Windows cannot create")]
+    fn each_graphics_card_is_named_with_its_memory_and_driver_the_separate_card_first() {
+        let tree = NvidiaTree::new();
+        assert_eq!(
+            graphics(&FsRoot::at(&tree.0)).as_deref(),
+            Some("NVIDIA GeForce RTX 4080 \u{b7} driver 620.85.02\nAMD Radeon 610M \u{b7} 512.0 MB \u{b7} driver amdgpu"),
+            "the NVIDIA driver names the card and its version; the PCI list names the others; connectors and render nodes are not cards"
+        );
+    }
+
+    #[test]
+    fn a_card_the_pci_list_does_not_name_is_called_by_its_maker() {
+        let root = fixture("gpu-amd-intel");
+        let lines = graphics(&root).expect("two cards");
+        assert!(lines.lines().all(|l| l.contains("graphics")), "{lines}");
+        assert!(graphics(&fixture("desktop")).is_none(), "no cards, no field");
     }
 
     #[test]

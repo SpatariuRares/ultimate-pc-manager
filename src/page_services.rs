@@ -7,12 +7,13 @@ use egui_extras::{Column, TableBuilder};
 use crate::addons::Core;
 use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{page_title, CorePage, PageCtx};
-use crate::list_pages::{fact_values, panel_title, summary_band, GAP};
+use crate::list_pages::{by_words, fact_values, panel_title, summary_band, GAP};
 use crate::platform::Action;
+use crate::settings::SettingsChange;
 use crate::system_lists::{ServiceKey, ServiceRow, SystemLists};
 use crate::theme;
 use crate::widgets::parts::{
-    self, cell_text, column_heading, design_table, facts, list_with_panel, CellInk, Mark, SidePanel, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
+    self, cell_text, design_table, facts, list_with_panel, CellInk, Mark, SidePanel, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
 };
 use crate::widgets::refresh_button;
 
@@ -145,10 +146,14 @@ impl CorePage for ServicesPage {
         let q = self.search.trim().to_lowercase();
         // By name or display name, or by the PID of the host (Go to
         // service(s) from Processes filters by it).
-        let rows: Vec<&ServiceRow> = list
+        let mut rows: Vec<&ServiceRow> = list
             .iter()
             .filter(|s| q.is_empty() || s.name.to_lowercase().contains(&q) || s.display.to_lowercase().contains(&q) || (s.pid > 0 && s.pid.to_string() == q))
             .collect();
+        // By the column last clicked.
+        let sort = &ctx.settings.services_sort;
+        rows.sort_by(|a, b| sort.directed(service_order(a, b, &sort.column)));
+        let mut new_sort = None;
         let selected = self.selected.clone();
         let mut panel_action = None;
         let new_sel = list_with_panel(
@@ -174,7 +179,11 @@ impl CorePage for ServicesPage {
                     table
                         .header(TABLE_HEADER_HEIGHT, |mut h| {
                             for t in headings {
-                                h.col(|ui| column_heading(ui, t));
+                                h.col(|ui| {
+                                    if parts::sortable_heading(ui, t, sort) {
+                                        new_sort = Some(sort.clicked(t));
+                                    }
+                                });
                             }
                         })
                         .body(|body| {
@@ -251,9 +260,29 @@ impl CorePage for ServicesPage {
             },
         );
         actions.extend(panel_action);
+        if let Some(sort) = new_sort {
+            let mut after = ctx.settings.clone();
+            after.services_sort = sort;
+            actions.push(Action::ChangeSettings(SettingsChange::new(ctx.settings, after)));
+        }
         if new_sel.is_some() {
             self.selected = new_sel;
         }
+    }
+}
+
+/// Two services in the order of the column headed `column`, A to Z and
+/// PIDs smallest first; equal for a column the list is not sorted by.
+fn service_order(a: &ServiceRow, b: &ServiceRow, column: &str) -> std::cmp::Ordering {
+    match column {
+        "Name" => by_words(&a.name, &b.name),
+        "PID" => a.pid.cmp(&b.pid),
+        "Description" => by_words(&a.display, &b.display),
+        "Status" => by_words(&a.status, &b.status),
+        "Start type" => by_words(&a.start_type, &b.start_type),
+        "Scope" => by_words(&a.scope, &b.scope),
+        "Source" => by_words(&a.source, &b.source),
+        _ => std::cmp::Ordering::Equal,
     }
 }
 
@@ -385,6 +414,28 @@ mod tests {
 
     fn ui_ctx() -> egui::Context {
         crate::test_ui::context(theme::Mode::Dark)
+    }
+
+    #[test]
+    fn a_click_on_a_heading_sorts_the_services_numbers_as_numbers_and_a_second_turns_it_around() {
+        let mut env = Env::new();
+        env.system.script_services(vec![hosted("Spooler", 900), hosted("sshd", 80), hosted("Audiosrv", 1200)]);
+        let mut page = ServicesPage::default();
+        let ui = ui_ctx();
+        let names = ["Spooler", "sshd", "Audiosrv"];
+        let order = |shown: Vec<String>| -> Vec<String> { shown.into_iter().filter(|w| names.contains(&w.as_str())).collect() };
+        assert_eq!(order(texts(&ui, &mut page, &env.ctx())), names, "the order as read, before any click");
+        for (heading, want, descending) in [
+            ("PID", ["sshd", "Spooler", "Audiosrv"], false),
+            ("PID", ["Audiosrv", "Spooler", "sshd"], true),
+            ("Name", ["Audiosrv", "Spooler", "sshd"], false),
+        ] {
+            let actions = click(&ui, &mut page, &env.ctx(), heading);
+            let [Action::ChangeSettings(change)] = actions.as_slice() else { panic!("one settings change: {actions:?}") };
+            change.apply(&mut env.settings);
+            assert_eq!(env.settings.services_sort, crate::settings::TableSort { column: heading.into(), descending }, "saved");
+            assert_eq!(order(texts(&ui, &mut page, &env.ctx())), want, "{heading}, descending {descending}");
+        }
     }
 
     #[test]

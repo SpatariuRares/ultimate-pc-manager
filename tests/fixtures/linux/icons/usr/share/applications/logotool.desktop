@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Logo tool
+Exec=/usr/bin/logotool
+Icon=/opt/logotool/logo.png

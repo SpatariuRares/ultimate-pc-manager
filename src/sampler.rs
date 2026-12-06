@@ -27,6 +27,8 @@ pub struct ProcRow {
     pub user: String,
     /// Percent of the whole machine (0..=100).
     pub cpu: f32,
+    /// The Memory column, in bytes: sysinfo's resident set, or the figure
+    /// the system's process reader gives instead (Linux: private memory).
     pub mem: u64,
     pub disk_read: f64,
     pub disk_write: f64,
@@ -51,6 +53,9 @@ pub struct ProcRow {
     /// The process owns a visible top-level window: it is listed under
     /// Apps, not Background processes.
     pub app: bool,
+    /// The app's desktop id where the system names it (Linux: the unit of
+    /// its cgroup); with the program file, it finds the process's icon.
+    pub app_id: Option<String>,
     /// The Windows session the process runs in.
     pub session: u32,
     /// The parts of `cpu_time` spent in the kernel and in user mode.
@@ -393,6 +398,19 @@ fn power_into(perf: &mut PerfLive, counted: Option<&CounterSet>) {
         .map(|i| i.value as f32 / 1000.0);
 }
 
+/// What each refresh reads of every process. Not its threads: Linux lists
+/// each one as a task that sysinfo would add as a process of its own.
+fn process_refresh() -> ProcessRefreshKind {
+    ProcessRefreshKind::nothing()
+        .without_tasks()
+        .with_cpu()
+        .with_memory()
+        .with_disk_usage()
+        .with_exe(UpdateKind::OnlyIfNotSet)
+        .with_user(UpdateKind::OnlyIfNotSet)
+        .with_cmd(UpdateKind::OnlyIfNotSet)
+}
+
 /// Fills a snapshot from the system (see [`Fill`]); built on the sampler's
 /// thread, where it warms up.
 fn system_fill() -> Fill {
@@ -400,13 +418,7 @@ fn system_fill() -> Fill {
     let users = Users::new_with_refreshed_list();
     let mut disks = Disks::new_with_refreshed_list();
     let mut networks = Networks::new_with_refreshed_list();
-    let kind = ProcessRefreshKind::nothing()
-        .with_cpu()
-        .with_memory()
-        .with_disk_usage()
-        .with_exe(UpdateKind::OnlyIfNotSet)
-        .with_user(UpdateKind::OnlyIfNotSet)
-        .with_cmd(UpdateKind::OnlyIfNotSet);
+    let kind = process_refresh();
     sys.refresh_cpu_all();
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
     let mut last = Instant::now();
@@ -610,6 +622,17 @@ mod through_the_app;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_process_list_reads_processes_without_their_threads() {
+        // On Linux sysinfo lists every thread (/proc/<pid>/task) as a process
+        // of its own unless told not to: 2759 rows for 520 processes, and a
+        // tree summing each process's memory once per thread.
+        let kind = process_refresh();
+        assert!(!kind.tasks(), "threads are not processes");
+        assert!(kind.cpu() && kind.memory() && kind.disk_usage(), "the columns still read: {kind:?}");
+        assert_eq!((kind.exe(), kind.user(), kind.cmd()), (UpdateKind::OnlyIfNotSet, UpdateKind::OnlyIfNotSet, UpdateKind::OnlyIfNotSet));
+    }
 
     #[test]
     fn each_process_gets_its_gpu_and_one_without_engines_gets_zero() {

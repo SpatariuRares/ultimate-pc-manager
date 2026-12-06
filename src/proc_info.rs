@@ -30,6 +30,9 @@ pub struct Counts {
     pub commit: u64,
     /// The private working set: the Process Inspector's "Private memory".
     pub private_ws: u64,
+    /// What the Memory column shows, when this system's reader gives its
+    /// own figure; `None` keeps sysinfo's resident set.
+    pub memory: Option<u64>,
     pub io_read: u64,
     pub io_write: u64,
     pub io_other: u64,
@@ -92,6 +95,7 @@ impl Reader {
         let counts = imp::counts(&mut self.buf);
         for row in rows.iter_mut() {
             row.app = windows.apps.contains(&row.pid);
+            row.app_id = windows.app_ids.get(&row.pid).cloned();
             let suspended = counts.get(&row.pid).is_some_and(|c| c.suspended);
             row.status = status_of(suspended, windows.hung.contains(&row.pid)).into();
         }
@@ -102,6 +106,9 @@ impl Reader {
         self.tick = self.tick.wrapping_add(1);
         for row in rows.iter_mut() {
             let Some(c) = counts.get(&row.pid) else { continue };
+            if let Some(memory) = c.memory {
+                row.mem = memory;
+            }
             row.threads = c.threads;
             row.handles = c.handles;
             row.peak_mem = c.peak_mem;
@@ -142,6 +149,9 @@ pub struct Windows {
     /// The processes with any visible top-level window, Apps or not
     /// (Bring to front is greyed only without one).
     pub windowed: std::collections::HashSet<u32>,
+    /// The desktop id of each app that has one (Linux: from the unit of
+    /// its cgroup), the name of its `.desktop` file; it finds the app's icon.
+    pub app_ids: std::collections::HashMap<u32, String>,
 }
 
 /// The windows of one process, as the Inspector lists them.

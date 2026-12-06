@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=AppImage Launcher
+Icon=appimage-launcher
+Exec=/home/me/Apps/Some.AppImage --launch

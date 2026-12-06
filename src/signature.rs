@@ -116,6 +116,11 @@ pub use imp::verify;
 #[allow(unused_imports)] // Drivers and Installed Apps read it next
 pub use imp::{code_signature, CodeSignature};
 
+/// Linux: the system's package databases, found by probing for their files;
+/// Installed Apps probes for its sources with them too.
+#[cfg(target_os = "linux")]
+pub(crate) use linux::Database;
+
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]

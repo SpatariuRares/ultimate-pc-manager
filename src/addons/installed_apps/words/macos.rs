@@ -20,5 +20,8 @@ is not yours; a cask is uninstalled with Homebrew.",
         ),
     },
     nothing_reported: Some("No app bundle or Homebrew cask was found in the application folders."),
+    no_source: None,
+    essential_package: None,
+    held_package: None,
     settings_link: None,
 };

@@ -106,6 +106,13 @@ pub fn xdg_config_home(env: Env) -> Option<PathBuf> {
     linux::config(env)
 }
 
+/// The user's own data folder on Linux (`XDG_DATA_HOME`, else
+/// `~/.local/share`), not the app's.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn xdg_data_home(env: Env) -> Option<PathBuf> {
+    linux::data(env)
+}
+
 /// The user's own cache folder on Linux (`XDG_CACHE_HOME`, else `~/.cache`),
 /// not the app's.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

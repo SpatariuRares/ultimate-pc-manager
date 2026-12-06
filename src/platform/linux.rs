@@ -19,6 +19,28 @@ pub const REASONS: &[(SystemFacility, &str)] = &[];
 /// `on_line` while it runs (and the last unfinished one at the end); a set
 /// `stop` ends it.
 pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+    run_in(std::process::Command::new(program), program, args, output, stop, on_line)
+}
+
+/// The fixed locale of [`run_untranslated`]: untranslated, UTF-8 (built
+/// into glibc since 2.35, shipped earlier by Debian and Fedora).
+const UNTRANSLATED: &str = "C.UTF-8";
+
+/// [`run`] in the fixed, untranslated locale whatever the user's: LC_ALL,
+/// and LC_MESSAGES and LANG for the programs that read only those (snap),
+/// all [`UNTRANSLATED`]; no LANGUAGE, which gettext honours over them
+/// unless the locale is exactly "C". pkexec passes these variables on to the
+/// program it runs (polkit's src/programs/pkexec.c keeps LANG, LANGUAGE and
+/// the LC_ ones), so the program pkexec runs, and the polkit action it
+/// asks for, stay the same.
+pub fn run_untranslated(program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+    let mut command = std::process::Command::new(program);
+    command.env("LC_ALL", UNTRANSLATED).env("LC_MESSAGES", UNTRANSLATED).env("LANG", UNTRANSLATED).env_remove("LANGUAGE");
+    run_in(command, program, args, output, stop, on_line)
+}
+
+/// [`run`] of `command`, the process of `program` with its environment.
+fn run_in(mut command: std::process::Command, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
     if stop.load(Ordering::SeqCst) {
         return Ran::Stopped;
     }
@@ -26,7 +48,7 @@ pub fn run(program: &str, args: &[&str], output: &std::path::Path, stop: &Atomic
         Ok(files) => files,
         Err(e) => return Ran::NotStarted(format!("Linux could not create the output file {} ({e}).", output.display())),
     };
-    let mut child = match std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).stdout(out).stderr(err).spawn() {
+    let mut child = match command.args(args).stdin(std::process::Stdio::null()).stdout(out).stderr(err).spawn() {
         Ok(c) => c,
         Err(e) => return Ran::NotStarted(not_started(program, &e)),
     };
@@ -151,6 +173,18 @@ mod tests {
         assert_eq!(ran, Ran::Exited(3), "its own exit code: not a stand-in");
         assert_eq!(lines, ["one two", "three", "no newline"], "each argument as given, each line passed on");
         assert_eq!(std::fs::read_to_string(&output).unwrap(), "one two\nthree\nno newline");
+        let _ = std::fs::remove_dir_all(output.parent().unwrap());
+    }
+
+    #[test]
+    fn a_program_run_untranslated_gets_the_fixed_locale_whatever_the_users() {
+        let output = scratch_output("untranslated");
+        // snapd reads LC_MESSAGES then LANG, not LC_ALL; gettext honours
+        // LANGUAGE unless the locale is exactly "C". pkexec passes on these.
+        let script = "printf '%s|%s|%s|%s' \"$LC_ALL\" \"$LC_MESSAGES\" \"$LANG\" \"${LANGUAGE-unset}\"";
+        let ran = SystemRunner.run_untranslated("sh", &["-c", script], &output, &AtomicBool::new(false), &mut |_| {});
+        assert_eq!(ran, Ran::Exited(0));
+        assert_eq!(std::fs::read_to_string(&output).unwrap(), "C.UTF-8|C.UTF-8|C.UTF-8|unset");
         let _ = std::fs::remove_dir_all(output.parent().unwrap());
     }
 

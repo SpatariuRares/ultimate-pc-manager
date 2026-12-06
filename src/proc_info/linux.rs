@@ -231,6 +231,45 @@ fn is_app_unit(component: &str) -> bool {
     component.starts_with("app-") && (component.ends_with(".scope") || component.ends_with(".service"))
 }
 
+/// The desktop id of the app whose unit holds the process, from its cgroup
+/// path. The service manager names an app's unit
+/// `app[-<launcher>]-<id>-<random>.scope` or `app[-<launcher>]-<id>[@<random>].service`,
+/// with each dash inside the launcher or the id escaped as `\x2d`: the id is
+/// the last part between unescaped dashes, and names the app's `.desktop` file.
+pub fn app_id_of(cgroup: &str) -> Option<String> {
+    let unit = cgroup.rsplit('/').find(|c| is_app_unit(c))?;
+    let body = unit.strip_prefix("app-")?;
+    let name = match body.strip_suffix(".scope") {
+        Some(scope) => scope.rsplit_once('-').map_or(scope, |(name, _random)| name),
+        None => body.strip_suffix(".service")?.split('@').next()?,
+    };
+    let id = unescape_unit(name.rsplit('-').next()?);
+    // An AppImage's unit names its file's path, not a desktop id.
+    (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
+/// A unit name's `\xNN` escapes written back as their characters.
+fn unescape_unit(name: &str) -> String {
+    let mut out = String::new();
+    let mut rest = name;
+    while let Some(at) = rest.find("\\x") {
+        out.push_str(&rest[..at]);
+        let hex = rest.get(at + 2..at + 4).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(byte) => {
+                out.push(char::from(byte));
+                rest = &rest[at + 4..];
+            }
+            None => {
+                out.push_str("\\x");
+                rest = &rest[at + 2..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The NUL-separated words of `cmdline` and `environ`.
 fn split_words(bytes: &[u8]) -> Vec<String> {
     bytes
@@ -395,6 +434,9 @@ fn counts_of(files: &ProcFiles) -> Option<Counts> {
         c.peak_mem = s.resident_peak;
         c.commit = s.data;
         c.private_ws = s.anonymous;
+        // The Memory column: private memory, as Windows shows the private
+        // working set; the resident set counts shared pages once per process.
+        c.memory = Some(s.anonymous);
     }
     if let Some(io) = io {
         c.io_read = io.read_bytes;
@@ -429,8 +471,17 @@ pub fn windows_in(root: &FsRoot) -> Windows {
 }
 
 fn windows_of_pids(root: &FsRoot, pids: impl IntoIterator<Item = u32>) -> Windows {
-    let apps = pids.into_iter().filter(|&pid| ProcFiles::new(root, pid).is_app()).collect();
-    Windows { apps, ..Windows::default() }
+    let mut windows = Windows::default();
+    for pid in pids {
+        let files = ProcFiles::new(root, pid);
+        if files.is_app() {
+            windows.apps.insert(pid);
+            if let Some(id) = files.cgroup().as_deref().and_then(app_id_of) {
+                windows.app_ids.insert(pid, id);
+            }
+        }
+    }
+    windows
 }
 
 /// The systemd service unit a process runs in: the last component of its
@@ -648,6 +699,14 @@ mod tests {
     }
 
     #[test]
+    fn the_memory_column_shows_each_processs_private_memory() {
+        // Not the resident set: it counts the shared libraries and memory in
+        // every process that maps them, so a tree's sum passes the RAM in use.
+        assert_eq!(counts_of_fixture(1000).memory, Some(90_000 * 1024), "RssAnon, not VmRSS");
+        assert_eq!(counts_of_fixture(1003).memory, Some(2_000 * 1024), "status is public, so another user's process has it too");
+    }
+
+    #[test]
     fn the_facts_that_need_permission_are_hidden_for_another_users_process() {
         let c = counts_of_fixture(1003);
         // Public facts are still there...
@@ -689,6 +748,29 @@ mod tests {
             assert!(!w.apps.contains(&background), "{background}");
         }
         assert!(w.hung.is_empty(), "no hung-window check on Linux: Not responding stays hidden");
+    }
+
+    #[test]
+    fn an_apps_desktop_id_is_read_from_its_scope_or_service() {
+        let id = |cgroup: &str| app_id_of(cgroup);
+        let user = "/user.slice/user-1000.slice/user@1000.service/app.slice/";
+        assert_eq!(id(&format!("{user}app-com.microsoft.VSCode-53221.scope")).as_deref(), Some("com.microsoft.VSCode"));
+        assert_eq!(id(&format!("{user}app-google\\x2dchrome@3f2a.service")).as_deref(), Some("google-chrome"), "systemd's escaped dash");
+        assert_eq!(id(&format!("{user}app-gnome-firefox-4242.scope")).as_deref(), Some("firefox"), "the launcher before the id");
+        assert_eq!(id(&format!("{user}app-flatpak-org.mozilla.firefox-77.scope")).as_deref(), Some("org.mozilla.firefox"));
+        assert_eq!(id(&format!("{user}app-limine\\x2dsnapper\\x2dnotify@autostart.service")).as_deref(), Some("limine-snapper-notify"));
+        assert_eq!(id(&format!("{user}app-org.kde.dolphin@0a1b.service")).as_deref(), Some("org.kde.dolphin"));
+        assert_eq!(id("/user.slice/user-1000.slice/user@1000.service/session.slice/pipewire.service"), None, "a service is no app");
+        assert_eq!(id("/system.slice/sshd.service"), None);
+        assert_eq!(id(&format!("{user}app-\\x2fhome\\x2fme\\x2forca\\x2dlinux.appimage@1a2b.service")), None, "an AppImage's path is no desktop id");
+    }
+
+    #[test]
+    fn an_app_carries_its_desktop_id_and_a_background_process_none() {
+        let w = windows_in(&fixture("desktop"));
+        assert_eq!(w.app_ids.get(&1000).map(String::as_str), Some("firefox"));
+        assert!(!w.app_ids.contains_key(&1001), "a service has no desktop id");
+        assert!(!w.app_ids.contains_key(&1004), "an app found without a scope has no id from it");
     }
 
     #[test]

@@ -41,7 +41,7 @@ pub use imp::description;
 #[cfg(windows)]
 mod windows;
 #[cfg(target_os = "linux")]
-mod linux;
+pub(crate) mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -51,6 +51,11 @@ use windows as imp;
 use linux as imp;
 #[cfg(target_os = "macos")]
 use macos as imp;
+
+/// Linux: the desktop entries of the application folders, as parsed here
+/// for the descriptions; Installed Apps reads them too.
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{application_dirs, data_home, desktop_entries_in, desktop_file_ids_in, name_locales, user_application_dir, DesktopEntry};
 
 /// The system facilities the version details reader implements, declared by
 /// each system's code.

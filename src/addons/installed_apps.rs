@@ -50,6 +50,10 @@ struct Prefs {
     /// The Summary tile is on (off by default).
     #[serde(rename = "summaryTile", skip_serializing_if = "is_default")]
     summary_tile: bool,
+    /// Every package of the system's sources is listed, not only the
+    /// desktop apps (off by default; Linux only).
+    #[serde(rename = "allPackages", skip_serializing_if = "is_default")]
+    all_packages: bool,
     /// The fields of newer versions, written back untouched.
     #[serde(flatten)]
     rest: serde_json::Map<String, serde_json::Value>,
@@ -62,6 +66,7 @@ impl Prefs {
         page.apps_ui.list_group = self.group;
         page.apps_ui.sort = self.sort;
         page.check_on_open = self.check_on_open;
+        page.all_packages = self.all_packages;
     }
 }
 
@@ -94,6 +99,7 @@ impl InstalledApps {
         if let Some(page) = &self.page {
             prefs.group = page.apps_ui.list_group;
             prefs.sort = page.apps_ui.sort;
+            prefs.all_packages = page.all_packages;
         }
         prefs
     }
@@ -138,7 +144,8 @@ impl Addon for InstalledApps {
         }
     }
 
-    /// "Check for updates when the page opens" and the Summary tile; the
+    /// "Check for updates when the page opens", desktop apps or all
+    /// packages (Linux) and the Summary tile; the
     /// six months after which an app counts as unused stay fixed.
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_switch};
@@ -146,6 +153,15 @@ impl Addon for InstalledApps {
         if setting_switch(ui, "Check for updates when the page opens", None, &mut self.prefs.check_on_open) {
             if let Some(page) = &mut self.page {
                 page.check_on_open = self.prefs.check_on_open;
+            }
+        }
+        // Only where the list holds the packages of the system's sources.
+        if apps::PACKAGE_VIEW {
+            group_heading(ui, "List");
+            if setting_switch(ui, "List every installed package", Some("Off: only the desktop apps, the packages with an entry in the application menu"), &mut self.prefs.all_packages) {
+                if let Some(page) = &mut self.page {
+                    page.all_packages = self.prefs.all_packages;
+                }
             }
         }
         group_heading(ui, "Summary");
@@ -352,8 +368,50 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn on_linux_it_asks_for_nothing_while_the_list_is_not_read() {
-        assert_eq!(shown_requirements(), (vec!["Needs nothing extra".to_string()], None));
+    fn on_linux_its_requirements_name_its_sources_pkexec_and_checkupdates() {
+        let (requirements, note) = shown_requirements();
+        assert_eq!(
+            requirements,
+            [
+                "Asks for administrator rights for some actions",
+                "Uses the internet",
+                "Runs pacman",
+                "Runs apt (dpkg systems)",
+                "Runs flatpak",
+                "Runs snap",
+                "Runs rpm, dnf, yum or zypper",
+                "Runs pkexec (polkit)",
+                "Runs checkupdates (pacman-contrib, for updates)",
+                "Runs gio (to move hand-installed desktop entries to the trash)"
+            ]
+        );
+        let note = note.expect("a note under the requirements");
+        for words in ["pacman", "dpkg", "apt", "Flatpak", "snap", "rpm", "dnf", "zypper", "pkexec", "checkupdates", "not start this app as root", "AppImage", "trash"] {
+            assert!(note.contains(words), "the note says {words:?}: {note}");
+        }
+        assert!(!note.contains("winget") && !note.contains("PowerShell"), "{note}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_desktop_apps_or_all_packages_choice_is_saved_and_restored() {
+        let (ctx, _) = AddonContext::recording();
+        let mut addon = InstalledApps::default();
+        addon.load_settings(&serde_json::Value::Null);
+        addon.start(&ctx);
+        assert!(!addon.page().unwrap().all_packages, "desktop apps by default");
+        assert_eq!(addon.settings(), serde_json::Value::Null, "the default is not saved");
+        addon.page().unwrap().all_packages = true;
+        addon.stop();
+        let saved = addon.settings();
+        assert_eq!(saved, serde_json::json!({ "allPackages": true }));
+        addon.start(&ctx);
+        assert!(addon.page().unwrap().all_packages, "back once on again");
+
+        let mut next_run = InstalledApps::default();
+        next_run.load_settings(&saved);
+        next_run.start(&ctx);
+        assert!(next_run.page().unwrap().all_packages, "read from the saved settings");
     }
 
     #[test]

@@ -62,6 +62,10 @@ pub struct Settings {
     /// "Ask before applying Efficiency mode": Efficiency mode asks first
     /// (on by default; "Don't ask again" turns it off).
     pub ask_efficiency: bool,
+    /// Startup apps: the column the list is sorted by.
+    pub startup_sort: TableSort,
+    /// Services: the column the list is sorted by.
+    pub services_sort: TableSort,
     /// Add-ons by id: `{ "enabled": bool, "settings": <opaque>, ... }`.
     /// Missing means on. Read and written through `AddonHost`.
     pub addons: serde_json::Value,
@@ -72,6 +76,41 @@ pub struct Settings {
     /// The saved `dark` while `--theme` replaces it for this run.
     #[serde(skip)]
     saved_dark: Option<bool>,
+}
+
+/// A table sorted by a click on a column heading: the column, by its
+/// heading, and the direction. No column keeps the order the list was read
+/// in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TableSort {
+    /// The heading of the column sorted by; empty for none.
+    pub column: String,
+    /// Z to A, largest first.
+    pub descending: bool,
+}
+
+impl TableSort {
+    /// The sort after a click on `heading`: the column already sorted by
+    /// turns around, another sorts A to Z, smallest first.
+    pub fn clicked(&self, heading: &str) -> TableSort {
+        TableSort { column: heading.to_owned(), descending: self.column == heading && !self.descending }
+    }
+
+    /// What `heading` shows: `Some(descending)` while the list is sorted
+    /// by it.
+    pub fn shown(&self, heading: &str) -> Option<bool> {
+        (self.column == heading).then_some(self.descending)
+    }
+
+    /// `ascending`, the order of two rows A to Z, in this sort's direction.
+    pub fn directed(&self, ascending: std::cmp::Ordering) -> std::cmp::Ordering {
+        if self.descending {
+            ascending.reverse()
+        } else {
+            ascending
+        }
+    }
 }
 
 /// What a page changed in the settings: the settings it was drawn with and
@@ -141,6 +180,8 @@ impl Default for Settings {
             show_self_in_reports: false,
             hide_microsoft: false,
             ask_efficiency: true,
+            startup_sort: TableSort::default(),
+            services_sort: TableSort::default(),
             addons: serde_json::Value::Object(Default::default()),
             unknown: Default::default(),
             saved_dark: None,
@@ -269,15 +310,16 @@ impl GraphColor {
         [c.r(), c.g(), c.b()]
     }
 
-    /// The default of earlier versions (Windows' classic colours and the old
-    /// accent). Saved unchanged, it means the user never chose a colour.
-    fn old_default(self) -> [u8; 3] {
+    /// The defaults of earlier versions: Windows' classic colours with the
+    /// old accent, then the bright palette before the mint one. Saved
+    /// unchanged, one of them means the user never chose a colour.
+    fn old_defaults(self) -> [[u8; 3]; 2] {
         match self {
-            GraphColor::Cpu => [0x11, 0x7d, 0xbb],
-            GraphColor::Memory => [0x8b, 0x12, 0xae],
-            GraphColor::Disk => [0x4d, 0xa6, 0x0c],
-            GraphColor::Network => [0xa7, 0x4f, 0x01],
-            GraphColor::Values => [0x60, 0xa5, 0xfa],
+            GraphColor::Cpu => [[0x11, 0x7d, 0xbb], [0x31, 0xd1, 0xff]],
+            GraphColor::Memory => [[0x8b, 0x12, 0xae], [0xbe, 0x69, 0xff]],
+            GraphColor::Disk => [[0x4d, 0xa6, 0x0c], [0x36, 0xd3, 0x66]],
+            GraphColor::Network => [[0xa7, 0x4f, 0x01], [0x39, 0xb1, 0xff]],
+            GraphColor::Values => [[0x60, 0xa5, 0xfa], [0x53, 0xbe, 0xfa]],
         }
     }
 
@@ -353,7 +395,7 @@ impl Settings {
     /// and stays.
     fn migrate_colors(&mut self) {
         for c in GraphColor::ALL {
-            if c.get(self) == c.old_default() {
+            if c.old_defaults().contains(&c.get(self)) {
                 c.use_original(self);
             }
         }
@@ -552,7 +594,7 @@ mod tests {
         [hex(s.cpu_color), hex(s.mem_color), hex(s.disk_color), hex(s.net_color), hex(s.accent)]
     }
 
-    const ORIGINAL: [&str; 5] = ["#31d1ff", "#be69ff", "#36d366", "#39b1ff", "#53befa"];
+    const ORIGINAL: [&str; 5] = ["#7aa2ff", "#f2a65a", "#4fd1c5", "#c99bf5", "#7fd9b0"];
 
     #[test]
     fn the_default_graph_colours_are_the_built_in_palette() {
@@ -575,11 +617,18 @@ mod tests {
     }
 
     #[test]
+    fn the_bright_palette_saved_by_the_previous_version_moves_to_the_mint_one() {
+        let text = r#"{ "cpu_color": [49, 209, 255], "mem_color": [190, 105, 255],
+            "disk_color": [54, 211, 102], "net_color": [57, 177, 255], "accent": [83, 190, 250] }"#;
+        assert_eq!(saved(&Settings::from_json(text)), ORIGINAL);
+    }
+
+    #[test]
     fn a_colour_the_user_chose_is_kept() {
         let text = r#"{ "cpu_color": [200, 10, 10], "mem_color": [139, 18, 174], "accent": [96, 165, 251] }"#;
         let s = Settings::from_json(text);
         assert_eq!(hex(s.cpu_color), "#c80a0a");
-        assert_eq!(hex(s.mem_color), "#be69ff", "an old default next to it still moves");
+        assert_eq!(hex(s.mem_color), "#f2a65a", "an old default next to it still moves");
         assert_eq!(hex(s.accent), "#60a5fb", "one step off the old default is a choice");
     }
 
@@ -587,7 +636,7 @@ mod tests {
     fn an_unreadable_colour_gives_the_original_without_losing_the_others() {
         let text = r#"{ "cpu_color": "blue", "disk_color": [1, 2, 3], "net_color": [167, 79, 1], "speed": 0 }"#;
         let s = Settings::from_json(text);
-        assert_eq!(saved(&s), ["#31d1ff", "#be69ff", "#010203", "#39b1ff", "#53befa"]);
+        assert_eq!(saved(&s), ["#7aa2ff", "#f2a65a", "#010203", "#c99bf5", "#7fd9b0"]);
         assert_eq!(s.speed, 0);
     }
 
@@ -595,7 +644,7 @@ mod tests {
     fn use_original_puts_back_one_colour() {
         let mut s = Settings::from_json(r#"{ "cpu_color": [1, 1, 1], "disk_color": [2, 2, 2] }"#);
         GraphColor::Cpu.use_original(&mut s);
-        assert_eq!(hex(s.cpu_color), "#31d1ff");
+        assert_eq!(hex(s.cpu_color), "#7aa2ff");
         assert_eq!(hex(s.disk_color), "#020202", "the other rows stay");
         assert!(GraphColor::Cpu.is_original(&s));
         assert!(!GraphColor::Disk.is_original(&s));

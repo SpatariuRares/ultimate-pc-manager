@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::addons::plural;
 use crate::availability::SystemFacility;
 use crate::platform::uninstaller::expand_env;
-use crate::platform::uninstaller::{not_registered, Target, Uninstaller};
+use crate::platform::uninstaller::{not_registered, Installation, PackageSource, Target, Uninstaller};
 use crate::platform::winget::{describe, last_lines, match_rows, uninstall_summary, update_summary, InstalledEntry};
 use crate::platform::winget::{parse_winget_table, WingetRow};
 use crate::platform::install_queue::{Request, Work};
@@ -47,13 +47,66 @@ pub enum Source {
     /// macOS: a Homebrew cask (its token in [`App::package`]).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Cask,
+    /// Linux: a package of pacman's local database (AUR packages too).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Pacman,
+    /// Linux: a package of dpkg's database (apt).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Dpkg,
+    /// Linux: a package of the rpm database (dnf or zypper).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Rpm,
+    /// Linux: a Flatpak app or runtime.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Flatpak,
+    /// Linux: a Snap.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Snap,
+    /// Linux: a desktop entry no package owns (an AppImage or another
+    /// program installed by hand).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    DesktopEntry,
 }
 
 impl Source {
     /// An app from a store (the Microsoft Store, the Mac App Store): what
     /// the "Store apps" group lists.
     pub fn is_store(self) -> bool {
-        matches!(self, Source::Msix | Source::AppStore)
+        matches!(self, Source::Msix | Source::AppStore | Source::Flatpak | Source::Snap)
+    }
+
+    /// A Linux source: the catalog its install-queue items and its
+    /// uninstall target name ("pacman", "flatpak", …); `None` elsewhere.
+    pub fn catalog(self) -> Option<&'static str> {
+        Some(match self {
+            Source::Pacman => "pacman",
+            Source::Dpkg => "dpkg",
+            Source::Rpm => "rpm",
+            Source::Flatpak => "flatpak",
+            Source::Snap => "snap",
+            Source::DesktopEntry => "desktop",
+            _ => return None,
+        })
+    }
+
+    /// A Linux source as the uninstaller knows it; `None` elsewhere.
+    pub fn package_source(self) -> Option<PackageSource> {
+        Some(match self {
+            Source::Pacman => PackageSource::Pacman,
+            Source::Dpkg => PackageSource::Dpkg,
+            Source::Rpm => PackageSource::Rpm,
+            Source::Flatpak => PackageSource::Flatpak,
+            Source::Snap => PackageSource::Snap,
+            Source::DesktopEntry => PackageSource::DesktopEntry,
+            _ => return None,
+        })
+    }
+
+    /// The key of this Linux source's row `id` (`pacman\firefox`): the one
+    /// place the rows' keys are made.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn row_key(self, id: &str) -> String {
+        format!("{}\\{id}", self.catalog().unwrap_or_default())
     }
 
     /// Registered in the uninstall list: a classic installer or an MSI.
@@ -75,6 +128,12 @@ impl Source {
             Source::Bundle => "App bundle",
             Source::AppStore => "Mac App Store",
             Source::Cask => "Homebrew cask",
+            Source::Pacman => "pacman",
+            Source::Dpkg => "apt",
+            Source::Rpm => "dnf/zypper",
+            Source::Flatpak => "Flatpak",
+            Source::Snap => "Snap",
+            Source::DesktopEntry => "Desktop entry",
         }
     }
 }
@@ -103,6 +162,8 @@ pub struct App {
     /// MSI product code ("{…}") when Windows Installer manages it.
     pub msi_code: String,
     pub source: Source,
+    /// What the Scope column shows: installed for the current user, else
+    /// for the whole machine.
     pub user_scope: bool,
     pub bits32: bool,
     pub about_url: String,
@@ -118,6 +179,37 @@ pub struct App {
     /// A newer version winget offers.
     pub available: String,
     pub winget_source: String,
+    /// Linux: it owns a visible desktop entry (what the "desktop apps"
+    /// view lists); Flatpak, Snap and desktop-entry rows always do.
+    pub desktop_app: bool,
+    /// Linux package rows: the desktop entries the package installed, as
+    /// its source recorded them (relative to the root, visible or not). An
+    /// entry no row records is hand-installed, unless rpm could not say no
+    /// package owns it.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub entries: Vec<String>,
+    /// Linux: why the row offers no Uninstall and no Update here, in a
+    /// sentence; none when it offers them. A package its source can't
+    /// change on this system (no front end, a system image, a Flatpak
+    /// system installation moved by `FLATPAK_SYSTEM_DIR`), or a desktop
+    /// entry neither the user nor root removes (another user's, a read-only
+    /// store's). [`App::uninstall_blocker`] reports it first and
+    /// no newer version is given to it.
+    pub blocked: Option<String>,
+    /// Linux: the file of the desktop entry the row is named after, as the
+    /// system names it; empty when it has none.
+    pub entry: String,
+    /// Linux desktop-entry rows: the files Uninstall moves to the trash
+    /// (the entry, and the AppImage it starts).
+    pub files: Vec<String>,
+    /// Linux: its source holds it at its version (dpkg: `apt-mark hold`),
+    /// so an update of the system leaves it as it is.
+    pub held: bool,
+    /// Linux package rows: where its source's commands act, the
+    /// system's installation (through pkexec), the user's own or a Flatpak
+    /// installation configured besides those (named on the row).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub installation: Installation,
 }
 
 impl App {
@@ -149,7 +241,7 @@ impl App {
     /// The uninstall registry subkey the entry was read from (e.g.
     /// "Audacity_is1"); empty for Store apps, which have none.
     pub fn registry_key(&self) -> &str {
-        if self.source == Source::Msix {
+        if self.source == Source::Msix || self.source.catalog().is_some() {
             return "";
         }
         self.key.split_once('\\').map(|(_, sub)| sub).unwrap_or("")
@@ -159,8 +251,8 @@ impl App {
     /// package, else the uninstall command it registered.
     pub fn uninstall_text(&self) -> &str {
         match self.source {
-            Source::Msix | Source::Cask => &self.package,
-            Source::Bundle | Source::AppStore => &self.location,
+            Source::Msix | Source::Cask | Source::Pacman | Source::Dpkg | Source::Rpm | Source::Flatpak | Source::Snap => &self.package,
+            Source::Bundle | Source::AppStore | Source::DesktopEntry => &self.location,
             Source::Registry => &self.uninstall,
             #[cfg(any(windows, test))]
             Source::Msi => &self.uninstall,
@@ -172,12 +264,20 @@ impl App {
         matches!(self.source, Source::Bundle | Source::AppStore | Source::Cask)
     }
 
+    /// A newer version is known: from winget, or from the row's own Linux
+    /// source.
     pub fn has_update(&self) -> bool {
-        !self.available.is_empty() && !self.winget_id.is_empty()
+        !self.available.is_empty() && (!self.winget_id.is_empty() || self.source.catalog().is_some())
     }
 
     /// Why it can't be uninstalled, if it can't.
     pub fn uninstall_blocker(&self) -> Option<String> {
+        if let Some(why) = &self.blocked {
+            return Some(why.clone());
+        }
+        if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
+            return Some(why.replace("%1", &self.name));
+        }
         if self.no_remove {
             return Some(format!("Windows marks {} as an application that cannot be uninstalled.", self.name));
         }
@@ -194,16 +294,28 @@ impl App {
             // The Package Manager's catalog of casks: the same id there.
             Source::Cask => ("cask".into(), self.package.clone()),
             Source::Bundle | Source::AppStore => ("bundle".into(), self.location.clone()),
+            Source::Pacman | Source::Dpkg | Source::Rpm | Source::Flatpak | Source::Snap | Source::DesktopEntry => (self.source.catalog().unwrap_or_default().into(), self.package.clone()),
             Source::Registry => ("registry".into(), self.key.clone()),
             #[cfg(any(windows, test))]
             Source::Msi => ("registry".into(), self.key.clone()),
         }
     }
 
+    /// What its Linux source's command takes: the package id, or a desktop
+    /// entry's files (the entry and the AppImage it starts).
+    pub fn package_ids(&self) -> Vec<String> {
+        if self.source == Source::DesktopEntry {
+            return self.files.clone();
+        }
+        vec![self.package.clone()]
+    }
+
     /// What the platform's uninstaller removes for this app.
     pub fn uninstall_target(&self) -> Target {
         if self.source == Source::Msix {
             Target::Msix { package: self.package.clone() }
+        } else if let Some(source) = self.source.package_source() {
+            Target::Package { source, ids: self.package_ids(), installation: self.installation.clone() }
         } else {
             Target::Registry { key: self.key.clone(), command: self.uninstall.clone(), msi_code: self.msi_code.clone() }
         }
@@ -219,8 +331,9 @@ impl App {
 
     /// The folder its files live in, when it is specific to this app.
     pub fn folder(&self) -> Option<String> {
-        // A macOS app is its bundle (or its cask's folder).
-        if self.is_mac_app() {
+        // A macOS app is its bundle (or its cask's folder); a Flatpak its
+        // deployment folder; a desktop entry's is the folder of its program.
+        if self.is_mac_app() || matches!(self.source, Source::Flatpak | Source::DesktopEntry) {
             return (!self.location.is_empty() && std::path::Path::new(&self.location).is_dir()).then(|| self.location.clone());
         }
         let loc = clean_path(&self.location);
@@ -246,14 +359,78 @@ pub struct State {
     pub checked_at: String,
     /// The user pressed Check and winget answered (in this session).
     pub checked_by_hand: bool,
+    /// A source of the list reported its newer versions itself (Linux:
+    /// pacman through `checkupdates`), so the Updates group means something.
+    pub sources_checked: bool,
     /// What is running now ("Checking winget…").
     pub busy: Option<String>,
     /// An uninstaller is running and the page offers "Stop waiting".
     pub waiting: bool,
+    /// A package command runs as root through pkexec (Linux): a stop from
+    /// this app can't end it, so the page says so instead of offering Stop.
+    pub as_root: bool,
     /// Last outcome; the flag marks an error.
     pub message: Option<(String, bool)>,
     /// Output of the last winget run.
     pub output: String,
+    /// The sources of the last read whose records could not be read: the
+    /// list is incomplete without their rows.
+    pub unread: Vec<Unread>,
+    /// The sources of the list that could not check for newer versions,
+    /// and why (Linux: pacman without pacman-contrib): their rows show no
+    /// update even when there is one.
+    pub unchecked: Vec<Unchecked>,
+    /// The last read found no package source on this PC (Linux).
+    pub no_source: bool,
+}
+
+/// What the system's reader listed: the rows, and what it could not read.
+/// The one channel every source reports a read failure through.
+#[derive(Clone, Debug, Default)]
+pub struct Listing {
+    pub apps: Vec<App>,
+    /// The sources whose records are there but could not be read.
+    pub unread: Vec<Unread>,
+    /// No package source was found on this PC (Linux): an empty list then
+    /// says so, not that the sources list nothing.
+    pub no_source: bool,
+}
+
+/// Every row read, nothing left unread (Windows, macOS, tests).
+impl From<Vec<App>> for Listing {
+    fn from(apps: Vec<App>) -> Self {
+        Listing { apps, ..Default::default() }
+    }
+}
+
+/// What the list's sources said of newer versions.
+#[derive(Default)]
+pub struct Checked {
+    /// A source could check, so the Updates group means something.
+    pub any: bool,
+    /// The sources that could not check, and why (Linux).
+    pub unchecked: Vec<Unchecked>,
+}
+
+/// A source whose records are on the PC but could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub source: Source,
+    /// Why, in words that follow the source's label.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub why: String,
+}
+
+/// A source of the list that could not check for newer versions: its rows
+/// show no update even when there is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unchecked {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub source: Source,
+    /// Why, in words that follow the source's label.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub why: String,
 }
 
 #[derive(Clone)]
@@ -284,8 +461,8 @@ pub struct Hub {
 /// The publisher a bundle's code signature names, if it is signed.
 type SignerOf = dyn Fn(&str) -> Option<String> + Send + Sync;
 
-/// The apps the uninstall registry views list.
-type ListRegistry = dyn Fn() -> Vec<App> + Send + Sync;
+/// The apps the uninstall registry views (or the system's sources) list.
+type ListRegistry = dyn Fn() -> Listing + Send + Sync;
 
 /// Bytes in a folder, skipping the nested folders given.
 type MeasureFolder = dyn Fn(&std::path::Path, &[String]) -> u64 + Send + Sync;
@@ -302,7 +479,7 @@ impl Hub {
             sizes: Default::default(),
             series,
             measure_folder: Arc::new(folder_size),
-            list_registry: Arc::new(system::list_registry),
+            list_registry: Arc::new(|| system::list_registry().into()),
             signer_of: Arc::new(|path| crate::signature::verify(path).map(|s| s.signer)),
         }
     }
@@ -321,8 +498,18 @@ impl Hub {
 
     /// The hub with the registry read as `list` (a test's fake apps).
     #[cfg(test)]
-    pub fn with_registry(self, list: impl Fn() -> Vec<App> + Send + Sync + 'static) -> Self {
-        Hub { list_registry: Arc::new(list), ..self }
+    pub fn with_registry<L: Into<Listing>>(self, list: impl Fn() -> L + Send + Sync + 'static) -> Self {
+        Hub { list_registry: Arc::new(move || list().into()), ..self }
+    }
+
+    /// Reads the list's rows, keeping what could not be read for the page.
+    fn read_listing(&self) -> Vec<App> {
+        let Listing { apps, unread, no_source } = (self.list_registry)();
+        if let Some(mut st) = self.live() {
+            st.unread = unread;
+            st.no_source = no_source;
+        }
+        apps
     }
 
     pub fn lock(&self) -> MutexGuard<'_, State> {
@@ -378,13 +565,13 @@ impl Hub {
         if self.stopped() {
             return;
         }
-        let mut apps = (self.list_registry)();
+        let mut apps = self.read_listing();
         let (msix, links) = system::list_msix_and_links(&self.ctx);
         apps.extend(msix);
         sort_apps(&mut apps);
         apply_usage(&mut apps, &system::user_assist(), &links);
         system::last_opened(&self.ctx, &mut apps);
-        self.publish(&mut apps, true);
+        self.publish_checked(&mut apps);
     }
 
     /// Another add-on's install-queue job changed the installed software:
@@ -426,7 +613,7 @@ impl Hub {
 
     fn refresh_now(&self) {
         let generation = self.pass.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut apps = (self.list_registry)();
+        let mut apps = self.read_listing();
         self.publish(&mut apps, false);
         if self.stopped() {
             return;
@@ -437,7 +624,7 @@ impl Hub {
         let usage = system::user_assist();
         apply_usage(&mut apps, &usage, &links);
         system::last_opened(&self.ctx, &mut apps);
-        self.publish(&mut apps, true);
+        self.publish_checked(&mut apps);
         self.sign(generation);
         self.measure(generation);
     }
@@ -457,6 +644,17 @@ impl Hub {
                 a.publisher = signer;
             }
         }
+    }
+
+    /// Asks the list's sources for newer versions, then puts the list in
+    /// the state as read.
+    fn publish_checked(&self, apps: &mut [App]) {
+        let checked = system::updates(&self.ctx, apps);
+        if let Some(mut st) = self.live() {
+            st.sources_checked = checked.any;
+            st.unchecked = checked.unchecked;
+        }
+        self.publish(apps, true);
     }
 
     /// Puts a fresh list in the state, keeping what is known about each app.
@@ -575,6 +773,10 @@ impl Hub {
         if targets.is_empty() {
             return;
         }
+        if targets.iter().any(|a| a.source.catalog().is_some()) {
+            self.update_packages(targets);
+            return;
+        }
         let n = targets.len();
         self.spawn(format!("Updating {} \u{2014} installers may ask for permission\u{2026}", plural(n, "app")), true, move |hub, run| {
             let label = |a: &App, i: usize| {
@@ -630,6 +832,44 @@ impl Hub {
         });
     }
 
+    /// Updates Linux rows with their sources' own commands, the rows of one
+    /// source and scope in one command, through the install queue; "Stop
+    /// waiting" ends the running command.
+    fn update_packages(&self, targets: Vec<App>) {
+        let n = targets.len();
+        self.uninstaller.wait_again();
+        self.spawn(format!("Updating {}\u{2026}", plural(n, "app")), true, move |hub, run| {
+            let label = |b: &Vec<App>, _: usize| format!("Updating {} with {}\u{2026}", batch_name(b), package_source(b).unwrap_or_default());
+            let items = targets.iter().map(App::queue_item).collect();
+            let Some(turn) = run.queue(hub.ctx.install_queue(), queue_request(Work::Update, items)) else { return };
+            let batches = batches(&targets);
+            let outcomes = run.each(&batches, label, |b| hub.uninstaller.update(&batch_name(b), &batch_target(b), follow_batch(hub, b)));
+            drop(turn);
+            let mut ok = Vec::new();
+            let mut failed = Vec::new();
+            for (b, outcome) in batches.iter().zip(outcomes) {
+                match outcome {
+                    Some(Ok(())) => ok.extend(b.iter().map(|a| a.name.clone())),
+                    Some(Err(e)) => failed.push(e),
+                    None => {}
+                }
+            }
+            {
+                let mut st = hub.follow();
+                st.waiting = false;
+                st.as_root = false;
+                st.message = Some(if failed.is_empty() {
+                    update_summary(&ok, &[])
+                } else if ok.is_empty() {
+                    (failed.join(" "), true)
+                } else {
+                    (format!("{} {}", update_summary(&ok, &[]).0, failed.join(" ")), true)
+                });
+            }
+            hub.relist();
+        });
+    }
+
     /// Uninstalls the given apps one after another with their own
     /// uninstallers (Store apps: removed for this account).
     pub fn uninstall(&self, keys: Vec<String>) {
@@ -643,8 +883,11 @@ impl Hub {
         let n = targets.len();
         self.uninstaller.wait_again();
         self.spawn(format!("Uninstalling {}\u{2026}", plural(n, "app")), true, move |hub, run| {
-            let label = |a: &App, i: usize| {
-                if n == 1 {
+            let label = |b: &Vec<App>, i: usize| {
+                let a = &b[0];
+                if let Some(source) = package_source(b) {
+                    format!("Uninstalling {} with {source}\u{2026}", batch_name(b))
+                } else if n == 1 {
                     format!("Waiting for the uninstaller of {} \u{2014} answer its questions in its own window\u{2026}", a.name)
                 } else {
                     format!("Uninstalling {} ({} of {n}) \u{2014} answer its questions in its own window\u{2026}", a.name, i + 1)
@@ -652,14 +895,16 @@ impl Hub {
             };
             let items = targets.iter().map(App::queue_item).collect();
             let Some(turn) = run.queue(hub.ctx.install_queue(), queue_request(Work::Uninstall, items)) else { return };
+            // Rows of one source and scope go in one command.
+            let batches = batches(&targets);
             // Turned off: no further app of the batch starts.
-            let outcomes = run.each(&targets, label, |a| uninstall_one(hub, a));
+            let outcomes = run.each(&batches, label, |b| uninstall_batch(hub, b));
             drop(turn);
             let mut gone = Vec::new();
             let mut notes = Vec::new();
-            for (a, outcome) in targets.iter().zip(outcomes) {
+            for (b, outcome) in batches.iter().zip(outcomes) {
                 match outcome {
-                    Some(Ok(())) => gone.push(a.name.clone()),
+                    Some(Ok(())) => gone.extend(b.iter().map(|a| a.name.clone())),
                     Some(Err(e)) => notes.push(e),
                     None => {}
                 }
@@ -667,6 +912,7 @@ impl Hub {
             {
                 let mut st = hub.follow();
                 st.waiting = false;
+                st.as_root = false;
                 st.message = Some(uninstall_summary(n, &gone, &notes));
             }
             hub.relist();
@@ -712,18 +958,68 @@ fn queue_request(work: Work, items: Vec<(String, String)>) -> Request {
     Request { addon: super::ID, name: super::NAME, work, items }
 }
 
-/// Uninstalls one app through the platform's uninstaller, telling the
-/// page while its uninstaller is waited for.
-fn uninstall_one(hub: &Hub, a: &App) -> Result<(), String> {
+/// The apps to work on in turn: the rows of one Linux source and
+/// installation together (their source takes several ids in one command),
+/// every other app on its own.
+fn batches(apps: &[App]) -> Vec<Vec<App>> {
+    let mut out: Vec<Vec<App>> = Vec::new();
+    for a in apps {
+        if a.source.catalog().is_some() && a.uninstall_blocker().is_none() {
+            if let Some(b) = out.iter_mut().find(|b| b[0].source == a.source && b[0].installation == a.installation && b[0].uninstall_blocker().is_none()) {
+                b.push(a.clone());
+                continue;
+            }
+        }
+        out.push(vec![a.clone()]);
+    }
+    out
+}
+
+/// The label of the Linux source of a batch of its rows ("pacman").
+fn package_source(batch: &[App]) -> Option<&'static str> {
+    batch.first().filter(|a| a.source.catalog().is_some()).map(|a| a.source.label())
+}
+
+/// The names of a batch's apps: "A", "A and B".
+fn batch_name(batch: &[App]) -> String {
+    crate::platform::winget::join_names(&batch.iter().map(|a| a.name.clone()).collect::<Vec<_>>())
+}
+
+/// The target of a batch: one Linux source's rows, their ids together;
+/// else its one app's own.
+fn batch_target(batch: &[App]) -> Target {
+    let a = &batch[0];
+    match a.source.package_source() {
+        Some(source) => Target::Package { source, ids: batch.iter().flat_map(App::package_ids).collect(), installation: a.installation.clone() },
+        None => a.uninstall_target(),
+    }
+}
+
+/// Tells the page while a batch's command runs: Stop for a command the
+/// user's stop can end, else that it runs as root (a system-wide package,
+/// through pkexec, whose root child a user's stop can't end).
+fn follow_batch<'a>(hub: &'a Hub, batch: &[App]) -> impl FnMut(bool) + 'a {
+    let as_root = batch[0].source.package_source().is_some() && !batch[0].installation.is_user();
+    move |running| {
+        let mut st = hub.follow();
+        st.waiting = running && !as_root;
+        st.as_root = running && as_root;
+    }
+}
+
+/// Uninstalls a batch ([`batches`]): a macOS bundle or cask on its own,
+/// else through the platform's uninstaller (one app's own uninstaller, or
+/// the rows of one Linux source in one command), telling the page while it
+/// is waited for; "Stop waiting" ends it.
+fn uninstall_batch(hub: &Hub, batch: &[App]) -> Result<(), String> {
+    let a = &batch[0];
     if let Some(why) = a.uninstall_blocker() {
         return Err(why);
     }
     match a.source {
         Source::Bundle | Source::AppStore => trash_bundle(hub, a),
         Source::Cask => uninstall_cask(hub, a),
-        #[cfg(any(windows, test))]
-        Source::Msi => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
-        Source::Registry | Source::Msix => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
+        _ => hub.uninstaller.uninstall(&batch_name(batch), &batch_target(batch), follow_batch(hub, batch)),
     }
 }
 
@@ -1102,6 +1398,12 @@ use windows as system;
 /// The system facilities the installed programs' list implements on this
 /// system, declared next to each system's reader (spec #202).
 pub const FACILITIES: &[SystemFacility] = system::FACILITIES;
+/// The system records when each app was opened and how often (the Last
+/// opened column, the use notes and the Updates group's split by use).
+pub const USE_RECORDED: bool = system::USE_RECORDED;
+/// The list holds the packages of the system's own sources, libraries
+/// among them: the page offers "desktop apps" or "all packages".
+pub const PACKAGE_VIEW: bool = system::PACKAGE_VIEW;
 /// The reasons it names for a missing system facility: none, on any system.
 pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
@@ -1270,7 +1572,7 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
     #[ignore]
     fn lists_this_pc() {
         let t = std::time::Instant::now();
-        let mut apps = system::list_registry();
+        let mut apps = Listing::from(system::list_registry()).apps;
         println!("registry: {} in {:?}", apps.len(), t.elapsed());
         let (msix, links) = system::list_msix_and_links(&AddonContext::system(crate::availability::Availability::this_system()));
         println!("msix: {} links: {} in {:?}", msix.len(), links.len(), t.elapsed());

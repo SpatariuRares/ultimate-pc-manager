@@ -1,0 +1,27 @@
+%NAME%
+glibc
+
+%VERSION%
+2.40-1
+
+%DESC%
+glibc package
+
+%ARCH%
+x86_64
+
+%BUILDDATE%
+1730000000
+
+%INSTALLDATE%
+1690000000
+
+%PACKAGER%
+Frederik Schwan <freswa@archlinux.org>
+
+%SIZE%
+48000000
+
+%REASON%
+1
+

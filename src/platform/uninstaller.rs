@@ -8,6 +8,9 @@
 //!   and asks for administrator rights itself (UAC) when the product is
 //!   machine-wide; a closed prompt is a cancelled uninstall (1602).
 //! - A Store app (MSIX): its package removed for this account.
+//! - A package of one of the system's own sources (Linux: pacman, …): the
+//!   source's own command through the process runner, behind `pkexec` when
+//!   it is installed for the whole system.
 //!
 //! Every program starts through the [`AddonContext`]'s executor.
 
@@ -31,6 +34,84 @@ pub enum Target {
     },
     /// A Store package (its full name), removed for this account.
     Msix { package: String },
+    /// Packages of one of the system's own sources (Linux), removed or
+    /// updated with that source's own command.
+    Package {
+        /// The source whose command removes or updates them.
+        source: PackageSource,
+        /// The ids the source's command takes: several of one source and
+        /// scope go in one command.
+        ids: Vec<String>,
+        /// Where they are installed: who runs the command, and which
+        /// installation it acts on.
+        installation: Installation,
+    },
+}
+
+/// Where packages of one of the system's own sources (Linux) are installed:
+/// whether their command runs as root, and which installation it acts on.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Installation {
+    /// The whole system's: the command runs as root, through `pkexec`.
+    #[default]
+    System,
+    /// The user's own: the command runs as the user, without `pkexec`.
+    User,
+    /// A Flatpak installation configured besides those two
+    /// (`/etc/flatpak/installations.d`): its id, which the command takes as
+    /// `--installation=<id>`, and the name it is shown by. Its command runs
+    /// as root.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Named { id: String, name: String },
+}
+
+impl Installation {
+    /// The user's own: nothing runs as root.
+    pub fn is_user(&self) -> bool {
+        *self == Installation::User
+    }
+
+    /// The name a configured Flatpak installation is shown by; `None` for
+    /// the default installations.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Installation::Named { name, .. } => Some(name),
+            Installation::System | Installation::User => None,
+        }
+    }
+
+    /// The option `flatpak` takes for it: `--system`, `--user` or
+    /// `--installation=<id>`.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn flatpak_option(&self) -> String {
+        match self {
+            Installation::System => "--system".into(),
+            Installation::User => "--user".into(),
+            Installation::Named { id, .. } => format!("--installation={id}"),
+        }
+    }
+}
+
+/// The system's own package sources (Linux), each removed and updated with
+/// its own command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageSource {
+    Pacman,
+    /// dpkg's packages, removed and updated with apt.
+    Dpkg,
+    /// The rpm database's packages, removed and updated with dnf or zypper.
+    Rpm,
+    Flatpak,
+    Snap,
+    /// Hand-installed desktop entries: their files go to the trash.
+    DesktopEntry,
+}
+
+/// What a source's own command does to its packages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageWork {
+    Remove,
+    Update,
 }
 
 /// Starts uninstallers and waits for them. Cheap to clone; clones share
@@ -81,6 +162,7 @@ impl Uninstaller {
                     Err(format!("{name} could not be uninstalled: {}", v["error"].as_str().unwrap_or("unknown error")))
                 };
             }
+            Target::Package { .. } => return self.run_package(name, PackageWork::Remove, target, waiting),
             Target::Registry { key, command, msi_code } => (key, command, msi_code),
         };
         if command.trim().is_empty() && msi_code.is_empty() {
@@ -113,6 +195,25 @@ impl Uninstaller {
             Waited::Stopped => format!("Stopped waiting for the uninstaller of {name}."),
             Waited::TimedOut => format!("The uninstaller for {name} was still running after an hour."),
         })
+    }
+
+    /// Updates the packages of `target` (a [`Target::Package`]) with their
+    /// source's own command; `waiting` is told while it runs, and "Stop
+    /// waiting" ends it. Ok once the command succeeded.
+    pub fn update(&self, name: &str, target: &Target, waiting: impl FnMut(bool)) -> Result<(), String> {
+        self.run_package(name, PackageWork::Update, target, waiting)
+    }
+
+    /// Runs the source's command of a [`Target::Package`] through the
+    /// context's process runner.
+    fn run_package(&self, name: &str, work: PackageWork, target: &Target, mut waiting: impl FnMut(bool)) -> Result<(), String> {
+        let Target::Package { source, ids, installation } = target else {
+            return Err(crate::availability::not_read_on_this_system());
+        };
+        waiting(true);
+        let result = system::run_package(&self.ctx, work, *source, ids, installation, name, &self.stop);
+        waiting(false);
+        result
     }
 
     /// Starts a command line and waits for it and every process it starts,
@@ -223,6 +324,11 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 use linux as system;
+/// Where the programs run as root are found, and the rpm database's front
+/// end among them: Installed Apps tells from it whether its rows offer
+/// actions and which front end checks for newer versions.
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{programs_root, RpmFrontEnd};
 #[cfg(target_os = "macos")]
 use macos as system;
 #[cfg(windows)]
@@ -381,6 +487,20 @@ mod tests {
         let result = u.uninstall("Tool", &registry("\"C:\\Definitely\\Not\\Here\\uninst.exe\" /S", ""), |_| {});
         assert_eq!(result, Err("The uninstaller Tool registered is missing (C:\\Definitely\\Not\\Here\\uninst.exe).".into()));
         assert!(runner.launches().is_empty());
+    }
+
+    // Linux only: the packages of the system's own sources.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_system_package_is_removed_through_pkexec_and_a_users_own_without_it() {
+        let (u, runner) = through_the_host();
+        let package = |installation| Target::Package { source: PackageSource::Pacman, ids: vec!["tool".into()], installation };
+        let mut told = Vec::new();
+        let _ = u.uninstall("Tool", &package(Installation::System), |w| told.push(w));
+        let _ = u.uninstall("Tool", &package(Installation::User), |_| {});
+        let programs: Vec<String> = runner.launches().into_iter().filter_map(|l| if let Launch::Run { program, .. } = l { Some(program) } else { None }).collect();
+        assert_eq!(programs, ["/usr/bin/pkexec", "pacman"], "the user's own runs without root, from their PATH");
+        assert_eq!(told, vec![true, false], "the page offers Stop while it runs");
     }
 
     #[test]

@@ -19,8 +19,8 @@ Colors pages, plus other features such as app and driver updates.
 > renames the old `MyTaskManager` data folders to `UltimatePCManager`, so settings
 > and histories are kept.
 
-The Michroma font (`assets/`) is licensed under the SIL Open Font License
-(`assets/Michroma-OFL.txt`).
+The app's fonts, Inter and Space Grotesk (`assets/`), are licensed under the
+SIL Open Font License (`assets/Inter-OFL.txt`, `assets/SpaceGrotesk-OFL.txt`).
 
 The brand assets (icon, symbol, wordmarks, banner and palette) are in
 `assets/brand/`; `assets/brand/palette.md` describes them. The wordmark uses
@@ -94,6 +94,68 @@ Optional, only for some features:
 
 - **winget** (App Installer, from the Microsoft Store) to search for and install
   new versions of apps on the Installed Apps page.
+- **Linux, Installed Apps:** the packages are read from pacman's local
+  database (where `DBPath` in `/etc/pacman.conf` puts it), dpkg's status
+  file, the rpm database (through `rpm`), `snap list` when snapd is
+  installed, and the Flatpak installations: the system's, your own and
+  those configured in `/etc/flatpak/installations.d`, whose rows carry the
+  installation's name. Each row is named the way your application menu
+  names it, in your language when its desktop entry has that name, and as
+  your own copy of a system entry (a menu editor's) renames it or hides
+  it from the desktop apps.
+  A dpkg package held with `apt-mark hold` is marked **held**.
+
+  dpkg packages are removed and updated with `apt-get`; rpm packages with
+  `dnf`, else `yum`, else `zypper`, whichever is installed in the folders
+  only root writes (without any of them, rpm rows offer no Uninstall or
+  Update and say why); Flatpaks with `flatpak` in their own installation;
+  snaps with `snap remove` and `snap refresh`. Before a removal,
+  `apt-get --simulate` or `rpm --erase --test` checks without root what it
+  would take: it is refused, naming them, when other packages need the one
+  removed. Updating a pacman package upgrades the whole system, so it is
+  confirmed first. On image-based systems (rpm-ostree, or a read-only
+  `/usr`) the image's packages are listed without Uninstall or Update, and
+  so are the Flatpaks of a system installation moved with
+  `FLATPAK_SYSTEM_DIR`: a command run as root would not see that variable
+  and would change `/var/lib/flatpak` instead.
+
+  Uninstalling or updating a package installed for the whole system asks
+  for your password through `pkexec` (polkit); your own Flatpaks ask
+  nothing. A command run as root is `pkexec` from `/usr/bin` (on NixOS
+  `/run/wrappers/bin`) with its program from `/usr/bin`, `/usr/sbin`,
+  `/bin`, `/sbin` or NixOS's `/run/current-system/sw/bin`, never from your
+  `PATH`. Without `pkexec` (the `pkexec` package on recent Debian and
+  Ubuntu, `polkit` on Fedora, openSUSE and Arch) nothing runs and the page
+  says so; when no polkit authentication agent runs in your session, the
+  page says that no agent could ask for the password rather than that
+  permission was refused. A command that runs as root can't be stopped from
+  the app. The commands whose output the page reads (lists, dry runs,
+  update checks, removals and updates) run in the untranslated `C.UTF-8`
+  locale whatever your own, so they are read the same in every language.
+
+  Newer versions are shown when `checkupdates` (pacman-contrib) is
+  installed (without it the page says so under the list), for dpkg from
+  the package lists apt already downloaded, for rpm from the metadata the
+  installed front end already downloaded (never refreshed by this app),
+  for snaps from `snap refresh --list`, and for Flatpaks from the metadata
+  Flatpak already fetched, per installation. "Update all" updates every
+  listed app with a newer version after a confirmation that says what
+  each source will do. The list shows the desktop
+  apps by default; a setting lists every package. A source that could not
+  be read is named under the list.
+
+  Desktop entries no package owns (AppImages and other hand-installed
+  apps, in the system's or your own application folders and their
+  subfolders) are listed as **Desktop entry** rows, of your scope when
+  they sit in your own folders (your home, your data folder) and of the
+  machine's otherwise. Uninstalling one moves the entry, and the AppImage
+  it starts, to the trash with `gio`. One you can remove (you, your group
+  or everyone may write its folder) asks for no password and goes to your
+  trash, even without `gio`; one only root can remove, from folders you
+  can't change, goes to root's trash through `pkexec`. An entry of another
+  user's, one in a read-only store such as Nix's, or one only root can
+  remove from a folder you can change offers no Uninstall and says why. A
+  system entry never takes an AppImage you can change.
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,
   Windows asks for it with the UAC window.

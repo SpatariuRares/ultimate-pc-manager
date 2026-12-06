@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Flathub App
+Exec=/usr/bin/flatpak run org.example.App
