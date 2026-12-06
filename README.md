@@ -98,7 +98,11 @@ Optional, only for some features:
   database, dpkg's status file, the Flatpak installations (system and your
   own) and the rpm database (through `rpm`); other sources follow. dpkg
   packages are removed and updated with `apt-get`. rpm packages are removed
-  and updated with `dnf`, or `zypper` where dnf is missing. Uninstalling or
+  and updated with `dnf`, or `zypper` where dnf is missing. Before a removal,
+  `apt-get --simulate` or `rpm --erase --test` checks without root what it
+  would take: it is refused, naming them, when other packages need the one
+  removed. Updating a pacman package upgrades the whole system, so it is
+  confirmed first. Uninstalling or
   updating a package installed for the whole system asks for your password
   through `pkexec` (polkit); your own Flatpaks ask nothing. Newer versions are
   shown when `checkupdates` (pacman-contrib) is installed, for dpkg from the
@@ -113,7 +117,9 @@ Optional, only for some features:
   hand-installed apps, in the system's or your own application folder) are
   listed as **Desktop entry** rows; uninstalling one moves the entry, and the
   AppImage it starts, to the trash with `gio` (your own entries ask for no
-  password).
+  password; one installed for everyone goes to root's trash). A source that
+  could not be read is named under the list. A command that runs as root
+  can't be stopped from the app.
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,
   Windows asks for it with the UAC window.
