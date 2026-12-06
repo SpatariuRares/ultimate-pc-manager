@@ -54,6 +54,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_Shell_Common",
+    # Processes: a program's icon read into pixels (GetDIBits).
+    "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_Diagnostics_ToolHelp",
     # Wait Chain Traversal (Analyze wait chain).
@@ -75,8 +77,9 @@ libc = "0.2"
 winit = "0.30"
 # Open, save and folder panels and the running applications (AppKit), already in the lock file through winit.
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSWindow", "NSWorkspace"] }
+# Processes: an app's icon (NSWorkspace) written out as PNG pixels (NSImage, NSBitmapImageRep).
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSWindow", "NSWorkspace"] }
 # GPU benchmark: wgpu on Metal.
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
 
