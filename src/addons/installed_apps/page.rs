@@ -1879,7 +1879,7 @@ mod linux_tests {
 
     #[test]
     fn a_source_that_could_not_check_for_newer_versions_is_named_under_the_list() {
-        let unchecked = vec![apps::Unread { source: Source::Pacman, why: "update checks need pacman-contrib (checkupdates is not installed)".into() }];
+        let unchecked = vec![apps::Unchecked { source: Source::Pacman, why: "update checks need pacman-contrib (checkupdates is not installed)".into() }];
         let words = words_of_page(vec![package("firefox", "Firefox", true)], |p| p.apps.lock().unchecked = unchecked);
         assert!(has(&words, "pacman: update checks need pacman-contrib (checkupdates is not installed)."), "{words:?}");
         assert!(!has(&words, "The list is incomplete"), "every row was read: {words:?}");

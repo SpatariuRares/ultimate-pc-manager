@@ -93,7 +93,7 @@ fn fields(text: &str) -> Vec<(&str, String)> {
 /// Gives the pacman rows the newer versions `checkupdates` (pacman-contrib)
 /// lists: it syncs a copy of the databases, without root. Whether it could
 /// check; without checkupdates, `unchecked` is told what is missing.
-pub(super) fn updates(ctx: &AddonContext, apps: &mut [App], unchecked: &mut Vec<Unread>) -> bool {
+pub(super) fn updates(ctx: &AddonContext, apps: &mut [App], unchecked: &mut Vec<Unchecked>) -> bool {
     let mut missing = false;
     // 0: newer versions listed; 2: none; anything else: no check.
     let check = || {
@@ -113,7 +113,7 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App], unchecked: &mut Vec<
     };
     let checked = give_newer(apps, |a| a.source == Source::Pacman, check, |newer, a| newer.get(&a.package).cloned());
     if missing {
-        unchecked.push(Unread { source: Source::Pacman, why: "update checks need pacman-contrib (checkupdates is not installed)".into() });
+        unchecked.push(Unchecked { source: Source::Pacman, why: "update checks need pacman-contrib (checkupdates is not installed)".into() });
     }
     checked
 }
@@ -291,7 +291,7 @@ mod tests {
 
     /// What the hub of pacman rows tells the page about sources that could
     /// not check, `checkupdates` answering `reply` (none: not installed).
-    fn unchecked_with(reply: Option<(i32, &str)>) -> Vec<Unread> {
+    fn unchecked_with(reply: Option<(i32, &str)>) -> Vec<Unchecked> {
         let (ctx, runner) = AddonContext::recording();
         if let Some((code, text)) = reply {
             runner.prepare(crate::platform::When::Nth(0), code, text);
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn without_checkupdates_the_page_is_told_that_update_checks_need_pacman_contrib() {
         let why = "update checks need pacman-contrib (checkupdates is not installed)";
-        assert_eq!(unchecked_with(None), [Unread { source: Source::Pacman, why: why.into() }]);
+        assert_eq!(unchecked_with(None), [Unchecked { source: Source::Pacman, why: why.into() }]);
     }
 
     #[test]

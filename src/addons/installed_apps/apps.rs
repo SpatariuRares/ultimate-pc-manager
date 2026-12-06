@@ -379,7 +379,7 @@ pub struct State {
     /// The sources of the list that could not check for newer versions,
     /// and why (Linux: pacman without pacman-contrib): their rows show no
     /// update even when there is one.
-    pub unchecked: Vec<Unread>,
+    pub unchecked: Vec<Unchecked>,
     /// The last read found no package source on this PC (Linux).
     pub no_source: bool,
 }
@@ -409,13 +409,23 @@ pub struct Checked {
     /// A source could check, so the Updates group means something.
     pub any: bool,
     /// The sources that could not check, and why (Linux).
-    pub unchecked: Vec<Unread>,
+    pub unchecked: Vec<Unchecked>,
 }
 
-/// A source whose records are on the PC but could not be read (or, in
-/// [`State::unchecked`], that could not check for newer versions).
+/// A source whose records are on the PC but could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unread {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub source: Source,
+    /// Why, in words that follow the source's label.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub why: String,
+}
+
+/// A source of the list that could not check for newer versions: its rows
+/// show no update even when there is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unchecked {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub source: Source,
     /// Why, in words that follow the source's label.
