@@ -53,6 +53,9 @@ pub struct ProcRow {
     /// The process owns a visible top-level window: it is listed under
     /// Apps, not Background processes.
     pub app: bool,
+    /// The app's desktop id where the system names it (Linux: the unit of
+    /// its cgroup); with the program file, it finds the process's icon.
+    pub app_id: Option<String>,
     /// The Windows session the process runs in.
     pub session: u32,
     /// The parts of `cpu_time` spent in the kernel and in user mode.

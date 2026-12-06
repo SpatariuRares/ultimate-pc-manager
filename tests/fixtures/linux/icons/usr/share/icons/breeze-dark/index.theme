@@ -1,0 +1,8 @@
+[Icon Theme]
+Name=Breeze Dark
+Inherits=breeze
+Directories=apps/48
+
+[apps/48]
+Size=48
+Type=Fixed

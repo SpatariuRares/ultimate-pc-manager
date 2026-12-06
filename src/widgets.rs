@@ -53,6 +53,12 @@ pub fn fmt_bytes(b: u64) -> String {
     }
 }
 
+/// A rate in bytes per second as Summary and Processes write it: "512 B/s",
+/// "440 KB/s", "3.0 MB/s".
+pub fn fmt_rate(bytes_per_sec: f64) -> String {
+    format!("{}/s", fmt_bytes(bytes_per_sec.max(0.0) as u64))
+}
+
 pub fn fmt_mb(b: u64) -> String {
     format!("{:.1} MB", b as f64 / 1_048_576.0)
 }

@@ -95,6 +95,7 @@ impl Reader {
         let counts = imp::counts(&mut self.buf);
         for row in rows.iter_mut() {
             row.app = windows.apps.contains(&row.pid);
+            row.app_id = windows.app_ids.get(&row.pid).cloned();
             let suspended = counts.get(&row.pid).is_some_and(|c| c.suspended);
             row.status = status_of(suspended, windows.hung.contains(&row.pid)).into();
         }
@@ -148,6 +149,9 @@ pub struct Windows {
     /// The processes with any visible top-level window, Apps or not
     /// (Bring to front is greyed only without one).
     pub windowed: std::collections::HashSet<u32>,
+    /// The desktop id of each app that has one (Linux: from the unit of
+    /// its cgroup), the name of its `.desktop` file; it finds the app's icon.
+    pub app_ids: std::collections::HashMap<u32, String>,
 }
 
 /// The windows of one process, as the Inspector lists them.

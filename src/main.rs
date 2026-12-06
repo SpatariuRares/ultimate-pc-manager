@@ -59,6 +59,7 @@ mod widgets;
 mod file_description;
 mod long_path;
 mod process_actions;
+mod process_icons;
 mod run_open;
 mod services;
 mod startup_entries;

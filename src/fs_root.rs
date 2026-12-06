@@ -77,6 +77,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_fixture_path_can_be_checked_out_on_windows() {
+        // Windows cannot create a file or folder whose name holds one of
+        // these, and its checkout then fails before any test runs.
+        fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.contains([':', '<', '>', '"', '|', '?', '*', '\\']) || name.ends_with(['.', ' ']) {
+                    bad.push(e.path().display().to_string());
+                }
+                if e.path().is_dir() {
+                    walk(&e.path(), bad);
+                }
+            }
+        }
+        let mut bad = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests"), &mut bad);
+        assert!(bad.is_empty(), "names a Windows checkout cannot create: {bad:?}");
+    }
+
+    #[test]
     fn the_system_root_is_slash_with_no_configuration() {
         assert_eq!(FsRoot::system().path("proc/uptime"), std::path::Path::new("/").join("proc/uptime"));
     }

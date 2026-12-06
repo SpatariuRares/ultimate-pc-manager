@@ -1,0 +1,14 @@
+[Icon Theme]
+Name=Breeze
+Inherits=hicolor
+Directories=apps/16,apps/48
+
+[apps/16]
+Size=16
+Type=Fixed
+
+[apps/48]
+Size=48
+Type=Scalable
+MinSize=8
+MaxSize=512
