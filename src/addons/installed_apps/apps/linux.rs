@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::fs_root::FsRoot;
+use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
 
 /// The sources' records stand for the uninstall registry on Linux.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
@@ -39,14 +40,17 @@ fn pacman(root: &FsRoot) -> Vec<App> {
     if !root.probe(PACMAN_LOCAL) {
         return Vec::new();
     }
-    let entries = desktop_entries(root);
+    // The application folders of the desktop specification's defaults: a
+    // package installs its entries there, never in a user's own folder.
+    let dirs = application_dirs(&|_| None);
+    let entries: Vec<DesktopEntry> = desktop_entries_in(root, &dirs).collect();
     let entries: HashMap<&str, &DesktopEntry> = entries.iter().map(|e| (e.path.as_str(), e)).collect();
     let mut apps = Vec::new();
     for dir in root.list_dir(PACMAN_LOCAL) {
         let Some(desc) = root.read(&format!("{PACMAN_LOCAL}/{dir}/desc")) else { continue };
         // The package's files, as pacman recorded them when it installed it.
         let files = root.read(&format!("{PACMAN_LOCAL}/{dir}/files")).unwrap_or_default();
-        let entry = files.lines().map(str::trim).filter(|f| f.ends_with(".desktop")).filter_map(|f| entries.get(f)).find(|e| e.visible);
+        let entry = files.lines().map(str::trim).filter(|f| f.ends_with(".desktop")).filter_map(|f| entries.get(f)).find(|e| e.visible());
         let fields = pacman_fields(&desc);
         let field = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str()).unwrap_or_default();
         let name = field("NAME");
@@ -67,47 +71,6 @@ fn pacman(root: &FsRoot) -> Vec<App> {
         });
     }
     apps
-}
-
-/// The system's XDG application folders packages install desktop entries
-/// into (relative to the root).
-const APPLICATION_DIRS: [&str; 2] = ["usr/local/share/applications", "usr/share/applications"];
-
-/// A desktop entry of an application folder.
-struct DesktopEntry {
-    /// Relative to the root, as a package's file list names it
-    /// ("usr/share/applications/firefox.desktop").
-    path: String,
-    /// Its `Name`.
-    name: String,
-    /// Shown in the application menu: not `NoDisplay=true`, not `Hidden=true`.
-    visible: bool,
-}
-
-/// The desktop entries of the system's application folders.
-fn desktop_entries(root: &FsRoot) -> Vec<DesktopEntry> {
-    let mut entries = Vec::new();
-    for dir in APPLICATION_DIRS {
-        for file in root.list_dir(dir).into_iter().filter(|f| f.ends_with(".desktop")) {
-            let path = format!("{dir}/{file}");
-            let Some(text) = root.read(&path) else { continue };
-            let (mut name, mut visible, mut inside) = (String::new(), true, false);
-            for line in text.lines().map(str::trim) {
-                if line.starts_with('[') {
-                    inside = line == "[Desktop Entry]";
-                    continue;
-                }
-                let Some((key, value)) = line.split_once('=').filter(|_| inside) else { continue };
-                match key.trim() {
-                    "Name" => name = value.trim().to_string(),
-                    "NoDisplay" | "Hidden" if value.trim() == "true" => visible = false,
-                    _ => {}
-                }
-            }
-            entries.push(DesktopEntry { path, name, visible });
-        }
-    }
-    entries
 }
 
 /// The `%KEY%` sections of a pacman database file, each with its first line.
