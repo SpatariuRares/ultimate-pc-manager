@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use super::super::PackageWork;
 use super::{refuse_dependents, root_program};
-use crate::addons::package_manager::readiness::run_reading_untranslated;
+use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::fs_root::FsRoot;
 use crate::platform::{AddonContext, Ran};
 
@@ -68,7 +68,7 @@ impl FrontEnd {
 pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
     let mut args = vec!["--erase", "--test", "--"];
     args.extend(ids.iter().map(String::as_str));
-    let (ran, said) = run_reading_untranslated(ctx, "rpm", &args, stop);
+    let (ran, said) = run_reading(ctx, "rpm", &args, stop, Locale::Fixed);
     match ran {
         Ran::Exited(0) => return Ok(()),
         Ran::Exited(_) => {}

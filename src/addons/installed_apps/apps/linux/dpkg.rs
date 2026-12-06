@@ -76,7 +76,7 @@ pub(super) fn read(reading: &Reading) -> Read {
 /// downloading. Whether it could check.
 pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     let check = || {
-        let text = ctx_reply(ctx, "apt-get", &["--simulate", "dist-upgrade"], |code| code == 0)?;
+        let text = ctx_reply(ctx, "apt-get", &["--simulate", "dist-upgrade"], |code| code == 0).ok()?;
         // "Inst gimp [2.10.34-1+deb12u2] (2.10.34-1+deb12u3 Debian:12.8/stable [amd64])";
         // a package new to the system has no installed version in brackets.
         let newer: HashMap<String, String> = text

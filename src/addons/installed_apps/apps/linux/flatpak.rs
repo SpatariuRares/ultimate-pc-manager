@@ -110,7 +110,7 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     }
     for installation in installations {
         let check = || {
-            let text = ctx_reply(ctx, "flatpak", &["remote-ls", "--updates", "--cached", &installation.flatpak_option(), "--columns=ref,version"], |code| code == 0)?;
+            let text = ctx_reply(ctx, "flatpak", &["remote-ls", "--updates", "--cached", &installation.flatpak_option(), "--columns=ref,version"], |code| code == 0).ok()?;
             // "app/org.mozilla.firefox/x86_64/stable\t134.0"
             let newer: Vec<(String, String)> = text.lines().map(|l| l.split_once('\t').unwrap_or((l, ""))).map(|(r, v)| (r.trim().to_string(), v.trim().to_string())).filter(|(r, _)| !r.is_empty()).collect();
             Some(newer)

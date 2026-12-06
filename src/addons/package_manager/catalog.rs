@@ -210,7 +210,7 @@ impl Winget {
     /// Runs winget with `args`, its output in a temporary file (deleted
     /// afterwards). None when `stop` ended it.
     fn ask(ctx: &AddonContext, args: &[&str], stop: &AtomicBool) -> Option<Result<(i32, String), String>> {
-        match readiness::ask(ctx, "winget", args, stop)? {
+        match readiness::ask(ctx, "winget", args, stop, readiness::Locale::User)? {
             readiness::Answer::Exited(code, text) => Some(Ok((code, text))),
             readiness::Answer::NotStarted => Some(Err("winget did not start.".into())),
         }
@@ -401,7 +401,7 @@ impl PackageSource for Winget {
 /// `not_started` when it did not start, and `failed(code, output)` when it
 /// exited otherwise. `None`: stopped.
 fn run_to_end(ctx: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool, not_started: &str, failed: impl FnOnce(i32, &str) -> String) -> Option<Result<(), String>> {
-    Some(match readiness::ask(ctx, program, args, stop)? {
+    Some(match readiness::ask(ctx, program, args, stop, readiness::Locale::User)? {
         readiness::Answer::Exited(0, _) => Ok(()),
         readiness::Answer::Exited(code, out) => Err(failed(code, &out)),
         readiness::Answer::NotStarted => Err(not_started.into()),

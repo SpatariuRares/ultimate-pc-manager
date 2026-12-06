@@ -4,7 +4,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::{Installation, PackageSource, PackageWork};
-use crate::addons::package_manager::readiness::run_reading_untranslated;
+use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::fs_root::FsRoot;
 use crate::platform::winget::join_names;
 use crate::platform::{AddonContext, Ran};
@@ -84,7 +84,7 @@ fn run_package_in(ctx: &AddonContext, work: PackageWork, source: PackageSource, 
     }
     command.extend(ids.iter().cloned());
     let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
-    let (ran, said) = run_reading_untranslated(ctx, &command[0], &args, stop);
+    let (ran, said) = run_reading(ctx, &command[0], &args, stop, Locale::Fixed);
     match ran {
         Ran::Exited(0) => Ok(()),
         // pkexec's own codes: the prompt was dismissed; or no authentication

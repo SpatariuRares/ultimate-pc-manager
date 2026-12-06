@@ -94,13 +94,12 @@ fn fields(text: &str) -> Vec<(&str, String)> {
 /// lists: it syncs a copy of the databases, without root. Whether it could
 /// check; without checkupdates, `unchecked` is told what is missing.
 pub(super) fn updates(ctx: &AddonContext, apps: &mut [App], unchecked: &mut Vec<Unread>) -> bool {
-    use crate::addons::package_manager::readiness::{ask_untranslated, Answer};
     let mut missing = false;
     // 0: newer versions listed; 2: none; anything else: no check.
     let check = || {
-        let answer = ask_untranslated(ctx, "checkupdates", &[], &std::sync::atomic::AtomicBool::new(false));
-        missing = matches!(answer, Some(Answer::NotStarted));
-        let text = accepted(answer, |code| matches!(code, 0 | 2))?;
+        let reply = ctx_reply(ctx, "checkupdates", &[], |code| matches!(code, 0 | 2));
+        missing = reply == Err(NoReply::NotStarted);
+        let text = reply.ok()?;
         // "firefox 133.0-1 -> 134.0-1"
         let newer: HashMap<String, String> = text
             .lines()

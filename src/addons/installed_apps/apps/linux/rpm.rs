@@ -73,9 +73,9 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
         // dnf's and yum's checks: 100, newer versions listed; 0, none.
         let listed = |code| code == 0 || code == 100;
         Some(match front_end {
-            RpmFrontEnd::Dnf => check_update(&ctx_reply(ctx, &program, &["check-update", "--cacheonly", "--quiet"], listed)?),
-            RpmFrontEnd::Yum => check_update(&ctx_reply(ctx, &program, &["-C", "-q", "check-update"], listed)?),
-            RpmFrontEnd::Zypper => ctx_reply(ctx, &program, &["--non-interactive", "--no-refresh", "list-updates"], |code| code == 0)?
+            RpmFrontEnd::Dnf => check_update(&ctx_reply(ctx, &program, &["check-update", "--cacheonly", "--quiet"], listed).ok()?),
+            RpmFrontEnd::Yum => check_update(&ctx_reply(ctx, &program, &["-C", "-q", "check-update"], listed).ok()?),
+            RpmFrontEnd::Zypper => ctx_reply(ctx, &program, &["--non-interactive", "--no-refresh", "list-updates"], |code| code == 0).ok()?
                 .lines()
                 // "v | Main | firefox | 133.0-1.1 | 134.0-1.1 | x86_64"
                 .filter_map(|l| match l.split('|').map(str::trim).collect::<Vec<_>>()[..] {
@@ -132,7 +132,7 @@ fn owners(entries: &SystemEntries, runner: &dyn ProcessRunner) -> (HashMap<Strin
     let mut args = vec!["-qf", "--queryformat", "[%{FILENAMES}\\t%{=NAME}\\n]"];
     args.extend(paths.iter().map(String::as_str));
     // Each file no package owns counts in rpm's exit code.
-    let Some(text) = reply(runner, "rpm", &args, |_| true) else { return (owners, unowned) };
+    let Ok(text) = reply(runner, "rpm", &args, |_| true) else { return (owners, unowned) };
     for line in text.lines() {
         if let Some((file, owner)) = line.rsplit_once('\t') {
             if let Some(e) = visible.iter().find(|e| file == format!("/{}", e.path)) {

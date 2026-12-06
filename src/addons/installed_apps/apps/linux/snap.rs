@@ -69,7 +69,7 @@ fn rows(text: &str) -> impl Iterator<Item = (&str, &str, &str, &str, &str)> {
 pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     let check = || {
         // Nothing newer: "All snaps up to date." and no table.
-        let text = ctx_reply(ctx, "snap", &["refresh", "--list"], |code| code == 0)?;
+        let text = ctx_reply(ctx, "snap", &["refresh", "--list"], |code| code == 0).ok()?;
         let newer: HashMap<String, String> = text
             .lines()
             .skip_while(|l| !l.starts_with("Name "))

@@ -158,8 +158,8 @@ fn last_line(said: &str) -> &str {
 /// The source's query `program` with `args`, which must end with exit code
 /// 0: its output, or why it could not be read.
 fn query(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Result<String, String> {
-    use crate::addons::package_manager::readiness::{ask_untranslated_with, Answer};
-    match ask_untranslated_with(runner, program, args, &std::sync::atomic::AtomicBool::new(false)) {
+    use crate::addons::package_manager::readiness::{ask_through, Answer, Locale};
+    match ask_through(runner, program, args, &std::sync::atomic::AtomicBool::new(false), Locale::Fixed) {
         Some(Answer::Exited(0, text)) => Ok(text),
         Some(Answer::Exited(code, text)) => Err(match last_line(&text) {
             "" => format!("{program} ended with exit code {code}"),
@@ -208,26 +208,37 @@ fn give_newer<T>(apps: &mut [App], of: impl Fn(&App) -> bool, check: impl FnOnce
     true
 }
 
+/// Why a command asked here left nothing to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NoReply {
+    /// It did not start: its program is not installed.
+    NotStarted,
+    /// It ended with an exit code that is not an answer.
+    Failed,
+}
+
 /// What `program` with `args` printed, asked without root, when it ended
-/// with an exit code `ok` accepts; `None` when it did not start or failed.
-/// Like every command whose output is parsed here ([`query`] too), it runs
-/// in a fixed, untranslated locale.
-fn reply(runner: &dyn ProcessRunner, program: &str, args: &[&str], ok: fn(i32) -> bool) -> Option<String> {
-    use crate::addons::package_manager::readiness::ask_untranslated_with;
-    accepted(ask_untranslated_with(runner, program, args, &std::sync::atomic::AtomicBool::new(false)), ok)
+/// with an exit code `ok` accepts; else whether it did not start or
+/// failed. Like every command whose output is parsed here ([`query`] too),
+/// it runs in a fixed, untranslated locale.
+fn reply(runner: &dyn ProcessRunner, program: &str, args: &[&str], ok: fn(i32) -> bool) -> Result<String, NoReply> {
+    use crate::addons::package_manager::readiness::{ask_through, Locale};
+    accepted(ask_through(runner, program, args, &std::sync::atomic::AtomicBool::new(false), Locale::Fixed), ok)
 }
 
 /// [`reply`] through the context's runner (the update checks).
-fn ctx_reply(ctx: &AddonContext, program: &str, args: &[&str], ok: fn(i32) -> bool) -> Option<String> {
-    use crate::addons::package_manager::readiness::ask_untranslated;
-    accepted(ask_untranslated(ctx, program, args, &std::sync::atomic::AtomicBool::new(false)), ok)
+fn ctx_reply(ctx: &AddonContext, program: &str, args: &[&str], ok: fn(i32) -> bool) -> Result<String, NoReply> {
+    use crate::addons::package_manager::readiness::{ask, Locale};
+    accepted(ask(ctx, program, args, &std::sync::atomic::AtomicBool::new(false), Locale::Fixed), ok)
 }
 
 /// The output of `answer` when its exit code is one `ok` accepts.
-fn accepted(answer: Option<crate::addons::package_manager::readiness::Answer>, ok: fn(i32) -> bool) -> Option<String> {
-    match answer? {
-        crate::addons::package_manager::readiness::Answer::Exited(code, text) if ok(code) => Some(text),
-        _ => None,
+fn accepted(answer: Option<crate::addons::package_manager::readiness::Answer>, ok: fn(i32) -> bool) -> Result<String, NoReply> {
+    use crate::addons::package_manager::readiness::Answer;
+    match answer {
+        Some(Answer::Exited(code, text)) if ok(code) => Ok(text),
+        Some(Answer::NotStarted) => Err(NoReply::NotStarted),
+        Some(Answer::Exited(..)) | None => Err(NoReply::Failed),
     }
 }
 

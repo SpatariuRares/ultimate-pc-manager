@@ -155,24 +155,31 @@ pub enum Answer {
     Exited(i32, String),
 }
 
-/// Runs `program` with `args` through the context's generic run, its
-/// output in a temporary file (deleted afterwards). None when `stop` ended it.
-pub fn ask(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Answer> {
-    answer(run_reading(context, program, args, stop))
+/// The locale a program asked here runs in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Locale {
+    /// The user's own: what it prints is shown to them.
+    User,
+    /// A fixed, untranslated one: what it prints is parsed (see
+    /// [`crate::platform::ProcessRunner::run_untranslated`]).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Fixed,
 }
 
-/// [`ask`] for a program whose output is parsed: it runs in a fixed,
-/// untranslated locale (see [`crate::platform::ProcessRunner::run_untranslated`]).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn ask_untranslated(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Answer> {
-    answer(run_reading_untranslated(context, program, args, stop))
+/// Runs `program` with `args` in `locale` through the context's generic
+/// run, its output in a temporary file (deleted afterwards). None when
+/// `stop` ended it.
+pub fn ask(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool, locale: Locale) -> Option<Answer> {
+    answer(run_reading(context, program, args, stop, locale))
 }
 
-/// [`ask_untranslated`] through `runner` (a reader given only the process
-/// runner).
+/// [`ask`] through `runner` (a reader given only the process runner).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn ask_untranslated_with(runner: &dyn ProcessRunner, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Answer> {
-    answer(capture(|output| runner.run_untranslated(program, args, output, stop, &mut |_| {})))
+pub fn ask_through(runner: &dyn ProcessRunner, program: &str, args: &[&str], stop: &AtomicBool, locale: Locale) -> Option<Answer> {
+    answer(capture(|output| match locale {
+        Locale::User => runner.run(program, args, output, stop, &mut |_| {}),
+        Locale::Fixed => runner.run_untranslated(program, args, output, stop, &mut |_| {}),
+    }))
 }
 
 fn answer((ran, text): (Ran, String)) -> Option<Answer> {
@@ -183,18 +190,14 @@ fn answer((ran, text): (Ran, String)) -> Option<Answer> {
     }
 }
 
-/// Runs `program` with `args` through the context's generic run, its
-/// output in a temporary file (deleted afterwards): how it ended, and what
-/// it printed.
-pub fn run_reading(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> (Ran, String) {
-    capture(|output| context.run(program, args, output, stop, &mut |_| {}))
-}
-
-/// [`run_reading`] for a program whose output is parsed: it runs in a
-/// fixed, untranslated locale (see [`crate::platform::ProcessRunner::run_untranslated`]).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn run_reading_untranslated(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> (Ran, String) {
-    capture(|output| context.run_untranslated(program, args, output, stop, &mut |_| {}))
+/// Runs `program` with `args` in `locale` through the context's generic
+/// run, its output in a temporary file (deleted afterwards): how it ended,
+/// and what it printed.
+pub fn run_reading(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool, locale: Locale) -> (Ran, String) {
+    capture(|output| match locale {
+        Locale::User => context.run(program, args, output, stop, &mut |_| {}),
+        Locale::Fixed => context.run_untranslated(program, args, output, stop, &mut |_| {}),
+    })
 }
 
 /// What `run` printed into the temporary file it is given (deleted
@@ -222,9 +225,9 @@ pub fn powershell_args(command: &str) -> [&str; 4] {
 
 /// Checks winget (None when `stop` ended the check).
 pub fn check(context: &AddonContext, stop: &AtomicBool) -> Option<Readiness> {
-    let winget = ask(context, "winget", &["--version"], stop)?;
+    let winget = ask(context, "winget", &["--version"], stop, Locale::User)?;
     let app_installer = match winget {
-        Answer::NotStarted => Some(ask(context, "powershell.exe", &powershell_args(FIND_APP_INSTALLER), stop)?),
+        Answer::NotStarted => Some(ask(context, "powershell.exe", &powershell_args(FIND_APP_INSTALLER), stop, Locale::User)?),
         Answer::Exited(..) => None,
     };
     Some(judge(&winget, app_installer.as_ref()))
