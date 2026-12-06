@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use crate::perfdata::{counter, PERF_INFO};
 use crate::metrics::{combine_adapters, cpu_speed_mhz, fmt_ghz, physical_disk_bps, DISKS_TOTAL};
 use crate::sampler::ProcRow;
-use crate::widgets::{auto_max, fmt_bytes, local_ip, pct, HISTORY};
+use crate::widgets::{auto_max, fmt_bytes, fmt_rate, local_ip, pct, HISTORY};
 
 /// How a figure with no reading is drawn.
 pub const GAP: &str = "\u{2014}";
@@ -36,8 +36,8 @@ fn disk_card(ctx: &PageCtx, waiting: bool) -> Card {
     let history = summed_history(ctx.histories.perf, &[DISKS_TOTAL]);
     Card {
         metric: Metric::Disk,
-        value: rw.map(|(r, w)| format!("{}/s", fmt_bytes((r + w) as u64))),
-        sub: rw.map(|(r, w)| format!("R {}/s  W {}/s", fmt_bytes(r as u64), fmt_bytes(w as u64))),
+        value: rw.map(|(r, w)| fmt_rate(r + w)),
+        sub: rw.map(|(r, w)| format!("R {}  W {}", fmt_rate(r), fmt_rate(w))),
         // The busiest disk's active time says how hard the disks work.
         pressure: (!waiting && perf.answered(counter::IDLE))
             .then(|| perf.disks.iter().map(|d| d.active).fold(None, |m: Option<f32>, a| Some(m.map_or(a, |m| m.max(a)))))
@@ -75,7 +75,7 @@ fn fmt_net(bits_per_second: bool, bytes_per_sec: f64) -> String {
             format!("{:.0} Kbps", b / 1e3)
         }
     } else {
-        format!("{}/s", fmt_bytes(bytes_per_sec as u64))
+        fmt_rate(bytes_per_sec)
     }
 }
 
@@ -284,7 +284,7 @@ fn consumers(ctx: &PageCtx, waiting: bool) -> Vec<Consumers> {
     let mut all = vec![
         group(Metric::Cpu, &|p| p.cpu as f64, Some(100.0), &|p| format!("{:.1}%", p.cpu)),
         group(Metric::Memory, &|p| p.mem as f64, memory, &|p| fmt_bytes(p.mem)),
-        group(Metric::Disk, &|p| p.disk_read + p.disk_write, None, &|p| format!("{}/s", fmt_bytes((p.disk_read + p.disk_write) as u64))),
+        group(Metric::Disk, &|p| p.disk_read + p.disk_write, None, &|p| fmt_rate(p.disk_read + p.disk_write)),
     ];
     let gpu = group(Metric::Gpu, &|p| p.gpu as f64, Some(100.0), &|p| format!("{:.1}%", p.gpu));
     if !gpu.top.is_empty() {

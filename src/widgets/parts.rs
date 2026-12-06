@@ -624,6 +624,12 @@ pub fn cell_text(ui: &mut Ui, text: &str, ink: CellInk, selected: bool) -> Respo
 /// stands out in the text colour, semibold, with an arrow for its
 /// direction. The page sorts when the response is clicked.
 pub fn sort_heading(ui: &mut Ui, text: &str, sort: Option<bool>) -> Response {
+    sort_heading_total(ui, None, text, sort)
+}
+
+/// [`sort_heading`] with the machine's `total` before the title, "43% CPU",
+/// the total in semibold in its part's colour.
+pub fn sort_heading_total(ui: &mut Ui, total: Option<(&str, Color32)>, text: &str, sort: Option<bool>) -> Response {
     let t = theme::of_ui(ui);
     let cell = ui.max_rect();
     let half_gap = ui.spacing().item_spacing.x / 2.0;
@@ -638,7 +644,11 @@ pub fn sort_heading(ui: &mut Ui, text: &str, sort: Option<bool>) -> Response {
     // has not, and is cut only where two rows do not fit, leaving room for
     // the sort mark.
     let room = (cell.width() - if sort.is_some() { 18.0 } else { 0.0 }).max(8.0);
-    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), egui::TextFormat::simple(font, color));
+    let mut job = egui::text::LayoutJob::default();
+    if let Some((value, ink)) = total {
+        job.append(&format!("{value} "), 0.0, egui::TextFormat::simple(FontId::new(12.0, theme::semibold()), ink));
+    }
+    job.append(text, 0.0, egui::TextFormat::simple(font, color));
     job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 2, break_anywhere: false, overflow_character: Some('\u{2026}') };
     let galley = ui.painter().layout_job(job);
     let (rect, r) = ui.allocate_exact_size(galley.size(), egui::Sense::click());
@@ -675,11 +685,12 @@ pub fn chevron_down(p: &Painter, c: Pos2) {
     crate::widgets::icons::draw_glyph(p, c, 11.0, "chevron-down", crate::widgets::icons::Ink::Theme);
 }
 
-/// The tint of a busy cell: amber, stronger as `level` (0..=1) rises;
-/// `None` while it is idle.
-pub fn heat_fill(t: &Theme, level: f32) -> Option<Color32> {
+/// The tint of a busy cell: its part's `ink` (the processor's for CPU, the
+/// memory's for Memory…), stronger as `level` (0..=1) rises; `None` while
+/// it is idle. Load is the part's colour, not a warning's.
+pub fn heat_fill(level: f32, ink: Color32) -> Option<Color32> {
     let level = level.clamp(0.0, 1.0);
-    (level >= 0.02).then(|| t.amber.gamma_multiply(0.06 + 0.12 * level))
+    (level >= 0.02).then(|| ink.gamma_multiply(0.07 + 0.2 * level))
 }
 
 /// The tint of a process's CPU cell while its figures have just changed
@@ -695,9 +706,10 @@ pub fn lit_cell(ui: &mut Ui) {
     ui.painter().rect_filled(r, CornerRadius::same(3), lit_fill(&theme::of_ui(ui)));
 }
 
-/// Lights the cell being drawn by how busy its figure is (see [`heat_fill`]).
-pub fn heat_cell(ui: &mut Ui, level: f32) {
-    if let Some(fill) = heat_fill(&theme::of_ui(ui), level) {
+/// Lights the cell being drawn in its part's `ink` by how busy its figure
+/// is (see [`heat_fill`]).
+pub fn heat_cell(ui: &mut Ui, level: f32, ink: Color32) {
+    if let Some(fill) = heat_fill(level, ink) {
         let r = ui.max_rect().expand2(vec2(4.0, 1.0));
         ui.painter().rect_filled(r, CornerRadius::same(3), fill);
     }
@@ -1443,6 +1455,32 @@ pub fn outlined_tag(ui: &mut Ui, text: &str, ink: Color32, dot: bool) -> Respons
     }
     p.galley(Pos2::new(rect.left() + 7.0 + lead, rect.center().y - galley.size().y / 2.0), galley, ink);
     resp
+}
+
+/// A 1 px rule across the width left in `ui` (DESIGN.md: bands and the
+/// header at full strength, detail rows at 60 %).
+pub fn rule(ui: &mut Ui, color: Color32) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, color));
+}
+
+/// One detail row across the width left: `label` left in the soft ink,
+/// `value` right in `ink`, wrapping, then `after` (a disk's bar) at its
+/// right end, 6 px above and below a 60 % rule (System Info's and the
+/// Processes details' rows).
+pub fn detail_row(ui: &mut Ui, label: &str, value: &str, ink: Color32, after: impl FnOnce(&mut Ui)) {
+    let t = theme::of_ui(ui);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.label(RichText::new(label).size(13.0).color(t.soft));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            after(ui);
+            ui.add(egui::Label::new(RichText::new(value).size(13.0).color(ink)).wrap());
+        });
+    });
+    ui.add_space(6.0);
+    rule(ui, t.line.gamma_multiply(0.6));
+    ui.add_space(6.0);
 }
 
 /// A box in `fill` outlined in `edge`, holding `add` across the width it
@@ -2381,7 +2419,7 @@ mod tests {
                             cell_text(ui, ["chrome.exe", "Code.exe"][i], CellInk::Main, i == 0);
                         });
                         row.col(|ui| {
-                            heat_cell(ui, [1.0, 0.0][i]);
+                            heat_cell(ui, [1.0, 0.0][i], theme::of_ui(ui).cpu_ink);
                             cell_text(ui, ["80.0%", "0.0%"][i], CellInk::Main, i == 0);
                         });
                         if row.response().clicked() {
@@ -2412,21 +2450,48 @@ mod tests {
     }
 
     #[test]
-    fn a_busy_cell_is_lit_amber_and_an_idle_one_is_not() {
-        let ctx = context(Mode::Dark);
-        let t = theme::Theme::of(Mode::Dark);
-        let empty = shapes(&frame(&ctx, vec![], |_| {})).len();
-        let out = frame(&ctx, vec![], |ui| {
-            heat_cell(ui, 0.0);
-        });
-        assert_eq!(shapes(&out).len(), empty, "idle: nothing painted");
-        let out = frame(&ctx, vec![], |ui| {
-            heat_cell(ui, 1.0);
-        });
-        let fill = shapes(&out).iter().filter_map(|s| if let egui::Shape::Rect(r) = s { Some(r.fill) } else { None }).last().expect("busy: lit");
-        assert!(fill.a() < 255 && fill.a() > 0, "a translucent tint, {fill:?}");
-        assert_eq!(fill, heat_fill(&t, 1.0).unwrap());
-        assert!(fill.r() > fill.b(), "amber, {fill:?}");
+    fn a_busy_cell_is_lit_in_its_parts_colour_and_an_idle_one_is_not() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let ctx = context(mode);
+            let t = theme::Theme::of(mode);
+            let empty = shapes(&frame(&ctx, vec![], |_| {})).len();
+            let out = frame(&ctx, vec![], |ui| {
+                heat_cell(ui, 0.0, t.memory_ink);
+            });
+            assert_eq!(shapes(&out).len(), empty, "idle: nothing painted, {mode:?}");
+            for ink in [t.cpu_ink, t.memory_ink, t.disk_ink, t.gpu_ink] {
+                let out = frame(&ctx, vec![], |ui| {
+                    heat_cell(ui, 1.0, ink);
+                });
+                let fill = shapes(&out).iter().filter_map(|s| if let egui::Shape::Rect(r) = s { Some(r.fill) } else { None }).next_back().expect("busy: lit");
+                assert!(fill.a() < 255 && fill.a() > 0, "a translucent tint, {fill:?}");
+                assert_eq!(fill, ink.gamma_multiply(0.27), "the part's own colour, {mode:?}");
+            }
+            assert!(heat_fill(0.1, t.cpu_ink).unwrap().a() < heat_fill(1.0, t.cpu_ink).unwrap().a(), "busier, stronger");
+        }
+    }
+
+    #[test]
+    fn a_column_total_takes_its_parts_colour_before_the_title() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let t = theme::Theme::of(mode);
+            let ctx = context(mode);
+            let out = frame(&ctx, vec![], |ui| {
+                sort_heading_total(ui, Some(("43%", t.cpu_ink)), "CPU", None);
+                sort_heading_total(ui, Some(("25%", t.memory_ink)), "Memory", Some(true));
+            });
+            let sections = |s: &str| {
+                crate::test_ui::flat_shapes(&out)
+                    .iter()
+                    .find_map(|shape| match shape {
+                        egui::Shape::Text(g) if g.galley.text() == s => Some(g.galley.job.sections.iter().map(|x| x.format.color).collect::<Vec<_>>()),
+                        _ => None,
+                    })
+                    .expect(s)
+            };
+            assert_eq!(sections("43% CPU"), [t.cpu_ink, t.label], "{mode:?}");
+            assert_eq!(sections("25% Memory"), [t.memory_ink, t.text], "the sorted title stands out, {mode:?}");
+        }
     }
 
     #[test]

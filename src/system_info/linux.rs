@@ -238,10 +238,48 @@ mod tests {
         assert_eq!(names, ["Computer name", "Operating system", "Version", "Kernel", "Up time", "Board"]);
     }
 
+    /// The `gpu-names` tree with the NVIDIA driver's file of the card at
+    /// PCI slot 0000:01:00.0, in a scratch copy removed when dropped. The
+    /// slot's folder name holds colons, which a Windows checkout cannot
+    /// create, so it is not kept in git.
+    struct NvidiaTree(std::path::PathBuf);
+
+    impl NvidiaTree {
+        fn new() -> Self {
+            fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+                std::fs::create_dir_all(to).unwrap();
+                for e in std::fs::read_dir(from).unwrap().flatten() {
+                    let target = to.join(e.file_name());
+                    if e.path().is_dir() {
+                        copy_tree(&e.path(), &target);
+                    } else {
+                        std::fs::copy(e.path(), target).unwrap();
+                    }
+                }
+            }
+            let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/linux");
+            let at = std::env::temp_dir().join(format!("upcm-gpu-names-{}-{:?}", std::process::id(), std::thread::current().id()));
+            let _ = std::fs::remove_dir_all(&at);
+            copy_tree(&fixtures.join("gpu-names"), &at);
+            let slot = at.join("proc/driver/nvidia/gpus/0000:01:00.0");
+            std::fs::create_dir_all(&slot).unwrap();
+            std::fs::copy(fixtures.join("gpu-names-nvidia-information"), slot.join("information")).unwrap();
+            NvidiaTree(at)
+        }
+    }
+
+    impl Drop for NvidiaTree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
+    #[cfg_attr(windows, ignore = "the PCI slot's folder holds colons, which Windows cannot create")]
     fn each_graphics_card_is_named_with_its_memory_and_driver_the_separate_card_first() {
+        let tree = NvidiaTree::new();
         assert_eq!(
-            graphics(&fixture("gpu-names")).as_deref(),
+            graphics(&FsRoot::at(&tree.0)).as_deref(),
             Some("NVIDIA GeForce RTX 4080 \u{b7} driver 620.85.02\nAMD Radeon 610M \u{b7} 512.0 MB \u{b7} driver amdgpu"),
             "the NVIDIA driver names the card and its version; the PCI list names the others; connectors and render nodes are not cards"
         );
