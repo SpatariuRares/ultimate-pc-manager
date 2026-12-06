@@ -16,6 +16,10 @@ pub struct Words {
     /// were reported"; none when the system's own availability wording
     /// already says why.
     pub nothing_reported: Option<&'static str>,
+    /// Why a package its own source will not remove (one the system needs
+    /// to run) is not uninstalled, `%1` standing for its name; none where
+    /// no source marks a package so.
+    pub essential_package: Option<&'static str>,
     /// The system's own list of installed apps, under More actions: its
     /// label and link.
     pub settings_link: Option<(&'static str, &'static str)>,

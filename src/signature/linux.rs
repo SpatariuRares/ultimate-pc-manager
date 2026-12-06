@@ -27,15 +27,18 @@ pub enum Database {
 impl Database {
     /// The database the system has, found by probing for its files (never
     /// by the distribution's name).
-    pub fn of(root: &FsRoot) -> Option<Self> {
-        if root.probe("var/lib/dpkg/status") {
-            Some(Self::Dpkg)
-        } else if root.probe("var/lib/pacman/local") {
-            Some(Self::Pacman)
-        } else if root.probe("var/lib/rpm") || root.probe("usr/lib/sysimage/rpm") {
-            Some(Self::Rpm)
-        } else {
-            None
+    pub(crate) fn of(root: &FsRoot) -> Option<Self> {
+        [Self::Dpkg, Self::Pacman, Self::Rpm].into_iter().find(|d| d.present(root))
+    }
+
+    /// The database's files are under `root`: dpkg's status file, pacman's
+    /// local database, the rpm database in its old place or in the one
+    /// Fedora 36+ and openSUSE use.
+    pub(crate) fn present(self, root: &FsRoot) -> bool {
+        match self {
+            Self::Dpkg => root.probe("var/lib/dpkg/status"),
+            Self::Pacman => root.probe("var/lib/pacman/local"),
+            Self::Rpm => root.probe("var/lib/rpm") || root.probe("usr/lib/sysimage/rpm"),
         }
     }
 

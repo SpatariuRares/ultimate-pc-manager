@@ -8,7 +8,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use crate::platform::{AddonContext, Ran};
+use crate::platform::{AddonContext, ProcessRunner, Ran};
 
 /// The oldest winget the add-on works with: the newest of the arguments it
 /// passes need it. `--no-upgrade` (install) and `--disable-interactivity`
@@ -158,15 +158,38 @@ pub enum Answer {
 /// Runs `program` with `args` through the context's generic run, its
 /// output in a temporary file (deleted afterwards). None when `stop` ended it.
 pub fn ask(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Answer> {
-    let output = temp_output();
-    let ran = context.run(program, args, &output, stop, &mut |_| {});
-    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let _ = std::fs::remove_file(&output);
+    answer(run_reading(context, program, args, stop))
+}
+
+/// [`ask`] through `runner` (a reader given only the process runner).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn ask_with(runner: &dyn ProcessRunner, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Answer> {
+    answer(capture(|output| runner.run(program, args, output, stop, &mut |_| {})))
+}
+
+fn answer((ran, text): (Ran, String)) -> Option<Answer> {
     match ran {
         Ran::Exited(code) => Some(Answer::Exited(code, text)),
         Ran::NotStarted(_) => Some(Answer::NotStarted),
         Ran::Stopped => None,
     }
+}
+
+/// Runs `program` with `args` through the context's generic run, its
+/// output in a temporary file (deleted afterwards): how it ended, and what
+/// it printed.
+pub fn run_reading(context: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> (Ran, String) {
+    capture(|output| context.run(program, args, output, stop, &mut |_| {}))
+}
+
+/// What `run` printed into the temporary file it is given (deleted
+/// afterwards), and how it ended.
+fn capture(run: impl FnOnce(&std::path::Path) -> Ran) -> (Ran, String) {
+    let output = temp_output();
+    let ran = run(&output);
+    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let _ = std::fs::remove_file(&output);
+    (ran, text)
 }
 
 /// A temporary file name no other run shares (process id, time, counter).

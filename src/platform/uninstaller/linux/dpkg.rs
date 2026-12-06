@@ -3,8 +3,8 @@
 
 use std::sync::atomic::AtomicBool;
 
-use super::{output_file, PackageWork};
-use crate::platform::winget::join_names;
+use super::{refuse_dependents, PackageWork};
+use crate::addons::package_manager::readiness::run_reading;
 use crate::platform::{AddonContext, Ran};
 
 /// apt's command for `work`, before the package ids.
@@ -23,10 +23,7 @@ pub(super) fn command(work: PackageWork) -> Vec<&'static str> {
 pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
     let mut args = vec!["--simulate", "remove"];
     args.extend(ids.iter().map(String::as_str));
-    let output = output_file();
-    let ran = ctx.run("apt-get", &args, &output, stop, &mut |_| {});
-    let said = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let _ = std::fs::remove_file(&output);
+    let (ran, said) = run_reading(ctx, "apt-get", &args, stop);
     match ran {
         Ran::Exited(0) => {}
         Ran::Exited(code) => return Err(refusal(name, ("uninstalled", "uninstall"), code, &said)),
@@ -34,22 +31,8 @@ pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop
         Ran::Stopped => return Err(format!("Stopped uninstalling {name}.")),
     }
     // "Remv gimp [2.10.34-1+deb12u2] [libgtk-3-0:amd64 ]"
-    let bare = |p: &str| p.split(':').next().unwrap_or_default().to_string();
-    let asked: Vec<String> = ids.iter().map(|i| bare(i)).collect();
-    let mut others: Vec<String> = Vec::new();
-    for line in said.lines() {
-        let Some(package) = line.trim().strip_prefix("Remv ").and_then(|r| r.split_whitespace().next()) else { continue };
-        let package = bare(package);
-        if !asked.contains(&package) && !others.contains(&package) {
-            others.push(package);
-        }
-    }
-    if others.is_empty() {
-        return Ok(());
-    }
-    let needs = if others.len() == 1 { "needs" } else { "need" };
-    let it = if ids.len() == 1 { "it" } else { "them" };
-    Err(format!("{name} was not uninstalled: {} {needs} {it}.", join_names(&others)))
+    let removed = said.lines().filter_map(|l| l.trim().strip_prefix("Remv ").and_then(|r| r.split_whitespace().next()).map(str::to_string));
+    refuse_dependents(ids, name, removed, |p| p.split(':').next().unwrap_or_default().to_string())
 }
 
 /// Why apt refused, in plain words: its last error line, else its last line.

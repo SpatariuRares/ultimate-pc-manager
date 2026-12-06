@@ -14,11 +14,12 @@ const DESKTOP: &str = "var/lib/snapd/desktop/applications";
 
 /// The installed snaps; nothing when snapd is not on the PC or `snap`
 /// does not answer.
-pub fn read(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
+pub(super) fn read(reading: &Reading) -> Vec<App> {
+    let root = reading.root;
     if !root.probe(SNAPD) {
         return Vec::new();
     }
-    let Some(text) = ask(runner, &["list"]) else { return Vec::new() };
+    let Some(text) = reply(reading.runner, "snap", &["list"], |code| code == 0) else { return Vec::new() };
     let dirs = [DESKTOP.to_string()];
     let entries: Vec<DesktopEntry> = desktop_entries_in(root, &dirs).collect();
     let mut apps = Vec::new();
@@ -30,8 +31,8 @@ pub fn read(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> Vec<A
         let system = notes.split(',').any(|n| matches!(n, "base" | "core" | "snapd" | "kernel" | "gadget"));
         let size = std::fs::metadata(root.path(&format!("{SNAPS}/{name}_{rev}.snap"))).map(|m| m.len()).unwrap_or(0);
         apps.push(App {
-            key: format!("snap\\{name}"),
-            name: entry.map(|e| e.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| name.to_string()),
+            key: Source::Snap.row_key(name),
+            name: row_name(entry, name),
             desktop_app: entry.is_some() || !system,
             version: version.to_string(),
             // "canonical✓" (verified), "snapcrafters✪" (starred), "mvo*"
@@ -60,40 +61,27 @@ fn rows(text: &str) -> impl Iterator<Item = (&str, &str, &str, &str, &str)> {
 
 /// Gives each snap row the newer version `snap refresh --list` reports
 /// (asked without root; it changes nothing). Whether it could check.
-pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
-    use crate::addons::package_manager::readiness::{ask, Answer};
-    if !apps.iter().any(|a| a.source == Source::Snap) {
-        return false;
-    }
-    let stop = std::sync::atomic::AtomicBool::new(false);
-    // Nothing newer: "All snaps up to date." and no table.
-    let Some(Answer::Exited(0, text)) = ask(ctx, "snap", &["refresh", "--list"], &stop) else { return false };
-    let newer: HashMap<&str, &str> = text
-        .lines()
-        .skip_while(|l| !l.starts_with("Name "))
-        .skip(1)
-        .filter_map(|l| {
-            let mut w = l.split_whitespace();
-            Some((w.next()?, w.next()?))
-        })
-        .collect();
-    for a in apps.iter_mut().filter(|a| a.source == Source::Snap) {
-        a.available = newer.get(a.package.as_str()).map(|v| v.to_string()).unwrap_or_default();
-    }
-    true
-}
-
-/// What `snap` with `args` printed, when it ran and succeeded.
-fn ask(runner: &dyn crate::platform::ProcessRunner, args: &[&str]) -> Option<String> {
-    let output = crate::addons::package_manager::readiness::temp_output();
-    let ran = runner.run("snap", args, &output, &std::sync::atomic::AtomicBool::new(false), &mut |_| {});
-    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let _ = std::fs::remove_file(&output);
-    matches!(ran, crate::platform::Ran::Exited(0)).then_some(text)
+pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
+    let check = || {
+        // Nothing newer: "All snaps up to date." and no table.
+        let text = ctx_reply(ctx, "snap", &["refresh", "--list"], |code| code == 0)?;
+        let newer: HashMap<String, String> = text
+            .lines()
+            .skip_while(|l| !l.starts_with("Name "))
+            .skip(1)
+            .filter_map(|l| {
+                let mut w = l.split_whitespace();
+                Some((w.next()?.to_string(), w.next()?.to_string()))
+            })
+            .collect();
+        Some(newer)
+    };
+    give_newer(apps, |a| a.source == Source::Snap, check, |newer, a| newer.get(&a.package).cloned())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::{commands, hub_of, until_idle, words};
     use super::*;
     use crate::fs_root::fixture;
 
@@ -164,34 +152,6 @@ snapd     2.61.1         20671  latest/stable    canonical✓    snapd
         App { key: format!("snap\\{package}"), name: name.into(), package: package.into(), source: Source::Snap, desktop_app: true, ..Default::default() }
     }
 
-    /// The hub listing `apps` (read again as they are after a job).
-    fn hub_of(ctx: AddonContext, apps: Vec<App>) -> Hub {
-        let listed = apps.clone();
-        let hub = Hub::new(ctx).with_registry(move || listed.clone());
-        hub.lock().apps = apps;
-        hub
-    }
-
-    fn until_idle(hub: &Hub) {
-        crate::addons::until("the job ends", || hub.lock().busy.is_none() && !hub.running());
-    }
-
-    /// The program and arguments of each command run.
-    fn commands(runner: &crate::platform::RecordingRunner) -> Vec<Vec<String>> {
-        runner
-            .launches()
-            .into_iter()
-            .filter_map(|l| match l {
-                crate::platform::Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn words(w: &[&str]) -> Vec<String> {
-        w.iter().map(|s| s.to_string()).collect()
-    }
-
     #[test]
     fn uninstalling_snaps_removes_them_with_snap_remove_in_one_command() {
         let (ctx, runner) = AddonContext::recording();
@@ -256,7 +216,7 @@ snapd     2.61.1         20671  latest/stable    canonical✓    snapd
             println!("snapd is not on this PC: skipped");
             return;
         }
-        let apps = read(&root, &crate::platform::SystemRunner);
+        let apps = read(&Reading { root: &root, runner: &crate::platform::SystemRunner, env: &|_| None });
         println!("{} snaps, {} desktop apps", apps.len(), apps.iter().filter(|a| a.desktop_app).count());
         for a in &apps {
             println!("{:<32} {:<20} {:>12} {:<20} {} {}", a.name, a.version, a.size_reported, a.publisher, a.package, a.desktop_app);

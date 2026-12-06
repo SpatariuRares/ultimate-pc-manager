@@ -37,14 +37,29 @@ pub enum Target {
     /// Packages of one of the system's own sources (Linux), removed or
     /// updated with that source's own command.
     Package {
-        /// The source: "pacman", "dpkg", "rpm", "flatpak", "snap" or "desktop".
-        catalog: String,
+        /// The source whose command removes or updates them.
+        source: PackageSource,
         /// The ids the source's command takes: several of one source and
         /// scope go in one command.
         ids: Vec<String>,
         /// Installed for this user only: the command runs without `pkexec`.
         user_scope: bool,
     },
+}
+
+/// The system's own package sources (Linux), each removed and updated with
+/// its own command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageSource {
+    Pacman,
+    /// dpkg's packages, removed and updated with apt.
+    Dpkg,
+    /// The rpm database's packages, removed and updated with dnf or zypper.
+    Rpm,
+    Flatpak,
+    Snap,
+    /// Hand-installed desktop entries: their files go to the trash.
+    DesktopEntry,
 }
 
 /// What a source's own command does to its packages.
@@ -147,11 +162,11 @@ impl Uninstaller {
     /// Runs the source's command of a [`Target::Package`] through the
     /// context's process runner.
     fn run_package(&self, name: &str, work: PackageWork, target: &Target, mut waiting: impl FnMut(bool)) -> Result<(), String> {
-        let Target::Package { catalog, ids, user_scope } = target else {
+        let Target::Package { source, ids, user_scope } = target else {
             return Err(crate::availability::not_read_on_this_system());
         };
         waiting(true);
-        let result = system::run_package(&self.ctx, work, catalog, ids, *user_scope, name, &self.stop);
+        let result = system::run_package(&self.ctx, work, *source, ids, *user_scope, name, &self.stop);
         waiting(false);
         result
     }
@@ -429,7 +444,7 @@ mod tests {
     #[test]
     fn a_system_package_is_removed_through_pkexec_and_a_users_own_without_it() {
         let (u, runner) = through_the_host();
-        let package = |user_scope| Target::Package { catalog: "pacman".into(), ids: vec!["tool".into()], user_scope };
+        let package = |user_scope| Target::Package { source: PackageSource::Pacman, ids: vec!["tool".into()], user_scope };
         let mut told = Vec::new();
         let _ = u.uninstall("Tool", &package(false), |w| told.push(w));
         let _ = u.uninstall("Tool", &package(true), |_| {});

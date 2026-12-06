@@ -18,5 +18,6 @@ Administrator rights are asked through UAC only when an installer or uninstaller
         ),
     },
     nothing_reported: Some("Windows did not publish any visible uninstall entries."),
+    essential_package: None,
     settings_link: Some(("Open Windows Settings \u{203a} Installed apps", "ms-settings:appsfeatures")),
 };

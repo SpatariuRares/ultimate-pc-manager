@@ -32,5 +32,7 @@ and its AppImage, to the trash.",
         ),
     },
     nothing_reported: Some("No software source was found on this PC, or its sources list no package."),
+    // Only dpkg marks a package essential.
+    essential_package: Some("%1 is essential to the system: apt does not remove it."),
     settings_link: None,
 };

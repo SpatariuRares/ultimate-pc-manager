@@ -3,26 +3,24 @@
 //! process runner.
 
 use super::*;
-use crate::platform::ProcessRunner;
-
-/// Where the rpm database lives: its old place, then the one Fedora 36+ and
-/// openSUSE use (the same probe as the signature concern's package database).
-const DATABASES: [&str; 2] = ["var/lib/rpm", "usr/lib/sysimage/rpm"];
+use crate::signature::Database;
 
 /// One line per installed package, tab-separated: name, version-release,
 /// arch, vendor, packager, installed size (bytes), install time (seconds).
 const QUERY_FORMAT: &str = "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\t%{VENDOR}\\t%{PACKAGER}\\t%{SIZE}\\t%{INSTALLTIME}\\n";
 
-/// The packages of the rpm database under `root`; nothing when the system
-/// has none or rpm cannot be asked.
-pub(super) fn rpm(root: &FsRoot, runner: &dyn ProcessRunner) -> Vec<App> {
-    if !DATABASES.iter().any(|d| root.probe(d)) {
+/// The packages of the rpm database; nothing when the system has none or
+/// rpm cannot be asked.
+pub(super) fn read(reading: &Reading) -> Vec<App> {
+    let (root, runner) = (reading.root, reading.runner);
+    if !Database::Rpm.present(root) {
         return Vec::new();
     }
-    let Some(text) = ask(runner, &["-qa", "--queryformat", QUERY_FORMAT]) else { return Vec::new() };
+    let Some(text) = reply(runner, "rpm", &["-qa", "--queryformat", QUERY_FORMAT], |code| code == 0) else { return Vec::new() };
     // The signing keys rpm imported are listed as "gpg-pubkey" packages.
     let packages: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|f| f.len() == 7 && !f[0].is_empty() && f[0] != "gpg-pubkey").collect();
-    let entries = owned_entries(root, runner);
+    let entries = SystemEntries::read(root);
+    let owners = owners(&entries, runner);
     let mut apps = Vec::new();
     for fields in &packages {
         let [name, version, arch, vendor, packager, size, time] = fields[..] else { continue };
@@ -31,10 +29,11 @@ pub(super) fn rpm(root: &FsRoot, runner: &dyn ProcessRunner) -> Vec<App> {
         // A multilib package is installed once per arch: its id then names the arch.
         let package = if packages.iter().filter(|f| f[0] == name).count() > 1 { format!("{name}.{arch}") } else { name.to_string() };
         let vendor = set(vendor);
-        let entry = entries.iter().find(|(owner, _)| owner == name).map(|(_, e)| e);
+        let owned = owners.get(name).cloned().unwrap_or_default();
+        let entry = entries.first_visible(&owned);
         apps.push(App {
-            key: format!("rpm\\{package}"),
-            name: entry.map(|e| e.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| name.to_string()),
+            key: Source::Rpm.row_key(&package),
+            name: row_name(entry, name),
             desktop_app: entry.is_some(),
             version: version.to_string(),
             publisher: if vendor.is_empty() { without_email(&set(packager)) } else { vendor },
@@ -43,7 +42,7 @@ pub(super) fn rpm(root: &FsRoot, runner: &dyn ProcessRunner) -> Vec<App> {
             source: Source::Rpm,
             package,
             // Its entries are its own, not hand-installed ones.
-            entries: entries.iter().filter(|(owner, _)| owner == name).map(|(_, e)| e.path.clone()).collect(),
+            entries: owned,
             ..Default::default()
         });
     }
@@ -56,77 +55,65 @@ pub(super) fn rpm(root: &FsRoot, runner: &dyn ProcessRunner) -> Vec<App> {
 /// Whether either could check.
 pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
-    if !apps.iter().any(|a| a.source == Source::Rpm) {
-        return false;
-    }
-    let stop = std::sync::atomic::AtomicBool::new(false);
     // Each newer package as (name.arch, name, version).
-    let newer: Vec<(String, String, String)> = match ask(ctx, "dnf", &["check-update", "--cacheonly", "--quiet"], &stop) {
-        // 100: newer versions listed; 0: none.
-        Some(Answer::Exited(0 | 100, text)) => text
-            .lines()
-            // The packages that replace others are listed again after this.
-            .take_while(|l| !l.starts_with("Obsoleting"))
-            .filter_map(|l| match l.split_whitespace().collect::<Vec<_>>()[..] {
-                [package, version, _repo] => Some((package.to_string(), package.rsplit_once('.')?.0.to_string(), version.to_string())),
-                _ => None,
-            })
-            .collect(),
-        Some(Answer::NotStarted) => match ask(ctx, "zypper", &["--non-interactive", "--no-refresh", "list-updates"], &stop) {
-            // "v | Main | firefox | 133.0-1.1 | 134.0-1.1 | x86_64"
-            Some(Answer::Exited(0, text)) => text
+    let check = || -> Option<Vec<(String, String, String)>> {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        Some(match ask(ctx, "dnf", &["check-update", "--cacheonly", "--quiet"], &stop)? {
+            // 100: newer versions listed; 0: none.
+            Answer::Exited(0 | 100, text) => text
                 .lines()
+                // The packages that replace others are listed again after this.
+                .take_while(|l| !l.starts_with("Obsoleting"))
+                .filter_map(|l| match l.split_whitespace().collect::<Vec<_>>()[..] {
+                    [package, version, _repo] => Some((package.to_string(), package.rsplit_once('.')?.0.to_string(), version.to_string())),
+                    _ => None,
+                })
+                .collect(),
+            Answer::NotStarted => ctx_reply(ctx, "zypper", &["--non-interactive", "--no-refresh", "list-updates"], |code| code == 0)?
+                .lines()
+                // "v | Main | firefox | 133.0-1.1 | 134.0-1.1 | x86_64"
                 .filter_map(|l| match l.split('|').map(str::trim).collect::<Vec<_>>()[..] {
                     ["v", _repo, name, _current, version, arch] => Some((format!("{name}.{arch}"), name.to_string(), version.to_string())),
                     _ => None,
                 })
                 .collect(),
-            _ => return false,
-        },
-        _ => return false,
+            Answer::Exited(..) => return None,
+        })
     };
-    for a in apps.iter_mut().filter(|a| a.source == Source::Rpm) {
-        let found = newer.iter().find(|(full, name, _)| *full == a.package || *name == a.package);
-        a.available = found.map(|(_, _, v)| v.clone()).unwrap_or_default();
-    }
-    true
+    let newer = |newer: &Vec<(String, String, String)>, a: &App| newer.iter().find(|(full, name, _)| *full == a.package || *name == a.package).map(|(_, _, v)| v.clone());
+    give_newer(apps, |a| a.source == Source::Rpm, check, newer)
 }
 
-/// The visible desktop entries of the system's application folders, each
-/// with the package that owns it, asked of rpm in one command.
-fn owned_entries(root: &FsRoot, runner: &dyn ProcessRunner) -> Vec<(String, DesktopEntry)> {
-    // A package installs its entries in the specification's default
-    // folders, never in a user's own folder.
-    let dirs = application_dirs(&|_| None);
-    let entries: Vec<DesktopEntry> = desktop_entries_in(root, &dirs).filter(DesktopEntry::visible).collect();
-    if entries.is_empty() {
-        return Vec::new();
+/// The visible desktop entries of the system's application folders by the
+/// package that owns them, asked of rpm in one command.
+fn owners(entries: &SystemEntries, runner: &dyn ProcessRunner) -> HashMap<String, Vec<String>> {
+    let visible = entries.visible();
+    let mut owners: HashMap<String, Vec<String>> = HashMap::new();
+    if visible.is_empty() {
+        return owners;
     }
-    let paths: Vec<String> = entries.iter().map(|e| format!("/{}", e.path)).collect();
+    let paths: Vec<String> = visible.iter().map(|e| format!("/{}", e.path)).collect();
     let mut args = vec!["-qf", "--queryformat", "%{NAME}\\n"];
     args.extend(paths.iter().map(String::as_str));
-    let Some(text) = ask(runner, &args) else { return Vec::new() };
+    // Each file no package owns counts in rpm's exit code.
+    let Some(text) = reply(runner, "rpm", &args, |_| true) else { return owners };
     // One line per file: its owner, or a sentence when none owns it. A file
     // two packages own gives two lines: the pairing is then unknown.
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    if lines.len() != entries.len() {
-        return Vec::new();
+    if lines.len() != visible.len() {
+        return owners;
     }
-    lines.into_iter().zip(entries).filter(|(owner, _)| !owner.is_empty() && !owner.contains(char::is_whitespace)).map(|(owner, e)| (owner.to_string(), e)).collect()
-}
-
-/// rpm's output for `args`, whatever its exit code (a file no package owns
-/// ends it with 1); None when it did not start.
-fn ask(runner: &dyn ProcessRunner, args: &[&str]) -> Option<String> {
-    let output = crate::addons::package_manager::readiness::temp_output();
-    let ran = runner.run("rpm", args, &output, &std::sync::atomic::AtomicBool::new(false), &mut |_| {});
-    let text = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    let _ = std::fs::remove_file(&output);
-    matches!(ran, crate::platform::Ran::Exited(_)).then_some(text)
+    for (owner, e) in lines.into_iter().zip(visible) {
+        if !owner.is_empty() && !owner.contains(char::is_whitespace) {
+            owners.entry(owner.to_string()).or_default().push(e.path.clone());
+        }
+    }
+    owners
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::{commands, hub_of, words};
     use super::*;
     use crate::fs_root::fixture;
     use crate::platform::{RecordingRunner, When};
@@ -228,22 +215,6 @@ mod tests {
         App { key: format!("rpm\\{package}"), name: name.into(), package: package.into(), source: Source::Rpm, desktop_app: true, ..Default::default() }
     }
 
-    /// The program and arguments of each command run.
-    fn commands(runner: &RecordingRunner) -> Vec<Vec<String>> {
-        runner
-            .launches()
-            .into_iter()
-            .filter_map(|l| match l {
-                crate::platform::Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn words(w: &[&str]) -> Vec<String> {
-        w.iter().map(|s| s.to_string()).collect()
-    }
-
     /// Runs `act` on the hub of `apps` (dnf installed when `dnf` is set),
     /// with `prepare` answering the commands: the commands run and the
     /// message.
@@ -255,9 +226,7 @@ mod tests {
         for (arg, code, output) in prepare {
             runner.prepare(When::Arg(arg.to_string()), *code, output);
         }
-        let listed = apps.clone();
-        let hub = Hub::new(ctx).with_registry(move || listed.clone());
-        hub.lock().apps = apps;
+        let hub = hub_of(ctx, apps);
         act(&hub);
         crate::addons::until("the job ends", || hub.lock().busy.is_none() && !hub.running());
         let message = hub.lock().message.clone();
@@ -310,9 +279,7 @@ mod tests {
             runner.prepare(When::Arg(arg.to_string()), *code, output);
         }
         let apps = vec![rpm_row("firefox", "Firefox"), rpm_row("glibc.i686", "glibc")];
-        let listed = apps.clone();
-        let hub = Hub::new(ctx).with_registry(move || listed.clone());
-        hub.lock().apps = apps;
+        let hub = hub_of(ctx, apps);
         hub.refresh();
         crate::addons::until("the list is read", || !hub.lock().listing);
         let st = hub.lock();
@@ -368,12 +335,12 @@ mod tests {
     #[ignore]
     fn real_linux_lists_its_rpm_packages() {
         let root = FsRoot::system();
-        if !DATABASES.iter().any(|d| root.probe(d)) {
+        if !Database::Rpm.present(&root) {
             println!("no rpm database on this PC: nothing to read");
             return;
         }
         let t = std::time::Instant::now();
-        let apps = rpm(&root, &crate::platform::SystemRunner);
+        let apps = read(&Reading { root: &root, runner: &crate::platform::SystemRunner, env: &|_| None });
         println!("{} packages in {:?}, {} desktop apps", apps.len(), t.elapsed(), apps.iter().filter(|a| a.desktop_app).count());
         for a in apps.iter().filter(|a| a.desktop_app) {
             println!("{:<40} {:<28} {:<10} {:>12} {:<24} {}", a.name, a.version, a.installed, a.size_reported, a.publisher, a.package);

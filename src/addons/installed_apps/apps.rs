@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::addons::plural;
 use crate::availability::SystemFacility;
 use crate::platform::uninstaller::expand_env;
-use crate::platform::uninstaller::{not_registered, Target, Uninstaller};
+use crate::platform::uninstaller::{not_registered, PackageSource, Target, Uninstaller};
 use crate::platform::winget::{describe, last_lines, match_rows, uninstall_summary, update_summary, InstalledEntry};
 use crate::platform::winget::{parse_winget_table, WingetRow};
 use crate::platform::install_queue::{Request, Work};
@@ -54,21 +54,17 @@ pub enum Source {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Dpkg,
     /// Linux: a package of the rpm database (dnf or zypper).
-    // Read by the later sources' readers (spec #271).
-    #[allow(dead_code)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Rpm,
     /// Linux: a Flatpak app or runtime.
-    // Read by the later sources' readers (spec #271).
-    #[allow(dead_code)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Flatpak,
     /// Linux: a Snap.
-    // Read by the later sources' readers (spec #271).
-    #[allow(dead_code)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Snap,
     /// Linux: a desktop entry no package owns (an AppImage or another
     /// program installed by hand).
-    // Read by the later sources' readers (spec #271).
-    #[allow(dead_code)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     DesktopEntry,
 }
 
@@ -91,6 +87,26 @@ impl Source {
             Source::DesktopEntry => "desktop",
             _ => return None,
         })
+    }
+
+    /// A Linux source as the uninstaller knows it; `None` elsewhere.
+    pub fn package_source(self) -> Option<PackageSource> {
+        Some(match self {
+            Source::Pacman => PackageSource::Pacman,
+            Source::Dpkg => PackageSource::Dpkg,
+            Source::Rpm => PackageSource::Rpm,
+            Source::Flatpak => PackageSource::Flatpak,
+            Source::Snap => PackageSource::Snap,
+            Source::DesktopEntry => PackageSource::DesktopEntry,
+            _ => return None,
+        })
+    }
+
+    /// The key of this Linux source's row `id` (`pacman\firefox`): the one
+    /// place the rows' keys are made.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn row_key(self, id: &str) -> String {
+        format!("{}\\{id}", self.catalog().unwrap_or_default())
     }
 
     /// Registered in the uninstall list: a classic installer or an MSI.
@@ -167,6 +183,7 @@ pub struct App {
     /// Linux package rows: the desktop entries the package installed, as
     /// its source recorded them (relative to the root, visible or not). An
     /// entry no row records is hand-installed.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub entries: Vec<String>,
     /// Linux desktop-entry rows: the files Uninstall moves to the trash
     /// (the entry, and the AppImage it starts).
@@ -233,8 +250,8 @@ impl App {
 
     /// Why it can't be uninstalled, if it can't.
     pub fn uninstall_blocker(&self) -> Option<String> {
-        if self.no_remove && self.source == Source::Dpkg {
-            return Some(format!("{} is essential to the system: apt does not remove it.", self.name));
+        if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
+            return Some(why.replace("%1", &self.name));
         }
         if self.no_remove {
             return Some(format!("Windows marks {} as an application that cannot be uninstalled.", self.name));
@@ -272,8 +289,8 @@ impl App {
     pub fn uninstall_target(&self) -> Target {
         if self.source == Source::Msix {
             Target::Msix { package: self.package.clone() }
-        } else if let Some(catalog) = self.source.catalog() {
-            Target::Package { catalog: catalog.into(), ids: self.package_ids(), user_scope: self.user_scope }
+        } else if let Some(source) = self.source.package_source() {
+            Target::Package { source, ids: self.package_ids(), user_scope: self.user_scope }
         } else {
             Target::Registry { key: self.key.clone(), command: self.uninstall.clone(), msi_code: self.msi_code.clone() }
         }
@@ -872,7 +889,10 @@ fn batch_name(batch: &[App]) -> String {
 /// The target of a batch of one Linux source's rows: their ids together.
 fn batch_target(batch: &[App]) -> Target {
     let a = &batch[0];
-    Target::Package { catalog: a.source.catalog().unwrap_or_default().into(), ids: batch.iter().flat_map(App::package_ids).collect(), user_scope: a.user_scope }
+    match a.source.package_source() {
+        Some(source) => Target::Package { source, ids: batch.iter().flat_map(App::package_ids).collect(), user_scope: a.user_scope },
+        None => a.uninstall_target(),
+    }
 }
 
 /// Uninstalls a batch: one app, or the rows of one Linux source in one

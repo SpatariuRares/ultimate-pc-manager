@@ -5,13 +5,14 @@
 use super::*;
 use std::collections::HashSet;
 
-/// The rows of the visible desktop entries in the application folders of
-/// `env` under `root` that no package owns. `packages` are the rows the
+/// The rows of the visible desktop entries in the user's application
+/// folders under the root that no package owns. `packages` are the rows the
 /// package sources listed: a package's recorded entries
 /// ([`App::entries`]) are its own. Without rows of the system's package
 /// database nothing tells who owns the system folders' entries: only the
 /// user's own folder is listed then.
-pub fn read(root: &FsRoot, env: &dyn Fn(&str) -> Option<String>, packages: &[App]) -> Vec<App> {
+pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
+    let (root, env) = (reading.root, reading.env);
     let owned: HashSet<&str> = packages.iter().flat_map(|a| a.entries.iter().map(String::as_str)).collect();
     let native_read = packages.iter().any(|a| matches!(a.source, Source::Pacman | Source::Dpkg | Source::Rpm));
     let dirs = application_dirs(env);
@@ -46,8 +47,8 @@ fn row(root: &FsRoot, entry: &DesktopEntry, user_scope: bool) -> App {
     }
     let location = program.as_deref().and_then(|p| p.rsplit_once('/')).map(|(dir, _)| root.path(dir).display().to_string()).unwrap_or_default();
     App {
-        key: format!("desktop\\{path}"),
-        name: Some(entry.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| file_name.trim_end_matches(".desktop").to_string()),
+        key: Source::DesktopEntry.row_key(&path),
+        name: row_name(Some(entry), file_name.trim_end_matches(".desktop")),
         icon: entry.icon.clone(),
         location,
         source: Source::DesktopEntry,
@@ -123,7 +124,7 @@ mod tests {
 
     #[test]
     fn without_a_package_database_read_only_the_users_own_entries_are_listed() {
-        let names: Vec<String> = read(&fixture("installed-desktop"), &env, &[]).into_iter().map(|a| a.name).collect();
+        let names: Vec<String> = read(&Reading { root: &fixture("installed-desktop"), runner: &RecordingRunner::default(), env: &env }, &[]).into_iter().map(|a| a.name).collect();
         assert_eq!(names, ["Some AppImage"], "a system entry may be a package's that no reader listed");
     }
 

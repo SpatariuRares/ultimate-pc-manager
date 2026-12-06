@@ -10,11 +10,10 @@ const STATUS: &str = "var/lib/dpkg/status";
 const INFO: &str = "var/lib/dpkg/info";
 
 /// The packages dpkg installed; nothing when there is no dpkg database.
-pub(super) fn read(root: &FsRoot) -> Vec<App> {
+pub(super) fn read(reading: &Reading) -> Vec<App> {
+    let root = reading.root;
     let Some(status) = root.read(STATUS) else { return Vec::new() };
-    let dirs = application_dirs(&|_| None);
-    let entries: Vec<DesktopEntry> = desktop_entries_in(root, &dirs).collect();
-    let entries: HashMap<&str, &DesktopEntry> = entries.iter().map(|e| (e.path.as_str(), e)).collect();
+    let entries = SystemEntries::read(root);
     let mut apps = Vec::new();
     for paragraph in status.split("\n\n") {
         let fields = fields(paragraph);
@@ -32,14 +31,14 @@ pub(super) fn read(root: &FsRoot) -> Vec<App> {
         let list = format!("{INFO}/{package}.list");
         let list = if root.probe(&list) { list } else { format!("{INFO}/{name}:{arch}.list") };
         let files = root.read(&list).unwrap_or_default();
-        let owned: Vec<String> = files.lines().map(|f| f.trim().trim_start_matches('/')).filter(|f| f.ends_with(".desktop")).map(String::from).collect();
-        let entry = owned.iter().filter_map(|f| entries.get(f.as_str())).find(|e| e.visible());
+        let owned = owned_entries(files.lines());
+        let entry = entries.first_visible(&owned);
         // dpkg records no install date: its file list is written when the
         // package is unpacked.
         let installed = std::fs::metadata(root.path(&list)).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| ymd(d.as_secs() as i64)).unwrap_or_default();
         apps.push(App {
-            key: format!("dpkg\\{package}"),
-            name: entry.map(|e| e.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| name.to_string()),
+            key: Source::Dpkg.row_key(&package),
+            name: row_name(entry, name),
             desktop_app: entry.is_some(),
             version: field("Version").to_string(),
             publisher: without_email(field("Maintainer")),
@@ -61,28 +60,25 @@ pub(super) fn read(root: &FsRoot) -> Vec<App> {
 /// downloaded: apt simulates the upgrade, without root and without
 /// downloading. Whether it could check.
 pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
-    use crate::addons::package_manager::readiness::{ask, Answer};
-    if !apps.iter().any(|a| a.source == Source::Dpkg) {
-        return false;
-    }
-    let stop = std::sync::atomic::AtomicBool::new(false);
-    let Some(Answer::Exited(0, text)) = ask(ctx, "apt-get", &["--simulate", "dist-upgrade"], &stop) else { return false };
-    // "Inst gimp [2.10.34-1+deb12u2] (2.10.34-1+deb12u3 Debian:12.8/stable [amd64])";
-    // a package new to the system has no installed version in brackets.
-    let newer: HashMap<&str, &str> = text
-        .lines()
-        .filter_map(|l| {
-            let mut words = l.split_whitespace();
-            let (inst, package, installed, version) = (words.next()?, words.next()?, words.next()?, words.next()?);
-            (inst == "Inst" && installed.starts_with('[')).then_some((package, version.strip_prefix('(')?))
-        })
-        .collect();
-    for a in apps.iter_mut().filter(|a| a.source == Source::Dpkg) {
-        let newer = newer.get(a.package.as_str()).or_else(|| a.package.split_once(':').and_then(|(name, _)| newer.get(name)));
-        a.available = newer.map(|v| v.to_string()).unwrap_or_default();
-    }
-    true
+    let check = || {
+        let text = ctx_reply(ctx, "apt-get", &["--simulate", "dist-upgrade"], |code| code == 0)?;
+        // "Inst gimp [2.10.34-1+deb12u2] (2.10.34-1+deb12u3 Debian:12.8/stable [amd64])";
+        // a package new to the system has no installed version in brackets.
+        let newer: HashMap<String, String> = text
+            .lines()
+            .filter_map(|l| {
+                let mut words = l.split_whitespace();
+                let (inst, package, installed, version) = (words.next()?, words.next()?, words.next()?, words.next()?);
+                (inst == "Inst" && installed.starts_with('[')).then_some((package.to_string(), version.strip_prefix('(')?.to_string()))
+            })
+            .collect();
+        Some(newer)
+    };
+    // apt names a package installed for one architecture without it.
+    let newer = |newer: &HashMap<String, String>, a: &App| newer.get(&a.package).or_else(|| a.package.split_once(':').and_then(|(name, _)| newer.get(name))).cloned();
+    give_newer(apps, |a| a.source == Source::Dpkg, check, newer)
 }
+
 
 /// The `Key: value` fields of a status paragraph (continuation lines left out).
 fn fields(paragraph: &str) -> Vec<(&str, &str)> {
@@ -91,6 +87,7 @@ fn fields(paragraph: &str) -> Vec<(&str, &str)> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::{commands, hub_of, words};
     use super::*;
     use crate::fs_root::fixture;
 
@@ -179,30 +176,6 @@ mod tests {
 
     fn dpkg_row(package: &str, name: &str) -> App {
         App { key: format!("dpkg\\{package}"), name: name.into(), package: package.into(), source: Source::Dpkg, desktop_app: true, ..Default::default() }
-    }
-
-    /// The hub listing `apps` (read again as they are after a job).
-    fn hub_of(ctx: AddonContext, apps: Vec<App>) -> Hub {
-        let listed = apps.clone();
-        let hub = Hub::new(ctx).with_registry(move || listed.clone());
-        hub.lock().apps = apps;
-        hub
-    }
-
-    /// The program and arguments of each command run.
-    fn commands(runner: &crate::platform::RecordingRunner) -> Vec<Vec<String>> {
-        runner
-            .launches()
-            .into_iter()
-            .filter_map(|l| match l {
-                crate::platform::Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn words(w: &[&str]) -> Vec<String> {
-        w.iter().map(|s| s.to_string()).collect()
     }
 
     /// Runs `job` on the hub of `apps`, the commands answering `replies`

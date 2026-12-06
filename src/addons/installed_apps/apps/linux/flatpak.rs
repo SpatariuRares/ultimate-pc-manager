@@ -3,13 +3,13 @@
 
 use super::*;
 
-/// The apps and runtimes of the system and user installations under `root`;
-/// `env` locates the user's installation. A missing installation lists
-/// nothing.
-pub fn apps(root: &FsRoot, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
-    let mut apps = installation(root, SYSTEM, false);
-    if let Some(dir) = user_dir(env) {
-        apps.extend(installation(root, &dir, true));
+/// The apps and runtimes of the system and user installations under the
+/// root; the environment locates the user's installation. A missing
+/// installation lists nothing.
+pub(super) fn read(reading: &Reading) -> Vec<App> {
+    let mut apps = installation(reading.root, SYSTEM, false);
+    if let Some(dir) = user_dir(reading.env) {
+        apps.extend(installation(reading.root, &dir, true));
     }
     apps
 }
@@ -18,26 +18,21 @@ pub fn apps(root: &FsRoot, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
 /// offer, from the metadata Flatpak already fetched (no root, no
 /// download); a newer commit of the same version is a "newer build".
 /// Whether any installation could check.
-pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
-    use crate::addons::package_manager::readiness::{ask, Answer};
+pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     let mut checked = false;
     for (flag, user) in [("--system", false), ("--user", true)] {
-        if !apps.iter().any(|a| a.source == Source::Flatpak && a.user_scope == user) {
-            continue;
-        }
-        let stop = std::sync::atomic::AtomicBool::new(false);
-        let Some(Answer::Exited(0, text)) = ask(ctx, "flatpak", &["remote-ls", "--updates", "--cached", flag, "--columns=ref,version"], &stop) else { continue };
-        checked = true;
-        // "app/org.mozilla.firefox/x86_64/stable\t134.0"
-        let newer: Vec<(&str, &str)> = text.lines().filter_map(|l| l.split_once('\t').or(Some((l, ""))).map(|(r, v)| (r.trim(), v.trim()))).filter(|(r, _)| !r.is_empty()).collect();
-        for a in apps.iter_mut().filter(|a| a.source == Source::Flatpak && a.user_scope == user) {
+        let check = || {
+            let text = ctx_reply(ctx, "flatpak", &["remote-ls", "--updates", "--cached", flag, "--columns=ref,version"], |code| code == 0)?;
+            // "app/org.mozilla.firefox/x86_64/stable\t134.0"
+            let newer: Vec<(String, String)> = text.lines().map(|l| l.split_once('\t').unwrap_or((l, ""))).map(|(r, v)| (r.trim().to_string(), v.trim().to_string())).filter(|(r, _)| !r.is_empty()).collect();
+            Some(newer)
+        };
+        let newer = |newer: &Vec<(String, String)>, a: &App| {
             let app_ref = format!("app/{}/", a.package);
-            a.available = match newer.iter().find(|(r, _)| *r == a.package || r.starts_with(&app_ref)) {
-                Some((_, "")) => "newer build".into(),
-                Some((_, version)) => version.to_string(),
-                None => String::new(),
-            };
-        }
+            newer.iter().find(|(r, _)| *r == a.package || r.starts_with(&app_ref)).map(|(_, v)| if v.is_empty() { "newer build".to_string() } else { v.clone() })
+        };
+        // Each installation is asked: `|`, not `||`.
+        checked |= give_newer(apps, |a| a.source == Source::Flatpak && a.user_scope == user, check, newer);
     }
     checked
 }
@@ -105,7 +100,7 @@ fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &st
     let exported = [format!("/{dir}/export/share/applications")];
     let entry_name = || desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty()).map(|e| e.name);
     Some(App {
-        key: if app { format!("flatpak\\{scope}\\{id}") } else { format!("flatpak\\{scope}\\{id}/{arch}/{branch}") },
+        key: if app { Source::Flatpak.row_key(&format!("{scope}\\{id}")) } else { Source::Flatpak.row_key(&format!("{scope}\\{id}/{arch}/{branch}")) },
         name: deploy.name.clone().or_else(entry_name).unwrap_or_else(|| id.to_string()),
         version: deploy.version.clone().unwrap_or_else(|| if app { String::new() } else { branch.to_string() }),
         publisher: deploy.origin,
@@ -206,11 +201,17 @@ fn c_string(b: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::testing::{commands, hub_of, words};
     use super::*;
     use crate::fs_root::fixture;
 
     fn home(name: &str) -> Option<String> {
         (name == "HOME").then(|| "/home/me".to_string())
+    }
+
+    /// The Flatpak rows under `root` for the user of `env`.
+    fn apps(root: &FsRoot, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
+        read(&Reading { root, runner: &crate::platform::RecordingRunner::default(), env })
     }
 
     fn listed() -> Vec<App> {
@@ -267,22 +268,6 @@ mod tests {
         App { key: format!("flatpak\\{scope}\\{id}"), name: name.into(), package: id.into(), source: Source::Flatpak, user_scope: user, desktop_app: true, ..Default::default() }
     }
 
-    /// The program and arguments of each command run.
-    fn commands(runner: &crate::platform::RecordingRunner) -> Vec<Vec<String>> {
-        runner
-            .launches()
-            .into_iter()
-            .filter_map(|l| match l {
-                crate::platform::Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn words(w: &[&str]) -> Vec<String> {
-        w.iter().map(|s| s.to_string()).collect()
-    }
-
     /// Runs `job` on the hub listing `apps` (read again as they are after
     /// it), `flatpak` answering `code` to the (two) commands with `arg`: the
     /// commands run and the message.
@@ -291,9 +276,7 @@ mod tests {
         for _ in 0..2 {
             runner.prepare(crate::platform::When::Arg(arg.into()), code, "");
         }
-        let listed = apps.clone();
-        let hub = Hub::new(ctx).with_registry(move || listed.clone());
-        hub.lock().apps = apps;
+        let hub = hub_of(ctx, apps);
         run(&hub);
         crate::addons::until("the job ends", || hub.lock().busy.is_none() && !hub.running());
         let message = hub.lock().message.clone();
