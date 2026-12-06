@@ -10,6 +10,10 @@ use crate::fs_root::FsRoot;
 /// The application folders' bundles and Homebrew's casks stand for the
 /// uninstall registry on a Mac.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
+/// Spotlight records when an app was last opened.
+pub const USE_RECORDED: bool = true;
+/// The application folders hold apps, not packages.
+pub const PACKAGE_VIEW: bool = false;
 
 /// This Mac's apps (their signers are checked after the list is shown).
 /// In the app's tests it is empty: a page test would otherwise measure
@@ -32,6 +36,11 @@ pub fn list_msix_and_links(_: &AddonContext) -> (Vec<App>, Vec<Link>) {
 }
 pub fn user_assist() -> Vec<Opened> {
     Vec::new()
+}
+
+/// No source of the list checks for newer versions here.
+pub fn updates(_: &AddonContext, _: &mut [App]) -> bool {
+    false
 }
 
 /// Gives each app bundle the time Spotlight last saw it opened, asked of

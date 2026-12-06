@@ -8,6 +8,10 @@ use crate::fs_root::FsRoot;
 
 /// The sources' records stand for the uninstall registry on Linux.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
+/// Linux records no last use or launch count of an app.
+pub const USE_RECORDED: bool = false;
+/// The sources list libraries and system packages too.
+pub const PACKAGE_VIEW: bool = true;
 
 /// The software of this PC's sources. In the app's tests it is empty: a
 /// page test would otherwise list every package of the PC running them. The
@@ -130,19 +134,49 @@ pub fn user_assist() -> Vec<Opened> {
 }
 pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 
+/// Gives each row the newer version its source reports, where the source
+/// can tell without root and without syncing the system's databases:
+/// pacman through `checkupdates` (pacman-contrib), which syncs a copy of
+/// them. Whether any source could check (else the Updates group is hidden).
+pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
+    use crate::addons::package_manager::readiness::{ask, Answer};
+    if !apps.iter().any(|a| a.source == Source::Pacman) {
+        return false;
+    }
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    // 0: newer versions listed; 2: none; anything else: no check.
+    let Some(Answer::Exited(0 | 2, text)) = ask(ctx, "checkupdates", &[], &stop) else { return false };
+    // "firefox 133.0-1 -> 134.0-1"
+    let newer: HashMap<&str, &str> = text
+        .lines()
+        .filter_map(|l| {
+            let mut words = l.split_whitespace();
+            let (name, _, arrow, version) = (words.next()?, words.next()?, words.next()?, words.next()?);
+            (arrow == "->").then_some((name, version))
+        })
+        .collect();
+    for a in apps.iter_mut().filter(|a| a.source == Source::Pacman) {
+        a.available = newer.get(a.package.as_str()).map(|v| v.to_string()).unwrap_or_default();
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fs_root::fixture;
 
-    /// (key, name, version, publisher, size, installed, source, user scope) of each row, by key.
-    fn rows(apps: &[App]) -> Vec<(String, String, String, String, u64, String, Source, bool)> {
+    /// (key, name, version, publisher, size, installed, source, user scope).
+    type Row = (String, String, String, String, u64, String, Source, bool);
+
+    /// Each row's [`Row`], by key.
+    fn rows(apps: &[App]) -> Vec<Row> {
         let mut v: Vec<_> = apps.iter().map(|a| (a.key.clone(), a.name.clone(), a.version.clone(), a.publisher.clone(), a.size_reported, a.installed.clone(), a.source, a.user_scope)).collect();
         v.sort_by(|a, b| a.0.cmp(&b.0));
         v
     }
 
-    fn row(key: &str, name: &str, version: &str, publisher: &str, size: u64, installed: &str) -> (String, String, String, String, u64, String, Source, bool) {
+    fn row(key: &str, name: &str, version: &str, publisher: &str, size: u64, installed: &str) -> Row {
         (key.into(), name.into(), version.into(), publisher.into(), size, installed.into(), Source::Pacman, false)
     }
 
@@ -222,7 +256,8 @@ mod tests {
     #[test]
     fn uninstalling_a_pacman_row_removes_it_with_pacman_through_pkexec() {
         let (commands, message, _) = uninstall(vec![pacman_row("firefox", "Firefox")], &["pacman\\firefox"], 0, "");
-        assert_eq!(commands, [words(&["pkexec", "pacman", "-R", "--noconfirm", "firefox"])]);
+        assert_eq!(commands[0], words(&["pkexec", "pacman", "-R", "--noconfirm", "firefox"]));
+        assert_eq!(commands[1..], [words(&["checkupdates"])], "then the list is read again");
         assert_eq!(message, Some(("Firefox was uninstalled.".into(), false)));
     }
 
@@ -230,7 +265,8 @@ mod tests {
     fn two_ticked_pacman_rows_are_removed_in_one_command() {
         let apps = vec![pacman_row("firefox", "Firefox"), pacman_row("gimp", "GIMP")];
         let (commands, message, _) = uninstall(apps, &["pacman\\firefox", "pacman\\gimp"], 0, "");
-        assert_eq!(commands, [words(&["pkexec", "pacman", "-R", "--noconfirm", "firefox", "gimp"])]);
+        assert_eq!(commands[0], words(&["pkexec", "pacman", "-R", "--noconfirm", "firefox", "gimp"]));
+        assert_eq!(commands.iter().filter(|c| c[0] == "pkexec").count(), 1, "one command: {commands:?}");
         assert_eq!(message, Some(("2 of 2 applications were uninstalled.".into(), false)));
     }
 
@@ -262,10 +298,61 @@ mod tests {
         runner.wait_for(1);
         assert!(hub.lock().waiting, "the page offers Stop while pacman runs");
         hub.stop_waiting();
-        crate::addons::until("the uninstall ends", || hub.lock().busy.is_none());
+        crate::addons::until("the uninstall ends", || runner.stopped() == 1);
+        // The list is read again afterwards (its check is held too).
         runner.release();
+        until_idle(&hub);
         assert_eq!(runner.stopped(), 1, "the command was ended");
         assert_eq!(hub.lock().message.clone(), Some(("Stopped uninstalling Firefox.".into(), true)));
+    }
+
+    /// Reads the list of `apps` with `checkupdates` answering `reply`
+    /// (none: it is not installed): each row's newer version, and whether
+    /// a source could check.
+    fn listed_with_updates(reply: Option<(i32, &str)>) -> (Vec<(String, String)>, bool, Vec<Vec<String>>) {
+        let (ctx, runner) = AddonContext::recording();
+        if let Some((code, text)) = reply {
+            runner.prepare(crate::platform::When::Nth(0), code, text);
+        }
+        let hub = hub_of(ctx, vec![pacman_row("firefox", "Firefox"), pacman_row("gimp", "GIMP")]);
+        hub.refresh();
+        crate::addons::until("the list is read", || !hub.lock().listing);
+        let st = hub.lock();
+        (st.apps.iter().map(|a| (a.package.clone(), a.available.clone())).collect(), st.sources_checked, commands(&runner))
+    }
+
+    #[test]
+    fn newer_pacman_versions_come_from_checkupdates_without_root() {
+        let (rows, checked, commands) = listed_with_updates(Some((0, "firefox 133.0-1 -> 134.0-1\n")));
+        assert_eq!(rows, [("firefox".to_string(), "134.0-1".to_string()), ("gimp".to_string(), String::new())]);
+        assert!(checked, "the Updates group is shown");
+        assert_eq!(commands, [words(&["checkupdates"])], "no pkexec, no sync of the system's databases");
+    }
+
+    #[test]
+    fn nothing_newer_is_a_check_too() {
+        let (rows, checked, _) = listed_with_updates(Some((2, "")));
+        assert!(rows.iter().all(|(_, newer)| newer.is_empty()));
+        assert!(checked);
+    }
+
+    #[test]
+    fn without_checkupdates_no_source_can_check() {
+        let (rows, checked, _) = listed_with_updates(None);
+        assert!(rows.iter().all(|(_, newer)| newer.is_empty()));
+        assert!(!checked, "the Updates group stays hidden");
+    }
+
+    #[test]
+    fn updating_pacman_rows_upgrades_through_pkexec_in_one_command() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(crate::platform::When::Arg("-Syu".into()), 0, "");
+        let with_update = |package: &str, name: &str| App { available: "2".into(), ..pacman_row(package, name) };
+        let hub = hub_of(ctx, vec![with_update("firefox", "Firefox"), with_update("gimp", "GIMP")]);
+        hub.update(vec!["pacman\\firefox".into(), "pacman\\gimp".into()]);
+        until_idle(&hub);
+        assert_eq!(commands(&runner)[0], words(&["pkexec", "pacman", "-Syu", "--needed", "--noconfirm", "firefox", "gimp"]));
+        assert_eq!(hub.lock().message.clone(), Some(("Updated Firefox and GIMP.".into(), false)));
     }
 
     /// Reads this PC's pacman database (read-only, no command).

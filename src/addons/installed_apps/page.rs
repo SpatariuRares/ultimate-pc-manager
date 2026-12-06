@@ -327,6 +327,18 @@ fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: Lis
     Some(note)
 }
 
+/// The rows the page lists: where the list holds the packages of the
+/// system's sources, only the desktop apps unless `all_packages`; and how
+/// many packages that hides.
+fn in_view(list: &[App], all_packages: bool) -> (Vec<App>, usize) {
+    if !apps::PACKAGE_VIEW || all_packages {
+        return (list.to_vec(), 0);
+    }
+    let shown: Vec<App> = list.iter().filter(|a| a.source.catalog().is_none() || a.desktop_app).cloned().collect();
+    let hidden = list.len() - shown.len();
+    (shown, hidden)
+}
+
 fn kind_words(a: &App) -> &'static str {
     match a.source {
         Source::Msix => "Microsoft Store app",
@@ -377,11 +389,14 @@ pub struct AppsPage {
     pub said: Vec<String>,
     /// Asks winget when the page first opens (its setting, off by default).
     pub check_on_open: bool,
+    /// Lists every package of the system's sources, not only the desktop
+    /// apps (its setting, off by default; only where the list has sources).
+    pub all_packages: bool,
 }
 
 impl AppsPage {
     pub fn new(apps: Hub, context: AddonContext) -> Self {
-        AppsPage { apps, apps_ui: AppsUi::default(), context, said: Vec::new(), check_on_open: false }
+        AppsPage { apps, apps_ui: AppsUi::default(), context, said: Vec::new(), check_on_open: false, all_packages: false }
     }
 
     fn say(&mut self, msg: impl Into<String>) {
@@ -413,11 +428,13 @@ impl AppsPage {
         let th = theme::of_ui(ui);
         self.opened();
         let st = self.apps.lock();
-        let list = st.apps.clone();
+        let (list, hidden) = in_view(&st.apps, self.all_packages);
         let listing = st.listing;
         let measuring = st.measuring;
         let checked_at = st.checked_at.clone();
-        let checked = st.winget.is_some();
+        // Newer versions are known: winget was asked, or the list's own
+        // sources reported them.
+        let checked = st.winget.is_some() || st.sources_checked;
         let busy = st.busy.clone();
         let waiting = st.waiting;
         let message = st.message.clone();
@@ -455,6 +472,8 @@ impl AppsPage {
         // The updates come from winget: without it there is nothing to check.
         if self.context.availability().is_available(SystemFacility::Winget) {
             self.apps_band(ui, &list, checked, &checked_at, busy.as_deref(), waiting, message.as_ref(), t, idle);
+        } else if apps::PACKAGE_VIEW {
+            self.sources_band(ui, &list, checked, busy.as_deref(), waiting, message.as_ref());
         }
         if !output.is_empty() {
             egui::CollapsingHeader::new(RichText::new("Output of the last winget run").color(th.label)).id_salt("apps-output").show(ui, |ui| {
@@ -487,6 +506,11 @@ impl AppsPage {
             if !note.is_empty() {
                 ui.spinner();
                 ui.label(RichText::new(note).size(12.0).color(th.label));
+            } else if hidden > 0 {
+                ui.label(RichText::new(format!("{} hidden: only desktop apps are listed.", crate::addons::plural(hidden, "package"))).size(12.0).color(th.label));
+                if ui.link(RichText::new("Show all packages").size(12.0)).clicked() {
+                    self.all_packages = true;
+                }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 crate::widgets::search_field(ui, &mut self.apps_ui.search, "Find an app or publisher", 240.0);
@@ -570,6 +594,45 @@ impl AppsPage {
                     self.update_cards(ui, &th, &updates, t, idle);
                 }
             }
+        });
+    }
+
+    /// The status band where the list's own sources report newer versions
+    /// (Linux): what is running and how it ended, Stop while a command runs.
+    fn sources_band(&mut self, ui: &mut Ui, list: &[App], checked: bool, busy: Option<&str>, waiting: bool, message: Option<&(String, bool)>) {
+        let th = theme::of_ui(ui);
+        let n = list.iter().filter(|a| a.has_update()).count();
+        let headline = match busy {
+            Some(b) => b.to_string(),
+            None if !checked => "Newer versions are not checked on this PC".into(),
+            None if n == 0 => "Every package is up to date".into(),
+            None if n == 1 => "1 app has a newer version".into(),
+            None => format!("{n} apps have a newer version"),
+        };
+        let mark = match busy {
+            Some(_) => Mark::Busy,
+            None if !checked => Mark::None,
+            None if n == 0 => Mark::Tick,
+            None => Mark::Dot(th.amber),
+        };
+        let mut band = StatusBand::new(mark, &headline).actions_width(170.0);
+        if busy.is_some() {
+            band = band.sub("You can keep using the app while this runs.");
+        } else if !checked {
+            band = band.sub("None of the sources on this PC can tell without administrator rights. For pacman, install pacman-contrib (checkupdates).");
+        }
+        band.show(ui, |ui, area| match area {
+            BandArea::Body => {
+                if let Some((m, err)) = message.filter(|_| busy.is_none()) {
+                    ui.label(RichText::new(m).size(12.5).color(if *err { th.red } else { th.green }));
+                }
+            }
+            BandArea::Actions => {
+                if waiting && parts::outline_button(ui, "Stop", true).clicked() {
+                    self.apps.stop_waiting();
+                }
+            }
+            BandArea::Below => {}
         });
     }
 
@@ -676,8 +739,10 @@ impl AppsPage {
 
         let w = ui.available_width();
         let gap = 12.0;
-        let fixed = [118.0, 84.0];
-        let flex = (w - 30.0 - fixed.iter().sum::<f32>() - gap * 3.0 - 10.0).max(220.0);
+        // No Last opened column where the system records no use.
+        let fixed = [if apps::USE_RECORDED { 118.0 } else { 0.0 }, 84.0];
+        let gaps = if apps::USE_RECORDED { 3.0 } else { 2.0 };
+        let flex = (w - 30.0 - fixed.iter().sum::<f32>() - gap * gaps - 10.0).max(220.0);
         let cols = [flex * 0.56, flex * 0.44, fixed[0], fixed[1]];
         let x0 = 30.0;
         let xs: Vec<f32> = cols
@@ -693,6 +758,9 @@ impl AppsPage {
         let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
         let heads: [(&str, Option<Sort>); 4] = [("Application", Some(Sort::Name)), ("Version", Some(Sort::Version)), ("Last opened", Some(Sort::LastUsed)), ("Size", Some(Sort::Size))];
         for (i, (h, s)) in heads.iter().enumerate() {
+            if i == 2 && !apps::USE_RECORDED {
+                continue;
+            }
             let on = s.is_some_and(|s| s == sort);
             let pos = if i == 3 { Pos2::new(hr.left() + xs[i] + cols[i], hr.center().y) } else { Pos2::new(hr.left() + xs[i], hr.center().y) };
             let align = if i == 3 { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
@@ -728,7 +796,7 @@ impl AppsPage {
 
         // Updates: three groups. Other list_groups: one plain list.
         let mut sections: Vec<(Option<Group>, Vec<&App>)> = Vec::new();
-        if group == ListGroup::Updates {
+        if group == ListGroup::Updates && apps::USE_RECORDED {
             for g in [Group::Recent, Group::Unused, Group::Tools] {
                 let v: Vec<&App> = shown.iter().copied().filter(|a| group_of(a, t) == g).collect();
                 if !v.is_empty() {
@@ -815,7 +883,9 @@ impl AppsPage {
                         Some(s) => (ago(s, t), th.soft),
                         None => ("\u{2014}".to_string(), th.faint),
                     };
-                    p.text(Pos2::new(r.left() + xs[2], r.center().y), Align2::LEFT_CENTER, used, text(13.0), col);
+                    if apps::USE_RECORDED {
+                        p.text(Pos2::new(r.left() + xs[2], r.center().y), Align2::LEFT_CENTER, used, text(13.0), col);
+                    }
                     // Size: brighter once measured in the folder.
                     let size = a.size();
                     if size > 0 {
@@ -972,7 +1042,11 @@ impl AppsPage {
             let half = ((ui.available_width() - 22.0) / 2.0).max(60.0);
             egui::Grid::new("apps-compare").striped(false).num_columns(2).spacing([22.0, 4.0]).min_col_width(half).max_col_width(half).show(ui, |ui| {
                 ui.label(RichText::new("Installed").size(12.0).color(th.label));
-                ui.label(RichText::new(format!("On winget{}", if a.winget_source == "msstore" { " (Microsoft Store)" } else { "" })).size(12.0).color(th.amber));
+                let origin = match a.source.catalog() {
+                    Some(_) => format!("From {}", a.source.label()),
+                    None => format!("On winget{}", if a.winget_source == "msstore" { " (Microsoft Store)" } else { "" }),
+                };
+                ui.label(RichText::new(origin).size(12.0).color(th.amber));
                 ui.end_row();
                 version(ui, &a.version, &a.available, th.text, 15.0, half);
                 version(ui, &a.available, &a.version, th.amber, 15.0, half);
@@ -982,7 +1056,10 @@ impl AppsPage {
             ui.label(RichText::new("Version").size(12.0).color(th.label));
             let w = ui.available_width();
             version(ui, if a.version.is_empty() { "\u{2014}" } else { &a.version }, "", th.text, 14.0, w);
-            if checked && !a.winget_id.is_empty() {
+            if a.source.catalog().is_some() {
+                let said = if checked { format!("No newer version from {}.", a.source.label()) } else { "Its source can't report newer versions on this PC.".to_string() };
+                ui.label(RichText::new(said).size(12.0).color(th.label));
+            } else if checked && !a.winget_id.is_empty() {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                     tick(ui.painter(), r.center());
@@ -1009,10 +1086,13 @@ impl AppsPage {
             Some(s) => (format!("Last opened {} ({}).", ago(s, t).to_lowercase(), long_date(&apps::ymd(s))), false),
             None => ("Windows has not seen it opened from Start, the taskbar or Explorer. Other programs may still use it.".into(), false),
         };
-        if warm {
-            parts::warm_note(ui, &note);
-        } else {
-            parts::neutral_note(ui, &note);
+        // Where the system records no use, nothing is said about it.
+        if apps::USE_RECORDED {
+            if warm {
+                parts::warm_note(ui, &note);
+            } else {
+                parts::neutral_note(ui, &note);
+            }
         }
 
         // ---- facts
@@ -1053,7 +1133,11 @@ impl AppsPage {
                     self.apps.update(vec![a.key.clone()]);
                 }
             });
-            ui.label(RichText::new(format!("The installer may ask for permission. Close {} first if it is open.", short_name(&a.name, &a.version))).size(11.5).color(th.label));
+            let note = match a.source.catalog() {
+                Some(_) => update_note(a.source).to_string(),
+                None => format!("The installer may ask for permission. Close {} first if it is open.", short_name(&a.name, &a.version)),
+            };
+            ui.label(RichText::new(note).size(11.5).color(th.label));
             ui.add_space(4.0);
         }
         // Without the system's uninstall registry the app stays listed but
@@ -1110,7 +1194,10 @@ impl AppsPage {
                 .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
                 .show(ui.ctx(), |ui| {
                     ui.set_max_width(480.0);
-                    ui.label("winget downloads and runs each installer in turn. Installers may ask for administrator permission, and an app that is open may need to be closed first.");
+                    match targets.iter().find(|a| a.source.catalog().is_some()) {
+                        Some(a) => ui.label(update_note(a.source)),
+                        None => ui.label("winget downloads and runs each installer in turn. Installers may ask for administrator permission, and an app that is open may need to be closed first."),
+                    };
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                         for a in &targets {
@@ -1149,6 +1236,14 @@ impl AppsPage {
                 ui.set_max_width(460.0);
                 if targets.len() == 1 {
                     ui.label(single_uninstall_note(targets[0]));
+                } else if targets.iter().all(|a| a.source.catalog().is_some()) {
+                    ui.label("Each source removes its packages, those of one source in one command; it asks for your password first for the packages installed for everyone. This can't be undone from here.");
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                        for a in &targets {
+                            ui.label(RichText::new(format!("\u{2022} {}  {}", display_name(&a.name, &a.version), a.source.label())).color(th.soft));
+                        }
+                    });
                 } else {
                     ui.label("They are removed one after another: each app's own uninstaller starts in turn, and Windows removes a Store app for your account. An uninstaller may ask questions of its own. This can't be undone from here.");
                     ui.add_space(4.0);
@@ -1227,6 +1322,14 @@ fn tick_box(p: &egui::Painter, r: Rect, on: bool, hovered: bool) {
         p.line(vec![r.center() + vec2(-3.5, 0.0), r.center() + vec2(-1.0, 2.8), r.center() + vec2(3.8, -2.8)], Stroke::new(1.8, th.on_primary));
     } else {
         p.rect_stroke(r, CornerRadius::same(3), Stroke::new(1.0, if hovered { th.soft } else { th.control_line }), StrokeKind::Inside);
+    }
+}
+
+/// What updating rows of a Linux source does.
+fn update_note(source: Source) -> &'static str {
+    match source {
+        Source::Pacman => "pacman syncs its databases and upgrades the whole system with these packages: Arch does not support partial upgrades. It asks for your password first.",
+        _ => "Their source updates them and asks for your password first.",
     }
 }
 
@@ -1406,14 +1509,13 @@ mod tests {
     #[test]
     fn empty_list_says_why_it_is_empty() {
         let reading = ListNote::Instead("Scanning", Some("Reading the machine and current-user application inventory."));
-        // Why the running system reported nothing, in its own words; on
-        // Linux the "Not available on this system" message says why.
+        // Why the running system reported nothing, in its own words.
         #[cfg(windows)]
         let why = Some("Windows did not publish any visible uninstall entries.");
         #[cfg(target_os = "macos")]
         let why = Some("No app bundle or Homebrew cask was found in the application folders.");
         #[cfg(target_os = "linux")]
-        let why = None;
+        let why = Some("No software source was found on this PC, or its sources list no package.");
         let nothing = ListNote::Instead("No installed applications were reported", why);
         let no_match = ListNote::Instead("No app or publisher matches what you typed.", None);
         let no_update = ListNote::Instead("No app has a newer version.", None);
@@ -1557,5 +1659,80 @@ mod unavailable_registry_tests {
             assert_eq!(uninstalls(&words), 0, "no uninstall offered (ticked: {ticked}): {words:?}");
             assert!(words.iter().any(|w| w == "Tool" || w.starts_with("Tool")), "the page and its apps stay (ticked: {ticked}): {words:?}");
         }
+    }
+}
+
+/// The page on Linux, whose rows come from its sources (spec #271).
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::*;
+
+    fn package(package: &str, name: &str, desktop_app: bool) -> App {
+        App { key: format!("pacman\\{package}"), name: name.into(), package: package.into(), version: "1.0-1".into(), source: Source::Pacman, desktop_app, ..Default::default() }
+    }
+
+    /// The words of one frame of the page over `apps`, after `set` (the
+    /// hub's state and the page's choices).
+    fn words_of_page(apps: Vec<App>, set: impl FnOnce(&mut AppsPage)) -> Vec<String> {
+        let (ctx, _) = AddonContext::recording();
+        let ctx = ctx.on(crate::availability::Availability::this_system());
+        let hub = Hub::new(ctx.clone());
+        hub.lock().apps = apps;
+        hub.lock().listed_at = "now".into();
+        let mut page = AppsPage::new(hub, ctx);
+        page.apps_ui.started = true;
+        set(&mut page);
+        let ui_ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        crate::test_ui::texts(&crate::test_ui::run(&ui_ctx, (1500.0, 900.0), vec![], |ui| page.ui(ui)))
+    }
+
+    fn has(words: &[String], text: &str) -> bool {
+        words.iter().any(|w| w.contains(text))
+    }
+
+    #[test]
+    fn by_default_only_desktop_apps_are_listed_and_the_note_counts_the_others() {
+        let apps = || vec![package("firefox", "Firefox", true), package("glibc", "glibc", false), package("helper-tool", "helper-tool", false)];
+        let words = words_of_page(apps(), |_| {});
+        assert!(has(&words, "Firefox"), "{words:?}");
+        assert!(!has(&words, "glibc") && !has(&words, "helper-tool"), "{words:?}");
+        assert!(has(&words, "2 packages hidden"), "{words:?}");
+
+        let words = words_of_page(apps(), |p| p.all_packages = true);
+        assert!(has(&words, "Firefox") && has(&words, "glibc") && has(&words, "helper-tool"), "{words:?}");
+        assert!(!has(&words, "hidden"), "{words:?}");
+    }
+
+    #[test]
+    fn modify_repair_last_opened_and_launches_are_not_shown() {
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |p| p.apps_ui.selected = Some("pacman\\firefox".into()));
+        assert!(has(&words, "Uninstall"), "the row's actions are there: {words:?}");
+        for hidden in ["Last opened", "opened", "Modify", "Repair", "launches"] {
+            assert!(!has(&words, hidden), "{hidden:?} is not shown: {words:?}");
+        }
+        assert!(has(&words, "pacman"), "its source is: {words:?}");
+        assert!(!has(&words, "Registry key") && !has(&words, "winget"), "no Windows facts: {words:?}");
+    }
+
+    #[test]
+    fn the_updates_group_shows_only_when_a_source_can_check() {
+        let newer = || vec![App { available: "2.0-1".into(), ..package("firefox", "Firefox", true) }, package("gimp", "GIMP", true)];
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |_| {});
+        assert!(!words.iter().any(|w| w.starts_with("Updates")), "no source can check: {words:?}");
+
+        let words = words_of_page(newer(), |p| {
+            p.apps.lock().sources_checked = true;
+            p.apps_ui.list_group = Some(ListGroup::Updates);
+        });
+        assert!(words.iter().any(|w| w.starts_with("Updates")), "{words:?}");
+        assert!(has(&words, "Firefox") && !has(&words, "GIMP"), "only the row with a newer version: {words:?}");
+        assert!(has(&words, "2.0-1"), "{words:?}");
+    }
+
+    #[test]
+    fn the_empty_list_says_why_in_linux_words() {
+        let words = words_of_page(Vec::new(), |_| {});
+        assert!(has(&words, "No installed applications were reported"), "{words:?}");
+        assert!(has(&words, "No software source"), "{words:?}");
     }
 }

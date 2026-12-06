@@ -196,7 +196,7 @@ impl App {
     /// The uninstall registry subkey the entry was read from (e.g.
     /// "Audacity_is1"); empty for Store apps, which have none.
     pub fn registry_key(&self) -> &str {
-        if self.source == Source::Msix {
+        if self.source == Source::Msix || self.source.catalog().is_some() {
             return "";
         }
         self.key.split_once('\\').map(|(_, sub)| sub).unwrap_or("")
@@ -298,6 +298,9 @@ pub struct State {
     pub checked_at: String,
     /// The user pressed Check and winget answered (in this session).
     pub checked_by_hand: bool,
+    /// A source of the list reported its newer versions itself (Linux:
+    /// pacman through `checkupdates`), so the Updates group means something.
+    pub sources_checked: bool,
     /// What is running now ("Checking winget…").
     pub busy: Option<String>,
     /// An uninstaller is running and the page offers "Stop waiting".
@@ -436,7 +439,7 @@ impl Hub {
         sort_apps(&mut apps);
         apply_usage(&mut apps, &system::user_assist(), &links);
         system::last_opened(&self.ctx, &mut apps);
-        self.publish(&mut apps, true);
+        self.publish_checked(&mut apps);
     }
 
     /// Another add-on's install-queue job changed the installed software:
@@ -489,7 +492,7 @@ impl Hub {
         let usage = system::user_assist();
         apply_usage(&mut apps, &usage, &links);
         system::last_opened(&self.ctx, &mut apps);
-        self.publish(&mut apps, true);
+        self.publish_checked(&mut apps);
         self.sign(generation);
         self.measure(generation);
     }
@@ -509,6 +512,16 @@ impl Hub {
                 a.publisher = signer;
             }
         }
+    }
+
+    /// Asks the list's sources for newer versions, then puts the list in
+    /// the state as read.
+    fn publish_checked(&self, apps: &mut [App]) {
+        let checked = system::updates(&self.ctx, apps);
+        if let Some(mut st) = self.live() {
+            st.sources_checked = checked;
+        }
+        self.publish(apps, true);
     }
 
     /// Puts a fresh list in the state, keeping what is known about each app.
@@ -627,6 +640,10 @@ impl Hub {
         if targets.is_empty() {
             return;
         }
+        if targets.iter().any(|a| a.source.catalog().is_some()) {
+            self.update_packages(targets);
+            return;
+        }
         let n = targets.len();
         self.spawn(format!("Updating {} \u{2014} installers may ask for permission\u{2026}", plural(n, "app")), true, move |hub, run| {
             let label = |a: &App, i: usize| {
@@ -679,6 +696,43 @@ impl Hub {
             if let Some(mut st) = hub.live() {
                 st.message = message;
             }
+        });
+    }
+
+    /// Updates Linux rows with their sources' own commands, the rows of one
+    /// source and scope in one command, through the install queue; "Stop
+    /// waiting" ends the running command.
+    fn update_packages(&self, targets: Vec<App>) {
+        let n = targets.len();
+        self.uninstaller.wait_again();
+        self.spawn(format!("Updating {}\u{2026}", plural(n, "app")), true, move |hub, run| {
+            let label = |b: &Vec<App>, _: usize| format!("Updating {} with {}\u{2026}", batch_name(b), package_source(b).unwrap_or_default());
+            let items = targets.iter().map(App::queue_item).collect();
+            let Some(turn) = run.queue(hub.ctx.install_queue(), queue_request(Work::Update, items)) else { return };
+            let batches = batches(&targets);
+            let outcomes = run.each(&batches, label, |b| hub.uninstaller.update(&batch_name(b), &batch_target(b), |waiting| hub.follow().waiting = waiting));
+            drop(turn);
+            let mut ok = Vec::new();
+            let mut failed = Vec::new();
+            for (b, outcome) in batches.iter().zip(outcomes) {
+                match outcome {
+                    Some(Ok(())) => ok.extend(b.iter().map(|a| a.name.clone())),
+                    Some(Err(e)) => failed.push(e),
+                    None => {}
+                }
+            }
+            {
+                let mut st = hub.follow();
+                st.waiting = false;
+                st.message = Some(if failed.is_empty() {
+                    update_summary(&ok, &[])
+                } else if ok.is_empty() {
+                    (failed.join(" "), true)
+                } else {
+                    (format!("{} {}", update_summary(&ok, &[]).0, failed.join(" ")), true)
+                });
+            }
+            hub.relist();
         });
     }
 
@@ -1207,6 +1261,12 @@ use windows as system;
 /// The system facilities the installed programs' list implements on this
 /// system, declared next to each system's reader (spec #202).
 pub const FACILITIES: &[SystemFacility] = system::FACILITIES;
+/// The system records when each app was opened and how often (the Last
+/// opened column, the use notes and the Updates group's split by use).
+pub const USE_RECORDED: bool = system::USE_RECORDED;
+/// The list holds the packages of the system's own sources, libraries
+/// among them: the page offers "desktop apps" or "all packages".
+pub const PACKAGE_VIEW: bool = system::PACKAGE_VIEW;
 /// The reasons it names for a missing system facility: none, on any system.
 pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
