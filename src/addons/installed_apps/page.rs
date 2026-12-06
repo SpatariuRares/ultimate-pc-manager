@@ -486,7 +486,10 @@ impl AppsPage {
         if self.context.availability().is_available(SystemFacility::Winget) {
             self.apps_band(ui, &list, checked, &checked_at, busy.as_deref(), waiting, message.as_ref(), t, idle);
         } else if apps::PACKAGE_VIEW {
-            self.sources_band(ui, &list, checked, busy.as_deref(), (waiting, as_root), message.as_ref());
+            // The sources check right after reading the list: until then
+            // the band says so, not that none of them can.
+            let busy = busy.as_deref().or((listing && !checked).then_some("Checking for newer versions\u{2026}"));
+            self.sources_band(ui, &list, checked, busy, (waiting, as_root), message.as_ref());
         }
         if !output.is_empty() {
             egui::CollapsingHeader::new(RichText::new("Output of the last winget run").color(th.label)).id_salt("apps-output").show(ui, |ui| {
@@ -1952,6 +1955,16 @@ mod linux_tests {
             st.busy = Some("Updating Firefox".into());
         });
         assert!(!has(&words, "Update all"), "a job is running: {words:?}");
+    }
+
+    #[test]
+    fn while_the_list_is_read_the_sources_band_says_it_is_checking_not_that_nothing_can_check() {
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |p| p.apps.lock().listing = true);
+        assert!(has(&words, "Checking for newer versions"), "{words:?}");
+        assert!(!has(&words, "Newer versions are not checked") && !has(&words, "install pacman-contrib"), "{words:?}");
+
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |p| p.apps.lock().listing = false);
+        assert!(has(&words, "Newer versions are not checked on this PC"), "once read, no source could check: {words:?}");
     }
 
     #[test]
