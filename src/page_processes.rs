@@ -401,7 +401,9 @@ impl CorePage for ProcessesPage {
         }
         ui.add_space(6.0);
         // The table, then the selected process's details under it.
-        let detail_h = 280.0;
+        // The details' room only while one process is picked; otherwise
+        // their one line, and the table takes the rest.
+        let detail_h = if chosen.len() == 1 { 280.0 } else { 40.0 };
         let table_h = (ui.available_height() - detail_h - 12.0).max(120.0);
         let width = ui.available_width();
         // A filter that hides every row says how to get them back.
@@ -2332,6 +2334,22 @@ pub(crate) mod tests {
         page_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at), press(true)], &mut actions);
         page_frame(&ctx, &mut app, vec![press(false)], &mut actions);
         assert!(actions.contains(&Action::GoToProcess(16244)), "{actions:?}");
+    }
+
+    #[test]
+    fn the_table_takes_the_details_room_while_no_process_is_picked() {
+        let many: Vec<ProcRow> = (1..=60).map(|i| proc(1000 + i, &format!("worker-{i:02}.exe"), "spata", 0.0, 1_000_000)).collect();
+        let snap = crate::sampler::Snapshot { procs: many, mem_total: 16 * 1_073_741_824, ..Default::default() };
+        let rows_drawn = |app: &mut Shown| {
+            let ctx = crate::test_ui::context(theme::Mode::Dark);
+            let out = page_frame(&ctx, app, vec![], &mut Vec::new());
+            text_spots(&out).iter().filter(|(t, _)| t.starts_with("worker-")).count()
+        };
+        let mut app = Shown::headless(crate::settings::Settings::default(), snap);
+        let free = rows_drawn(&mut app);
+        app.page.selected = Selection::only(1001);
+        let picked = rows_drawn(&mut app);
+        assert!(free >= picked + 6, "about 240 px more of table, {free} rows against {picked} with a process picked");
     }
 
     #[test]
