@@ -4,7 +4,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::{PackageSource, PackageWork};
-use crate::addons::package_manager::readiness::run_reading;
+use crate::addons::package_manager::readiness::run_reading_untranslated;
 use crate::fs_root::FsRoot;
 use crate::platform::winget::join_names;
 use crate::platform::{AddonContext, Ran};
@@ -70,7 +70,7 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
     }
     command.extend(ids.iter().cloned());
     let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
-    let (ran, said) = run_reading(ctx, &command[0], &args, stop);
+    let (ran, said) = run_reading_untranslated(ctx, &command[0], &args, stop);
     match ran {
         Ran::Exited(0) => Ok(()),
         // pkexec's own codes: the prompt was dismissed; or no authentication
@@ -298,21 +298,69 @@ mod tests {
     use super::*;
     use crate::platform::{Launch, When};
 
-    /// The last command `run_package` ran for the system-wide `source`
-    /// (dnf installed when `dnf` is set), its dry runs answering yes.
-    fn elevated(source: PackageSource, work: PackageWork, dnf: bool) -> Vec<String> {
+    /// Every job of every source: (source, work, whether dnf is installed).
+    const JOBS: [(PackageSource, PackageWork, bool); 13] = [
+        (PackageSource::Pacman, PackageWork::Remove, false),
+        (PackageSource::Pacman, PackageWork::Update, false),
+        (PackageSource::Dpkg, PackageWork::Remove, false),
+        (PackageSource::Dpkg, PackageWork::Update, false),
+        (PackageSource::Rpm, PackageWork::Remove, true),
+        (PackageSource::Rpm, PackageWork::Update, true),
+        (PackageSource::Rpm, PackageWork::Remove, false),
+        (PackageSource::Rpm, PackageWork::Update, false),
+        (PackageSource::Flatpak, PackageWork::Remove, false),
+        (PackageSource::Flatpak, PackageWork::Update, false),
+        (PackageSource::Snap, PackageWork::Remove, false),
+        (PackageSource::Snap, PackageWork::Update, false),
+        (PackageSource::DesktopEntry, PackageWork::Remove, false),
+    ];
+
+    /// The runs `run_package` asked for `source` (dnf installed when `dnf`
+    /// is set), its dry runs answering yes.
+    fn launched(source: PackageSource, work: PackageWork, dnf: bool, user_scope: bool) -> Vec<Launch> {
         let (ctx, runner) = AddonContext::recording();
         if dnf {
             runner.prepare(When::Arg("--version".into()), 0, "");
         }
         runner.prepare(When::Arg("--test".into()), 0, "");
         runner.prepare(When::Arg("--simulate".into()), 0, "");
-        let _ = run_package(&ctx, work, source, &["tool".into()], false, "Tool", &AtomicBool::new(false));
-        let commands = runner.launches().into_iter().filter_map(|l| match l {
+        let _ = run_package(&ctx, work, source, &["tool".into()], user_scope, "Tool", &AtomicBool::new(false));
+        runner.launches().into_iter().filter(|l| matches!(l, Launch::Run { .. })).collect()
+    }
+
+    /// The last command `run_package` ran for the system-wide `source`
+    /// (dnf installed when `dnf` is set), its dry runs answering yes.
+    fn elevated(source: PackageSource, work: PackageWork, dnf: bool) -> Vec<String> {
+        let commands = launched(source, work, dnf, false).into_iter().filter_map(|l| match l {
             Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect::<Vec<String>>()),
             _ => None,
         });
         commands.last().unwrap_or_default()
+    }
+
+    #[test]
+    fn every_command_of_a_job_runs_in_the_fixed_locale() {
+        for (source, work, dnf) in JOBS {
+            for user_scope in [false, true] {
+                let runs = launched(source, work, dnf, user_scope);
+                assert!(!runs.is_empty(), "{source:?} {work:?}");
+                for run in runs {
+                    assert!(matches!(run, Launch::Run { untranslated: true, .. }), "{source:?} {work:?}: {run:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn in_a_translated_locale_rpm_still_names_the_packages_that_need_the_removed_one() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("--version".into()), 0, "4.21.1\n");
+        // rpm on Fedora 41 with LANG=it_IT.UTF-8, and untranslated.
+        let english = "error: Failed dependencies:\n\tlibgtk-3.so.0()(64bit) is needed by (installed) gimp-2.10.38-1.fc41.x86_64\n";
+        let italian = "errore: Dipendenze fallite:\n\tlibgtk-3.so.0()(64bit) è necessario a (installato) gimp-2.10.38-1.fc41.x86_64\n";
+        runner.prepare_translated(When::Arg("--test".into()), 1, english, italian);
+        let ran = run_package(&ctx, PackageWork::Remove, PackageSource::Rpm, &["gtk3".into()], false, "GTK", &AtomicBool::new(false));
+        assert_eq!(ran, Err("GTK was not uninstalled: gimp needs it.".into()));
     }
 
     #[test]
@@ -374,22 +422,7 @@ mod tests {
 
     #[test]
     fn every_root_command_runs_pkexec_and_its_program_by_absolute_path() {
-        let jobs = [
-            (PackageSource::Pacman, PackageWork::Remove, false),
-            (PackageSource::Pacman, PackageWork::Update, false),
-            (PackageSource::Dpkg, PackageWork::Remove, false),
-            (PackageSource::Dpkg, PackageWork::Update, false),
-            (PackageSource::Rpm, PackageWork::Remove, true),
-            (PackageSource::Rpm, PackageWork::Update, true),
-            (PackageSource::Rpm, PackageWork::Remove, false),
-            (PackageSource::Rpm, PackageWork::Update, false),
-            (PackageSource::Flatpak, PackageWork::Remove, false),
-            (PackageSource::Flatpak, PackageWork::Update, false),
-            (PackageSource::Snap, PackageWork::Remove, false),
-            (PackageSource::Snap, PackageWork::Update, false),
-            (PackageSource::DesktopEntry, PackageWork::Remove, false),
-        ];
-        for (source, work, dnf) in jobs {
+        for (source, work, dnf) in JOBS {
             let command = elevated(source, work, dnf);
             assert_eq!(command.first().map(String::as_str), Some("/usr/bin/pkexec"), "{source:?} {work:?}: {command:?}");
             assert!(command.get(1).is_some_and(|p| p.starts_with('/')), "{source:?} {work:?}: {command:?}");

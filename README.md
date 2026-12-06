@@ -111,7 +111,10 @@ Optional, only for some features:
   (the `pkexec` package on recent Debian and Ubuntu, `polkit` on Fedora, openSUSE and Arch)
   nothing runs and the page says so; when no polkit authentication agent
   runs in your session, the page says that no agent could ask for the
-  password rather than that permission was refused. Newer versions are
+  password rather than that permission was refused. The commands whose
+  output the page reads (lists, dry runs, update checks, removals and
+  updates) run in the untranslated `C.UTF-8` locale whatever your own, so
+  they are read the same in every language. Newer versions are
   shown when `checkupdates` (pacman-contrib) is installed, for dpkg from the
   package lists apt already downloaded, for rpm from the
   metadata dnf or zypper already downloaded (never refreshed by this app), and

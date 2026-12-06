@@ -109,8 +109,8 @@ fn last_line(said: &str) -> &str {
 /// The source's query `program` with `args`, which must end with exit code
 /// 0: its output, or why it could not be read.
 fn query(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Result<String, String> {
-    use crate::addons::package_manager::readiness::{ask_with, Answer};
-    match ask_with(runner, program, args, &std::sync::atomic::AtomicBool::new(false)) {
+    use crate::addons::package_manager::readiness::{ask_untranslated_with, Answer};
+    match ask_untranslated_with(runner, program, args, &std::sync::atomic::AtomicBool::new(false)) {
         Some(Answer::Exited(0, text)) => Ok(text),
         Some(Answer::Exited(code, text)) => Err(match last_line(&text) {
             "" => format!("{program} ended with exit code {code}"),
@@ -157,15 +157,17 @@ fn give_newer<T>(apps: &mut [App], of: impl Fn(&App) -> bool, check: impl FnOnce
 
 /// What `program` with `args` printed, asked without root, when it ended
 /// with an exit code `ok` accepts; `None` when it did not start or failed.
+/// Like every command whose output is parsed here ([`query`] too), it runs
+/// in a fixed, untranslated locale.
 fn reply(runner: &dyn ProcessRunner, program: &str, args: &[&str], ok: fn(i32) -> bool) -> Option<String> {
-    use crate::addons::package_manager::readiness::ask_with;
-    accepted(ask_with(runner, program, args, &std::sync::atomic::AtomicBool::new(false)), ok)
+    use crate::addons::package_manager::readiness::ask_untranslated_with;
+    accepted(ask_untranslated_with(runner, program, args, &std::sync::atomic::AtomicBool::new(false)), ok)
 }
 
 /// [`reply`] through the context's runner (the update checks).
 fn ctx_reply(ctx: &AddonContext, program: &str, args: &[&str], ok: fn(i32) -> bool) -> Option<String> {
-    use crate::addons::package_manager::readiness::ask;
-    accepted(ask(ctx, program, args, &std::sync::atomic::AtomicBool::new(false)), ok)
+    use crate::addons::package_manager::readiness::ask_untranslated;
+    accepted(ask_untranslated(ctx, program, args, &std::sync::atomic::AtomicBool::new(false)), ok)
 }
 
 /// The output of `answer` when its exit code is one `ok` accepts.
@@ -280,6 +282,42 @@ mod tests {
         hub.refresh();
         crate::addons::until("the list is read", || !hub.lock().listing && !hub.lock().listed_at.is_empty());
         assert_eq!(hub.lock().unread, unread);
+    }
+
+    #[test]
+    fn a_snap_list_is_still_read_when_the_users_locale_is_not_english() {
+        let english = "Name      Version  Rev   Tracking         Publisher  Notes\nfirefox   122.0-2  3779  latest/stable/…  mozilla✓   -\n";
+        let italian = "Nome      Versione  Rev   Tracciamento     Editore    Note\nfirefox   122.0-2   3779  latest/stable/…  mozilla✓   -\n";
+        let runner = RecordingRunner::default();
+        runner.prepare_translated(When::Arg("list".into()), 0, english, italian);
+        let listing = read_apps(&fixture("installed-snap"), &runner);
+        let snaps: Vec<&str> = listing.apps.iter().filter(|a| a.source == Source::Snap).map(|a| a.key.as_str()).collect();
+        assert_eq!(snaps, ["snap\\firefox"], "unread: {:?}", listing.unread);
+    }
+
+    #[test]
+    fn every_command_whose_output_is_read_runs_in_the_fixed_locale() {
+        let reading = RecordingRunner::default();
+        for root in ["installed-rpm", "installed-snap"] {
+            read_apps(&fixture(root), &reading);
+        }
+        let (ctx, checking) = AddonContext::recording();
+        let row = |source: Source, user_scope: bool| App { key: format!("{}\\tool", source.label()), package: "tool".into(), source, user_scope, ..Default::default() };
+        let mut apps = [Source::Pacman, Source::Dpkg, Source::Rpm, Source::Snap, Source::Flatpak].map(|s| row(s, false)).to_vec();
+        apps.push(row(Source::Flatpak, true));
+        updates(&ctx, &mut apps);
+        let runs: Vec<crate::platform::Launch> = reading.launches().into_iter().chain(checking.launches()).collect();
+        let programs: std::collections::BTreeSet<String> = runs
+            .iter()
+            .filter_map(|l| match l {
+                crate::platform::Launch::Run { program, .. } => Some(program.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(programs.into_iter().collect::<Vec<_>>(), ["apt-get", "checkupdates", "dnf", "flatpak", "rpm", "snap", "zypper"], "every reading and every update check");
+        for run in runs {
+            assert!(matches!(run, crate::platform::Launch::Run { untranslated: true, .. }), "{run:?}");
+        }
     }
 
     #[test]

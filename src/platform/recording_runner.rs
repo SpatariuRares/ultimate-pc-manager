@@ -97,14 +97,22 @@ impl RecordingRunner {
     /// request: the first one `when` matches gets it, once. Requests nothing matches get the usual
     /// error.
     pub fn prepare(&self, when: When, code: i32, output: &str) {
-        self.prepared.lock().unwrap_or_else(|e| e.into_inner()).push(Prepared { when, code, output: output.into(), file: None });
+        self.prepared.lock().unwrap_or_else(|e| e.into_inner()).push(Prepared { when, code, output: output.into(), file: None, translated: None });
     }
     /// Like [`RecordingRunner::prepare`] for a [`ProcessRunner::run`] or
     /// [`ProcessRunner::run_elevated`] request that writes a file named by its argument after `flag`
     /// (`winget export --output <path>`): `contents` goes to that file,
     /// nothing to the output.
     pub fn prepare_file(&self, when: When, flag: &str, code: i32, contents: &str) {
-        self.prepared.lock().unwrap_or_else(|e| e.into_inner()).push(Prepared { when, code, output: contents.into(), file: Some(flag.into()) });
+        self.prepared.lock().unwrap_or_else(|e| e.into_inner()).push(Prepared { when, code, output: contents.into(), file: Some(flag.into()), translated: None });
+    }
+    /// Like [`RecordingRunner::prepare`] on a PC whose user has a
+    /// translated locale: a [`ProcessRunner::run_untranslated`] request
+    /// gets `untranslated`, any other `translated` (the program's words in
+    /// the user's language).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn prepare_translated(&self, when: When, code: i32, untranslated: &str, translated: &str) {
+        self.prepared.lock().unwrap_or_else(|e| e.into_inner()).push(Prepared { when, code, output: untranslated.into(), file: None, translated: Some(translated.into()) });
     }
     /// Notes `launch`, then waits while held; returns the error every
     /// request gets (nothing is launched).
@@ -164,6 +172,9 @@ struct Prepared {
     /// The flag whose next argument names the file `output` is written to
     /// instead (see [`RecordingRunner::prepare_file`]).
     file: Option<String>,
+    /// The output in the user's own language, given to a run that is not
+    /// untranslated (see [`RecordingRunner::prepare_translated`]).
+    translated: Option<String>,
 }
 
 /// Which request a prepared reply answers (see [`RecordingRunner::prepare`]).
@@ -182,11 +193,19 @@ enum Answer {
     Error(String),
 }
 
-impl ProcessRunner for RecordingRunner {
-    fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
-        let launch = Launch::Run { program: program.into(), args: args.iter().map(|a| a.to_string()).collect(), output: output.into() };
+impl RecordingRunner {
+    /// Records a run of `program` (`untranslated` when asked through
+    /// [`ProcessRunner::run_untranslated`]) and answers it: a reply prepared
+    /// with [`RecordingRunner::prepare_translated`] gives its translated
+    /// output unless the run is untranslated.
+    fn run_in(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str), untranslated: bool) -> Ran {
+        let launch = Launch::Run { program: program.into(), args: args.iter().map(|a| a.to_string()).collect(), output: output.into(), untranslated };
         match self.record_until(launch, stop) {
-            Answer::Prepared(Prepared { code, output: text, file, .. }) => {
+            Answer::Prepared(Prepared { code, output: text, file, translated, .. }) => {
+                let text = match translated {
+                    Some(translated) if !untranslated => translated,
+                    _ => text,
+                };
                 let named = file.and_then(|flag| args.iter().position(|a| *a == flag).and_then(|i| args.get(i + 1)));
                 let (path, text) = match named {
                     Some(path) => {
@@ -206,6 +225,15 @@ impl ProcessRunner for RecordingRunner {
             Answer::Stopped => Ran::Stopped,
             Answer::Error(e) => Ran::NotStarted(e),
         }
+    }
+}
+
+impl ProcessRunner for RecordingRunner {
+    fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+        self.run_in(program, args, output, stop, on_line, false)
+    }
+    fn run_untranslated(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+        self.run_in(program, args, output, stop, on_line, true)
     }
     fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
         let launch = Launch::StartAndWait { program: program.into(), args: args.iter().map(|a| a.to_string()).collect() };
@@ -284,7 +312,7 @@ mod tests {
         assert_eq!(
             runner.launches(),
             vec![
-                Launch::Run { program: "winget".into(), args: vec!["list".into(), "--disable-interactivity".into()], output: output.clone() },
+                Launch::Run { program: "winget".into(), args: vec!["list".into(), "--disable-interactivity".into()], output: output.clone(), untranslated: false },
                 Launch::StartAndWait { program: "MsiExec.exe".into(), args: vec!["/X{1234}".into()] },
                 Launch::RunElevated { program: "powershell.exe".into(), args: vec!["-File".into(), "job.ps1".into()] },
             ]

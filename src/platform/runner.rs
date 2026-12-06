@@ -27,8 +27,9 @@ pub enum Ran {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
     /// A program run without a window through [`ProcessRunner::run`],
-    /// its output written to `output`.
-    Run { program: String, args: Vec<String>, output: std::path::PathBuf },
+    /// its output written to `output`; `untranslated` when run through
+    /// [`ProcessRunner::run_untranslated`].
+    Run { program: String, args: Vec<String>, output: std::path::PathBuf, untranslated: bool },
     /// A program started with this argument list and waited for, with
     /// every process it starts (see [`ProcessRunner::start_and_wait`]).
     StartAndWait { program: String, args: Vec<String> },
@@ -60,6 +61,13 @@ pub trait ProcessRunner: Send + Sync {
     /// program's output short. Each new line is passed to `on_line` while
     /// it runs; a set `stop` ends the program.
     fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran;
+    /// Like [`ProcessRunner::run`], for a program whose output is parsed:
+    /// it runs in a fixed, untranslated locale whatever the user's, so the
+    /// words the parsers look for are not translated. Where the app sets no
+    /// locale for the programs it runs (Windows, macOS), the same as `run`.
+    fn run_untranslated(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+        self.run(program, args, output, stop, on_line)
+    }
     /// Starts `program` with `args` (each passed as one argument; the system
     /// may ask for permission when the program needs it) and waits for it
     /// and every process it starts, at most an hour, until `stop` is set
@@ -127,6 +135,10 @@ pub struct SystemRunner;
 impl ProcessRunner for SystemRunner {
     fn run(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
         system::run(program, args, output, stop, on_line)
+    }
+    #[cfg(target_os = "linux")]
+    fn run_untranslated(&self, program: &str, args: &[&str], output: &std::path::Path, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+        system::run_untranslated(program, args, output, stop, on_line)
     }
     fn start_and_wait(&self, program: &str, args: &[&str], stop: &AtomicBool) -> Result<Waited, String> {
         system::start_and_wait(program, args, stop)
@@ -382,7 +394,7 @@ mod tests {
         assert_eq!(written, "Found Git\nSuccessfully installed");
         assert_eq!(
             runner.launches(),
-            vec![Launch::Run { program: "winget".into(), args: vec!["install".into(), "--id".into(), "Git.Git".into()], output: output.clone() }]
+            vec![Launch::Run { program: "winget".into(), args: vec!["install".into(), "--id".into(), "Git.Git".into()], output: output.clone(), untranslated: false }]
         );
     }
 
