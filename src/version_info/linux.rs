@@ -69,11 +69,11 @@ pub(crate) fn name_locales(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> 
     locales
 }
 
-/// The user's own data folder: `XDG_DATA_HOME`, else `~/.local/share`.
-fn data_home(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    let set = |name: &str| env(name).filter(|v| !v.is_empty());
-    let home = set("XDG_DATA_HOME").or_else(|| set("HOME").map(|h| format!("{}/.local/share", h.trim_end_matches('/'))))?;
-    Some(home.trim_end_matches('/').to_string()).filter(|h| !h.is_empty())
+/// The user's own data folder ([`crate::app_folders::xdg_data_home`]:
+/// `XDG_DATA_HOME`, else `~/.local/share`) for the environment `env`.
+pub(crate) fn data_home(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let home = crate::app_folders::xdg_data_home(&|name| env(name).map(Into::into))?;
+    Some(home.to_string_lossy().trim_end_matches('/').to_string()).filter(|h| !h.is_empty())
 }
 
 /// The user's own applications folder, the first of [`application_dirs`]:

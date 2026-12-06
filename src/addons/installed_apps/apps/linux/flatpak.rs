@@ -129,12 +129,9 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
 const SYSTEM: &str = "var/lib/flatpak";
 
 /// The user's own installation: `FLATPAK_USER_DIR`, else `flatpak` in the
-/// user's data folder (`XDG_DATA_HOME`, else `~/.local/share`).
+/// user's data folder ([`data_home`]).
 fn user_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    let set = |name: &str| env(name).filter(|v| !v.is_empty());
-    set("FLATPAK_USER_DIR")
-        .or_else(|| set("XDG_DATA_HOME").map(|d| format!("{}/flatpak", d.trim_end_matches('/'))))
-        .or_else(|| set("HOME").map(|h| format!("{}/.local/share/flatpak", h.trim_end_matches('/'))))
+    env("FLATPAK_USER_DIR").filter(|v| !v.is_empty()).or_else(|| data_home(env).map(|d| format!("{d}/flatpak")))
 }
 
 /// The rows of the installation `place`: each app's current deployment,

@@ -10,7 +10,7 @@
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::platform::ProcessRunner;
-use crate::version_info::{application_dirs, desktop_entries_in, desktop_file_ids_in, name_locales, user_application_dir, DesktopEntry};
+use crate::version_info::{application_dirs, data_home, desktop_entries_in, desktop_file_ids_in, name_locales, user_application_dir, DesktopEntry};
 use std::collections::HashSet;
 
 mod desktop_entries;

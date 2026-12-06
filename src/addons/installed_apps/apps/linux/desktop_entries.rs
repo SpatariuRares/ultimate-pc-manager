@@ -179,7 +179,7 @@ pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
 /// Whether the file `rel` under the root is in one of the user's own
 /// folders: their home, or their data folder wherever it is.
 fn in_users_folder(reading: &Reading, rel: &str) -> bool {
-    let data = user_application_dir(reading.env).and_then(|d| d.rsplit_once('/').map(|(data, _)| data.to_string()));
+    let data = data_home(reading.env);
     let home = (reading.env)("HOME").filter(|h| !h.is_empty());
     let rel = rel.trim_start_matches('/');
     [home, data].into_iter().flatten().any(|dir| {
