@@ -1391,7 +1391,8 @@ fn single_uninstall_note(a: &App) -> &'static str {
         #[cfg(any(windows, test))]
         apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
         apps::Source::DesktopEntry if a.user_scope => "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
-        apps::Source::DesktopEntry => "The files below are moved to the trash once you give your password. You can put them back from the trash.",
+        // pkexec runs gio as root: the files land in root's trash.
+        apps::Source::DesktopEntry => "The files below are moved to root's trash once you give your password, not to your own: you can't put them back from your trash. This can't be undone from here.",
         apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap if a.user_scope => {
             "It is removed from your account by its own source; no password is asked. This can't be undone from here."
         }
@@ -1438,6 +1439,14 @@ mod tests {
         let listed = trash_list(&[&entry]).expect("the files are named");
         assert!(listed.contains("/home/me/.local/share/applications/some.desktop") && listed.contains("/home/me/Apps/Some.AppImage"), "{listed}");
         assert_eq!(trash_list(&[&App { source: apps::Source::Pacman, ..Default::default() }]), None, "a package names no files");
+    }
+
+    #[test]
+    fn a_system_desktop_entry_goes_to_roots_trash_not_the_users() {
+        let entry = App { source: apps::Source::DesktopEntry, user_scope: false, ..Default::default() };
+        let note = single_uninstall_note(&entry);
+        assert!(note.contains("root's trash") && note.contains("password"), "{note}");
+        assert!(!note.contains("You can put them back from the trash"), "your own trash does not hold them: {note}");
     }
 
     #[test]
