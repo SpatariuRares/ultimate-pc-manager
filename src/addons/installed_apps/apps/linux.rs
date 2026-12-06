@@ -1,11 +1,14 @@
 //! Linux: the software of every source present on the PC (spec #271), read
-//! from the sources' own records on disk through an [`FsRoot`]. pacman's
-//! local database is read so far. There is no Store package, UserAssist or
+//! from the sources' own records on disk through an [`FsRoot`], or by their
+//! own query command where the records are not plain files. pacman's local
+//! database and the rpm database are read so far. There is no Store package, UserAssist or
 //! last-opened record here.
 
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
+
+mod rpm;
 
 /// The sources' records stand for the uninstall registry on Linux.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
@@ -27,8 +30,10 @@ pub fn list_registry() -> Vec<App> {
 
 /// The rows of every source found under `root`; a source that is not there
 /// lists nothing. `runner` answers what the records on disk do not.
-pub fn read_apps(root: &FsRoot, _runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
-    pacman(root)
+pub fn read_apps(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
+    let mut apps = pacman(root);
+    apps.extend(rpm::rpm(root, runner));
+    apps
 }
 
 /// pacman's local database: one folder per installed package, its `desc`
@@ -100,8 +105,15 @@ pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 /// Gives each row the newer version its source reports, where the source
 /// can tell without root and without syncing the system's databases:
 /// pacman through `checkupdates` (pacman-contrib), which syncs a copy of
-/// them. Whether any source could check (else the Updates group is hidden).
+/// them; rpm through its front end's cached metadata. Whether any source
+/// could check (else the Updates group is hidden).
 pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
+    let pacman = pacman_updates(ctx, apps);
+    rpm::updates(ctx, apps) || pacman
+}
+
+/// [`updates`] of the pacman rows.
+fn pacman_updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
     if !apps.iter().any(|a| a.source == Source::Pacman) {
         return false;
