@@ -1,4 +1,4 @@
-//! The rpm database (Fedora, openSUSE, RHEL…), shared by dnf and zypper. It
+//! The rpm database (Fedora, openSUSE, RHEL…), shared by dnf, yum and zypper. It
 //! is not a plain file: rpm's own query command reads it, through the
 //! process runner.
 
@@ -24,6 +24,8 @@ pub(super) fn read(reading: &Reading) -> Read {
     let packages: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|f| f.len() == 7 && !f[0].is_empty() && f[0] != "gpg-pubkey").collect();
     let entries = SystemEntries::read(root);
     let (owners, unowned) = owners(&entries, runner);
+    // Without a front end nothing can remove or update its packages.
+    let front_end = ["dnf", "yum", "zypper"].into_iter().any(|p| crate::platform::uninstaller::root_program(root, p).is_some());
     let mut apps = Vec::new();
     for fields in &packages {
         let [name, version, arch, vendor, packager, size, time] = fields[..] else { continue };
@@ -34,9 +36,11 @@ pub(super) fn read(reading: &Reading) -> Read {
         let vendor = set(vendor);
         let owned = owners.get(name).cloned().unwrap_or_default();
         let entry = entries.first_visible(&owned);
+        let shown = row_name(entry, name);
         apps.push(App {
             key: Source::Rpm.row_key(&package),
-            name: row_name(entry, name),
+            blocked: if front_end { String::new() } else { format!("No supported package manager (dnf, yum or zypper) was found: {shown} can't be uninstalled or updated here.") },
+            name: shown,
             desktop_app: entry.is_some(),
             entry: entry_file(root, entry),
             version: version.to_string(),
@@ -58,37 +62,62 @@ pub(super) fn read(reading: &Reading) -> Read {
 
 /// Gives each rpm row the newer version its front end finds in the
 /// metadata already cached, without root and without refreshing it: dnf's
-/// `check-update --cacheonly`, else zypper's `list-updates --no-refresh`.
-/// Whether either could check.
+/// `check-update --cacheonly`, else yum's `-C check-update`, else zypper's
+/// `list-updates --no-refresh`. Whether one could check.
 pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
     // Each newer package as (name.arch, name, version).
     let check = || -> Option<Vec<(String, String, String)>> {
         let stop = std::sync::atomic::AtomicBool::new(false);
-        Some(match ask(ctx, "dnf", &["check-update", "--cacheonly", "--quiet"], &stop)? {
-            // 100: newer versions listed; 0: none.
-            Answer::Exited(0 | 100, text) => text
-                .lines()
-                // The packages that replace others are listed again after this.
-                .take_while(|l| !l.starts_with("Obsoleting"))
-                .filter_map(|l| match l.split_whitespace().collect::<Vec<_>>()[..] {
-                    [package, version, _repo] => Some((package.to_string(), package.rsplit_once('.')?.0.to_string(), version.to_string())),
-                    _ => None,
-                })
-                .collect(),
-            Answer::NotStarted => ctx_reply(ctx, "zypper", &["--non-interactive", "--no-refresh", "list-updates"], |code| code == 0)?
+        // dnf's and yum's checks: 100, newer versions listed; 0, none.
+        let checked = |answer: Answer| match answer {
+            Answer::Exited(0 | 100, text) => Some(Some(check_update(&text))),
+            Answer::Exited(..) => Some(None),
+            Answer::NotStarted => None,
+        };
+        if let Some(newer) = checked(ask(ctx, "dnf", &["check-update", "--cacheonly", "--quiet"], &stop)?) {
+            return newer;
+        }
+        if let Some(newer) = checked(ask(ctx, "yum", &["-C", "-q", "check-update"], &stop)?) {
+            return newer;
+        }
+        Some(ctx_reply(ctx, "zypper", &["--non-interactive", "--no-refresh", "list-updates"], |code| code == 0)?
                 .lines()
                 // "v | Main | firefox | 133.0-1.1 | 134.0-1.1 | x86_64"
                 .filter_map(|l| match l.split('|').map(str::trim).collect::<Vec<_>>()[..] {
                     ["v", _repo, name, _current, version, arch] => Some((format!("{name}.{arch}"), name.to_string(), version.to_string())),
                     _ => None,
                 })
-                .collect(),
-            Answer::Exited(..) => return None,
-        })
+                .collect())
     };
     let newer = |newer: &Vec<(String, String, String)>, a: &App| newer.iter().find(|(full, name, _)| *full == a.package || *name == a.package).map(|(_, _, v)| v.clone());
     give_newer(apps, |a| a.source == Source::Rpm, check, newer)
+}
+
+/// The newer packages dnf's or yum's `check-update` lists, as (name.arch,
+/// name, version): "firefox.x86_64  134.0-1.fc41  updates". yum wraps a
+/// long name, its version and repository then on the next line.
+fn check_update(text: &str) -> Vec<(String, String, String)> {
+    let mut newer = Vec::new();
+    // A name alone on its line, waiting for its version.
+    let mut wrapped: Option<&str> = None;
+    // The packages that replace others are listed again after this.
+    for line in text.lines().take_while(|l| !l.starts_with("Obsoleting")) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (package, version) = match (wrapped.take(), &words[..]) {
+            (None, [name]) => {
+                wrapped = Some(name);
+                continue;
+            }
+            (None, [package, version, _repo]) => (*package, *version),
+            (Some(package), [version, _repo]) => (package, *version),
+            _ => continue,
+        };
+        if let Some((name, _arch)) = package.rsplit_once('.') {
+            newer.push((package.to_string(), name.to_string(), version.to_string()));
+        }
+    }
+    newer
 }
 
 /// The visible desktop entries of the system's application folders by the
@@ -287,13 +316,16 @@ mod tests {
         App { key: format!("rpm\\{package}"), name: name.into(), package: package.into(), source: Source::Rpm, desktop_app: true, ..Default::default() }
     }
 
-    /// Runs `act` on the hub of `apps` (dnf installed when `dnf` is set),
-    /// with `prepare` answering the commands: the commands run and the
-    /// message.
-    fn job(apps: Vec<App>, dnf: bool, prepare: &[(&str, i32, &str)], act: impl FnOnce(&Hub)) -> (Vec<Vec<String>>, Option<(String, bool)>) {
+    /// Runs `act` on the hub of `apps` with the front end `installed`
+    /// ("dnf", "yum", else zypper's), with `prepare` answering the commands:
+    /// the commands run and the message.
+    fn job(apps: Vec<App>, installed: &str, prepare: &[(&str, i32, &str)], act: impl FnOnce(&Hub)) -> (Vec<Vec<String>>, Option<(String, bool)>) {
         let (ctx, runner) = AddonContext::recording();
-        if dnf {
-            runner.prepare(When::Arg("--version".into()), 0, "4.21.1\n");
+        match installed {
+            // "dnf --version" is asked first, then "yum --version".
+            "dnf" => runner.prepare(When::Arg("--version".into()), 0, "4.21.1\n"),
+            "yum" => runner.prepare(When::Nth(1), 0, "3.4.3\n"),
+            _ => {}
         }
         for (arg, code, output) in prepare {
             runner.prepare(When::Arg(arg.to_string()), *code, output);
@@ -305,15 +337,15 @@ mod tests {
         (commands(&runner), message)
     }
 
-    fn uninstall(dnf: bool, keys: &[&str], code: i32, output: &str) -> (Vec<Vec<String>>, Option<(String, bool)>) {
+    fn uninstall(installed: &str, keys: &[&str], code: i32, output: &str) -> (Vec<Vec<String>>, Option<(String, bool)>) {
         let apps = vec![rpm_row("firefox", "Firefox"), rpm_row("gimp", "GIMP")];
         let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
-        job(apps, dnf, &[("--test", 0, ""), ("remove", code, output)], |hub| hub.uninstall(keys))
+        job(apps, installed, &[("--test", 0, ""), ("remove", code, output)], |hub| hub.uninstall(keys))
     }
 
     #[test]
     fn with_dnf_ticked_rpm_rows_are_removed_by_dnf_through_pkexec_in_one_command() {
-        let (commands, message) = uninstall(true, &["rpm\\firefox", "rpm\\gimp"], 0, "");
+        let (commands, message) = uninstall("dnf", &["rpm\\firefox", "rpm\\gimp"], 0, "");
         assert_eq!(commands[0], words(&["dnf", "--version"]), "which front end is installed");
         assert_eq!(commands[1], words(&["rpm", "--erase", "--test", "--", "firefox", "gimp"]), "first what the removal would break, without root");
         assert_eq!(commands[2], words(&["/usr/bin/pkexec", "/usr/bin/dnf", "remove", "-y", "--", "firefox", "gimp"]));
@@ -323,15 +355,24 @@ mod tests {
 
     #[test]
     fn with_only_zypper_the_rpm_row_is_removed_by_zypper_through_pkexec() {
-        let (commands, message) = uninstall(false, &["rpm\\firefox"], 0, "");
-        assert_eq!(commands[2], words(&["/usr/bin/pkexec", "/usr/sbin/zypper", "--non-interactive", "remove", "firefox"]));
+        let (commands, message) = uninstall("zypper", &["rpm\\firefox"], 0, "");
+        assert_eq!(commands[..2], [words(&["dnf", "--version"]), words(&["yum", "--version"])], "neither dnf nor yum starts");
+        assert_eq!(commands[3], words(&["/usr/bin/pkexec", "/usr/sbin/zypper", "--non-interactive", "remove", "firefox"]));
+        assert_eq!(message, Some(("Firefox was uninstalled.".into(), false)));
+    }
+
+    #[test]
+    fn with_only_yum_the_rpm_row_is_removed_by_yum_through_pkexec() {
+        let (commands, message) = uninstall("yum", &["rpm\\firefox"], 0, "");
+        assert_eq!(commands[2], words(&["rpm", "--erase", "--test", "--", "firefox"]), "first what the removal would break, without root");
+        assert_eq!(commands[3], words(&["/usr/bin/pkexec", "/usr/bin/yum", "remove", "-y", "--", "firefox"]));
         assert_eq!(message, Some(("Firefox was uninstalled.".into(), false)));
     }
 
     #[test]
     fn zypper_refuses_a_package_id_that_looks_like_an_option_and_runs_nothing() {
         let apps = vec![rpm_row("--root=/x", "X")];
-        let (commands, message) = job(apps, false, &[], |hub| hub.uninstall(vec!["rpm\\--root=/x".into()]));
+        let (commands, message) = job(apps, "zypper", &[], |hub| hub.uninstall(vec!["rpm\\--root=/x".into()]));
         assert!(commands.iter().all(|c| !c.contains(&"--root=/x".to_string())), "nothing is checked or removed: {commands:?}");
         assert_eq!(message, Some(("X was not uninstalled: zypper can't take the package name \"--root=/x\".".into(), true)));
     }
@@ -340,8 +381,8 @@ mod tests {
     fn packages_that_need_the_ticked_one_refuse_its_removal_with_either_front_end() {
         let broken = "error: Failed dependencies:\n\tlibgtk-3.so.0()(64bit) is needed by (installed) gimp-2.10.38-1.fc41.x86_64\n\tgtk3 = 3.24.43-1.fc41 is needed by (installed) gnome-shell-extension-user-theme-47.0-1.fc41.noarch\n\tlibgtk-3.so.0()(64bit) is needed by (installed) firefox-134.0-1.fc41.x86_64\n";
         let apps = vec![rpm_row("gtk3", "gtk3"), rpm_row("firefox", "Firefox")];
-        for dnf in [true, false] {
-            let (commands, message) = job(apps.clone(), dnf, &[("--test", 1, broken)], |hub| hub.uninstall(vec!["rpm\\gtk3".into(), "rpm\\firefox".into()]));
+        for installed in ["dnf", "yum", "zypper"] {
+            let (commands, message) = job(apps.clone(), installed, &[("--test", 1, broken)], |hub| hub.uninstall(vec!["rpm\\gtk3".into(), "rpm\\firefox".into()]));
             assert!(commands.iter().all(|c| c[0] != "/usr/bin/pkexec"), "nothing is removed: {commands:?}");
             assert_eq!(message, Some(("0 of 2 applications were uninstalled. gtk3 and Firefox were not uninstalled: gimp and gnome-shell-extension-user-theme need them.".into(), true)));
         }
@@ -349,16 +390,16 @@ mod tests {
 
     #[test]
     fn a_refused_password_prompt_leaves_the_rpm_row_and_says_so() {
-        let (_, message) = uninstall(true, &["rpm\\firefox"], 126, "");
+        let (_, message) = uninstall("dnf", &["rpm\\firefox"], 126, "");
         assert_eq!(message, Some(("Firefox was not uninstalled: the password prompt was closed.".into(), true)));
     }
 
     #[test]
     fn the_front_end_refusing_is_said_in_plain_words() {
         let protected = "Error: \n Problem: The operation would result in removing the following protected packages: systemd\n";
-        let (_, message) = uninstall(true, &["rpm\\firefox"], 1, protected);
+        let (_, message) = uninstall("dnf", &["rpm\\firefox"], 1, protected);
         assert_eq!(message, Some(("Firefox was not uninstalled: the system protects systemd.".into(), true)));
-        let (_, message) = uninstall(false, &["rpm\\firefox"], 104, "Loading repository data...\nReading installed packages...\nNo provider of 'firefox' found.\n");
+        let (_, message) = uninstall("zypper", &["rpm\\firefox"], 104, "Loading repository data...\nReading installed packages...\nNo provider of 'firefox' found.\n");
         assert_eq!(message, Some(("zypper did not uninstall Firefox: No provider of 'firefox' found.".into(), true)));
     }
 
@@ -399,7 +440,28 @@ mod tests {
         let (rows, checked, commands) = listed_with_updates(&[("list-updates", 0, reply)]);
         assert_eq!(rows, newer("134.0-1.1", ""));
         assert!(checked);
-        assert_eq!(commands[1], words(&["zypper", "--non-interactive", "--no-refresh", "list-updates"]));
+        assert_eq!(commands[2], words(&["zypper", "--non-interactive", "--no-refresh", "list-updates"]), "after dnf's and yum's checks: {commands:?}");
+    }
+
+    #[test]
+    fn with_only_yum_newer_versions_come_from_its_cached_metadata() {
+        // yum wraps a long name: its version and repository go to the next line.
+        let reply = "firefox.x86_64                     134.0-1.el7                    updates\n\
+            glibc.i686\n                                   2.17-326.el7                   updates\n\
+            \nObsoleting Packages\nold.x86_64    1-1    updates\n";
+        let (rows, checked, commands) = listed_with_updates(&[("-C", 100, reply)]);
+        assert_eq!(rows, newer("134.0-1.el7", "2.17-326.el7"));
+        assert!(checked);
+        assert_eq!(commands[1], words(&["yum", "-C", "-q", "check-update"]), "no pkexec, no refresh of the metadata");
+    }
+
+    #[test]
+    fn without_dnf_yum_or_zypper_rpm_rows_offer_no_action_and_say_why() {
+        let apps = packages(read_apps(&fixture("installed-rpm-no-front-end"), &runner()).apps);
+        let firefox = of(&apps, "rpm\\firefox");
+        assert_eq!(firefox.uninstall_blocker().as_deref(), Some("No supported package manager (dnf, yum or zypper) was found: firefox can't be uninstalled or updated here."));
+        let with_dnf = packages(read_apps(&fixture("installed-rpm"), &runner()).apps);
+        assert!(with_dnf.iter().all(|a| a.uninstall_blocker().is_none()), "dnf is installed");
     }
 
     #[test]
@@ -414,11 +476,14 @@ mod tests {
     fn updating_rpm_rows_upgrades_them_through_pkexec_in_one_command() {
         let with_update = |package: &str, name: &str| App { available: "2".into(), ..rpm_row(package, name) };
         let apps = vec![with_update("firefox", "Firefox"), with_update("gimp", "GIMP")];
-        let (commands, message) = job(apps.clone(), true, &[("upgrade", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into(), "rpm\\gimp".into()]));
+        let (commands, message) = job(apps.clone(), "dnf", &[("upgrade", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into(), "rpm\\gimp".into()]));
         assert_eq!(commands[1], words(&["/usr/bin/pkexec", "/usr/bin/dnf", "upgrade", "-y", "--", "firefox", "gimp"]));
         assert_eq!(message, Some(("Updated Firefox and GIMP.".into(), false)));
-        let (commands, _) = job(apps, false, &[("update", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into()]));
-        assert_eq!(commands[1], words(&["/usr/bin/pkexec", "/usr/sbin/zypper", "--non-interactive", "update", "firefox"]));
+        let (commands, _) = job(apps.clone(), "zypper", &[("update", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into()]));
+        assert_eq!(commands[2], words(&["/usr/bin/pkexec", "/usr/sbin/zypper", "--non-interactive", "update", "firefox"]));
+        let (commands, message) = job(apps, "yum", &[("update", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into()]));
+        assert_eq!(commands[2], words(&["/usr/bin/pkexec", "/usr/bin/yum", "update", "-y", "--", "firefox"]), "with only yum");
+        assert_eq!(message, Some(("Updated Firefox.".into(), false)));
     }
 
     /// Reads this PC's rpm database through rpm (read-only); a system

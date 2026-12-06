@@ -186,6 +186,9 @@ pub struct App {
     /// package owns it.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub entries: Vec<String>,
+    /// Linux: why its source can't uninstall or update it on this system,
+    /// in a sentence; empty when it can.
+    pub blocked: String,
     /// Linux: the file of the desktop entry the row is named after, as the
     /// system names it; empty when it has none.
     pub entry: String,
@@ -254,6 +257,9 @@ impl App {
 
     /// Why it can't be uninstalled, if it can't.
     pub fn uninstall_blocker(&self) -> Option<String> {
+        if !self.blocked.is_empty() {
+            return Some(self.blocked.clone());
+        }
         if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
             return Some(why.replace("%1", &self.name));
         }

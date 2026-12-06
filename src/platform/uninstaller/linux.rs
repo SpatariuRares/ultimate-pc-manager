@@ -104,7 +104,7 @@ fn programs_root() -> FsRoot {
 
 /// `program`'s full path in the first of [`ROOT_BIN_DIRS`] under `root`
 /// that holds it.
-fn root_program(root: &FsRoot, program: &str) -> Option<String> {
+pub(crate) fn root_program(root: &FsRoot, program: &str) -> Option<String> {
     ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/{program}")).find(|path| root.path(path).is_file())
 }
 
@@ -175,7 +175,7 @@ impl FrontEnd {
     }
 
     /// Whether it takes "--" as the end of its options. pacman, apt-get,
-    /// dnf (4 and 5), flatpak, snap and gio do; zypper is not relied on to.
+    /// dnf (4 and 5), yum, flatpak, snap and gio do; zypper is not relied on to.
     fn ends_options(self) -> bool {
         self != FrontEnd::Rpm(rpm::FrontEnd::Zypper)
     }
