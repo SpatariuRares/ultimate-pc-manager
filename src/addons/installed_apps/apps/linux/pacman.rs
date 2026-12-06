@@ -2,29 +2,52 @@
 //! installed, AUR packages among them, read from the database's files.
 
 use super::*;
-use crate::signature::Database;
 
-/// pacman's local database: one folder per installed package, its `desc`
-/// file holding the package's details.
-const LOCAL: &str = "var/lib/pacman/local";
+/// pacman's database folder when its configuration sets none.
+const DB_PATH: &str = "/var/lib/pacman/";
+
+/// pacman's configuration, where `DBPath` may move its database.
+const CONF: &str = "etc/pacman.conf";
+
+/// pacman's local database (relative to the root): `local` in the folder
+/// `DBPath` of pacman.conf's `[options]` names, else in the default one.
+/// One folder per installed package, its `desc` file holding the
+/// package's details.
+fn local_database(root: &FsRoot) -> String {
+    let conf = root.read(CONF).unwrap_or_default();
+    let mut options = false;
+    let mut db_path = DB_PATH;
+    // pacman ends a line at '#'.
+    for line in conf.lines().map(|l| l.split('#').next().unwrap_or_default().trim()) {
+        if line.starts_with('[') {
+            options = line == "[options]";
+        } else if let Some((key, value)) = line.split_once('=').filter(|_| options) {
+            if key.trim() == "DBPath" && !value.trim().is_empty() {
+                db_path = value.trim();
+            }
+        }
+    }
+    format!("{}/local", db_path.trim_matches('/'))
+}
 
 /// The packages of pacman's local database; absent when there is none.
 /// A package folder without a readable `desc` naming it is a record that
 /// could not be read.
 pub(super) fn read(reading: &Reading) -> Read {
     let root = reading.root;
-    if !Database::Pacman.present(root) {
+    let local = local_database(root);
+    if !root.probe(&local) {
         return Read::Absent;
     }
-    if let Err(e) = std::fs::read_dir(root.path(LOCAL)) {
+    if let Err(e) = std::fs::read_dir(root.path(&local)) {
         return Read::failed(format!("its local database could not be read ({e})"));
     }
     let entries = SystemEntries::read(root);
     let mut apps = Vec::new();
     let mut unreadable = 0;
     // One folder per package (beside a file with the database's version).
-    for dir in root.list_dir(LOCAL).into_iter().filter(|d| root.path(&format!("{LOCAL}/{d}")).is_dir()) {
-        let desc = root.read(&format!("{LOCAL}/{dir}/desc")).unwrap_or_default();
+    for dir in root.list_dir(&local).into_iter().filter(|d| root.path(&format!("{local}/{d}")).is_dir()) {
+        let desc = root.read(&format!("{local}/{dir}/desc")).unwrap_or_default();
         let fields = fields(&desc);
         let field = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str()).unwrap_or_default();
         let name = field("NAME");
@@ -33,7 +56,7 @@ pub(super) fn read(reading: &Reading) -> Read {
             continue;
         }
         // The package's files, as pacman recorded them when it installed it.
-        let files = root.read(&format!("{LOCAL}/{dir}/files")).unwrap_or_default();
+        let files = root.read(&format!("{local}/{dir}/files")).unwrap_or_default();
         let owned = owned_entries(files.lines());
         let entry = entries.first_visible(&owned);
         apps.push(App {
@@ -282,6 +305,22 @@ mod tests {
         }
         assert!(!apps.is_empty(), "this test runs on a pacman system");
         assert!(apps.iter().all(|a| a.source == Source::Pacman && !a.version.is_empty()));
+    }
+
+    #[test]
+    fn a_dbpath_set_in_pacman_conf_is_where_the_packages_are_read() {
+        let apps = read_apps(&fixture("installed-pacman-dbpath"), &crate::platform::RecordingRunner::default()).apps;
+        let nano = row("pacman\\nano", "nano", "8.2-1", "Levente Polyak", 2_600_000, "2023-07-22");
+        assert_eq!(rows(&apps), [nano], "the database under DBPath, not the default one");
+    }
+
+    #[test]
+    fn without_dbpath_in_pacman_conf_the_default_database_is_read() {
+        // Its pacman.conf comments DBPath out, and sets one only outside [options].
+        let root = fixture("installed-pacman");
+        assert!(root.probe("etc/pacman.conf"));
+        let apps = read_apps(&root, &crate::platform::RecordingRunner::default()).apps;
+        assert_eq!(apps.iter().filter(|a| a.source == Source::Pacman).count(), 5, "the packages of var/lib/pacman/local");
     }
 
     #[test]
