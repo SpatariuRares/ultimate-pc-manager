@@ -144,9 +144,10 @@ impl Removal {
 /// The rows of the visible desktop entries in the application folders under
 /// the root that no package owns. `packages` are the rows the package
 /// sources listed: a package's recorded entries ([`App::entries`]) are its
-/// own. An entry the user can remove is theirs, wherever its folder is;
-/// one only root can is the system's (removed through pkexec); any other
-/// offers no Uninstall and says why. Without rows of
+/// own. An entry the user can remove is removed by them, wherever its
+/// folder is; one only root can is removed through pkexec; any other
+/// offers no Uninstall and says why. Its scope is the folder's: the user's
+/// in their own folders, else the machine's. Without rows of
 /// the system's package database nothing tells who owns the system's
 /// entries: only the user's are listed then.
 pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
@@ -175,6 +176,18 @@ pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
     apps
 }
 
+/// Whether the file `rel` under the root is in one of the user's own
+/// folders: their home, or their data folder wherever it is.
+fn in_users_folder(reading: &Reading, rel: &str) -> bool {
+    let data = user_application_dir(reading.env).and_then(|d| d.rsplit_once('/').map(|(data, _)| data.to_string()));
+    let home = (reading.env)("HOME").filter(|h| !h.is_empty());
+    let rel = rel.trim_start_matches('/');
+    [home, data].into_iter().flatten().any(|dir| {
+        let dir = dir.trim_matches('/');
+        !dir.is_empty() && rel.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
 /// The row of the hand-installed `entry`, which `scope` removes.
 fn row(reading: &Reading, entry: &DesktopEntry, scope: Removal) -> App {
     let root = reading.root;
@@ -199,7 +212,7 @@ fn row(reading: &Reading, entry: &DesktopEntry, scope: Removal) -> App {
         source: Source::DesktopEntry,
         entry: path.clone(),
         package: path,
-        user_scope: scope == Removal::User,
+        user_scope: in_users_folder(reading, &entry.path),
         installation: if scope == Removal::User { Installation::User } else { Installation::System },
         desktop_app: true,
         files,
@@ -314,11 +327,12 @@ mod tests {
         let owner = move |p: &Path| if p.starts_with(&home) { owned(1000, 1000, 0o755) } else if p == staff { owned(0, 50, 0o2775) } else { owned(0, 0, 0o755) };
         let tool = |user: &User| named(&rows_for(&root, &RecordingRunner::default(), &owner, user), "Tool").clone();
         let outsider = tool(&me());
-        assert!(!outsider.user_scope, "not in staff: only root can remove it");
+        assert_eq!(outsider.installation, Installation::System, "not in staff: only root can remove it");
         let (commands, _) = uninstall(vec![outsider]);
         assert_eq!(commands[0][..2], ["/usr/bin/pkexec", "/usr/bin/gio"]);
         let member = tool(&User { uid: 1000, groups: vec![1000, 50] });
-        assert!(member.user_scope, "in staff: theirs to remove");
+        assert_eq!(member.installation, Installation::User, "in staff: theirs to remove");
+        assert_eq!(member.scope_label(), "Machine", "in a folder of the system's, all the same");
         let (commands, _) = uninstall(vec![member]);
         assert_eq!(commands, [vec!["gio".to_string(), "trash".into(), "--".into(), real(&root, "usr/share/applications/tool.desktop")]]);
     }
@@ -346,6 +360,7 @@ mod tests {
         let nix = named(&rows_for(&root, &RecordingRunner::default(), &owner, &me()), "Nix Tool").clone();
         let why = "Nix Tool is in a read-only store, such as Nix's: the tool that installed it removes it.";
         assert_eq!(nix.uninstall_blocker().as_deref(), Some(why));
+        assert_eq!(nix.scope_label(), "Current user", "the scope follows the folder it sits in, the user's own");
         let (commands, message) = uninstall(vec![nix]);
         assert!(commands.is_empty(), "{commands:?}");
         assert_eq!(message, Some((why.into(), true)));
