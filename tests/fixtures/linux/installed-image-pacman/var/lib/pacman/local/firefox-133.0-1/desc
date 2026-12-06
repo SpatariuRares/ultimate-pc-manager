@@ -1,0 +1,27 @@
+%NAME%
+firefox
+
+%VERSION%
+133.0-1
+
+%DESC%
+firefox package
+
+%ARCH%
+x86_64
+
+%BUILDDATE%
+1730000000
+
+%INSTALLDATE%
+1733000000
+
+%PACKAGER%
+Jan Alexander Steffens (heftig) <heftig@archlinux.org>
+
+%SIZE%
+252706816
+
+%REASON%
+1
+

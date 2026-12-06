@@ -39,8 +39,8 @@ pub fn user_assist() -> Vec<Opened> {
 }
 
 /// No source of the list checks for newer versions here.
-pub fn updates(_: &AddonContext, _: &mut [App]) -> bool {
-    false
+pub fn updates(_: &AddonContext, _: &mut [App]) -> Checked {
+    Checked::default()
 }
 
 /// Gives each app bundle the time Spotlight last saw it opened, asked of
@@ -55,7 +55,7 @@ pub fn last_opened(ctx: &AddonContext, apps: &mut [App]) {
     args.extend(paths.iter().map(String::as_str));
     // mdls ends with 1 when one of the paths is gone; the others are still printed.
     let stop = std::sync::atomic::AtomicBool::new(false);
-    let Some(crate::addons::package_manager::readiness::Answer::Exited(_, text)) = crate::addons::package_manager::readiness::ask(ctx, "mdls", &args, &stop) else {
+    let Some(crate::addons::package_manager::readiness::Answer::Exited(_, text)) = crate::addons::package_manager::readiness::ask(ctx, "mdls", &args, &stop, crate::addons::package_manager::readiness::Locale::User) else {
         return;
     };
     let seen: HashMap<String, i64> = parse_last_used(&text).into_iter().collect();

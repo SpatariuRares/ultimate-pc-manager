@@ -52,7 +52,7 @@ impl Homebrew {
     /// Runs brew with `args`, its output in a temporary file. `Err`: it
     /// did not start. `None`: stopped.
     fn ask(&self, ctx: &AddonContext, args: &[&str], stop: &AtomicBool) -> Option<Result<(i32, String), String>> {
-        match super::readiness::ask(ctx, &self.program(), args, stop)? {
+        match super::readiness::ask(ctx, &self.program(), args, stop, super::readiness::Locale::User)? {
             super::readiness::Answer::Exited(code, text) => Some(Ok((code, text))),
             super::readiness::Answer::NotStarted => Some(Err("Homebrew did not start.".into())),
         }

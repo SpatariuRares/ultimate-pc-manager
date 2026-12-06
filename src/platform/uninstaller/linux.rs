@@ -3,14 +3,17 @@
 
 use std::sync::atomic::AtomicBool;
 
-use super::{PackageSource, PackageWork};
-use crate::addons::package_manager::readiness::run_reading;
+use super::{Installation, PackageSource, PackageWork};
+use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::fs_root::FsRoot;
 use crate::platform::winget::join_names;
 use crate::platform::{AddonContext, Ran};
 
 mod dpkg;
 mod rpm;
+mod trash;
+
+pub(crate) use rpm::FrontEnd as RpmFrontEnd;
 
 /// Linux has no uninstall registry entries: nothing lists one, so "still
 /// listed" is never asked.
@@ -45,11 +48,22 @@ fn words(work: PackageWork) -> (&'static str, &'static str, &'static str) {
 
 /// Runs the source's own command on its packages `ids` through the
 /// context's process runner, behind `pkexec` unless they are the user's
-/// own; a set `stop` ends it. `name` names the packages in the messages.
-pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], user_scope: bool, name: &str, stop: &AtomicBool) -> Result<(), String> {
+/// own (`installation`, which also names the Flatpak installation they are
+/// in). A set `stop` ends it. `name` names the packages in the messages.
+pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], installation: &Installation, name: &str, stop: &AtomicBool) -> Result<(), String> {
+    run_package_in(ctx, work, source, ids, installation, name, stop, &|name| std::env::var_os(name))
+}
+
+/// [`run_package`] for the user whose environment is `env` (their trash,
+/// when gio is missing).
+#[allow(clippy::too_many_arguments)]
+fn run_package_in(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], installation: &Installation, name: &str, stop: &AtomicBool, env: crate::app_folders::Env) -> Result<(), String> {
     let (done, doing, verb) = words(work);
-    let front_end = FrontEnd::of(ctx, source, stop);
-    let Some(mut command) = front_end.command(work, user_scope) else {
+    let user_scope = installation.is_user();
+    let Some(front_end) = FrontEnd::of(ctx, source) else {
+        return Err(format!("{name} was not {done}: no supported package manager (dnf, yum or zypper) was found."));
+    };
+    let Some(mut command) = front_end.command(work, installation) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
     // An id must never be read as an option of the command run as root:
@@ -60,7 +74,7 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
         return Err(format!("{name} was not {done}: {} can't take the package name \"{id}\".", front_end.program()));
     }
     if !user_scope {
-        elevate(&programs_root(), &mut command, name, done)?;
+        elevate(&programs_root(ctx), &mut command, name, done)?;
     }
     if work == PackageWork::Remove {
         front_end.check_removal(ctx, ids, name, stop)?;
@@ -70,53 +84,81 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
     }
     command.extend(ids.iter().cloned());
     let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
-    let (ran, said) = run_reading(ctx, &command[0], &args, stop);
+    let (ran, said) = run_reading(ctx, &command[0], &args, stop, Locale::Fixed);
     match ran {
         Ran::Exited(0) => Ok(()),
-        // pkexec's own codes: the prompt was dismissed, or permission was
-        // not granted.
+        // pkexec's own codes: the prompt was dismissed; or no authentication
+        // agent could ask, or permission was not granted (both 127, told
+        // apart by what pkexec said).
         Ran::Exited(126) if !user_scope => Err(format!("{name} was not {done}: the password prompt was closed.")),
+        Ran::Exited(127) if !user_scope && no_authentication_agent(&said) => Err(format!("{name} was not {done}: no authentication agent could ask for the password.")),
         Ran::Exited(127) if !user_scope => Err(format!("{name} was not {done}: permission was not granted.")),
         Ran::Exited(code) => Err(front_end.refusal(name, (done, verb), code, &said)),
+        // gio is missing: the user's own files go to their trash all the same.
+        Ran::NotStarted(_) if front_end == FrontEnd::Trash && user_scope => trash::move_to_users_trash(ids, name, env),
         Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
         Ran::Stopped => Err(format!("Stopped {doing} {name}.")),
     }
 }
 
-/// pkexec, by its full path: never one the user's PATH finds first.
-const PKEXEC: &str = "/usr/bin/pkexec";
+/// Where pkexec is looked for, by its full path: never one the user's PATH
+/// finds first. NixOS keeps the setuid pkexec among its wrappers (the copy
+/// in its system profile is not setuid and cannot ask).
+const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec"];
 
 /// The folders only root writes, where a program run as root is looked for
-/// (never the user's PATH, where a planted program would run as root).
-const ROOT_BIN_DIRS: [&str; 4] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin"];
+/// (never the user's PATH, where a planted program would run as root); the
+/// last is NixOS's system profile.
+const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
+
+/// What the messages say when pkexec is not on the PC: which package brings
+/// it (Debian 12 and Ubuntu 24.04 split it from polkit's own package).
+const PKEXEC_MISSING: &str = "pkexec is not installed. It comes with polkit: the \"pkexec\" package on recent Debian and Ubuntu, \"polkit\" on Fedora, openSUSE and Arch";
+
+/// Whether pkexec's exit code 127 came from no authentication agent able
+/// to ask for the password (none in the session, and no terminal for its
+/// own text agent) rather than from a refusal. pkexec prints these lines
+/// untranslated (polkit's src/programs/pkexec.c).
+fn no_authentication_agent(said: &str) -> bool {
+    const NO_AGENT: [&str; 3] = [
+        "Error executing command as another user: No authentication agent found.",
+        "Error creating textual authentication agent:",
+        "Error registering local authentication agent:",
+    ];
+    said.lines().any(|line| NO_AGENT.iter().any(|words| line.trim_start().starts_with(words)))
+}
 
 /// The root the programs run as root are looked for under: the system's
-/// (in the app's tests, a fixture holding each front end).
+/// (in the app's tests, the context's, else a fixture holding each front
+/// end).
 #[cfg(not(test))]
-fn programs_root() -> FsRoot {
+pub(crate) fn programs_root(_: &AddonContext) -> FsRoot {
     FsRoot::system()
 }
 
 #[cfg(test)]
-fn programs_root() -> FsRoot {
-    crate::fs_root::fixture("root-programs")
+pub(crate) fn programs_root(ctx: &AddonContext) -> FsRoot {
+    ctx.programs().cloned().unwrap_or_else(|| crate::fs_root::fixture("root-programs"))
 }
 
 /// `program`'s full path in the first of [`ROOT_BIN_DIRS`] under `root`
 /// that holds it.
-fn root_program(root: &FsRoot, program: &str) -> Option<String> {
+pub(crate) fn root_program(root: &FsRoot, program: &str) -> Option<String> {
     ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/{program}")).find(|path| root.path(path).is_file())
 }
 
 /// Makes `command` run as root: its program by its full path in
-/// [`ROOT_BIN_DIRS`] under `root`, behind pkexec by its own. The source is
-/// unavailable when its program is not there.
+/// [`ROOT_BIN_DIRS`] under `root`, behind pkexec by its own full path in
+/// [`PKEXEC_PATHS`]. Nothing runs when either is not there.
 fn elevate(root: &FsRoot, command: &mut Vec<String>, name: &str, done: &str) -> Result<(), String> {
+    let Some(pkexec) = PKEXEC_PATHS.iter().find(|path| root.path(path).is_file()) else {
+        return Err(format!("{name} was not {done}: {PKEXEC_MISSING}."));
+    };
     let Some(program) = root_program(root, &command[0]) else {
         return Err(format!("{name} was not {done}: {} was not found in {}.", command[0], ROOT_BIN_DIRS.join(", ")));
     };
     command[0] = program;
-    command.insert(0, PKEXEC.into());
+    command.insert(0, pkexec.to_string());
     Ok(())
 }
 
@@ -133,23 +175,24 @@ enum FrontEnd {
 }
 
 impl FrontEnd {
-    /// The front end of `source` on this PC.
-    fn of(ctx: &AddonContext, source: PackageSource, stop: &AtomicBool) -> Self {
-        match source {
+    /// The front end of `source` on this PC; none when the rpm database's
+    /// is not installed.
+    fn of(ctx: &AddonContext, source: PackageSource) -> Option<Self> {
+        Some(match source {
             PackageSource::Pacman => FrontEnd::Pacman,
             PackageSource::Dpkg => FrontEnd::Apt,
-            PackageSource::Rpm => FrontEnd::Rpm(rpm::FrontEnd::of(ctx, stop)),
+            PackageSource::Rpm => FrontEnd::Rpm(rpm::FrontEnd::of(&programs_root(ctx))?.0),
             PackageSource::Flatpak => FrontEnd::Flatpak,
             PackageSource::Snap => FrontEnd::Snap,
             PackageSource::DesktopEntry => FrontEnd::Trash,
-        }
+        })
     }
 
-    /// Its command for `work` on packages of the user's own installation or
-    /// of the system's, before the package ids.
-    fn command(self, work: PackageWork, user_scope: bool) -> Option<Vec<String>> {
+    /// Its command for `work` on packages of `installation`, before the
+    /// package ids.
+    fn command(self, work: PackageWork, installation: &Installation) -> Option<Vec<String>> {
         let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect();
-        let scope = if user_scope { "--user" } else { "--system" };
+        let scope = &installation.flatpak_option();
         Some(match (self, work) {
             (FrontEnd::Rpm(front_end), work) => words(&front_end.command(work)),
             (FrontEnd::Pacman, PackageWork::Remove) => words(&["pacman", "-R", "--noconfirm"]),
@@ -175,7 +218,7 @@ impl FrontEnd {
     }
 
     /// Whether it takes "--" as the end of its options. pacman, apt-get,
-    /// dnf (4 and 5), flatpak, snap and gio do; zypper is not relied on to.
+    /// dnf (4 and 5), yum, flatpak, snap and gio do; zypper is not relied on to.
     fn ends_options(self) -> bool {
         self != FrontEnd::Rpm(rpm::FrontEnd::Zypper)
     }
@@ -273,21 +316,190 @@ mod tests {
     use super::*;
     use crate::platform::{Launch, When};
 
+    /// Every job of every source: (source, work, whether dnf is installed,
+    /// else zypper alone).
+    const JOBS: [(PackageSource, PackageWork, bool); 13] = [
+        (PackageSource::Pacman, PackageWork::Remove, false),
+        (PackageSource::Pacman, PackageWork::Update, false),
+        (PackageSource::Dpkg, PackageWork::Remove, false),
+        (PackageSource::Dpkg, PackageWork::Update, false),
+        (PackageSource::Rpm, PackageWork::Remove, true),
+        (PackageSource::Rpm, PackageWork::Update, true),
+        (PackageSource::Rpm, PackageWork::Remove, false),
+        (PackageSource::Rpm, PackageWork::Update, false),
+        (PackageSource::Flatpak, PackageWork::Remove, false),
+        (PackageSource::Flatpak, PackageWork::Update, false),
+        (PackageSource::Snap, PackageWork::Remove, false),
+        (PackageSource::Snap, PackageWork::Update, false),
+        (PackageSource::DesktopEntry, PackageWork::Remove, false),
+    ];
+
+    /// The runs `run_package` asked for `source` (dnf installed when `dnf`
+    /// is set, else zypper alone), its dry runs answering yes.
+    fn launched(source: PackageSource, work: PackageWork, dnf: bool, scope: &Installation) -> Vec<Launch> {
+        let (ctx, runner) = AddonContext::recording();
+        let ctx = if source == PackageSource::Rpm && !dnf { ctx.with_programs(crate::fs_root::fixture("root-programs-zypper")) } else { ctx };
+        runner.prepare(When::Arg("--test".into()), 0, "");
+        runner.prepare(When::Arg("--simulate".into()), 0, "");
+        let _ = run_package(&ctx, work, source, &["tool".into()], scope, "Tool", &AtomicBool::new(false));
+        runner.launches().into_iter().filter(|l| matches!(l, Launch::Run { .. })).collect()
+    }
+
     /// The last command `run_package` ran for the system-wide `source`
     /// (dnf installed when `dnf` is set), its dry runs answering yes.
     fn elevated(source: PackageSource, work: PackageWork, dnf: bool) -> Vec<String> {
-        let (ctx, runner) = AddonContext::recording();
-        if dnf {
-            runner.prepare(When::Arg("--version".into()), 0, "");
-        }
-        runner.prepare(When::Arg("--test".into()), 0, "");
-        runner.prepare(When::Arg("--simulate".into()), 0, "");
-        let _ = run_package(&ctx, work, source, &["tool".into()], false, "Tool", &AtomicBool::new(false));
-        let commands = runner.launches().into_iter().filter_map(|l| match l {
+        let commands = launched(source, work, dnf, &Installation::System).into_iter().filter_map(|l| match l {
             Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect::<Vec<String>>()),
             _ => None,
         });
         commands.last().unwrap_or_default()
+    }
+
+    /// A new, empty folder of the test `tag` under the system's temporary
+    /// folder (outside the worktree), standing in for the user's files.
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("upcm-trash-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Uninstalls the desktop entry whose files are `files`, of the user's
+    /// own scope or the system's, with `data` as the user's data folder;
+    /// gio answers `gio` (exit code) or is missing. The result and the
+    /// commands run.
+    fn uninstall_entry(data: &std::path::Path, files: &[String], user_scope: bool, gio: Option<i32>) -> (Result<(), String>, Vec<Vec<String>>) {
+        let (ctx, runner) = AddonContext::recording();
+        if let Some(code) = gio {
+            runner.prepare(When::Arg("trash".into()), code, "");
+        }
+        let env = |name: &str| (name == "XDG_DATA_HOME").then(|| data.as_os_str().to_owned());
+        let result = run_package_in(&ctx, PackageWork::Remove, PackageSource::DesktopEntry, files, if user_scope { &Installation::User } else { &Installation::System }, "Some AppImage", &AtomicBool::new(false), &env);
+        let commands = runner
+            .launches()
+            .into_iter()
+            .filter_map(|l| match l {
+                Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect()),
+                _ => None,
+            })
+            .collect();
+        (result, commands)
+    }
+
+    /// A hand-installed AppImage under `dir`: its entry and its AppImage
+    /// (in a folder whose name needs escaping).
+    fn appimage_in(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+        let entry = dir.join("applications/appimagekit-some.desktop");
+        let appimage = dir.join("My Apps/Some.AppImage");
+        for (file, text) in [(&entry, "[Desktop Entry]\n"), (&appimage, "ELF")] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        (entry, appimage)
+    }
+
+    fn names(files: &[&std::path::PathBuf]) -> Vec<String> {
+        files.iter().map(|f| f.display().to_string()).collect()
+    }
+
+    /// The permission bits of `path`.
+    fn mode(path: &std::path::Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn without_gio_a_user_entry_and_its_appimage_go_to_the_users_trash_with_their_trash_info() {
+        let dir = scratch("no-gio");
+        let data = dir.join("data");
+        let (entry, appimage) = appimage_in(&dir);
+        let (result, commands) = uninstall_entry(&data, &names(&[&entry, &appimage]), true, None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(commands, [["gio", "trash", "--", &entry.display().to_string(), &appimage.display().to_string()]], "gio is tried first");
+        assert!(!entry.exists() && !appimage.exists(), "both moved");
+        let trash = data.join("Trash");
+        assert_eq!(std::fs::read_to_string(trash.join("files/appimagekit-some.desktop")).unwrap(), "[Desktop Entry]\n");
+        assert_eq!(std::fs::read_to_string(trash.join("files/Some.AppImage")).unwrap(), "ELF");
+        for (name, path) in [("appimagekit-some.desktop", format!("{}/applications/appimagekit-some.desktop", dir.display())), ("Some.AppImage", format!("{}/My%20Apps/Some.AppImage", dir.display()))] {
+            let info = std::fs::read_to_string(trash.join(format!("info/{name}.trashinfo"))).unwrap();
+            let lines: Vec<&str> = info.lines().collect();
+            assert_eq!(lines[..2], ["[Trash Info]", &format!("Path={path}")], "{info}");
+            let date = lines[2].strip_prefix("DeletionDate=").unwrap_or_else(|| panic!("{info}"));
+            let shape: String = date.chars().map(|c| if c.is_ascii_digit() { '9' } else { c }).collect();
+            assert_eq!(shape, "9999-99-99T99:99:99", "local time: {date}");
+            assert_eq!(lines.len(), 3, "{info}");
+        }
+        assert_eq!([mode(&trash), mode(&trash.join("files")), mode(&trash.join("info"))], [0o700; 3], "the trash is the user's alone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_gio_a_name_already_in_the_trash_gets_a_new_one() {
+        let dir = scratch("clash");
+        let data = dir.join("data");
+        let trash = data.join("Trash");
+        std::fs::create_dir_all(trash.join("files")).unwrap();
+        std::fs::create_dir_all(trash.join("info")).unwrap();
+        std::fs::write(trash.join("files/Some.AppImage"), "older").unwrap();
+        std::fs::write(trash.join("info/Some.AppImage.trashinfo"), "[Trash Info]\nPath=/elsewhere/Some.AppImage\nDeletionDate=2026-01-01T00:00:00\n").unwrap();
+        let (_, appimage) = appimage_in(&dir);
+        let (result, _) = uninstall_entry(&data, &names(&[&appimage]), true, None);
+        assert_eq!(result, Ok(()));
+        assert_eq!(std::fs::read_to_string(trash.join("files/Some.AppImage")).unwrap(), "older", "the trashed file stays");
+        assert_eq!(std::fs::read_to_string(trash.join("files/Some.2.AppImage")).unwrap(), "ELF");
+        let info = std::fs::read_to_string(trash.join("info/Some.2.AppImage.trashinfo")).unwrap();
+        assert!(info.contains(&format!("\nPath={}/My%20Apps/Some.AppImage\n", dir.display())), "{info}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn with_gio_the_entry_goes_to_the_trash_through_gio_alone() {
+        let dir = scratch("gio");
+        let data = dir.join("data");
+        let (entry, appimage) = appimage_in(&dir);
+        let (result, commands) = uninstall_entry(&data, &names(&[&entry, &appimage]), true, Some(0));
+        assert_eq!(result, Ok(()));
+        assert_eq!(commands.len(), 1);
+        assert!(entry.exists() && appimage.exists() && !data.join("Trash").exists(), "gio moves them, not the app");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_gio_a_system_entry_keeps_its_route() {
+        let dir = scratch("system");
+        let data = dir.join("data");
+        let (entry, _) = appimage_in(&dir);
+        let (result, commands) = uninstall_entry(&data, &names(&[&entry]), false, None);
+        assert_eq!(commands, [["/usr/bin/pkexec", "/usr/bin/gio", "trash", "--", &entry.display().to_string()]]);
+        assert_eq!(result, Err("Some AppImage was not uninstalled: /usr/bin/pkexec did not start (Not launched: test executor.).".into()));
+        assert!(entry.exists() && !data.join("Trash").exists(), "never the user's trash");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_command_of_a_job_runs_in_the_fixed_locale() {
+        for (source, work, dnf) in JOBS {
+            // System-wide, the user's own, and a Flatpak installation named
+            // by `--installation=<id>`.
+            for scope in [Installation::System, Installation::User, Installation::Named { id: "sdcard".into(), name: "SD card".into() }] {
+                let runs = launched(source, work, dnf, &scope);
+                assert!(!runs.is_empty(), "{source:?} {work:?}");
+                for run in runs {
+                    assert!(matches!(run, Launch::Run { untranslated: true, .. }), "{source:?} {work:?}: {run:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn in_a_translated_locale_rpm_still_names_the_packages_that_need_the_removed_one() {
+        let (ctx, runner) = AddonContext::recording();
+        // rpm on Fedora 41 with LANG=it_IT.UTF-8, and untranslated.
+        let english = "error: Failed dependencies:\n\tlibgtk-3.so.0()(64bit) is needed by (installed) gimp-2.10.38-1.fc41.x86_64\n";
+        let italian = "errore: Dipendenze fallite:\n\tlibgtk-3.so.0()(64bit) è necessario a (installato) gimp-2.10.38-1.fc41.x86_64\n";
+        runner.prepare_translated(When::Arg("--test".into()), 1, english, italian);
+        let ran = run_package(&ctx, PackageWork::Remove, PackageSource::Rpm, &["gtk3".into()], &Installation::System, "GTK", &AtomicBool::new(false));
+        assert_eq!(ran, Err("GTK was not uninstalled: gimp needs it.".into()));
     }
 
     #[test]
@@ -298,28 +510,58 @@ mod tests {
         assert_eq!(root_program(&root, "planted"), None, "a program only in a user's folder is not run as root");
         let mut command = vec!["planted".to_string(), "-R".into()];
         let refused = elevate(&root, &mut command, "Tool", "uninstalled");
-        assert_eq!(refused, Err("Tool was not uninstalled: planted was not found in /usr/bin, /usr/sbin, /bin, /sbin.".into()));
+        assert_eq!(refused, Err("Tool was not uninstalled: planted was not found in /usr/bin, /usr/sbin, /bin, /sbin, /run/current-system/sw/bin.".into()));
         assert_eq!(command, ["planted", "-R"], "nothing to run");
     }
 
     #[test]
-    fn every_root_command_runs_pkexec_and_its_program_by_absolute_path() {
-        let jobs = [
-            (PackageSource::Pacman, PackageWork::Remove, false),
-            (PackageSource::Pacman, PackageWork::Update, false),
-            (PackageSource::Dpkg, PackageWork::Remove, false),
-            (PackageSource::Dpkg, PackageWork::Update, false),
-            (PackageSource::Rpm, PackageWork::Remove, true),
-            (PackageSource::Rpm, PackageWork::Update, true),
-            (PackageSource::Rpm, PackageWork::Remove, false),
-            (PackageSource::Rpm, PackageWork::Update, false),
-            (PackageSource::Flatpak, PackageWork::Remove, false),
-            (PackageSource::Flatpak, PackageWork::Update, false),
-            (PackageSource::Snap, PackageWork::Remove, false),
-            (PackageSource::Snap, PackageWork::Update, false),
-            (PackageSource::DesktopEntry, PackageWork::Remove, false),
+    fn on_nixos_pkexec_and_the_program_are_found_where_nixos_keeps_them() {
+        let root = crate::fs_root::fixture("root-programs-nixos");
+        let mut command = vec!["pacman".to_string(), "-R".into()];
+        assert_eq!(elevate(&root, &mut command, "Tool", "uninstalled"), Ok(()));
+        assert_eq!(command, ["/run/wrappers/bin/pkexec", "/run/current-system/sw/bin/pacman", "-R"], "the setuid wrapper, not the store's copy");
+        let mut planted = vec!["planted".to_string()];
+        assert!(elevate(&root, &mut planted, "Tool", "uninstalled").is_err(), "a program in the user's profile is not run as root");
+    }
+
+    #[test]
+    fn without_pkexec_nothing_starts_and_the_message_says_it_is_not_installed() {
+        // The fixture's only pkexec is in the user's own folder.
+        let root = crate::fs_root::fixture("root-programs-no-pkexec");
+        let mut command = vec!["pacman".to_string(), "-R".into()];
+        let refused = elevate(&root, &mut command, "Tool", "uninstalled");
+        assert_eq!(
+            refused,
+            Err("Tool was not uninstalled: pkexec is not installed. It comes with polkit: the \"pkexec\" package on recent Debian and Ubuntu, \"polkit\" on Fedora, openSUSE and Arch.".into())
+        );
+        assert_eq!(command, ["pacman", "-R"], "nothing to run");
+    }
+
+    #[test]
+    fn pkexec_without_an_authentication_agent_is_told_apart_from_a_refusal() {
+        // pkexec's own words (polkit src/programs/pkexec.c): it exits 127 both
+        // when no agent can ask and when permission is not granted.
+        let no_agent = [
+            "Error creating textual authentication agent: Error opening current controlling terminal for the process (`/dev/tty'): No such device or address\n",
+            "Error executing command as another user: No authentication agent found.\n",
+            "Error registering local authentication agent: GDBus.Error:org.freedesktop.PolicyKit1.Error.Failed: Cannot register\n",
         ];
-        for (source, work, dnf) in jobs {
+        let not_authorized = "Error executing command as another user: Not authorized\n\nThis incident has been reported.\n";
+        let cases = no_agent
+            .iter()
+            .map(|said| (127, *said, "no authentication agent could ask for the password"))
+            .chain([(127, not_authorized, "permission was not granted"), (127, "", "permission was not granted"), (126, "", "the password prompt was closed")]);
+        for (code, said, why) in cases {
+            let (ctx, runner) = AddonContext::recording();
+            runner.prepare(When::Arg("--noconfirm".into()), code, said);
+            let ran = run_package(&ctx, PackageWork::Remove, PackageSource::Pacman, &["tool".into()], &Installation::System, "Tool", &AtomicBool::new(false));
+            assert_eq!(ran, Err(format!("Tool was not uninstalled: {why}.")), "pkexec {code}: {said:?}");
+        }
+    }
+
+    #[test]
+    fn every_root_command_runs_pkexec_and_its_program_by_absolute_path() {
+        for (source, work, dnf) in JOBS {
             let command = elevated(source, work, dnf);
             assert_eq!(command.first().map(String::as_str), Some("/usr/bin/pkexec"), "{source:?} {work:?}: {command:?}");
             assert!(command.get(1).is_some_and(|p| p.starts_with('/')), "{source:?} {work:?}: {command:?}");

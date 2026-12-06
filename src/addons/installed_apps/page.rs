@@ -449,6 +449,8 @@ impl AppsPage {
         let output = st.output.clone();
         // The sources that could not be read, named under the list.
         let unread: Vec<String> = st.unread.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
+        // And those that could not check for newer versions.
+        let unchecked: Vec<String> = st.unchecked.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
         let no_source = st.no_source;
         drop(st);
         let idle = busy.is_none();
@@ -543,18 +545,21 @@ impl AppsPage {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
         let side_w = 370.0f32.min(area.width() * 0.38);
-        // The unread sources' lines take the bottom of the list's column.
-        let notes_h = if unread.is_empty() { 0.0 } else { 8.0 + 18.0 * (unread.len() + 1) as f32 };
+        // The unread and unchecked sources' lines take the bottom of the list's column.
+        let lines = if unread.is_empty() { 0 } else { unread.len() + 1 } + unchecked.len();
+        let notes_h = if lines == 0 { 0.0 } else { 8.0 + 18.0 * lines as f32 };
         let list_rect = Rect::from_min_max(area.min, Pos2::new(area.right() - side_w - 16.0, (area.bottom() - notes_h).max(area.top())));
         let side_rect = Rect::from_min_max(Pos2::new(area.right() - side_w, area.top()), area.max);
         let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut side_ui = ui.new_child(egui::UiBuilder::new().max_rect(side_rect));
         self.apps_list(&mut list_ui, group, shown, list.len(), listing, no_source, t);
-        if !unread.is_empty() {
+        if lines > 0 {
             let notes_rect = Rect::from_min_max(Pos2::new(list_rect.left(), list_rect.bottom() + 8.0), Pos2::new(list_rect.right(), area.bottom()));
             let mut notes_ui = ui.new_child(egui::UiBuilder::new().max_rect(notes_rect));
-            notes_ui.label(RichText::new("The list is incomplete: some sources could not be read.").size(12.0).color(th.amber));
-            for line in &unread {
+            if !unread.is_empty() {
+                notes_ui.label(RichText::new("The list is incomplete: some sources could not be read.").size(12.0).color(th.amber));
+            }
+            for line in unread.iter().chain(&unchecked) {
                 notes_ui.label(RichText::new(line).size(12.0).color(th.label));
             }
         }
@@ -886,7 +891,13 @@ impl AppsPage {
                     let y2 = r.top() + 30.0;
                     let n = fit(p, &name, &text(13.5), cols[0]);
                     p.text(Pos2::new(r.left() + xs[0], y1), Align2::LEFT_CENTER, n, text(13.5), if selected { th.on_selected } else { th.text });
-                    let pubs = if a.publisher.is_empty() { kind_words(a).to_string() } else { a.publisher.clone() };
+                    let mut pubs = if a.publisher.is_empty() { kind_words(a).to_string() } else { a.publisher.clone() };
+                    if a.held {
+                        pubs.push_str(" \u{00b7} held");
+                    }
+                    if let Some(installation) = a.installation.name() {
+                        pubs.push_str(&format!(" \u{00b7} {installation}"));
+                    }
                     let s = fit(p, &pubs, &text(11.5), cols[0]);
                     p.text(Pos2::new(r.left() + xs[0], y2), Align2::LEFT_CENTER, s, text(11.5), parts::sub_colour(&th, selected));
                     // Version, and the newer one when winget has it.
@@ -1144,6 +1155,10 @@ impl AppsPage {
             if a.source.catalog().is_some() && a.source != Source::DesktopEntry {
                 fact("Package", a.package.clone());
             }
+            fact("Installation", a.installation.name().unwrap_or_default().to_string());
+            if let Some(held) = WORDS.held_package.filter(|_| a.held) {
+                fact("Held", held.into());
+            }
             fact("Desktop entry", a.entry.clone());
             fact("Registry key", a.registry_key().into());
             fact("Folder", a.folder().unwrap_or_default());
@@ -1390,10 +1405,10 @@ fn single_uninstall_note(a: &App) -> &'static str {
         apps::Source::Registry => REGISTRY_UNINSTALL_NOTE,
         #[cfg(any(windows, test))]
         apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
-        apps::Source::DesktopEntry if a.user_scope => "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
+        apps::Source::DesktopEntry if a.installation.is_user() => "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
         // pkexec runs gio as root: the files land in root's trash.
         apps::Source::DesktopEntry => "The files below are moved to root's trash once you give your password, not to your own: you can't put them back from your trash. This can't be undone from here.",
-        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap if a.user_scope => {
+        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap if a.installation.is_user() => {
             "It is removed from your account by its own source; no password is asked. This can't be undone from here."
         }
         apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap => {
@@ -1412,6 +1427,7 @@ fn trash_list(targets: &[&App]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::uninstaller::Installation;
 
     #[test]
     fn the_store_group_holds_microsoft_store_and_mac_app_store_apps() {
@@ -1433,7 +1449,7 @@ mod tests {
     #[test]
     fn the_confirmation_names_the_files_a_desktop_entry_moves_to_the_trash() {
         let files = vec!["/home/me/.local/share/applications/some.desktop".to_string(), "/home/me/Apps/Some.AppImage".to_string()];
-        let entry = App { source: apps::Source::DesktopEntry, user_scope: true, files, ..Default::default() };
+        let entry = App { source: apps::Source::DesktopEntry, installation: Installation::User, files, ..Default::default() };
         let note = single_uninstall_note(&entry);
         assert!(note.contains("moved to the trash") && note.contains("no password"), "{note}");
         let listed = trash_list(&[&entry]).expect("the files are named");
@@ -1443,7 +1459,7 @@ mod tests {
 
     #[test]
     fn a_system_desktop_entry_goes_to_roots_trash_not_the_users() {
-        let entry = App { source: apps::Source::DesktopEntry, user_scope: false, ..Default::default() };
+        let entry = App { source: apps::Source::DesktopEntry, installation: Installation::System, ..Default::default() };
         let note = single_uninstall_note(&entry);
         assert!(note.contains("root's trash") && note.contains("password"), "{note}");
         assert!(!note.contains("You can put them back from the trash"), "your own trash does not hold them: {note}");
@@ -1738,6 +1754,7 @@ mod unavailable_registry_tests {
 #[cfg(all(test, target_os = "linux"))]
 mod linux_tests {
     use super::*;
+    use crate::platform::uninstaller::Installation;
 
     fn package(package: &str, name: &str, desktop_app: bool) -> App {
         App { key: format!("pacman\\{package}"), name: name.into(), package: package.into(), version: "1.0-1".into(), source: Source::Pacman, desktop_app, ..Default::default() }
@@ -1861,6 +1878,29 @@ mod linux_tests {
     }
 
     #[test]
+    fn a_source_that_could_not_check_for_newer_versions_is_named_under_the_list() {
+        let unchecked = vec![apps::Unchecked { source: Source::Pacman, why: "update checks need pacman-contrib (checkupdates is not installed)".into() }];
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |p| p.apps.lock().unchecked = unchecked);
+        assert!(has(&words, "pacman: update checks need pacman-contrib (checkupdates is not installed)."), "{words:?}");
+        assert!(!has(&words, "The list is incomplete"), "every row was read: {words:?}");
+
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |_| {});
+        assert!(!has(&words, "pacman-contrib (checkupdates is not installed)"), "{words:?}");
+    }
+
+    #[test]
+    fn a_held_package_says_so_on_its_row_and_in_the_side_panel() {
+        let vlc = App { key: "dpkg\\vlc".into(), name: "VLC media player".into(), package: "vlc".into(), publisher: "Debian Multimedia Maintainers".into(), version: "3.0.21".into(), source: Source::Dpkg, desktop_app: true, held: true, ..Default::default() };
+        let words = words_of_page(vec![vlc.clone()], |_| {});
+        assert!(has(&words, "Debian Multimedia Maintainers \u{00b7} held"), "the row: {words:?}");
+        let words = words_of_page(vec![vlc], |p| p.apps_ui.selected = Some("dpkg\\vlc".into()));
+        assert!(has(&words, "Held") && has(&words, "apt-mark hold"), "the side panel: {words:?}");
+
+        let words = words_of_page(vec![package("gimp", "GIMP", true)], |p| p.apps_ui.selected = Some("pacman\\gimp".into()));
+        assert!(!has(&words, "held") && !has(&words, "Held"), "{words:?}");
+    }
+
+    #[test]
     fn updating_one_pacman_row_asks_first_because_it_upgrades_the_whole_system() {
         let (ctx, runner) = AddonContext::recording();
         let hub = Hub::new(ctx.clone());
@@ -1902,6 +1942,19 @@ mod linux_tests {
 
         let words = words_of_page(vec![package("glibc", "glibc", true)], |p| p.apps_ui.selected = Some("pacman\\glibc".into()));
         assert!(!has(&words, "Desktop entry"), "none recorded: {words:?}");
+    }
+
+    #[test]
+    fn a_flatpak_of_another_installation_names_it_on_its_row_and_in_the_side_panel() {
+        let key = "flatpak\\installation=sdcard\\org.mozilla.firefox";
+        let sd = App { key: key.into(), publisher: "flathub".into(), installation: Installation::Named { id: "sdcard".into(), name: "SD card".into() }, ..flatpak("org.mozilla.firefox", "Firefox", false) };
+        let words = words_of_page(vec![sd.clone()], |_| {});
+        assert!(has(&words, "flathub \u{00b7} SD card"), "the row: {words:?}");
+        let words = words_of_page(vec![sd], |p| p.apps_ui.selected = Some(key.into()));
+        assert!(words.iter().any(|w| w == "Installation") && words.iter().any(|w| w == "SD card"), "the side panel: {words:?}");
+
+        let words = words_of_page(vec![flatpak("org.gimp.GIMP", "GIMP", false)], |p| p.apps_ui.selected = Some("flatpak\\system\\org.gimp.GIMP".into()));
+        assert!(!words.iter().any(|w| w == "Installation"), "the default installations as before: {words:?}");
     }
 
     #[test]

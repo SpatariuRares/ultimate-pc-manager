@@ -1,32 +1,37 @@
 //! The rpm database's packages are removed and updated by its installed
-//! front end: dnf when present (Fedora, RHEL), zypper otherwise (openSUSE).
+//! front end: dnf when present (Fedora, RHEL 8 and later), else yum (RHEL
+//! and CentOS 7), else zypper (openSUSE). Which one is installed is told
+//! by the folders only root writes, for the rows, the jobs and the update
+//! check alike.
 
 use std::sync::atomic::AtomicBool;
 
 use super::super::PackageWork;
-use super::refuse_dependents;
-use crate::addons::package_manager::readiness::run_reading;
+use super::{refuse_dependents, root_program};
+use crate::addons::package_manager::readiness::{run_reading, Locale};
+use crate::fs_root::FsRoot;
 use crate::platform::{AddonContext, Ran};
 
 /// The rpm database's front end on this PC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FrontEnd {
+pub(crate) enum FrontEnd {
     Dnf,
+    Yum,
     Zypper,
 }
 
 impl FrontEnd {
-    /// dnf when it starts, else zypper.
-    pub(super) fn of(ctx: &AddonContext, stop: &AtomicBool) -> Self {
-        match run_reading(ctx, "dnf", &["--version"], stop) {
-            (Ran::Exited(0), _) => FrontEnd::Dnf,
-            _ => FrontEnd::Zypper,
-        }
+    /// The front end installed under `root`, by its full path in the
+    /// folders only root writes ([`root_program`]): dnf, else yum, else
+    /// zypper; none without them (its rows then offer no action).
+    pub(crate) fn of(root: &FsRoot) -> Option<(FrontEnd, String)> {
+        [FrontEnd::Dnf, FrontEnd::Yum, FrontEnd::Zypper].into_iter().find_map(|f| Some((f, root_program(root, f.program())?)))
     }
 
-    pub(super) fn program(self) -> &'static str {
+    pub(crate) fn program(self) -> &'static str {
         match self {
             FrontEnd::Dnf => "dnf",
+            FrontEnd::Yum => "yum",
             FrontEnd::Zypper => "zypper",
         }
     }
@@ -36,6 +41,8 @@ impl FrontEnd {
         match (self, work) {
             (FrontEnd::Dnf, PackageWork::Remove) => vec!["dnf", "remove", "-y"],
             (FrontEnd::Dnf, PackageWork::Update) => vec!["dnf", "upgrade", "-y"],
+            (FrontEnd::Yum, PackageWork::Remove) => vec!["yum", "remove", "-y"],
+            (FrontEnd::Yum, PackageWork::Update) => vec!["yum", "update", "-y"],
             (FrontEnd::Zypper, PackageWork::Remove) => vec!["zypper", "--non-interactive", "remove"],
             (FrontEnd::Zypper, PackageWork::Update) => vec!["zypper", "--non-interactive", "update"],
         }
@@ -53,15 +60,15 @@ impl FrontEnd {
     }
 }
 
-/// Asks rpm, without root, what removing `ids` would break: dnf and zypper
-/// remove the packages that need them too, so the removal is refused when
+/// Asks rpm, without root, what removing `ids` would break: dnf, yum and
+/// zypper remove the packages that need them too, so the removal is refused when
 /// any other package needs one. rpm checks against the database it reads,
 /// where dnf 4 asks for root before its own dry run. `name` names the
 /// packages in the messages.
 pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
     let mut args = vec!["--erase", "--test", "--"];
     args.extend(ids.iter().map(String::as_str));
-    let (ran, said) = run_reading(ctx, "rpm", &args, stop);
+    let (ran, said) = run_reading(ctx, "rpm", &args, stop, Locale::Fixed);
     match ran {
         Ran::Exited(0) => return Ok(()),
         Ran::Exited(_) => {}

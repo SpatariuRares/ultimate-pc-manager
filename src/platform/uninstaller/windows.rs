@@ -172,6 +172,6 @@ mod tests {
 }
 
 /// There are no packages of the system's own sources here (only Linux has them).
-pub fn run_package(_: &crate::platform::AddonContext, _: super::PackageWork, _: super::PackageSource, _: &[String], _: bool, _: &str, _: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+pub fn run_package(_: &crate::platform::AddonContext, _: super::PackageWork, _: super::PackageSource, _: &[String], _: &super::Installation, _: &str, _: &std::sync::atomic::AtomicBool) -> Result<(), String> {
     Err(crate::availability::not_read_on_this_system())
 }

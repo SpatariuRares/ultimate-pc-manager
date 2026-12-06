@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::addons::plural;
 use crate::availability::SystemFacility;
 use crate::platform::uninstaller::expand_env;
-use crate::platform::uninstaller::{not_registered, PackageSource, Target, Uninstaller};
+use crate::platform::uninstaller::{not_registered, Installation, PackageSource, Target, Uninstaller};
 use crate::platform::winget::{describe, last_lines, match_rows, uninstall_summary, update_summary, InstalledEntry};
 use crate::platform::winget::{parse_winget_table, WingetRow};
 use crate::platform::install_queue::{Request, Work};
@@ -162,6 +162,8 @@ pub struct App {
     /// MSI product code ("{…}") when Windows Installer manages it.
     pub msi_code: String,
     pub source: Source,
+    /// What the Scope column shows: installed for the current user, else
+    /// for the whole machine.
     pub user_scope: bool,
     pub bits32: bool,
     pub about_url: String,
@@ -182,15 +184,32 @@ pub struct App {
     pub desktop_app: bool,
     /// Linux package rows: the desktop entries the package installed, as
     /// its source recorded them (relative to the root, visible or not). An
-    /// entry no row records is hand-installed.
+    /// entry no row records is hand-installed, unless rpm could not say no
+    /// package owns it.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub entries: Vec<String>,
+    /// Linux: why the row offers no Uninstall and no Update here, in a
+    /// sentence; none when it offers them. A package its source can't
+    /// change on this system (no front end, a system image, a Flatpak
+    /// system installation moved by `FLATPAK_SYSTEM_DIR`), or a desktop
+    /// entry neither the user nor root removes (another user's, a read-only
+    /// store's). [`App::uninstall_blocker`] reports it first and
+    /// no newer version is given to it.
+    pub blocked: Option<String>,
     /// Linux: the file of the desktop entry the row is named after, as the
     /// system names it; empty when it has none.
     pub entry: String,
     /// Linux desktop-entry rows: the files Uninstall moves to the trash
     /// (the entry, and the AppImage it starts).
     pub files: Vec<String>,
+    /// Linux: its source holds it at its version (dpkg: `apt-mark hold`),
+    /// so an update of the system leaves it as it is.
+    pub held: bool,
+    /// Linux package rows: where its source's commands act, the
+    /// system's installation (through pkexec), the user's own or a Flatpak
+    /// installation configured besides those (named on the row).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub installation: Installation,
 }
 
 impl App {
@@ -253,6 +272,9 @@ impl App {
 
     /// Why it can't be uninstalled, if it can't.
     pub fn uninstall_blocker(&self) -> Option<String> {
+        if let Some(why) = &self.blocked {
+            return Some(why.clone());
+        }
         if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
             return Some(why.replace("%1", &self.name));
         }
@@ -293,7 +315,7 @@ impl App {
         if self.source == Source::Msix {
             Target::Msix { package: self.package.clone() }
         } else if let Some(source) = self.source.package_source() {
-            Target::Package { source, ids: self.package_ids(), user_scope: self.user_scope }
+            Target::Package { source, ids: self.package_ids(), installation: self.installation.clone() }
         } else {
             Target::Registry { key: self.key.clone(), command: self.uninstall.clone(), msi_code: self.msi_code.clone() }
         }
@@ -354,6 +376,10 @@ pub struct State {
     /// The sources of the last read whose records could not be read: the
     /// list is incomplete without their rows.
     pub unread: Vec<Unread>,
+    /// The sources of the list that could not check for newer versions,
+    /// and why (Linux: pacman without pacman-contrib): their rows show no
+    /// update even when there is one.
+    pub unchecked: Vec<Unchecked>,
     /// The last read found no package source on this PC (Linux).
     pub no_source: bool,
 }
@@ -377,9 +403,29 @@ impl From<Vec<App>> for Listing {
     }
 }
 
+/// What the list's sources said of newer versions.
+#[derive(Default)]
+pub struct Checked {
+    /// A source could check, so the Updates group means something.
+    pub any: bool,
+    /// The sources that could not check, and why (Linux).
+    pub unchecked: Vec<Unchecked>,
+}
+
 /// A source whose records are on the PC but could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unread {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub source: Source,
+    /// Why, in words that follow the source's label.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub why: String,
+}
+
+/// A source of the list that could not check for newer versions: its rows
+/// show no update even when there is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unchecked {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub source: Source,
     /// Why, in words that follow the source's label.
@@ -605,7 +651,8 @@ impl Hub {
     fn publish_checked(&self, apps: &mut [App]) {
         let checked = system::updates(&self.ctx, apps);
         if let Some(mut st) = self.live() {
-            st.sources_checked = checked;
+            st.sources_checked = checked.any;
+            st.unchecked = checked.unchecked;
         }
         self.publish(apps, true);
     }
@@ -911,14 +958,14 @@ fn queue_request(work: Work, items: Vec<(String, String)>) -> Request {
     Request { addon: super::ID, name: super::NAME, work, items }
 }
 
-/// The apps to work on in turn: the rows of one Linux source and scope
-/// together (their source takes several ids in one command), every other
-/// app on its own.
+/// The apps to work on in turn: the rows of one Linux source and
+/// installation together (their source takes several ids in one command),
+/// every other app on its own.
 fn batches(apps: &[App]) -> Vec<Vec<App>> {
     let mut out: Vec<Vec<App>> = Vec::new();
     for a in apps {
         if a.source.catalog().is_some() && a.uninstall_blocker().is_none() {
-            if let Some(b) = out.iter_mut().find(|b| b[0].source == a.source && b[0].user_scope == a.user_scope && b[0].uninstall_blocker().is_none()) {
+            if let Some(b) = out.iter_mut().find(|b| b[0].source == a.source && b[0].installation == a.installation && b[0].uninstall_blocker().is_none()) {
                 b.push(a.clone());
                 continue;
             }
@@ -943,7 +990,7 @@ fn batch_name(batch: &[App]) -> String {
 fn batch_target(batch: &[App]) -> Target {
     let a = &batch[0];
     match a.source.package_source() {
-        Some(source) => Target::Package { source, ids: batch.iter().flat_map(App::package_ids).collect(), user_scope: a.user_scope },
+        Some(source) => Target::Package { source, ids: batch.iter().flat_map(App::package_ids).collect(), installation: a.installation.clone() },
         None => a.uninstall_target(),
     }
 }
@@ -952,7 +999,7 @@ fn batch_target(batch: &[App]) -> Target {
 /// user's stop can end, else that it runs as root (a system-wide package,
 /// through pkexec, whose root child a user's stop can't end).
 fn follow_batch<'a>(hub: &'a Hub, batch: &[App]) -> impl FnMut(bool) + 'a {
-    let as_root = batch[0].source.package_source().is_some() && !batch[0].user_scope;
+    let as_root = batch[0].source.package_source().is_some() && !batch[0].installation.is_user();
     move |running| {
         let mut st = hub.follow();
         st.waiting = running && !as_root;

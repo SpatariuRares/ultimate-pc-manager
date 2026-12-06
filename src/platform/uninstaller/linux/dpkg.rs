@@ -4,7 +4,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::{refuse_dependents, PackageWork};
-use crate::addons::package_manager::readiness::run_reading;
+use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::platform::{AddonContext, Ran};
 
 /// apt's command for `work`, before the package ids.
@@ -23,7 +23,7 @@ pub(super) fn command(work: PackageWork) -> Vec<&'static str> {
 pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
     let mut args = vec!["--simulate", "remove", "--"];
     args.extend(ids.iter().map(String::as_str));
-    let (ran, said) = run_reading(ctx, "apt-get", &args, stop);
+    let (ran, said) = run_reading(ctx, "apt-get", &args, stop, Locale::Fixed);
     match ran {
         Ran::Exited(0) => {}
         Ran::Exited(code) => return Err(refusal(name, ("uninstalled", "uninstall"), code, &said)),

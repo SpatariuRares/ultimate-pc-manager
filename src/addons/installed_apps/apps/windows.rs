@@ -200,6 +200,6 @@ pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 
 /// The newer versions come from winget, asked on its own: no source of the
 /// list checks for them.
-pub fn updates(_: &AddonContext, _: &mut [App]) -> bool {
-    false
+pub fn updates(_: &AddonContext, _: &mut [App]) -> Checked {
+    Checked::default()
 }

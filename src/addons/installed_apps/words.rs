@@ -23,6 +23,10 @@ pub struct Words {
     /// to run) is not uninstalled, `%1` standing for its name; none where
     /// no source marks a package so.
     pub essential_package: Option<&'static str>,
+    /// What the side panel says of a package its source holds at its
+    /// version ([`super::apps::App::held`]); none where no source holds
+    /// packages.
+    pub held_package: Option<&'static str>,
     /// The system's own list of installed apps, under More actions: its
     /// label and link.
     pub settings_link: Option<(&'static str, &'static str)>,
