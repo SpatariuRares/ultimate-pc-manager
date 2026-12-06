@@ -7,6 +7,9 @@ use super::*;
 use crate::fs_root::FsRoot;
 use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
 
+mod flatpak;
+mod snap;
+
 /// The sources' records stand for the uninstall registry on Linux.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
 /// Linux records no last use or launch count of an app.
@@ -27,13 +30,12 @@ pub fn list_registry() -> Vec<App> {
 
 /// The rows of every source found under `root`; a source that is not there
 /// lists nothing. `runner` answers what the records on disk do not.
-pub fn read_apps(root: &FsRoot, _runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
+pub fn read_apps(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
     let mut apps = pacman(root);
+    apps.extend(snap::read(root, runner));
     apps.extend(flatpak::apps(root, &|name| std::env::var(name).ok()));
     apps
 }
-
-mod flatpak;
 
 /// pacman's local database: one folder per installed package, its `desc`
 /// file holding the package's details.
@@ -104,14 +106,14 @@ pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 /// Gives each row the newer version its source reports, where the source
 /// can tell without root and without syncing the system's databases:
 /// pacman through `checkupdates` (pacman-contrib), which syncs a copy of
-/// them; Flatpak from the metadata it already fetched. Whether any source could check (else the Updates group is hidden).
+/// them; Flatpak from the metadata it already fetched. Whether any
+/// source could check (else the Updates group is hidden).
 pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
-    let pacman = pacman_updates(ctx, apps);
-    let flatpak = flatpak::updates(ctx, apps);
-    pacman || flatpak
+    // Every source is asked: `|`, not `||`.
+    pacman_updates(ctx, apps) | snap::updates(ctx, apps) | flatpak::updates(ctx, apps)
 }
 
-/// [`updates`] of the pacman rows, through `checkupdates`.
+/// pacman's part of [`updates`].
 fn pacman_updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
     if !apps.iter().any(|a| a.source == Source::Pacman) {

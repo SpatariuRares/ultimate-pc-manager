@@ -99,8 +99,11 @@ Optional, only for some features:
   follow. Uninstalling or updating a package installed for the whole system
   asks for your password through `pkexec` (polkit); your own Flatpaks ask
   nothing. Newer versions are shown when `checkupdates` (pacman-contrib) is
-  installed, and for Flatpaks from the metadata Flatpak already fetched. The list shows the desktop apps by default; a setting lists
-  every package.
+  installed, and for Flatpaks from the metadata Flatpak already fetched. The
+  list shows the desktop apps by default; a setting lists every package.
+  Snaps are listed with `snap list` when snapd is installed; `snap refresh
+  --list` shows their newer versions, and `snap remove` and `snap refresh`
+  run through `pkexec`.
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,
   Windows asks for it with the UAC window.
