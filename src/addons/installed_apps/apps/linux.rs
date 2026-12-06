@@ -27,12 +27,14 @@ pub const USE_RECORDED: bool = false;
 pub const PACKAGE_VIEW: bool = true;
 
 /// What every source's reader is given: the root its records are under,
-/// the runner that asks the sources whose records are not plain files, and
-/// the user's environment (their own folders).
+/// the runner that asks the sources whose records are not plain files, the
+/// user's environment (their own folders), and who owns a file under the
+/// root (what tells the system's desktop entries from the user's).
 pub(super) struct Reading<'a> {
     root: &'a FsRoot,
     runner: &'a dyn ProcessRunner,
     env: &'a dyn Fn(&str) -> Option<String>,
+    owner: &'a dyn Fn(&std::path::Path) -> Option<desktop_entries::Owner>,
 }
 
 /// What a package source's `read` found.
@@ -77,11 +79,15 @@ pub fn read_apps(root: &FsRoot, runner: &dyn ProcessRunner) -> Listing {
 /// [`read_apps`] for the user whose environment is `env` (their own
 /// application folder).
 pub fn read_apps_in(root: &FsRoot, runner: &dyn ProcessRunner, env: &dyn Fn(&str) -> Option<String>) -> Listing {
-    let reading = Reading { root, runner, env };
+    read_listing(&Reading { root, runner, env, owner: &desktop_entries::owner_on_disk })
+}
+
+/// The rows of every source `reading` finds.
+fn read_listing(reading: &Reading) -> Listing {
     let readers: [(Source, fn(&Reading) -> Read); 5] = [(Source::Pacman, pacman::read), (Source::Dpkg, dpkg::read), (Source::Rpm, rpm::read), (Source::Snap, snap::read), (Source::Flatpak, flatpak::read)];
     let mut listing = Listing { no_source: true, ..Default::default() };
     for (source, read) in readers {
-        let Read::Found(rows, failed) = read(&reading) else { continue };
+        let Read::Found(rows, failed) = read(reading) else { continue };
         listing.no_source = false;
         listing.apps.extend(rows);
         if let Some(why) = failed {
@@ -89,7 +95,7 @@ pub fn read_apps_in(root: &FsRoot, runner: &dyn ProcessRunner, env: &dyn Fn(&str
         }
     }
     // Last: the package rows tell which entries are theirs.
-    let entries = desktop_entries::read(&reading, &listing.apps);
+    let entries = desktop_entries::read(reading, &listing.apps);
     listing.apps.extend(entries);
     listing
 }

@@ -211,7 +211,9 @@ mod tests {
 
     #[test]
     fn an_rpm_command_that_does_not_start_lists_nothing() {
-        let apps = read_apps(&fixture("installed-rpm"), &RecordingRunner::default()).apps;
+        // The fixture's files are the user's, not root's: its entries are
+        // read as the user's own hand-installed ones, which are not rpm rows.
+        let apps: Vec<App> = read_apps(&fixture("installed-rpm"), &RecordingRunner::default()).apps.into_iter().filter(|a| a.source != Source::DesktopEntry).collect();
         assert!(apps.is_empty(), "{:?}", apps.iter().map(|a| &a.key).collect::<Vec<_>>());
     }
 

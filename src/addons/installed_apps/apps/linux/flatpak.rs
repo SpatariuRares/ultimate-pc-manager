@@ -236,7 +236,7 @@ mod tests {
 
     /// The Flatpak rows under `root` for the user of `env`.
     fn apps(root: &FsRoot, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
-        match read(&Reading { root, runner: &crate::platform::RecordingRunner::default(), env }) {
+        match read(&Reading { root, runner: &crate::platform::RecordingRunner::default(), env, owner: &|_| None }) {
             Read::Found(rows, failed) => {
                 assert_eq!(failed, None, "every installation reads");
                 rows
