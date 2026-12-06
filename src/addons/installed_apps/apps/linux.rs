@@ -1,13 +1,17 @@
 //! Linux: the software of every source present on the PC (spec #271), read
-//! from the sources' own records on disk through an [`FsRoot`]. pacman's
-//! local database and dpkg's status file are read so far. There is no Store package, UserAssist or
-//! last-opened record here.
+//! from the sources' own records on disk through an [`FsRoot`] (pacman's
+//! local database, dpkg's status file, Flatpak's installations), or by their
+//! own query command where the records are not plain files (rpm, snap).
+//! There is no Store package, UserAssist or last-opened record here.
 
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
 
 mod dpkg;
+mod flatpak;
+mod rpm;
+mod snap;
 
 /// The sources' records stand for the uninstall registry on Linux.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
@@ -29,11 +33,24 @@ pub fn list_registry() -> Vec<App> {
 
 /// The rows of every source found under `root`; a source that is not there
 /// lists nothing. `runner` answers what the records on disk do not.
-pub fn read_apps(root: &FsRoot, _runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
+pub fn read_apps(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
+    read_apps_in(root, runner, &|name| std::env::var(name).ok())
+}
+
+/// [`read_apps`] for the user whose environment is `env` (their own
+/// application folder).
+pub fn read_apps_in(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
     let mut apps = pacman(root);
     apps.extend(dpkg::read(root));
+    apps.extend(rpm::rpm(root, runner));
+    apps.extend(snap::read(root, runner));
+    apps.extend(flatpak::apps(root, env));
+    // Last: the package rows tell which entries are theirs.
+    apps.extend(desktop_entries::read(root, env, &apps));
     apps
 }
+
+mod desktop_entries;
 
 /// pacman's local database: one folder per installed package, its `desc`
 /// file holding the package's details.
@@ -54,7 +71,8 @@ fn pacman(root: &FsRoot) -> Vec<App> {
         let Some(desc) = root.read(&format!("{PACMAN_LOCAL}/{dir}/desc")) else { continue };
         // The package's files, as pacman recorded them when it installed it.
         let files = root.read(&format!("{PACMAN_LOCAL}/{dir}/files")).unwrap_or_default();
-        let entry = files.lines().map(str::trim).filter(|f| f.ends_with(".desktop")).filter_map(|f| entries.get(f)).find(|e| e.visible());
+        let owned: Vec<String> = files.lines().map(str::trim).filter(|f| f.ends_with(".desktop")).map(String::from).collect();
+        let entry = owned.iter().filter_map(|f| entries.get(f.as_str())).find(|e| e.visible());
         let fields = pacman_fields(&desc);
         let field = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str()).unwrap_or_default();
         let name = field("NAME");
@@ -71,6 +89,7 @@ fn pacman(root: &FsRoot) -> Vec<App> {
             installed: field("INSTALLDATE").parse::<i64>().map(ymd).unwrap_or_default(),
             source: Source::Pacman,
             package: name.to_string(),
+            entries: owned,
             ..Default::default()
         });
     }
@@ -102,15 +121,18 @@ pub fn user_assist() -> Vec<Opened> {
 pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 
 /// Gives each row the newer version its source reports, where the source
-/// can tell without root and without syncing the system's databases.
-/// Whether any source could check (else the Updates group is hidden).
+/// can tell without root and without syncing the system's databases:
+/// pacman through `checkupdates` (pacman-contrib), which syncs a copy of
+/// them; dpkg from the package lists apt already downloaded; rpm through
+/// its front end's cached metadata; Flatpak from the metadata it already
+/// fetched. Whether any source could check (else the Updates group is
+/// hidden).
 pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
-    // Every source checks, even after one could.
-    [pacman_updates(ctx, apps), dpkg::updates(ctx, apps)].contains(&true)
+    // Every source is asked: `|`, not `||`.
+    pacman_updates(ctx, apps) | dpkg::updates(ctx, apps) | rpm::updates(ctx, apps) | snap::updates(ctx, apps) | flatpak::updates(ctx, apps)
 }
 
-/// pacman's newer versions through `checkupdates` (pacman-contrib), which
-/// syncs a copy of the databases.
+/// pacman's part of [`updates`].
 fn pacman_updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
     if !apps.iter().any(|a| a.source == Source::Pacman) {
@@ -160,7 +182,7 @@ mod tests {
         assert!(runner.launches().is_empty(), "read from the files, no command: {:?}", runner.launches());
         let glibc = row("pacman\\glibc", "glibc", "2.40-1", "Frederik Schwan", 48_000_000, "2023-07-22");
         assert!(rows(&apps).contains(&glibc), "{:?}", rows(&apps));
-        assert_eq!(apps.len(), 5, "one row per installed package");
+        assert_eq!(apps.iter().filter(|a| a.source == Source::Pacman).count(), 5, "one row per installed package");
         let tool = apps.iter().find(|a| a.package == "helper-tool").expect("an AUR package is a pacman row");
         assert_eq!((tool.publisher.as_str(), tool.source), ("Unknown Packager", Source::Pacman));
     }
@@ -179,7 +201,7 @@ mod tests {
         assert_eq!(shown(&apps, "glibc"), ("glibc".into(), false), "no desktop entry: the package name");
         assert_eq!(shown(&apps, "helper-tool"), ("helper-tool".into(), false), "its only entry has NoDisplay=true");
         assert_eq!(shown(&apps, "ghost"), ("ghost".into(), false), "its only entry has Hidden=true");
-        assert_eq!(apps.len(), 5, "an entry no package owns adds no pacman row");
+        assert_eq!(apps.iter().filter(|a| a.source == Source::Pacman).count(), 5, "an entry no package owns adds no pacman row");
     }
 
     fn pacman_row(package: &str, name: &str) -> App {

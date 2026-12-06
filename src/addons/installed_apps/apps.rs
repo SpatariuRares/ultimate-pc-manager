@@ -164,6 +164,13 @@ pub struct App {
     /// Linux: it owns a visible desktop entry (what the "desktop apps"
     /// view lists); Flatpak, Snap and desktop-entry rows always do.
     pub desktop_app: bool,
+    /// Linux package rows: the desktop entries the package installed, as
+    /// its source recorded them (relative to the root, visible or not). An
+    /// entry no row records is hand-installed.
+    pub entries: Vec<String>,
+    /// Linux desktop-entry rows: the files Uninstall moves to the trash
+    /// (the entry, and the AppImage it starts).
+    pub files: Vec<String>,
 }
 
 impl App {
@@ -252,12 +259,21 @@ impl App {
         }
     }
 
+    /// What its Linux source's command takes: the package id, or a desktop
+    /// entry's files (the entry and the AppImage it starts).
+    pub fn package_ids(&self) -> Vec<String> {
+        if self.source == Source::DesktopEntry {
+            return self.files.clone();
+        }
+        vec![self.package.clone()]
+    }
+
     /// What the platform's uninstaller removes for this app.
     pub fn uninstall_target(&self) -> Target {
         if self.source == Source::Msix {
             Target::Msix { package: self.package.clone() }
         } else if let Some(catalog) = self.source.catalog() {
-            Target::Package { catalog: catalog.into(), ids: vec![self.package.clone()], user_scope: self.user_scope }
+            Target::Package { catalog: catalog.into(), ids: self.package_ids(), user_scope: self.user_scope }
         } else {
             Target::Registry { key: self.key.clone(), command: self.uninstall.clone(), msi_code: self.msi_code.clone() }
         }
@@ -273,8 +289,9 @@ impl App {
 
     /// The folder its files live in, when it is specific to this app.
     pub fn folder(&self) -> Option<String> {
-        // A macOS app is its bundle (or its cask's folder).
-        if self.is_mac_app() {
+        // A macOS app is its bundle (or its cask's folder); a Flatpak its
+        // deployment folder; a desktop entry's is the folder of its program.
+        if self.is_mac_app() || matches!(self.source, Source::Flatpak | Source::DesktopEntry) {
             return (!self.location.is_empty() && std::path::Path::new(&self.location).is_dir()).then(|| self.location.clone());
         }
         let loc = clean_path(&self.location);
@@ -855,7 +872,7 @@ fn batch_name(batch: &[App]) -> String {
 /// The target of a batch of one Linux source's rows: their ids together.
 fn batch_target(batch: &[App]) -> Target {
     let a = &batch[0];
-    Target::Package { catalog: a.source.catalog().unwrap_or_default().into(), ids: batch.iter().map(|a| a.package.clone()).collect(), user_scope: a.user_scope }
+    Target::Package { catalog: a.source.catalog().unwrap_or_default().into(), ids: batch.iter().flat_map(App::package_ids).collect(), user_scope: a.user_scope }
 }
 
 /// Uninstalls a batch: one app, or the rows of one Linux source in one

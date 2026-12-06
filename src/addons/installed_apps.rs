@@ -372,10 +372,21 @@ mod tests {
         let (requirements, note) = shown_requirements();
         assert_eq!(
             requirements,
-            ["Asks for administrator rights for some actions", "Uses the internet", "Runs pacman", "Runs apt (dpkg systems)", "Runs pkexec (polkit)", "Runs checkupdates (pacman-contrib, for updates)"]
+            [
+                "Asks for administrator rights for some actions",
+                "Uses the internet",
+                "Runs pacman",
+                "Runs apt (dpkg systems)",
+                "Runs flatpak",
+                "Runs snap",
+                "Runs rpm, dnf or zypper",
+                "Runs pkexec (polkit)",
+                "Runs checkupdates (pacman-contrib, for updates)",
+                "Runs gio (to move hand-installed desktop entries to the trash)"
+            ]
         );
         let note = note.expect("a note under the requirements");
-        for words in ["pacman", "dpkg", "apt", "pkexec", "checkupdates", "not start this app as root"] {
+        for words in ["pacman", "dpkg", "apt", "Flatpak", "snap", "rpm", "dnf", "zypper", "pkexec", "checkupdates", "not start this app as root", "AppImage", "trash"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
         assert!(!note.contains("winget") && !note.contains("PowerShell"), "{note}");

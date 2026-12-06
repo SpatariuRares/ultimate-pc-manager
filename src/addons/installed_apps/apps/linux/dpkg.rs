@@ -32,7 +32,8 @@ pub(super) fn read(root: &FsRoot) -> Vec<App> {
         let list = format!("{INFO}/{package}.list");
         let list = if root.probe(&list) { list } else { format!("{INFO}/{name}:{arch}.list") };
         let files = root.read(&list).unwrap_or_default();
-        let entry = files.lines().map(|f| f.trim().trim_start_matches('/')).filter(|f| f.ends_with(".desktop")).filter_map(|f| entries.get(f)).find(|e| e.visible());
+        let owned: Vec<String> = files.lines().map(|f| f.trim().trim_start_matches('/')).filter(|f| f.ends_with(".desktop")).map(String::from).collect();
+        let entry = owned.iter().filter_map(|f| entries.get(f.as_str())).find(|e| e.visible());
         // dpkg records no install date: its file list is written when the
         // package is unpacked.
         let installed = std::fs::metadata(root.path(&list)).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| ymd(d.as_secs() as i64)).unwrap_or_default();
@@ -48,6 +49,8 @@ pub(super) fn read(root: &FsRoot) -> Vec<App> {
             no_remove: field("Essential") == "yes",
             source: Source::Dpkg,
             package,
+            // Its entries are its own, not hand-installed ones.
+            entries: owned,
             ..Default::default()
         });
     }
@@ -91,11 +94,18 @@ mod tests {
     use super::*;
     use crate::fs_root::fixture;
 
-    fn listed() -> Vec<App> {
+    /// Every row of the fixture, its user's environment empty.
+    fn all_rows() -> Vec<App> {
         let runner = crate::platform::RecordingRunner::default();
-        let apps = read_apps(&fixture("installed-dpkg"), &runner);
-        assert!(runner.launches().is_empty(), "read from the files, no command: {:?}", runner.launches());
+        let apps = read_apps_in(&fixture("installed-dpkg"), &runner, &|_| None);
+        let others: Vec<_> = runner.launches().into_iter().filter(|l| !matches!(l, crate::platform::Launch::Run { program, .. } if program == "snap" || program == "rpm")).collect();
+        assert!(others.is_empty(), "read from the files, no command: {others:?}");
         apps
+    }
+
+    /// The dpkg rows of the fixture.
+    fn listed() -> Vec<App> {
+        all_rows().into_iter().filter(|a| a.source == Source::Dpkg).collect()
     }
 
     fn the<'a>(apps: &'a [App], key: &str) -> &'a App {
@@ -131,6 +141,15 @@ mod tests {
     }
 
     #[test]
+    fn a_dpkg_packages_desktop_entries_are_not_hand_installed_ones() {
+        let apps = all_rows();
+        let gimp = the(&apps, "dpkg\\gimp");
+        assert_eq!(gimp.entries, ["usr/share/applications/gimp.desktop"], "the entries dpkg's file list records");
+        let entry_rows: Vec<&str> = apps.iter().filter(|a| a.source == Source::DesktopEntry).map(|a| a.name.as_str()).collect();
+        assert_eq!(entry_rows, ["Tool"], "only the entry no dpkg package owns; dpkg's rows open the system folders");
+    }
+
+    #[test]
     fn an_essential_package_says_why_it_cannot_be_uninstalled() {
         let apps = listed();
         assert_eq!(the(&apps, "dpkg\\bash").uninstall_blocker().as_deref(), Some("bash is essential to the system: apt does not remove it."));
@@ -155,7 +174,7 @@ mod tests {
     fn no_dpkg_database_lists_no_dpkg_row() {
         let runner = crate::platform::RecordingRunner::default();
         assert!(read_apps(&fixture("installed-pacman"), &runner).iter().all(|a| a.source != Source::Dpkg));
-        assert!(read_apps(&fixture("desktop"), &runner).is_empty());
+        assert!(read_apps(&fixture("desktop"), &runner).iter().all(|a| a.source != Source::Dpkg));
     }
 
     fn dpkg_row(package: &str, name: &str) -> App {

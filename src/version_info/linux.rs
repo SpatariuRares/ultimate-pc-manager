@@ -78,7 +78,6 @@ pub(crate) struct DesktopEntry {
     /// The name the application menu shows.
     pub(crate) name: String,
     /// Its icon: a theme icon name or a file path.
-    #[allow(dead_code)] // read once the Linux icon-theme lookup lands
     pub(crate) icon: String,
     no_display: bool,
     hidden: bool,

@@ -1253,6 +1253,10 @@ impl AppsPage {
                         }
                     });
                 }
+                if let Some(files) = trash_list(&targets) {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(files).color(th.soft).size(12.0));
+                }
                 for b in targets.iter().filter_map(|a| a.uninstall_blocker()) {
                     ui.label(RichText::new(b).color(th.amber).size(12.0));
                 }
@@ -1347,13 +1351,22 @@ fn single_uninstall_note(a: &App) -> &'static str {
         apps::Source::Registry => REGISTRY_UNINSTALL_NOTE,
         #[cfg(any(windows, test))]
         apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
-        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap | apps::Source::DesktopEntry if a.user_scope => {
+        apps::Source::DesktopEntry if a.user_scope => "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
+        apps::Source::DesktopEntry => "The files below are moved to the trash once you give your password. You can put them back from the trash.",
+        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap if a.user_scope => {
             "It is removed from your account by its own source; no password is asked. This can't be undone from here."
         }
-        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap | apps::Source::DesktopEntry => {
+        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap => {
             "It is removed by its own source (pacman, apt, \u{2026}), which asks for your password first. This can't be undone from here."
         }
     }
+}
+
+/// The files the confirmation names for the desktop entries among
+/// `targets`, which go to the trash; none for packages.
+fn trash_list(targets: &[&App]) -> Option<String> {
+    let files: Vec<&String> = targets.iter().filter(|a| a.source == apps::Source::DesktopEntry).flat_map(|a| &a.files).collect();
+    (!files.is_empty()).then(|| std::iter::once("Moved to the trash:".to_string()).chain(files.iter().map(|f| format!("\u{2022} {f}"))).collect::<Vec<_>>().join("\n"))
 }
 
 #[cfg(test)]
@@ -1375,6 +1388,17 @@ mod tests {
         let desktop = App { source: apps::Source::Registry, ..Default::default() };
         assert!(single_uninstall_note(&store).starts_with("Windows removes this Store app"));
         assert!(single_uninstall_note(&desktop).starts_with("The app's own uninstaller will start"));
+    }
+
+    #[test]
+    fn the_confirmation_names_the_files_a_desktop_entry_moves_to_the_trash() {
+        let files = vec!["/home/me/.local/share/applications/some.desktop".to_string(), "/home/me/Apps/Some.AppImage".to_string()];
+        let entry = App { source: apps::Source::DesktopEntry, user_scope: true, files, ..Default::default() };
+        let note = single_uninstall_note(&entry);
+        assert!(note.contains("moved to the trash") && note.contains("no password"), "{note}");
+        let listed = trash_list(&[&entry]).expect("the files are named");
+        assert!(listed.contains("/home/me/.local/share/applications/some.desktop") && listed.contains("/home/me/Apps/Some.AppImage"), "{listed}");
+        assert_eq!(trash_list(&[&App { source: apps::Source::Pacman, ..Default::default() }]), None, "a package names no files");
     }
 
     #[test]
@@ -1727,6 +1751,22 @@ mod linux_tests {
         assert!(words.iter().any(|w| w.starts_with("Updates")), "{words:?}");
         assert!(has(&words, "Firefox") && !has(&words, "GIMP"), "only the row with a newer version: {words:?}");
         assert!(has(&words, "2.0-1"), "{words:?}");
+    }
+
+    fn flatpak(id: &str, name: &str, runtime: bool) -> App {
+        App { key: format!("flatpak\\system\\{id}"), name: name.into(), package: id.into(), version: "1".into(), source: Source::Flatpak, desktop_app: !runtime, ..Default::default() }
+    }
+
+    #[test]
+    fn flatpak_apps_are_store_apps_and_runtimes_only_packages() {
+        let apps = || vec![flatpak("org.mozilla.firefox", "Firefox", false), flatpak("org.gnome.Platform", "GNOME Platform", true), package("gimp", "GIMP", true)];
+        let words = words_of_page(apps(), |p| p.apps_ui.list_group = Some(ListGroup::Store));
+        assert!(has(&words, "Firefox") && !has(&words, "GIMP"), "the Flatpak app, not the pacman one: {words:?}");
+        assert!(!has(&words, "GNOME Platform"), "a runtime is hidden among desktop apps: {words:?}");
+        assert!(has(&words, "1 package hidden"), "{words:?}");
+
+        let words = words_of_page(apps(), |p| p.all_packages = true);
+        assert!(has(&words, "GNOME Platform") && has(&words, "Firefox"), "{words:?}");
     }
 
     #[test]
