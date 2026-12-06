@@ -31,7 +31,7 @@ pub enum TcpState {
     Closing,
     LastAck,
     TimeWait,
-    #[cfg(any(windows, test))]
+    #[cfg_attr(not(windows), allow(dead_code))] // only Windows' IP Helper reports it
     DeleteTcb,
 }
 
@@ -223,7 +223,6 @@ impl TcpState {
             Closing => "Closing",
             LastAck => "Last ACK",
             TimeWait => "Time wait",
-            #[cfg(any(windows, test))]
             DeleteTcb => "Delete TCB",
         }
     }

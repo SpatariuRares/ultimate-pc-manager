@@ -12,12 +12,12 @@ use std::time::Duration;
 use super::model::{CounterSet, Device, DeviceKind, Group, Reading, Unit};
 use super::provider::Provider;
 
-#[cfg(any(windows, test))]
 /// NVMe S.M.A.R.T.: the health log and its readings.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows provider queries the disks
 pub mod nvme;
 
-#[cfg(any(windows, test))]
 /// ATA (SATA) S.M.A.R.T.: the attributes and thresholds pages and their readings.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows provider queries the disks
 pub mod ata;
 
 /// The provider's name in "Sources on this PC" / "Read from".
@@ -27,16 +27,16 @@ pub const SOURCE: &str = "Disk counters";
 /// with its own state.
 pub const SMART_SOURCE: &str = "S.M.A.R.T.";
 
-#[cfg(any(windows, test))]
 /// Why the S.M.A.R.T. rows are empty when the app is not elevated.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows provider queries the disks
 pub const NEEDS_ADMIN: &str = "needs administrator";
-#[cfg(any(windows, test))]
 /// Why the S.M.A.R.T. rows are empty before the user ran the Manual SMART Probe.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows provider queries the disks
 pub const PROBE_OFF: &str = "Manual SMART Probe not run";
 
-#[cfg(any(windows, test))]
 /// What the last direct S.M.A.R.T. query of a disk gave.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows provider queries the disks
 pub enum Probe<T> {
     /// The app is not elevated: the query is not even tried.
     NeedsAdmin,
@@ -47,7 +47,6 @@ pub enum Probe<T> {
     Read(T),
 }
 
-#[cfg(any(windows, test))]
 impl<T> Probe<T> {
     /// What was read, and why nothing was ("" when read).
     pub fn value(&self) -> (Option<&T>, &str) {
@@ -124,9 +123,9 @@ pub fn smart_bus(bus: &str) -> Option<bool> {
 /// The S.M.A.R.T. query of a disk, by its kind.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DiskSmart {
-    #[cfg(any(windows, test))]
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows provider queries the disks
     Nvme(nvme::Smart),
-    #[cfg(any(windows, test))]
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows provider queries the disks
     Ata(ata::Smart),
 }
 const NO_COUNTER: &str = "no counter on this PC";
@@ -177,11 +176,9 @@ impl DiskSample {
             row("speed.write_bytes_per_sec", Group::Speed, "Write Speed", Unit::BytesPerSec, self.write_bytes_per_sec.map(|v| v.max(0.0))),
         ];
         let smart: Vec<Reading> = match &self.smart {
-            #[cfg(any(windows, test))]
             Some(DiskSmart::Nvme(smart)) => nvme::readings(n, &disk, smart, at).into_iter().collect(),
-            #[cfg(any(windows, test))]
             Some(DiskSmart::Ata(smart)) => ata::readings(n, &disk, smart, at).into_iter().collect(),
-            _ => Vec::new(),
+            None => Vec::new(),
         };
         out.extend(smart);
         out

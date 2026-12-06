@@ -35,7 +35,7 @@ use crate::platform::{AddonContext, Generation, Waited};
 pub enum Source {
     #[default]
     Registry,
-    #[cfg(any(windows, test))]
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows inventory finds MSI products
     Msi,
     Msix,
     /// macOS: an app bundle in an application folder.
@@ -111,18 +111,12 @@ impl Source {
 
     /// Registered in the uninstall list: a classic installer or an MSI.
     fn is_registered(self) -> bool {
-        match self {
-            Source::Registry => true,
-            #[cfg(any(windows, test))]
-            Source::Msi => true,
-            _ => false,
-        }
+        matches!(self, Source::Registry | Source::Msi)
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Source::Registry => "Registry",
-            #[cfg(any(windows, test))]
             Source::Msi => "MSI",
             Source::Msix => "MSIX",
             Source::Bundle => "App bundle",
@@ -253,9 +247,7 @@ impl App {
         match self.source {
             Source::Msix | Source::Cask | Source::Pacman | Source::Dpkg | Source::Rpm | Source::Flatpak | Source::Snap => &self.package,
             Source::Bundle | Source::AppStore | Source::DesktopEntry => &self.location,
-            Source::Registry => &self.uninstall,
-            #[cfg(any(windows, test))]
-            Source::Msi => &self.uninstall,
+            Source::Registry | Source::Msi => &self.uninstall,
         }
     }
 
@@ -295,9 +287,7 @@ impl App {
             Source::Cask => ("cask".into(), self.package.clone()),
             Source::Bundle | Source::AppStore => ("bundle".into(), self.location.clone()),
             Source::Pacman | Source::Dpkg | Source::Rpm | Source::Flatpak | Source::Snap | Source::DesktopEntry => (self.source.catalog().unwrap_or_default().into(), self.package.clone()),
-            Source::Registry => ("registry".into(), self.key.clone()),
-            #[cfg(any(windows, test))]
-            Source::Msi => ("registry".into(), self.key.clone()),
+            Source::Registry | Source::Msi => ("registry".into(), self.key.clone()),
         }
     }
 
