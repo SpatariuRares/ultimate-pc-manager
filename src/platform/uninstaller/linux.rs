@@ -73,9 +73,11 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
     let (ran, said) = run_reading(ctx, &command[0], &args, stop);
     match ran {
         Ran::Exited(0) => Ok(()),
-        // pkexec's own codes: the prompt was dismissed, or permission was
-        // not granted.
+        // pkexec's own codes: the prompt was dismissed; or no authentication
+        // agent could ask, or permission was not granted (both 127, told
+        // apart by what pkexec said).
         Ran::Exited(126) if !user_scope => Err(format!("{name} was not {done}: the password prompt was closed.")),
+        Ran::Exited(127) if !user_scope && no_authentication_agent(&said) => Err(format!("{name} was not {done}: no authentication agent could ask for the password.")),
         Ran::Exited(127) if !user_scope => Err(format!("{name} was not {done}: permission was not granted.")),
         Ran::Exited(code) => Err(front_end.refusal(name, (done, verb), code, &said)),
         Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
@@ -83,12 +85,32 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
     }
 }
 
-/// pkexec, by its full path: never one the user's PATH finds first.
-const PKEXEC: &str = "/usr/bin/pkexec";
+/// Where pkexec is looked for, by its full path: never one the user's PATH
+/// finds first. NixOS keeps the setuid pkexec among its wrappers (the copy
+/// in its system profile is not setuid and cannot ask).
+const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec"];
 
 /// The folders only root writes, where a program run as root is looked for
-/// (never the user's PATH, where a planted program would run as root).
-const ROOT_BIN_DIRS: [&str; 4] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin"];
+/// (never the user's PATH, where a planted program would run as root); the
+/// last is NixOS's system profile.
+const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
+
+/// What the messages say when pkexec is not on the PC: which package brings
+/// it (Debian 12 and Ubuntu 24.04 split it from polkit's own package).
+const PKEXEC_MISSING: &str = "pkexec is not installed. It comes with polkit: the \"pkexec\" package on recent Debian and Ubuntu, \"polkit\" on Fedora, openSUSE and Arch";
+
+/// Whether pkexec's exit code 127 came from no authentication agent able
+/// to ask for the password (none in the session, and no terminal for its
+/// own text agent) rather than from a refusal. pkexec prints these lines
+/// untranslated (polkit's src/programs/pkexec.c).
+fn no_authentication_agent(said: &str) -> bool {
+    const NO_AGENT: [&str; 3] = [
+        "Error executing command as another user: No authentication agent found.",
+        "Error creating textual authentication agent:",
+        "Error registering local authentication agent:",
+    ];
+    said.lines().any(|line| NO_AGENT.iter().any(|words| line.trim_start().starts_with(words)))
+}
 
 /// The root the programs run as root are looked for under: the system's
 /// (in the app's tests, a fixture holding each front end).
@@ -109,14 +131,17 @@ fn root_program(root: &FsRoot, program: &str) -> Option<String> {
 }
 
 /// Makes `command` run as root: its program by its full path in
-/// [`ROOT_BIN_DIRS`] under `root`, behind pkexec by its own. The source is
-/// unavailable when its program is not there.
+/// [`ROOT_BIN_DIRS`] under `root`, behind pkexec by its own full path in
+/// [`PKEXEC_PATHS`]. Nothing runs when either is not there.
 fn elevate(root: &FsRoot, command: &mut Vec<String>, name: &str, done: &str) -> Result<(), String> {
+    let Some(pkexec) = PKEXEC_PATHS.iter().find(|path| root.path(path).is_file()) else {
+        return Err(format!("{name} was not {done}: {PKEXEC_MISSING}."));
+    };
     let Some(program) = root_program(root, &command[0]) else {
         return Err(format!("{name} was not {done}: {} was not found in {}.", command[0], ROOT_BIN_DIRS.join(", ")));
     };
     command[0] = program;
-    command.insert(0, PKEXEC.into());
+    command.insert(0, pkexec.to_string());
     Ok(())
 }
 
@@ -298,8 +323,53 @@ mod tests {
         assert_eq!(root_program(&root, "planted"), None, "a program only in a user's folder is not run as root");
         let mut command = vec!["planted".to_string(), "-R".into()];
         let refused = elevate(&root, &mut command, "Tool", "uninstalled");
-        assert_eq!(refused, Err("Tool was not uninstalled: planted was not found in /usr/bin, /usr/sbin, /bin, /sbin.".into()));
+        assert_eq!(refused, Err("Tool was not uninstalled: planted was not found in /usr/bin, /usr/sbin, /bin, /sbin, /run/current-system/sw/bin.".into()));
         assert_eq!(command, ["planted", "-R"], "nothing to run");
+    }
+
+    #[test]
+    fn on_nixos_pkexec_and_the_program_are_found_where_nixos_keeps_them() {
+        let root = crate::fs_root::fixture("root-programs-nixos");
+        let mut command = vec!["pacman".to_string(), "-R".into()];
+        assert_eq!(elevate(&root, &mut command, "Tool", "uninstalled"), Ok(()));
+        assert_eq!(command, ["/run/wrappers/bin/pkexec", "/run/current-system/sw/bin/pacman", "-R"], "the setuid wrapper, not the store's copy");
+        let mut planted = vec!["planted".to_string()];
+        assert!(elevate(&root, &mut planted, "Tool", "uninstalled").is_err(), "a program in the user's profile is not run as root");
+    }
+
+    #[test]
+    fn without_pkexec_nothing_starts_and_the_message_says_it_is_not_installed() {
+        // The fixture's only pkexec is in the user's own folder.
+        let root = crate::fs_root::fixture("root-programs-no-pkexec");
+        let mut command = vec!["pacman".to_string(), "-R".into()];
+        let refused = elevate(&root, &mut command, "Tool", "uninstalled");
+        assert_eq!(
+            refused,
+            Err("Tool was not uninstalled: pkexec is not installed. It comes with polkit: the \"pkexec\" package on recent Debian and Ubuntu, \"polkit\" on Fedora, openSUSE and Arch.".into())
+        );
+        assert_eq!(command, ["pacman", "-R"], "nothing to run");
+    }
+
+    #[test]
+    fn pkexec_without_an_authentication_agent_is_told_apart_from_a_refusal() {
+        // pkexec's own words (polkit src/programs/pkexec.c): it exits 127 both
+        // when no agent can ask and when permission is not granted.
+        let no_agent = [
+            "Error creating textual authentication agent: Error opening current controlling terminal for the process (`/dev/tty'): No such device or address\n",
+            "Error executing command as another user: No authentication agent found.\n",
+            "Error registering local authentication agent: GDBus.Error:org.freedesktop.PolicyKit1.Error.Failed: Cannot register\n",
+        ];
+        let not_authorized = "Error executing command as another user: Not authorized\n\nThis incident has been reported.\n";
+        let cases = no_agent
+            .iter()
+            .map(|said| (127, *said, "no authentication agent could ask for the password"))
+            .chain([(127, not_authorized, "permission was not granted"), (127, "", "permission was not granted"), (126, "", "the password prompt was closed")]);
+        for (code, said, why) in cases {
+            let (ctx, runner) = AddonContext::recording();
+            runner.prepare(When::Arg("--noconfirm".into()), code, said);
+            let ran = run_package(&ctx, PackageWork::Remove, PackageSource::Pacman, &["tool".into()], false, "Tool", &AtomicBool::new(false));
+            assert_eq!(ran, Err(format!("Tool was not uninstalled: {why}.")), "pkexec {code}: {said:?}");
+        }
     }
 
     #[test]

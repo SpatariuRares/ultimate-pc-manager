@@ -105,8 +105,13 @@ Optional, only for some features:
   confirmed first. Uninstalling or
   updating a package installed for the whole system asks for your password
   through `pkexec` (polkit); your own Flatpaks ask nothing. A command run as
-  root is `/usr/bin/pkexec` with its program from `/usr/bin`, `/usr/sbin`,
-  `/bin` or `/sbin`, never from your `PATH`. Newer versions are
+  root is `pkexec` from `/usr/bin` (on NixOS `/run/wrappers/bin`) with its
+  program from `/usr/bin`, `/usr/sbin`, `/bin`, `/sbin` or NixOS's
+  `/run/current-system/sw/bin`, never from your `PATH`. Without `pkexec`
+  (the `pkexec` package on recent Debian and Ubuntu, `polkit` on Fedora, openSUSE and Arch)
+  nothing runs and the page says so; when no polkit authentication agent
+  runs in your session, the page says that no agent could ask for the
+  password rather than that permission was refused. Newer versions are
   shown when `checkupdates` (pacman-contrib) is installed, for dpkg from the
   package lists apt already downloaded, for rpm from the
   metadata dnf or zypper already downloaded (never refreshed by this app), and
