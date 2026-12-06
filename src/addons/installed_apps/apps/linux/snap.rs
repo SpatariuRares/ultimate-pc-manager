@@ -24,7 +24,8 @@ pub(super) fn read(reading: &Reading) -> Read {
         Err(why) => return Read::failed(why),
     };
     let dirs = [DESKTOP.to_string()];
-    let entries: Vec<DesktopEntry> = desktop_entries_in(root, &dirs).collect();
+    let locales = name_locales(reading.env);
+    let entries: Vec<DesktopEntry> = desktop_entries_in(root, &dirs).map(|e| e.localized(&locales)).collect();
     let mut apps = Vec::new();
     for (name, version, rev, publisher, notes) in rows(&text) {
         let prefix = format!("{DESKTOP}/{name}_");
