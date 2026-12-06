@@ -61,6 +61,7 @@ pub enum Installation {
     /// (`/etc/flatpak/installations.d`): its id, which the command takes as
     /// `--installation=<id>`, and the name it is shown by. Its command runs
     /// as root.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Named { id: String, name: String },
 }
 

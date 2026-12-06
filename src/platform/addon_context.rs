@@ -88,6 +88,7 @@ impl AddonContext {
     /// The same context on a system whose programs run as root are the
     /// ones under `root` (Linux: which package front ends are installed).
     #[cfg(test)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn with_programs(mut self, root: crate::fs_root::FsRoot) -> Self {
         self.programs = Some(root);
         self
