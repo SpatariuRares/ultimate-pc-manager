@@ -41,12 +41,13 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
     let Some(mut command) = command(work, catalog) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
-    command.extend(ids.iter().map(String::as_str));
+    command.extend(ids.iter().cloned());
     if !user_scope {
-        command.insert(0, "pkexec");
+        command.insert(0, "pkexec".into());
     }
     let output = output_file();
-    let ran = ctx.run(command[0], &command[1..], &output, stop, &mut |_| {});
+    let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
+    let ran = ctx.run(&command[0], &args, &output, stop, &mut |_| {});
     let said = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     let _ = std::fs::remove_file(&output);
     match ran {
@@ -62,12 +63,20 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
 }
 
 /// The source's own command for `work`, before the package ids.
-fn command(work: PackageWork, catalog: &str) -> Option<Vec<&'static str>> {
+fn command(work: PackageWork, catalog: &str) -> Option<Vec<String>> {
+    let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect();
     Some(match (catalog, work) {
-        ("pacman", PackageWork::Remove) => vec!["pacman", "-R", "--noconfirm"],
+        ("pacman", PackageWork::Remove) => words(&["pacman", "-R", "--noconfirm"]),
         // Arch does not support partial upgrades: the databases are synced
         // and the whole system is upgraded together with the packages asked for.
-        ("pacman", PackageWork::Update) => vec!["pacman", "-Syu", "--needed", "--noconfirm"],
+        ("pacman", PackageWork::Update) => words(&["pacman", "-Syu", "--needed", "--noconfirm"]),
+        // A hand-installed desktop entry's ids are its files: they go to the
+        // trash with Disk Space's own trash command, which takes several.
+        ("desktop", PackageWork::Remove) => {
+            let (program, mut args) = crate::addons::disk_space::actions::trash_command(std::path::Path::new(""))?;
+            args.pop(); // the empty path
+            std::iter::once(program.to_string()).chain(args).collect()
+        }
         _ => return None,
     })
 }

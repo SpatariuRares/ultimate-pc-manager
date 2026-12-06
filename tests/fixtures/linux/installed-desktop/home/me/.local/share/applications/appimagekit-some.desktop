@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Some AppImage
+Icon=some-appimage
+Exec="/home/me/Apps/Some.AppImage" %U

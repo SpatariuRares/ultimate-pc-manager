@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=Snap App
+Exec=/snap/bin/snap-app
