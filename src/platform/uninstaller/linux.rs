@@ -72,6 +72,14 @@ fn command(ctx: &AddonContext, work: PackageWork, catalog: &str, stop: &AtomicBo
         // Arch does not support partial upgrades: the databases are synced
         // and the whole system is upgraded together with the packages asked for.
         ("pacman", PackageWork::Update) => vec!["pacman", "-Syu", "--needed", "--noconfirm"],
+        // snapd authorises a non-root caller through polkit itself, but the
+        // `snap` command lets polkit ask for a password only when its input
+        // is a terminal (it sends snapd X-Allow-Interaction only then, and
+        // snapd's API defaults it to false). The runner starts it without
+        // one, so snapd would refuse with "access denied (try with sudo)":
+        // pkexec asks instead, as for the other system-wide sources.
+        ("snap", PackageWork::Remove) => vec!["snap", "remove"],
+        ("snap", PackageWork::Update) => vec!["snap", "refresh"],
         _ => return None,
     })
 }
@@ -79,7 +87,7 @@ fn command(ctx: &AddonContext, work: PackageWork, catalog: &str, stop: &AtomicBo
 /// Why the source's front end refused, in plain words: the packages that
 /// need the one being removed, else the front end's last line.
 fn refusal(front_end: &str, name: &str, (done, verb): (&str, &str), code: i32, said: &str) -> String {
-    if let Some(why) = rpm::refusal(name, done, said) {
+    if let Some(why) = rpm::refusal(front_end, name, done, said) {
         return why;
     }
     // pacman: ":: removing gtk3 breaks dependency 'gtk3' required by gimp".

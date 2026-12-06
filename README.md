@@ -102,6 +102,9 @@ Optional, only for some features:
   only when `checkupdates` (pacman-contrib) is installed, and for rpm from the
   metadata dnf or zypper already downloaded (never refreshed by this app). The list shows the desktop apps by default; a setting lists
   every package.
+  Snaps are listed with `snap list` when snapd is installed; `snap refresh
+  --list` shows their newer versions, and `snap remove` and `snap refresh`
+  run through `pkexec`.
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,
   Windows asks for it with the UAC window.

@@ -23,7 +23,10 @@ pub(super) fn command(ctx: &AddonContext, work: PackageWork, stop: &AtomicBool) 
 /// Why the front end refused, in plain words, where it says something
 /// clearer than its last line: dnf's "removing the following protected
 /// packages: systemd".
-pub(super) fn refusal(name: &str, done: &str, said: &str) -> Option<String> {
+pub(super) fn refusal(front_end: &str, name: &str, done: &str, said: &str) -> Option<String> {
+    if front_end != "dnf" {
+        return None;
+    }
     let (_, protected) = said.lines().find_map(|l| l.split_once("the following protected packages:"))?;
     Some(format!("{name} was not {done}: the system protects {}.", protected.trim()))
 }

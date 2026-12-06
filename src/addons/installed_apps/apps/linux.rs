@@ -1,14 +1,14 @@
 //! Linux: the software of every source present on the PC (spec #271), read
 //! from the sources' own records on disk through an [`FsRoot`], or by their
-//! own query command where the records are not plain files. pacman's local
-//! database and the rpm database are read so far. There is no Store package, UserAssist or
-//! last-opened record here.
+//! own query command where the records are not plain files. There is no
+//! Store package, UserAssist or last-opened record here.
 
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
 
 mod rpm;
+mod snap;
 
 /// The sources' records stand for the uninstall registry on Linux.
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::UninstallRegistry];
@@ -33,6 +33,7 @@ pub fn list_registry() -> Vec<App> {
 pub fn read_apps(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
     let mut apps = pacman(root);
     apps.extend(rpm::rpm(root, runner));
+    apps.extend(snap::read(root, runner));
     apps
 }
 
@@ -108,11 +109,11 @@ pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 /// them; rpm through its front end's cached metadata. Whether any source
 /// could check (else the Updates group is hidden).
 pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
-    let pacman = pacman_updates(ctx, apps);
-    rpm::updates(ctx, apps) || pacman
+    // Every source is asked: `|`, not `||`.
+    pacman_updates(ctx, apps) | rpm::updates(ctx, apps) | snap::updates(ctx, apps)
 }
 
-/// [`updates`] of the pacman rows.
+/// pacman's part of [`updates`].
 fn pacman_updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     use crate::addons::package_manager::readiness::{ask, Answer};
     if !apps.iter().any(|a| a.source == Source::Pacman) {
