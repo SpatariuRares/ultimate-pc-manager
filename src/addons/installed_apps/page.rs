@@ -1156,7 +1156,7 @@ impl AppsPage {
                 let to = short_version(&a.available);
                 let label = if to.chars().count() > 18 { "Update to the newer version".to_string() } else { format!("Update to {to}") };
                 if parts::primary_button(ui, &label, idle).clicked() {
-                    self.apps.update(vec![a.key.clone()]);
+                    self.update_one(a);
                 }
             });
             let note = match a.source.catalog() {
@@ -1206,6 +1206,16 @@ impl AppsPage {
                 self.say("Details copied");
             }
         });
+    }
+
+    /// The side panel's update of app `a`: at once, except a pacman package,
+    /// whose update upgrades the whole system and so is confirmed first.
+    fn update_one(&mut self, a: &App) {
+        if a.source == Source::Pacman {
+            self.apps_ui.confirm_update = Some(vec![a.key.clone()]);
+        } else {
+            self.apps.update(vec![a.key.clone()]);
+        }
     }
 
     fn apps_dialogs(&mut self, ui: &mut Ui, list: &[App]) {
@@ -1816,6 +1826,21 @@ mod linux_tests {
 
         let words = words_of_page(vec![package("firefox", "Firefox", true)], |_| {});
         assert!(!has(&words, "could not be read"), "{words:?}");
+    }
+
+    #[test]
+    fn updating_one_pacman_row_asks_first_because_it_upgrades_the_whole_system() {
+        let (ctx, runner) = AddonContext::recording();
+        let hub = Hub::new(ctx.clone());
+        let gimp = App { available: "2.0-1".into(), ..package("gimp", "GIMP", true) };
+        hub.lock().apps = vec![gimp.clone()];
+        let mut page = AppsPage::new(hub, ctx);
+        page.update_one(&gimp);
+        assert_eq!(page.apps_ui.confirm_update, Some(vec!["pacman\\gimp".to_string()]));
+        assert!(!page.apps.running() && runner.launches().is_empty(), "nothing starts before the confirmation");
+
+        let words = words_of_page(vec![gimp], |p| p.apps_ui.confirm_update = Some(vec!["pacman\\gimp".into()]));
+        assert!(has(&words, "upgrades the whole system"), "{words:?}");
     }
 
     #[test]
