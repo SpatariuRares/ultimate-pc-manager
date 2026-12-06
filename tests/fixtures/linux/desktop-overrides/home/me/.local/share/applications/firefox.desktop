@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=My Firefox
+Exec=/usr/lib/firefox/firefox

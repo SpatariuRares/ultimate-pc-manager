@@ -57,6 +57,8 @@ fn root_only(reading: &Reading, rel: &str) -> bool {
 pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
     let owned: HashSet<&str> = packages.iter().flat_map(|a| a.entries.iter().map(String::as_str)).collect();
     let native_read = packages.iter().any(|a| matches!(a.source, Source::Pacman | Source::Dpkg | Source::Rpm));
+    let locales = name_locales(reading.env);
+    let overrides = Overrides::read(reading, &locales);
     let mut apps = Vec::new();
     for dir in application_dirs(reading.env) {
         // Flatpak's and snapd's exported entries belong to their apps.
@@ -64,6 +66,7 @@ pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
             continue;
         }
         for entry in desktop_entries_in(reading.root, std::slice::from_ref(&dir)) {
+            let Some(entry) = overrides.apply(entry.localized(&locales)) else { continue };
             if !entry.visible() || owned.contains(entry.path.as_str()) {
                 continue;
             }
@@ -82,7 +85,6 @@ pub(super) fn read(reading: &Reading, packages: &[App]) -> Vec<App> {
 fn row(reading: &Reading, entry: &DesktopEntry, user_scope: bool) -> App {
     let root = reading.root;
     let path = root.path(&entry.path).display().to_string();
-    let file_name = entry.path.rsplit('/').next().unwrap_or_default();
     // The program, when the entry names it by its full path.
     let program = entry.programs().into_iter().find(|p| p.starts_with('/')).map(|p| p.trim_start_matches('/').to_string());
     let mut files = vec![path.clone()];
@@ -95,7 +97,7 @@ fn row(reading: &Reading, entry: &DesktopEntry, user_scope: bool) -> App {
     let location = program.as_deref().and_then(|p| p.rsplit_once('/')).map(|(dir, _)| root.path(dir).display().to_string()).unwrap_or_default();
     App {
         key: Source::DesktopEntry.row_key(&path),
-        name: row_name(Some(entry), file_name.trim_end_matches(".desktop")),
+        name: row_name(Some(entry), entry.id.trim_end_matches(".desktop")),
         icon: entry.icon.clone(),
         location,
         source: Source::DesktopEntry,
@@ -227,6 +229,36 @@ mod tests {
         let launcher = named(&apps, "AppImage Launcher");
         assert!(!launcher.user_scope);
         assert_eq!(launcher.files, [real(&root, "usr/share/applications/zz-appimage-launcher.desktop")], "root would trash the user's file");
+    }
+
+    #[test]
+    fn an_entry_in_a_subfolder_is_listed_with_its_subfolder_based_id() {
+        let root = fixture("desktop-subfolders");
+        let apps = entry_rows(&root, &RecordingRunner::default());
+        let shown: Vec<(&str, String)> = apps.iter().map(|a| (a.name.as_str(), a.package.clone())).collect();
+        let file = |name: &str| real(&root, &format!("home/me/.local/share/applications/wine/Programs/{name}.desktop"));
+        assert_eq!(shown, [("Notepad", file("Notepad")), ("wine-Programs-Untitled", file("Untitled"))], "without a name: its id, the subfolders joined by '-'");
+    }
+
+    #[test]
+    fn a_user_copy_of_a_system_entry_is_not_a_hand_installed_entry() {
+        let root = fixture("desktop-overrides");
+        let apps = entry_rows(&root, &RecordingRunner::default());
+        let users: Vec<&str> = apps.iter().filter(|a| a.package.starts_with(&real(&root, "home"))).map(|a| a.name.as_str()).collect();
+        assert_eq!(users, ["My App"], "the user's gimp, vlc, firefox, kde4-kate and tool entries are copies of the system's");
+    }
+
+    #[test]
+    fn a_hand_installed_entry_without_a_system_counterpart_is_still_listed() {
+        let apps = entry_rows(&fixture("desktop-overrides"), &RecordingRunner::default());
+        assert!(named(&apps, "My App").user_scope);
+    }
+
+    #[test]
+    fn a_user_override_names_the_system_entry_row_it_overrides() {
+        let root = fixture("desktop-overrides");
+        let apps = entry_rows(&root, &RecordingRunner::default());
+        assert_eq!(named(&apps, "My Tool").package, real(&root, "usr/share/applications/tool.desktop"), "no package owns tool.desktop");
     }
 
     /// Uninstalls the desktop-entry rows `apps` of the fixture: the
