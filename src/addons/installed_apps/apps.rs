@@ -886,7 +886,8 @@ fn batch_name(batch: &[App]) -> String {
     crate::platform::winget::join_names(&batch.iter().map(|a| a.name.clone()).collect::<Vec<_>>())
 }
 
-/// The target of a batch of one Linux source's rows: their ids together.
+/// The target of a batch: one Linux source's rows, their ids together;
+/// else its one app's own.
 fn batch_target(batch: &[App]) -> Target {
     let a = &batch[0];
     match a.source.package_source() {
@@ -895,33 +896,19 @@ fn batch_target(batch: &[App]) -> Target {
     }
 }
 
-/// Uninstalls a batch: one app, or the rows of one Linux source in one
-/// command; "Stop waiting" ends that command.
+/// Uninstalls a batch ([`batches`]): a macOS bundle or cask on its own,
+/// else through the platform's uninstaller (one app's own uninstaller, or
+/// the rows of one Linux source in one command), telling the page while it
+/// is waited for; "Stop waiting" ends it.
 fn uninstall_batch(hub: &Hub, batch: &[App]) -> Result<(), String> {
-    if package_source(batch).is_none() {
-        return uninstall_one(hub, &batch[0]);
-    }
-    if let Some(why) = batch[0].uninstall_blocker() {
-        return Err(why);
-    }
-    hub.uninstaller.uninstall(&batch_name(batch), &batch_target(batch), |waiting| hub.follow().waiting = waiting)
-}
-
-/// Uninstalls one app through the platform's uninstaller, telling the
-/// page while its uninstaller is waited for.
-fn uninstall_one(hub: &Hub, a: &App) -> Result<(), String> {
+    let a = &batch[0];
     if let Some(why) = a.uninstall_blocker() {
         return Err(why);
     }
     match a.source {
         Source::Bundle | Source::AppStore => trash_bundle(hub, a),
         Source::Cask => uninstall_cask(hub, a),
-        #[cfg(any(windows, test))]
-        Source::Msi => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
-        Source::Registry | Source::Msix => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
-        Source::Pacman | Source::Dpkg | Source::Rpm | Source::Flatpak | Source::Snap | Source::DesktopEntry => {
-            hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting)
-        }
+        _ => hub.uninstaller.uninstall(&batch_name(batch), &batch_target(batch), |waiting| hub.follow().waiting = waiting),
     }
 }
 
