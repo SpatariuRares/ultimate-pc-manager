@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Nix Tool
+Icon=nix-tool
+Exec=/home/me/.nix-profile/bin/nix-tool

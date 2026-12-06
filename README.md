@@ -94,6 +94,37 @@ Optional, only for some features:
 
 - **winget** (App Installer, from the Microsoft Store) to search for and install
   new versions of apps on the Installed Apps page.
+- **Linux, Installed Apps:** the packages are read from pacman's local
+  database, dpkg's status file, the Flatpak installations (system and your
+  own) and the rpm database (through `rpm`); other sources follow. dpkg
+  packages are removed and updated with `apt-get`. rpm packages are removed
+  and updated with `dnf`, or `zypper` where dnf is missing. Before a removal,
+  `apt-get --simulate` or `rpm --erase --test` checks without root what it
+  would take: it is refused, naming them, when other packages need the one
+  removed. Updating a pacman package upgrades the whole system, so it is
+  confirmed first. Uninstalling or
+  updating a package installed for the whole system asks for your password
+  through `pkexec` (polkit); your own Flatpaks ask nothing. A command run as
+  root is `/usr/bin/pkexec` with its program from `/usr/bin`, `/usr/sbin`,
+  `/bin` or `/sbin`, never from your `PATH`. Newer versions are
+  shown when `checkupdates` (pacman-contrib) is installed, for dpkg from the
+  package lists apt already downloaded, for rpm from the
+  metadata dnf or zypper already downloaded (never refreshed by this app), and
+  for Flatpaks from the metadata Flatpak already fetched. The list shows the
+  desktop apps by default; a setting lists every package.
+  Snaps are listed with `snap list` when snapd is installed; `snap refresh
+  --list` shows their newer versions, and `snap remove` and `snap refresh`
+  run through `pkexec`.
+  Desktop entries no package owns (AppImages and other
+  hand-installed apps, in the system's or your own application folder) are
+  listed as **Desktop entry** rows; uninstalling one moves the entry, and the
+  AppImage it starts, to the trash with `gio` (your own entries ask for no
+  password; one installed for everyone goes to root's trash). An entry is the
+  system's only when root alone can change it and every folder above it;
+  any other is yours, and a system entry never takes an AppImage you can
+  change. A source that
+  could not be read is named under the list. A command that runs as root
+  can't be stopped from the app.
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,
   Windows asks for it with the UAC window.

@@ -64,33 +64,47 @@ pub fn icon_of_app_in(root: &FsRoot, dirs: &[String], id: &str) -> Option<String
 fn entry_value_in(root: &FsRoot, dirs: &[String], path: &str, value: fn(&DesktopEntry) -> Option<String>) -> Option<String> {
     let file_name = path.rsplit('/').next().filter(|n| !n.is_empty())?;
     let mut by_name = None;
-    for dir in dirs {
-        let dir = dir.trim_start_matches('/');
-        for entry in root.list_dir(dir).into_iter().filter(|n| n.ends_with(".desktop")) {
-            let Some(text) = root.read(&format!("{dir}/{entry}")) else { continue };
-            let entry = DesktopEntry::parse(&text);
-            let Some(text) = value(&entry) else { continue };
-            let programs = entry.programs();
-            if programs.iter().any(|p| p == path) {
-                return Some(text);
-            }
-            if by_name.is_none() && programs.iter().any(|p| !p.contains('/') && p == file_name) {
-                by_name = Some(text);
-            }
+    for entry in desktop_entries_in(root, dirs) {
+        let Some(text) = value(&entry) else { continue };
+        let programs = entry.programs();
+        if programs.iter().any(|p| p == path) {
+            return Some(text);
+        }
+        if by_name.is_none() && programs.iter().any(|p| !p.contains('/') && p == file_name) {
+            by_name = Some(text);
         }
     }
     by_name
 }
 
-/// The keys of a desktop entry's `[Desktop Entry]` group this reader uses.
+/// The desktop entries (`.desktop` files) of the folders `dirs` of `root`,
+/// in folder order, each folder's by file name; read one at a time.
+pub(crate) fn desktop_entries_in<'a>(root: &'a FsRoot, dirs: &'a [String]) -> impl Iterator<Item = DesktopEntry> + 'a {
+    dirs.iter().flat_map(move |dir| {
+        let dir = dir.trim_start_matches('/');
+        root.list_dir(dir).into_iter().filter(|n| n.ends_with(".desktop")).filter_map(move |file| {
+            let path = format!("{dir}/{file}");
+            let text = root.read(&path)?;
+            Some(DesktopEntry { path, ..DesktopEntry::parse(&text) })
+        })
+    })
+}
+
+/// The keys of a desktop entry's `[Desktop Entry]` group the app reads.
 #[derive(Default)]
-struct DesktopEntry {
+pub(crate) struct DesktopEntry {
+    /// Its file, relative to the root ("usr/share/applications/gimp.desktop").
+    pub(crate) path: String,
     exec: String,
     try_exec: String,
     comment: String,
     generic_name: String,
-    name: String,
-    icon: String,
+    /// The name the application menu shows.
+    pub(crate) name: String,
+    /// Its icon: a theme icon name or a file path.
+    pub(crate) icon: String,
+    no_display: bool,
+    hidden: bool,
 }
 
 impl DesktopEntry {
@@ -102,6 +116,7 @@ impl DesktopEntry {
                 inside = line == "[Desktop Entry]";
             } else if inside {
                 let Some((key, value)) = line.split_once('=') else { continue };
+                let value = value.trim();
                 let field = match key.trim() {
                     "Exec" => &mut entry.exec,
                     "TryExec" => &mut entry.try_exec,
@@ -109,17 +124,30 @@ impl DesktopEntry {
                     "GenericName" => &mut entry.generic_name,
                     "Name" => &mut entry.name,
                     "Icon" => &mut entry.icon,
+                    "NoDisplay" => {
+                        entry.no_display = value == "true";
+                        continue;
+                    }
+                    "Hidden" => {
+                        entry.hidden = value == "true";
+                        continue;
+                    }
                     _ => continue,
                 };
-                *field = value.trim().to_string();
+                *field = value.to_string();
             }
         }
         entry
     }
 
+    /// Shown in the application menu: not `NoDisplay=true`, not `Hidden=true`.
+    pub(crate) fn visible(&self) -> bool {
+        !self.no_display && !self.hidden
+    }
+
     /// What the entry says the program is: its comment, else its generic
     /// name, else its name.
-    fn description(&self) -> Option<String> {
+    pub(crate) fn description(&self) -> Option<String> {
         [&self.comment, &self.generic_name, &self.name].into_iter().find(|t| !t.is_empty()).cloned()
     }
 
@@ -131,7 +159,7 @@ impl DesktopEntry {
     /// The programs the entry launches, leaving out the generic launchers:
     /// an entry that starts `flatpak` or `python3` describes what it was
     /// given to run, not every process of that program.
-    fn programs(&self) -> Vec<String> {
+    pub(crate) fn programs(&self) -> Vec<String> {
         [exec_program(&self.exec), exec_program(&self.try_exec)].into_iter().flatten().filter(|p| !is_generic_launcher(p)).collect()
     }
 }

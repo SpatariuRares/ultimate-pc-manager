@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=GNU Image Manipulation Program
+Exec=gimp %U
+Icon=gimp

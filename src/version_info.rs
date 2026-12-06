@@ -52,6 +52,11 @@ use linux as imp;
 #[cfg(target_os = "macos")]
 use macos as imp;
 
+/// Linux: the desktop entries of the application folders, as parsed here
+/// for the descriptions; Installed Apps reads them too.
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{application_dirs, desktop_entries_in, DesktopEntry};
+
 /// The system facilities the version details reader implements, declared by
 /// each system's code.
 pub use imp::FACILITIES;

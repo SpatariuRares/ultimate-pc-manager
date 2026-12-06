@@ -1,0 +1,8 @@
+%FILES%
+usr/
+usr/bin/
+usr/bin/firefox
+usr/share/
+usr/share/applications/
+usr/share/applications/firefox.desktop
+

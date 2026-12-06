@@ -1,14 +1,39 @@
-//! Linux: the list of installed programs is not read yet (a stand-in), so
-//! the words name no system's facility; the page's "Not available on this
-//! system" message says why the list is empty.
+//! Linux: the software sources the list is read from (pacman, dpkg,
+//! Flatpak, snap, rpm and hand-installed desktop entries so far), pkexec for
+//! the system-wide changes and the sources' checks for newer versions.
 
 use super::Words;
 use crate::addons::Requirements;
 use crate::system::System;
 
 pub const WORDS: Words = Words {
-    description: "Installed programs and their uninstall.",
-    requirements: Requirements { systems: &System::ALL, admin: false, network: false, programs: &[], note: None },
-    nothing_reported: None,
+    description: "Installed packages and apps from the system's sources, their updates and uninstall.",
+    requirements: Requirements {
+        systems: &System::ALL,
+        admin: true,
+        network: true,
+        programs: &[
+            "pacman",
+            "apt (dpkg systems)",
+            "flatpak",
+            "snap",
+            "rpm, dnf or zypper",
+            "pkexec (polkit)",
+            "checkupdates (pacman-contrib, for updates)",
+            "gio (to move hand-installed desktop entries to the trash)",
+        ],
+        note: Some(
+            "The list is read from pacman's local database, dpkg's status file (apt removes and updates its packages), the Flatpak \
+installations, snap and rpm's database (dnf or zypper removes and updates its packages). Uninstalling or updating a package installed for the whole system asks for your password through \
+pkexec: do not start this app as root; your own Flatpaks ask nothing. Newer versions are checked with checkupdates, which needs \
+the internet, with snap, in the package lists apt already downloaded, in the metadata dnf or zypper already downloaded, and for Flatpaks in the metadata Flatpak already \
+fetched. Desktop entries no package owns (AppImages and other hand-installed apps) are listed too; uninstalling one moves it, \
+and its AppImage, to your trash, or to root's trash for one installed for everyone.",
+        ),
+    },
+    nothing_reported: Some("The package sources on this PC list no package."),
+    no_source: Some("No package source was found on this PC: no pacman, dpkg or rpm database, no Flatpak installation and no snapd."),
+    // Only dpkg marks a package essential.
+    essential_package: Some("%1 is essential to the system: apt does not remove it."),
     settings_link: None,
 };

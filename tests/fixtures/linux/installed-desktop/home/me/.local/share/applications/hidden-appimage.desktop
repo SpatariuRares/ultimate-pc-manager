@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Hidden AppImage
+Exec=/home/me/Apps/Some.AppImage
+NoDisplay=true
