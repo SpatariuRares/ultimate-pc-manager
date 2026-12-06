@@ -246,6 +246,15 @@ mod tests {
     }
 
     #[test]
+    fn a_package_owning_an_entry_in_a_subfolder_is_a_desktop_app() {
+        let root = fixture("desktop-subfolders");
+        let listing = read_apps_in(&root, &RecordingRunner::default(), &|name| (name == "HOME").then(|| "/home/me".to_string()));
+        let kate = listing.apps.iter().find(|a| a.key == "pacman\\kate").expect("kate's row");
+        assert_eq!((kate.name.as_str(), kate.desktop_app), ("Kate", true));
+        assert_eq!(kate.entry, root.path("usr/share/applications/kde4/kate.desktop").display().to_string());
+    }
+
+    #[test]
     fn a_source_whose_records_cannot_be_read_is_named_and_the_others_are_listed() {
         let dir = scratch("pacman");
         // pacman's local database is a file, not a folder; dpkg's status file reads.

@@ -78,16 +78,35 @@ fn entry_value_in(root: &FsRoot, dirs: &[String], path: &str, value: fn(&Desktop
 }
 
 /// The desktop entries (`.desktop` files) of the folders `dirs` of `root`,
-/// in folder order, each folder's by file name; read one at a time.
+/// their subfolders' too, in folder order, each folder's by file name; read
+/// one at a time.
 pub(crate) fn desktop_entries_in<'a>(root: &'a FsRoot, dirs: &'a [String]) -> impl Iterator<Item = DesktopEntry> + 'a {
     dirs.iter().flat_map(move |dir| {
         let dir = dir.trim_start_matches('/');
-        root.list_dir(dir).into_iter().filter(|n| n.ends_with(".desktop")).filter_map(move |file| {
+        entry_files(root, dir).into_iter().filter_map(move |file| {
             let path = format!("{dir}/{file}");
             let text = root.read(&path)?;
-            Some(DesktopEntry { path, ..DesktopEntry::parse(&text) })
+            // The desktop specification's id: the file under its folder,
+            // subfolders joined by '-' ("wine/Programs/x.desktop" is "wine-Programs-x.desktop").
+            Some(DesktopEntry { id: file.replace('/', "-"), path, ..DesktopEntry::parse(&text) })
         })
     })
+}
+
+/// The `.desktop` files under the folder `dir` of `root`, relative to it,
+/// by name, each subfolder's in its place. A link to a folder is not
+/// followed: it could lead back up.
+fn entry_files(root: &FsRoot, dir: &str) -> Vec<String> {
+    let mut files = Vec::new();
+    for name in root.list_dir(dir) {
+        let path = format!("{dir}/{name}");
+        if std::fs::symlink_metadata(root.path(&path)).is_ok_and(|m| m.is_dir()) {
+            files.extend(entry_files(root, &path).into_iter().map(|f| format!("{name}/{f}")));
+        } else if name.ends_with(".desktop") {
+            files.push(name);
+        }
+    }
+    files
 }
 
 /// The keys of a desktop entry's `[Desktop Entry]` group the app reads.
@@ -95,6 +114,9 @@ pub(crate) fn desktop_entries_in<'a>(root: &'a FsRoot, dirs: &'a [String]) -> im
 pub(crate) struct DesktopEntry {
     /// Its file, relative to the root ("usr/share/applications/gimp.desktop").
     pub(crate) path: String,
+    /// Its desktop file id: its file under its applications folder, a
+    /// subfolder's with '-' for '/' ("wine-Programs-notepad.desktop").
+    pub(crate) id: String,
     exec: String,
     try_exec: String,
     comment: String,
@@ -254,6 +276,12 @@ mod tests {
             assert_eq!(describe(program), None, "{program}");
         }
         assert_eq!(describe("/usr/bin/gedit").as_deref(), Some("Text Editor"), "an entry that names its own program still describes it");
+    }
+
+    #[test]
+    fn an_entry_in_a_subfolder_describes_its_program_too() {
+        let dirs = ["usr/share/applications".to_string()];
+        assert_eq!(description_in(&fixture("desktop-subfolders"), &dirs, "/usr/bin/kate").as_deref(), Some("Advanced text editor"), "kde4/kate.desktop");
     }
 
     #[test]
