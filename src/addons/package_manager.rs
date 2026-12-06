@@ -109,6 +109,8 @@ pub enum Catalogs {
 /// What the page shows, filled by the background work.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct State {
+    /// The catalog sources it uses: the running system's, or a test's pick.
+    pub sources: catalog::Sources,
     pub check: Check,
     pub catalogs: Catalogs,
     /// The catalogs a source serves that are removed or disabled on this
@@ -177,9 +179,10 @@ pub struct Install {
 }
 
 impl Install {
-    /// The last lines of its output worth showing (no progress bars).
-    pub fn last_lines(&self) -> String {
-        source_for(&self.package.catalog).last_lines(&self.lines.join("\n"), 5)
+    /// The last lines of its output worth showing (no progress bars), in
+    /// the words of its source among `sources`.
+    pub fn last_lines(&self, sources: catalog::Sources) -> String {
+        sources.serving(&self.package.catalog).last_lines(&self.lines.join("\n"), 5)
     }
 }
 
@@ -372,15 +375,15 @@ pub struct Batch {
 
 impl Batch {
     /// The summary in words (see [`batch::summary`]).
-    pub fn summary(&self) -> Vec<String> {
-        batch::summary(&self.items, self.kind)
+    pub fn summary(&self, sources: catalog::Sources) -> Vec<String> {
+        batch::summary(&self.items, self.kind, sources)
     }
 }
 
 /// Whether installing `id` from `catalog` needs administrator rights, as
-/// its catalog declares.
-fn catalog_needs_admin(catalog: &str, id: &str) -> Option<bool> {
-    catalog::source_of(catalog).and_then(|s| s.needs_admin(id))
+/// its catalog among `sources` declares.
+fn catalog_needs_admin(sources: catalog::Sources, catalog: &str, id: &str) -> Option<bool> {
+    sources.of(catalog).and_then(|s| s.needs_admin(id))
 }
 
 /// The page's commands waiting for its next frame.
@@ -457,19 +460,6 @@ impl Default for Prefs {
 /// The value is `true` (a setting on by default, left out when saved).
 fn is_true(value: &bool) -> bool {
     *value
-}
-
-/// The source whose availability the page shows and whose catalogs it
-/// refreshes: v1 has one source, so the first registered.
-fn primary_source() -> &'static dyn PackageSource {
-    catalog::SOURCES[0]
-}
-
-/// The source a package of `catalog` comes from. Every catalog a package
-/// carries is served by a registered source; the primary one stands in for
-/// a catalog nobody serves.
-fn source_for(catalog: &str) -> &'static dyn PackageSource {
-    catalog::source_of(catalog).unwrap_or_else(primary_source)
 }
 
 /// Installs `package` with `source`, its log in `log` (inside the folder
@@ -557,7 +547,7 @@ pub struct PackageManager {
     prefs: Prefs,
     /// Whether a package needs administrator rights (its catalog's word;
     /// tests declare their own).
-    needs_admin: fn(&str, &str) -> Option<bool>,
+    needs_admin: fn(catalog::Sources, &str, &str) -> Option<bool>,
     /// The results ticked for "Install selected", by (catalog, id).
     selected: Vec<(String, String)>,
     /// The name and link typed for a bundle's manual entry.
@@ -600,6 +590,19 @@ impl Default for PackageManager {
 }
 
 impl PackageManager {
+    /// A Package Manager using the sources of `system` (tests pick theirs).
+    #[cfg(test)]
+    pub fn on(system: crate::system::System) -> Self {
+        let pm = Self::default();
+        lock_state(&pm.state).sources = catalog::Sources::on(system);
+        pm
+    }
+
+    /// The catalog sources it uses.
+    fn sources(&self) -> catalog::Sources {
+        lock_state(&self.state).sources
+    }
+
     /// The system facilities it may use: those of the context it was last
     /// started with, kept once it is stopped (a running install keeps its
     /// page drawn). Never started: none, so it fails closed.
@@ -692,10 +695,10 @@ impl PackageManager {
         }
         lock_state(&self.state).search = Search::Searching(query.clone());
         let (job, stop, accept) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements);
-        let (sort, desc) = (self.prefs.sort, self.prefs.sort_desc);
+        let (sort, desc, sources) = (self.prefs.sort, self.prefs.sort_desc, self.sources());
         std::thread::spawn(move || {
             let mut packages = Vec::new();
-            for source in catalog::SOURCES {
+            for source in sources.all() {
                 match source.search(&context, &query, accept, &stop) {
                     None => return,
                     Some(Ok(found)) => packages.extend(found),
@@ -703,7 +706,7 @@ impl PackageManager {
                 }
             }
             let mut note = None;
-            for source in catalog::SOURCES {
+            for source in sources.all() {
                 match source.list_installed(&context, accept, &stop) {
                     None => return,
                     Some(Ok(installed)) => catalog::mark_installed(&mut packages, &installed),
@@ -720,7 +723,7 @@ impl PackageManager {
     /// install already runs. Turning the add-on off lets the install finish.
     pub fn install(&mut self, package: Found) {
         let (Some(context), Some(series)) = (self.context.clone(), self.series.clone()) else { return };
-        let Some(source) = catalog::source_of(&package.catalog) else { return };
+        let Some(source) = self.sources().of(&package.catalog) else { return };
         let (logs, accept) = (self.logs.clone(), self.prefs.accept_agreements);
         let busy = format!("Installing {}\u{2026}", package.name);
         self.prefs.agreements_noted = true;
@@ -757,8 +760,8 @@ impl PackageManager {
     /// The items of a new series of `kind` over `packages`: an install
     /// whose catalog declares that it needs administrator rights runs first.
     pub(super) fn new_items(&self, kind: Kind, packages: Vec<Found>) -> Vec<Item> {
-        let needs_admin = self.needs_admin;
-        packages.into_iter().map(|p| Item { admin: kind == Kind::Install && needs_admin(&p.catalog, &p.id) == Some(true), ..Item::new(p, false) }).collect()
+        let (needs_admin, sources) = (self.needs_admin, self.sources());
+        packages.into_iter().map(|p| Item { admin: kind == Kind::Install && needs_admin(sources, &p.catalog, &p.id) == Some(true), ..Item::new(p, false) }).collect()
     }
 
     /// Runs the pending `items` in series as `kind` (see
@@ -786,6 +789,7 @@ impl PackageManager {
         // the lock `close_reason` reads), so closing the app right after
         // the start still asks first.
         let batch = Batch { items: items.clone(), kind, ..Batch::default() };
+        let sources = self.sources();
         series.start_with(Some(busy), true, move |st| st.batch = Some(batch), move |run| {
             let _end = EndBatch(run);
             let journal = std::cell::RefCell::new(journal::Journal::begin(&journals, &logs, &items, kind));
@@ -806,7 +810,7 @@ impl PackageManager {
                     let package = &items[i].package;
                     set(i, Status::Running);
                     let mut code = None;
-                    let status = match catalog::source_of(&package.catalog) {
+                    let status = match sources.of(&package.catalog) {
                         _ if kind == Kind::Install && package.installed => Status::Skipped("already installed".into()),
                         None => Status::NotStarted(format!("its catalog \u{201c}{}\u{201d} is not available", package.catalog)),
                         Some(source) => {
@@ -926,8 +930,9 @@ impl PackageManager {
 
     /// Checks winget again in the background.
     fn begin_check(&mut self) {
-        self.spawn(Check::Checking, |context, stop, job| {
-            if let Some(r) = primary_source().availability(context, stop) {
+        let sources = self.sources();
+        self.spawn(Check::Checking, move |context, stop, job| {
+            if let Some(r) = sources.primary().availability(context, stop) {
                 job.publish(|s| s.check = Check::Known(r));
             }
         });
@@ -950,9 +955,9 @@ impl PackageManager {
     fn begin_catalog_update(&mut self) {
         let Some(context) = self.context.clone() else { return };
         lock_state(&self.state).catalogs = Catalogs::Updating;
-        let (job, stop) = (Job::new(&self.state, &self.generation), self.stop.clone());
+        let (job, stop, sources) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.sources());
         std::thread::spawn(move || {
-            let outcome = match primary_source().refresh_catalogs(&context, &stop) {
+            let outcome = match sources.primary().refresh_catalogs(&context, &stop) {
                 None => return,
                 Some(Ok(())) => Catalogs::Updated,
                 Some(Err(why)) => Catalogs::Failed(why),
@@ -960,7 +965,7 @@ impl PackageManager {
             // The catalogs removed or disabled on this PC: their bundle
             // entries cannot be installed.
             let mut inactive = Vec::new();
-            for source in catalog::SOURCES {
+            for source in sources.all() {
                 let Some(found) = source.inactive_catalogs(&context, &stop) else { return };
                 inactive.extend(found);
             }
@@ -977,19 +982,20 @@ impl PackageManager {
     pub fn repair(&mut self) {
         let Check::Known(r) = self.state().check else { return };
         let Some(context) = self.context.clone() else { return };
+        let sources = self.sources();
         match r.repair() {
             None => {}
             Some((Repair::Open(link), _)) => {
                 let error = context.open(link).err();
                 lock_state(&self.state).repair_error = error;
             }
-            Some((Repair::Register, _)) => self.spawn(Check::Repairing, |context, stop, job| {
-                let error = match primary_source().register(context, stop) {
+            Some((Repair::Register, _)) => self.spawn(Check::Repairing, move |context, stop, job| {
+                let error = match sources.primary().register(context, stop) {
                     None => return,
                     Some(Ok(())) => None,
                     Some(Err(why)) => Some(why),
                 };
-                if let Some(r) = primary_source().availability(context, stop) {
+                if let Some(r) = sources.primary().availability(context, stop) {
                     job.publish(|s| {
                         s.check = Check::Known(r);
                         s.repair_error = error.map(|e| e.trim().to_string());
@@ -1193,13 +1199,17 @@ mod tests {
     use crate::platform::{Launch, RecordingRunner, When};
     use crate::sampler::Snapshot;
     use crate::settings::Settings;
+    use crate::system::System;
     use crate::test_ui::{drawn_text, page_text};
     use serde_json::json;
+
+    /// The sources the tests run on unless they pick another system.
+    const WINDOWS: catalog::Sources = catalog::Sources::on(System::Windows);
 
     #[test]
     fn it_offers_nothing_before_it_is_started_and_keeps_its_contexts_value_once_stopped() {
         use crate::availability::SystemFacility;
-        let mut pm = PackageManager::default();
+        let mut pm = PackageManager::on(System::Windows);
         assert_eq!(pm.availability().unavailable_facilities(), SystemFacility::ALL.to_vec(), "never started: it fails closed");
         let without = Availability::everything_without(&[SystemFacility::Notifications]);
         let (ctx, _) = AddonContext::recording();
@@ -1232,7 +1242,7 @@ mod tests {
 
     /// [`host`] on a system with `availability`.
     fn host_on(availability: Availability) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>) {
-        let pm = PackageManager::default();
+        let pm = PackageManager::on(System::Windows);
         let view = pm.view();
         let (host, runner) = AddonHost::for_tests_having(vec![Entry::Addon(Box::new(pm))], &json!({ ID: { "enabled": true } }), availability);
         (host, runner, view)
@@ -1406,7 +1416,7 @@ mod tests {
     /// replies `prepare` sets up.
     fn checked(prepare: impl FnOnce(&RecordingRunner)) -> (PackageManager, Arc<RecordingRunner>) {
         let (context, runner) = AddonContext::recording();
-        let mut pm = PackageManager::default();
+        let mut pm = PackageManager::on(System::Windows);
         pm.start(&context);
         prepare(&runner);
         frame(|ui, page| pm.ui(ui, page));
@@ -1474,7 +1484,12 @@ mod tests {
 
     /// [`host_with_logs`] on a system with `availability`.
     fn host_with_logs_on(logs: &std::path::Path, availability: Availability) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>, Commands) {
-        let mut pm = PackageManager::default();
+        host_with_logs_for(logs, System::Windows, availability)
+    }
+
+    /// [`host_with_logs_on`] with the sources of `system`.
+    fn host_with_logs_for(logs: &std::path::Path, system: System, availability: Availability) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>, Commands) {
+        let mut pm = PackageManager::on(system);
         pm.logs = logs.to_path_buf();
         pm.journals = logs.join("journal");
         let (view, commands) = (pm.view(), pm.commands());
@@ -1522,6 +1537,28 @@ VLC UWP                        9NBLGGH4VVNH                     Unknown         
             Search::Found { packages, .. } => Some(packages.clone()),
             _ => None,
         }
+    }
+
+    #[test]
+    fn on_a_mac_the_page_searches_homebrew_formulae_then_casks() {
+        let logs = scratch("mac-search");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::MacOs, Availability::everything());
+        runner.prepare(When::Arg("--formula".into()), 0, "==> Formulae\nripgrep\nripgrep-all\n");
+        runner.prepare(When::Arg("--cask".into()), 1, "Error: No formulae or casks found for \"ripgrep\".\n");
+        act(&mut host, &commands, Command::Search("ripgrep".into()));
+        until("found", || found_of(&view).is_some());
+        let named: Vec<(String, String)> = found_of(&view).unwrap().into_iter().map(|f| (f.id, f.catalog)).collect();
+        assert_eq!(named, [("ripgrep".to_string(), "formula".to_string()), ("ripgrep-all".to_string(), "formula".to_string())]);
+        let searches: Vec<Vec<String>> = runner
+            .launches()
+            .into_iter()
+            .filter_map(|l| match l {
+                Launch::Run { args, .. } if args.first().map(String::as_str) == Some("search") => Some(args),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(searches, [strings(&["search", "--formula", "ripgrep"]), strings(&["search", "--cask", "ripgrep"])], "Homebrew, never winget");
+        assert!(winget_runs(&runner, "search").is_empty());
     }
 
     #[test]
@@ -1644,8 +1681,8 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         );
         assert_eq!(winget_runs(&runner, "list"), [strings(&["list", "--id", "VideoLAN.VLC", "--exact", "--disable-interactivity", "--accept-source-agreements"])]);
         assert_eq!(install.outcome, Some(Outcome::Exited { code: 0, found: Some(true) }));
-        assert_eq!(install.outcome.as_ref().unwrap().text(primary_source(), "VLC media player"), "VLC media player was installed (exit code 0).");
-        assert_eq!(install.last_lines(), "Found VLC media player [VideoLAN.VLC]\nStarting package install...\nSuccessfully installed", "no progress bar");
+        assert_eq!(install.outcome.as_ref().unwrap().text(WINDOWS.primary(), "VLC media player"), "VLC media player was installed (exit code 0).");
+        assert_eq!(install.last_lines(WINDOWS), "Found VLC media player [VideoLAN.VLC]\nStarting package install...\nSuccessfully installed", "no progress bar");
     }
 
     #[test]
@@ -1656,7 +1693,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         });
         let outcome = install.outcome.unwrap();
         assert_eq!(outcome, Outcome::Exited { code: 0, found: Some(false) });
-        assert_eq!(outcome.text(primary_source(), "VLC"), "VLC was installed according to winget (exit code 0), but it is not found among the installed packages.");
+        assert_eq!(outcome.text(WINDOWS.primary(), "VLC"), "VLC was installed according to winget (exit code 0), but it is not found among the installed packages.");
     }
 
     #[test]
@@ -1671,7 +1708,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
                 runner.prepare(When::Arg("install".into()), code, "");
                 runner.prepare(When::Arg("list".into()), 0, LISTED);
             });
-            assert_eq!(install.outcome.as_ref().unwrap().text(primary_source(), "VLC"), words);
+            assert_eq!(install.outcome.as_ref().unwrap().text(WINDOWS.primary(), "VLC"), words);
             let checked = winget_runs(&runner, "list").len();
             assert_eq!(checked, usize::from(code == 3010), "only an install is checked ({code})");
         }
@@ -1689,7 +1726,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
                 runner.prepare(When::Arg("install".into()), code, "");
                 runner.prepare(When::Arg("list".into()), 0, LISTED);
             });
-            assert_eq!(install.outcome.as_ref().unwrap().text(primary_source(), "VLC"), text);
+            assert_eq!(install.outcome.as_ref().unwrap().text(WINDOWS.primary(), "VLC"), text);
         }
     }
 
@@ -1698,7 +1735,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         let (install, runner, _) = install_vlc("notstarted", |_| {});
         let outcome = install.outcome.unwrap();
         assert!(matches!(outcome, Outcome::NotStarted(_)));
-        assert!(outcome.text(primary_source(), "VLC").starts_with("VLC was not started: "), "{}", outcome.text(primary_source(), "VLC"));
+        assert!(outcome.text(WINDOWS.primary(), "VLC").starts_with("VLC was not started: "), "{}", outcome.text(WINDOWS.primary(), "VLC"));
         assert!(winget_runs(&runner, "list").is_empty());
     }
 
@@ -1773,7 +1810,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
     /// A host holding only Package Manager (on, its logs in `logs`) with
     /// `settings` saved under its id.
     fn host_with_settings(logs: &std::path::Path, settings: serde_json::Value) -> (AddonHost, Arc<RecordingRunner>, Arc<Mutex<State>>, Commands) {
-        let mut pm = PackageManager::default();
+        let mut pm = PackageManager::on(System::Windows);
         pm.logs = logs.to_path_buf();
         let (view, commands) = (pm.view(), pm.commands());
         let (host, runner) = AddonHost::for_tests_with(vec![Entry::Addon(Box::new(pm))], &json!({ ID: { "enabled": true, "settings": settings } }));
@@ -1892,7 +1929,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
 
         let mut section = json!({});
         host.write_section(&mut section);
-        let (restarted, _) = AddonHost::for_tests_with(vec![Entry::Addon(Box::new(PackageManager::default()))], &section);
+        let (restarted, _) = AddonHost::for_tests_with(vec![Entry::Addon(Box::new(PackageManager::on(System::Windows)))], &section);
         assert_eq!(restarted.settings(ID), Some(saved), "read back at the next start");
 
         act(&mut host, &commands, Command::BundleFolder(None));
@@ -1902,7 +1939,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
 
     #[test]
     fn bundles_go_to_documents_unless_another_folder_was_chosen() {
-        let mut pm = PackageManager::default();
+        let mut pm = PackageManager::on(System::Windows);
         assert!(pm.bundle_folder().ends_with("Documents"), "{}", pm.bundle_folder().display());
         pm.load_settings(&json!({ "bundleFolder": r"D:\Bundles" }));
         assert_eq!(pm.bundle_folder(), std::path::PathBuf::from(r"D:\Bundles"));
@@ -1994,7 +2031,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         assert_eq!(installed_ids(&runner), ["Vendor.A", "Vendor.B", "Vendor.C"]);
         assert_eq!(statuses(&view), named(&[("A", Status::Ok), ("B", Status::Failed("exit code 1603".into())), ("C", Status::Ok)]));
         let batch = batch_of(&view).unwrap();
-        assert_eq!(batch.summary(), ["Installed: A and C.", "Failed: B (exit code 1603)."]);
+        assert_eq!(batch.summary(WINDOWS), ["Installed: A and C.", "Failed: B (exit code 1603)."]);
         assert!(batch.items.iter().all(|i| i.log.as_ref().is_some_and(|l| l.starts_with(&logs))), "each package has its log");
         assert_eq!(lock_state(&view).busy, None, "the series gave the busy text back");
     }
@@ -2002,9 +2039,9 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
     #[test]
     fn a_series_installs_the_packages_needing_administrator_rights_first() {
         let logs = scratch("admin");
-        let mut pm = PackageManager::default();
+        let mut pm = PackageManager::on(System::Windows);
         pm.logs = logs.clone();
-        pm.needs_admin = |_, id| Some(id == "Vendor.C");
+        pm.needs_admin = |_, _, id| Some(id == "Vendor.C");
         let (view, commands) = (pm.view(), pm.commands());
         let (mut host, runner) = AddonHost::for_tests_with(vec![Entry::Addon(Box::new(pm))], &json!({ ID: { "enabled": true } }));
         for n in ["A", "B", "C"] {
@@ -2025,7 +2062,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         });
         assert_eq!(installed_ids(&runner).len(), 3);
         assert_eq!(statuses(&view), named(&[("A", Status::Ok), ("B", Status::Cancelled), ("C", Status::OkRestart)]));
-        assert_eq!(batch_of(&view).unwrap().summary(), ["Installed: A.", "Installed, restart Windows to finish: C.", "Cancelled: B."]);
+        assert_eq!(batch_of(&view).unwrap().summary(WINDOWS), ["Installed: A.", "Installed, restart Windows to finish: C.", "Cancelled: B."]);
     }
 
     #[test]
@@ -2087,7 +2124,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         until("the retry ends", || series_done(&view) && statuses(&view).len() == 1);
         assert_eq!(installed_ids(&runner), ["Vendor.A", "Vendor.B", "Vendor.C", "Vendor.B"]);
         assert_eq!(statuses(&view), named(&[("B", Status::Ok)]));
-        assert_eq!(batch_of(&view).unwrap().summary(), ["B was installed."]);
+        assert_eq!(batch_of(&view).unwrap().summary(WINDOWS), ["B was installed."]);
     }
 
     #[test]
@@ -2179,7 +2216,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
 
     #[test]
     fn a_series_that_panics_ends_its_batch_so_the_app_can_close_and_retry() {
-        let pm = PackageManager::default();
+        let pm = PackageManager::on(System::Windows);
         let series = Series::new(&pm.state, &Generation::default(), |s: &mut State| &mut s.busy);
         assert!(series.start(Some("Installing 2 packages\u{2026}".into()), true, |run| {
             run.follow().batch = Some(Batch { items: vec![Item::new(pkg("A"), false), Item::new(pkg("B"), false)], ..Batch::default() });
@@ -2407,7 +2444,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
     fn closing_the_app_right_after_a_series_is_accepted_asks_first() {
         let logs = scratch("close-at-start");
         let gate = Arc::new(Mutex::new(()));
-        let mut pm = PackageManager::default();
+        let mut pm = PackageManager::on(System::Windows);
         pm.logs = logs.clone();
         pm.journals = logs.join("journal");
         pm.job_gate = Some(gate.clone());
@@ -2521,7 +2558,7 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         store.extend(strings(&fixed).into_iter().chain([String::from("--log"), log(1)]).chain(strings(&agree)));
         assert_eq!(winget_runs(&runner, "install"), [git, store]);
         assert_eq!(statuses(&view), named(&[("Git.Git", Status::Ok), ("Store app", Status::Ok), ("Tool", Status::Manual("https://example.com/tool".into()))]));
-        assert_eq!(batch.summary(), ["Installed: Git.Git and Store app.", "To install by hand: Tool (https://example.com/tool)."]);
+        assert_eq!(batch.summary(WINDOWS), ["Installed: Git.Git and Store app.", "To install by hand: Tool (https://example.com/tool)."]);
         let _ = std::fs::remove_dir_all(&logs);
     }
 

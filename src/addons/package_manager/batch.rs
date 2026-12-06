@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use crate::platform::install_queue::Work;
 
-use super::catalog::{Found, Pin};
+use super::catalog::{Found, Pin, Sources};
 
 /// What a series does to its packages; the series' words come from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -165,8 +165,9 @@ pub fn order(mut items: Vec<Item>) -> Vec<Item> {
 }
 
 /// The summary of a finished series of `kind`, one line per class of
-/// outcome (one sentence for a single package).
-pub fn summary(items: &[Item], kind: Kind) -> Vec<String> {
+/// outcome (one sentence for a single package), names joined in the words
+/// of the primary source among `sources`.
+pub fn summary(items: &[Item], kind: Kind, sources: Sources) -> Vec<String> {
     let (done, title) = (kind.done(), kind.done_title());
     if let [one] = items {
         let name = &one.package.name;
@@ -189,7 +190,7 @@ pub fn summary(items: &[Item], kind: Kind) -> Vec<String> {
         items.iter().filter_map(|i| pick(&i.status).map(|why| format!("{} ({why})", i.package.name))).collect()
     };
     // A series mixes catalogs, so names are joined in the primary source's words.
-    let source = super::primary_source();
+    let source = sources.primary();
     let classes = [
         (title.to_string(), source.join_names(&names(|s| *s == Status::Ok))),
         (format!("{title}, restart Windows to finish"), source.join_names(&names(|s| *s == Status::OkRestart))),
@@ -211,6 +212,9 @@ pub fn failed(items: &[Item]) -> Vec<Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sources whose words the summaries are written in.
+    const WINDOWS: Sources = Sources::on(crate::system::System::Windows);
 
     fn item(name: &str, status: Status) -> Item {
         let package = Found { name: name.into(), id: format!("Vendor.{name}"), version: "1.0".into(), catalog: "winget".into(), installed: false };
@@ -285,17 +289,17 @@ mod tests {
         assert_eq!(Status::Ok.text(update), "Updated");
         assert_eq!(Status::OkRestart.text(update), "Updated; restart Windows to finish");
         assert_eq!(Status::Failed("exit code 1603".into()).text(update), "Failed: exit code 1603");
-        assert_eq!(summary(&[item("VLC", Status::Ok)], update), ["VLC was updated."]);
+        assert_eq!(summary(&[item("VLC", Status::Ok)], update, WINDOWS), ["VLC was updated."]);
         let all: Vec<Item> = ["A", "B", "C"].iter().map(|n| item(n, Status::Ok)).collect();
-        assert_eq!(summary(&all, update), ["All 3 packages were updated."]);
+        assert_eq!(summary(&all, update, WINDOWS), ["All 3 packages were updated."]);
         let mixed = vec![item("A", Status::Ok), item("B", Status::Failed("exit code 1603".into())), item("C", Status::OkRestart)];
-        assert_eq!(summary(&mixed, update), ["Updated: A.", "Updated, restart Windows to finish: C.", "Failed: B (exit code 1603)."]);
+        assert_eq!(summary(&mixed, update, WINDOWS), ["Updated: A.", "Updated, restart Windows to finish: C.", "Failed: B (exit code 1603)."]);
         assert_eq!(Status::Ok.text(Kind::Install), "Installed", "installs keep their words");
     }
 
     #[test]
     fn one_package_is_summed_up_in_one_sentence() {
-        let one = |status| summary(&[item("VLC", status)], Kind::Install);
+        let one = |status| summary(&[item("VLC", status)], Kind::Install, WINDOWS);
         assert_eq!(one(Status::Ok), ["VLC was installed."]);
         assert_eq!(one(Status::OkRestart), ["VLC was installed; restart Windows to finish."]);
         assert_eq!(one(Status::Skipped("already installed".into())), ["VLC was skipped: already installed."]);
@@ -308,7 +312,7 @@ mod tests {
     #[test]
     fn many_packages_all_installed_are_counted() {
         let items = [item("A", Status::Ok), item("B", Status::Ok), item("C", Status::Ok)];
-        assert_eq!(summary(&items, Kind::Install), ["All 3 packages were installed."]);
+        assert_eq!(summary(&items, Kind::Install, WINDOWS), ["All 3 packages were installed."]);
     }
 
     #[test]
@@ -325,7 +329,7 @@ mod tests {
             item("I", Status::Manual("https://example.com/i".into())),
         ];
         assert_eq!(
-            summary(&items, Kind::Install),
+            summary(&items, Kind::Install, WINDOWS),
             [
                 "Installed: A and C.",
                 "Installed, restart Windows to finish: D.",
@@ -341,13 +345,13 @@ mod tests {
     #[test]
     fn a_series_needing_a_restart_says_so_even_when_all_were_installed() {
         let items = [item("A", Status::Ok), item("B", Status::OkRestart), item("C", Status::OkRestart)];
-        assert_eq!(summary(&items, Kind::Install), ["Installed: A.", "Installed, restart Windows to finish: B and C."]);
+        assert_eq!(summary(&items, Kind::Install, WINDOWS), ["Installed: A.", "Installed, restart Windows to finish: B and C."]);
     }
 
     #[test]
     fn manual_packages_are_listed_with_their_link_after_the_others() {
         let items = [item("A", Status::Ok), item("B", Status::Ok), item("Tool", Status::Manual("https://tool.example".into()))];
-        assert_eq!(summary(&items, Kind::Install), ["Installed: A and B.", "To install by hand: Tool (https://tool.example)."]);
+        assert_eq!(summary(&items, Kind::Install, WINDOWS), ["Installed: A and B.", "To install by hand: Tool (https://tool.example)."]);
     }
 
     #[test]

@@ -1,11 +1,11 @@
 //! Catalogs: where packages come from. Every catalog answers the same
 //! interface ([`PackageSource`]) with plain data (no egui or Windows type),
-//! and the registry ([`SOURCES`]) lists them. A package is known by its
+//! and the registry ([`Sources`]) lists them. A package is known by its
 //! catalog and its id: ("winget", "VideoLAN.VLC"), ("msstore", "9NBLGGH4VVNH").
 //!
 //! v1 has one source, winget, which serves two catalogs: its own community
 //! catalog and the Microsoft Store (reached with `--source msstore`).
-//! Adding Scoop or Chocolatey means one module and one row in [`SOURCES`].
+//! Adding a source means one module and one row in [`sources_on`].
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -166,14 +166,11 @@ pub trait PackageSource: Send + Sync {
     fn uninstall(&self, ctx: &AddonContext, target: &Target, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran;
 }
 
-/// The registry of catalog sources: winget on Windows (and Linux, where
-/// its check says it is missing), Homebrew on macOS.
-pub static SOURCES: &[&dyn PackageSource] = sources_on(home_system());
-
 /// Homebrew, found where it installs itself.
 const HOMEBREW: Homebrew = Homebrew::located();
 
-/// The sources registered on `system`.
+/// The sources registered on `system`: winget on Windows (and Linux, where
+/// its check says it is missing), Homebrew on macOS.
 pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource] {
     match system {
         System::MacOs => &[&HOMEBREW],
@@ -181,21 +178,44 @@ pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource]
     }
 }
 
-/// The system whose sources and wording the add-on uses: the running one.
-/// In the app's own tests it is Windows on every system, as the page tests
-/// give winget's answers through the recording runner; each system's
-/// choice is tested through [`sources_on`].
-pub const fn home_system() -> System {
-    if cfg!(test) {
-        System::Windows
-    } else {
-        System::current()
+/// The registry of catalog sources the add-on uses: those of one system,
+/// the running one unless a test picks another ([`Sources::on`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sources(System);
+
+impl Default for Sources {
+    fn default() -> Self {
+        Sources(System::current())
     }
 }
 
-/// The source serving `catalog`, if one is registered.
-pub fn source_of(catalog: &str) -> Option<&'static dyn PackageSource> {
-    SOURCES.iter().copied().find(|s| s.catalogs().contains(&catalog))
+impl Sources {
+    /// The sources registered on `system`.
+    pub const fn on(system: System) -> Self {
+        Sources(system)
+    }
+
+    /// Every registered source.
+    pub fn all(self) -> &'static [&'static dyn PackageSource] {
+        sources_on(self.0)
+    }
+
+    /// The source whose availability the page shows and whose catalogs it
+    /// refreshes: v1 has one source, so the first registered.
+    pub fn primary(self) -> &'static dyn PackageSource {
+        self.all()[0]
+    }
+
+    /// The source serving `catalog`, if one is registered.
+    pub fn of(self, catalog: &str) -> Option<&'static dyn PackageSource> {
+        self.all().iter().copied().find(|s| s.catalogs().contains(&catalog))
+    }
+
+    /// The source a package of `catalog` comes from: the primary one stands
+    /// in for a catalog nobody serves.
+    pub fn serving(self, catalog: &str) -> &'static dyn PackageSource {
+        self.of(catalog).unwrap_or_else(|| self.primary())
+    }
 }
 
 // ---------------------------------------------------------------- winget
@@ -429,7 +449,7 @@ pub fn parse_list(text: &str) -> (Vec<Package>, usize) {
             shortened += 1;
             continue;
         }
-        let catalog = if source_of(&row.source).is_some() { row.source } else { String::new() };
+        let catalog = if Winget.catalogs().contains(&row.source.as_str()) { row.source } else { String::new() };
         out.push(Package { name: row.name, id: row.id, version: row.version, available: row.available, catalog });
     }
     (out, shortened)
@@ -595,16 +615,24 @@ mod tests {
 
     #[test]
     fn the_registry_has_winget_serving_its_catalog_and_the_store() {
-        assert_eq!(SOURCES.len(), 1);
-        assert!(source_of("winget").is_some());
-        assert!(source_of("msstore").is_some());
-        assert!(source_of("scoop").is_none());
-        assert_eq!(source_of("winget").unwrap().needs_admin("Git.Git"), None);
+        let windows = Sources::on(System::Windows);
+        assert_eq!(windows.all().len(), 1);
+        assert!(windows.of("winget").is_some());
+        assert!(windows.of("msstore").is_some());
+        assert!(windows.of("scoop").is_none());
+        assert_eq!(windows.of("winget").unwrap().needs_admin("Git.Git"), None);
+        assert_eq!(windows.serving("scoop").name(), "winget", "the primary source stands in for a catalog nobody serves");
+    }
+
+    #[test]
+    fn the_registry_is_the_running_systems_unless_one_is_picked() {
+        assert_eq!(Sources::default(), Sources::on(System::current()));
+        assert_eq!(Sources::on(System::MacOs).primary().name(), "Homebrew");
+        assert_eq!(Sources::on(System::MacOs).serving("winget").name(), "Homebrew");
     }
 
     #[test]
     fn on_macos_the_registry_has_homebrew_serving_formulae_and_casks() {
-        use crate::system::System;
         let mac = sources_on(System::MacOs);
         assert_eq!(mac.len(), 1);
         assert_eq!(mac[0].name(), "Homebrew");

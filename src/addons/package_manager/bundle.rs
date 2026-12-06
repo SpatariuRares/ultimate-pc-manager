@@ -35,7 +35,7 @@ use serde_json::Value;
 use crate::platform::{lock_state, FileType, Job, JSON_FILE};
 
 use super::batch::{Item, Status};
-use super::catalog::{self, Found, InstalledPackage, Pin, Scope};
+use super::catalog::{Found, InstalledPackage, Pin, Scope, Sources};
 use super::page::{cell_text, BUNDLE_COLS};
 use super::{busy_line, winget_file, Command, PackageManager, State};
 use crate::theme::Theme;
@@ -270,13 +270,13 @@ pub fn now() -> String {
 }
 
 impl Entry {
-    /// Why it cannot be installed from its catalog, if it cannot: no
-    /// source serves its catalog, or the catalog is among `inactive` (removed
-    /// or disabled on this PC). A manual entry says nothing: it is
+    /// Why it cannot be installed from its catalog, if it cannot: none of
+    /// `sources` serves its catalog, or the catalog is among `inactive`
+    /// (removed or disabled on this PC). A manual entry says nothing: it is
     /// installed by hand.
-    pub fn problem(&self, inactive: &[String]) -> Option<String> {
+    pub fn problem(&self, sources: Sources, inactive: &[String]) -> Option<String> {
         match self {
-            Entry::Package { catalog, .. } if catalog::source_of(catalog).is_none() || inactive.iter().any(|c| c.eq_ignore_ascii_case(catalog)) => {
+            Entry::Package { catalog, .. } if sources.of(catalog).is_none() || inactive.iter().any(|c| c.eq_ignore_ascii_case(catalog)) => {
                 Some("catalog not available".into())
             }
             _ => None,
@@ -304,10 +304,10 @@ impl PackageManager {
             return;
         }
         lock_state(&self.state).bundle = Some(BundleView::Listing);
-        let (job, stop, accept) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements);
+        let (job, stop, accept, sources) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements, self.sources());
         std::thread::spawn(move || {
             let mut installed = Vec::new();
-            for source in catalog::SOURCES {
+            for source in sources.all() {
                 match source.list_installed(&context, accept, &stop) {
                     None => return,
                     Some(Ok(found)) => installed.extend(found),
@@ -337,10 +337,10 @@ impl PackageManager {
     /// unticked).
     pub(super) fn tick_bundle_entry(&mut self, index: usize, on: bool) {
         let mut st = lock_state(&self.state);
-        let State { bundle, inactive_catalogs, .. } = &mut *st;
+        let State { bundle, inactive_catalogs, sources, .. } = &mut *st;
         if let Some(BundleView::Draft { rows, .. } | BundleView::Opened { rows, .. }) = bundle {
             if let Some(row) = rows.get_mut(index) {
-                row.ticked = on && row.entry.problem(inactive_catalogs).is_none();
+                row.ticked = on && row.entry.problem(*sources, inactive_catalogs).is_none();
             }
         }
     }
@@ -402,8 +402,8 @@ impl PackageManager {
                     notes.push("A newer version of the app made this bundle: only the entries this version knows are shown.".to_string());
                 }
                 notes.extend(opened.skipped);
-                let inactive = self.state().inactive_catalogs;
-                let rows = opened.bundle.entries.into_iter().map(|entry| Row { ticked: entry.problem(&inactive).is_none(), entry }).collect();
+                let (inactive, sources) = (self.state().inactive_catalogs, self.sources());
+                let rows = opened.bundle.entries.into_iter().map(|entry| Row { ticked: entry.problem(sources, &inactive).is_none(), entry }).collect();
                 BundleView::Opened { path: path.to_path_buf(), rows, notes }
             }
         };
@@ -414,7 +414,7 @@ impl PackageManager {
     /// entries are listed in the summary with their link.
     pub(super) fn install_bundle(&mut self) {
         let Some(BundleView::Opened { rows, .. }) = self.state().bundle else { return };
-        let needs_admin = self.needs_admin;
+        let (needs_admin, sources) = (self.needs_admin, self.sources());
         let items: Vec<Item> = rows
             .into_iter()
             .filter(|r| r.ticked)
@@ -423,7 +423,7 @@ impl PackageManager {
                 match r.entry {
                     Entry::Package { catalog, id, pin, .. } => {
                         // A machine-wide install needs administrator rights.
-                        let admin = pin.scope == Some(Scope::Machine) || needs_admin(&catalog, &id) == Some(true);
+                        let admin = pin.scope == Some(Scope::Machine) || needs_admin(sources, &catalog, &id) == Some(true);
                         let version = pin.version.clone().unwrap_or_default();
                         Item { pin, ..Item::new(Found { name, id, version, catalog, installed: false }, admin) }
                     }
@@ -480,7 +480,7 @@ impl PackageManager {
                 if let Some(said) = said {
                     note_text(ui, Tone::Neutral, said);
                 }
-                draw_rows(ui, &pal, rows, &st.inactive_catalogs, &mut asked);
+                draw_rows(ui, &pal, rows, st.sources, &st.inactive_catalogs, &mut asked);
                 egui::Frame::new().fill(pal.panel).stroke(egui::Stroke::new(1.0, pal.line)).corner_radius(egui::CornerRadius::same(5)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("Add a program winget does not have; it is listed to install by hand, with its link.").size(12.0).color(pal.label));
@@ -513,7 +513,7 @@ impl PackageManager {
                         ui.add(egui::Label::new(RichText::new(said).size(12.5).color(pal.label)).wrap());
                     }
                 });
-                draw_rows(ui, &pal, rows, &st.inactive_catalogs, &mut asked);
+                draw_rows(ui, &pal, rows, st.sources, &st.inactive_catalogs, &mut asked);
             }
         }
         self.ask(ui, asked);
@@ -559,9 +559,9 @@ pub(super) fn rows_of(view: &mut BundleView) -> Option<&mut Vec<Row>> {
 /// Unticks the entries of the bundle shown that cannot be installed (the
 /// catalogs active on this PC became known after it was opened).
 pub(super) fn untick_problems(st: &mut State) {
-    let State { bundle, inactive_catalogs, .. } = st;
+    let State { bundle, inactive_catalogs, sources, .. } = st;
     if let Some(rows) = bundle.as_mut().and_then(rows_of) {
-        for row in rows.iter_mut().filter(|r| r.entry.problem(inactive_catalogs).is_some()) {
+        for row in rows.iter_mut().filter(|r| r.entry.problem(*sources, inactive_catalogs).is_some()) {
             row.ticked = false;
         }
     }
@@ -579,14 +579,14 @@ pub(super) fn say(view: &mut BundleView, text: String) {
 //// The entries of a bundle, a row each: the tick, the name (and why its
 /// catalog cannot install it), then the catalog, id, version and scope, or
 /// the link of a manual entry.
-fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], inactive: &[String], asked: &mut Vec<Command>) {
+fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], sources: Sources, inactive: &[String], asked: &mut Vec<Command>) {
     table_line(ui, &BUNDLE_COLS, 26.0, true, false, |i, ui| {
         if let Some(heading) = ["", "Name", "Catalog", "Id or link", "Version", "Scope"].get(i) {
             ui.label(RichText::new(*heading).size(12.0).color(pal.label));
         }
     });
     for (i, row) in rows.iter().enumerate() {
-        let problem = row.entry.problem(inactive);
+        let problem = row.entry.problem(sources, inactive);
         let height = if problem.is_some() { 42.0 } else { 34.0 };
         table_line(ui, &BUNDLE_COLS, height, false, false, |col, ui| match (col, &row.entry) {
             (0, _) => {
@@ -780,9 +780,11 @@ mod tests {
     fn a_catalog_no_source_serves_leaves_the_entry_not_available() {
         let o = opened(json!({ "schema_version": 1, "created": "", "entries": [ { "catalog": "scoop", "id": "git" }, { "catalog": "winget", "id": "Git.Git" } ] }));
         assert_eq!(o.bundle.entries.len(), 2, "the entry is kept");
-        assert_eq!(o.bundle.entries[0].problem(&[]), Some("catalog not available".to_string()));
-        assert_eq!(o.bundle.entries[1].problem(&[]), None);
-        assert_eq!(o.bundle.entries[1].problem(&["winget".to_string()]), Some("catalog not available".to_string()), "a catalog removed on this PC");
+        let windows = Sources::on(crate::system::System::Windows);
+        assert_eq!(o.bundle.entries[0].problem(windows, &[]), Some("catalog not available".to_string()));
+        assert_eq!(o.bundle.entries[1].problem(windows, &[]), None);
+        assert_eq!(o.bundle.entries[1].problem(Sources::on(crate::system::System::MacOs), &[]), Some("catalog not available".to_string()), "no Mac source serves winget");
+        assert_eq!(o.bundle.entries[1].problem(windows, &["winget".to_string()]), Some("catalog not available".to_string()), "a catalog removed on this PC");
     }
 
     #[test]

@@ -233,7 +233,7 @@ impl PackageManager {
                 }
                 self.draw_toolbar(ui, st);
             } else {
-                note_text(ui, Tone::Neutral, &waiting_note(super::primary_source().name()));
+                note_text(ui, Tone::Neutral, &waiting_note(st.sources.primary().name()));
             }
             ui.add_space(2.0);
         });
@@ -292,7 +292,7 @@ impl PackageManager {
     fn readiness_band(&mut self, ui: &mut Ui, pal: &Theme, st: &State, asked: &mut Vec<Command>) {
         match &st.check {
             Check::NotChecked | Check::Checking => {
-                busy_headline(ui, pal, &format!("Checking {}\u{2026}", super::primary_source().name()));
+                busy_headline(ui, pal, &format!("Checking {}\u{2026}", st.sources.primary().name()));
                 band_line(ui, pal.soft, "The check runs when this page opens, never when the app starts.");
             }
             Check::Repairing => {
@@ -393,7 +393,7 @@ impl PackageManager {
                     band_line(ui, pal.soft, "Install buttons wait until this one ends.");
                 }
                 Some(outcome) => {
-                    let source = super::source_for(&install.package.catalog);
+                    let source = st.sources.serving(&install.package.catalog);
                     let color = match outcome.status(source) {
                         Status::Ok => pal.green,
                         Status::OkRestart | Status::Skipped(_) | Status::Cancelled => pal.amber,
@@ -586,14 +586,14 @@ impl PackageManager {
                 }
                 if !b.done {
                     let running = b.items.iter().find(|i| i.status == Status::Running);
-                    let lines = running.map_or_else(super::primary_source, |i| super::source_for(&i.package.catalog)).last_lines(&b.lines.join("\n"), 5);
+                    let lines = running.map_or_else(|| st.sources.primary(), |i| st.sources.serving(&i.package.catalog)).last_lines(&b.lines.join("\n"), 5);
                     if !lines.is_empty() {
                         let name = b.items.iter().find(|i| i.status == Status::Running).map(|i| i.package.name.as_str()).unwrap_or("the package");
                         ui.label(RichText::new(format!("Last lines from {name}")).size(12.0).color(pal.label));
                         output_box(ui, &lines);
                     }
                 } else {
-                    for line in b.summary() {
+                    for line in b.summary(st.sources) {
                         ui.add(egui::Label::new(RichText::new(line).color(pal.text)).wrap());
                     }
                     crate::widgets::separator(ui);
@@ -605,7 +605,7 @@ impl PackageManager {
             Job::Single(install) => {
                 ui.add(egui::Label::new(RichText::new(&install.package.name).font(display_font(ui, 20.0)).color(pal.text)).wrap());
                 ui.label(RichText::new(format!("{} \u{b7} {}", install.package.id, install.package.catalog)).size(12.0).color(pal.label));
-                let lines = install.last_lines();
+                let lines = install.last_lines(st.sources);
                 if !lines.is_empty() {
                     ui.label(RichText::new("Last lines").size(12.0).color(pal.label));
                     output_box(ui, &lines);
@@ -708,7 +708,7 @@ impl PackageManager {
                 let Some(BundleView::Draft { rows, .. } | BundleView::Opened { rows, .. }) = &st.bundle else { return placeholder(ui) };
                 let ticked = rows.iter().filter(|r| r.ticked).count();
                 let manual = rows.iter().filter(|r| matches!(r.entry, super::bundle::Entry::Manual { .. })).count();
-                let problems = rows.iter().filter(|r| r.entry.problem(&st.inactive_catalogs).is_some()).count();
+                let problems = rows.iter().filter(|r| r.entry.problem(st.sources, &st.inactive_catalogs).is_some()).count();
                 ui.label(RichText::new("About this bundle").size(14.0).strong().color(pal.text));
                 let mut lines = vec![
                     ("Entries", RichText::new(format!("{} \u{b7} {ticked} ticked", rows.len()))),
