@@ -1,5 +1,5 @@
-//! The user's own trash, for when gio is missing (no libglib2.0-bin on
-//! Debian's KDE, no glib2-tools on a minimal openSUSE): a file is moved to
+//! The user's own trash, for when gio is missing (no libglib2.0-bin on some
+//! Debian desktops, no glib2-tools on a minimal openSUSE): a file is moved to
 //! `$XDG_DATA_HOME/Trash` as the freedesktop.org trash specification says
 //! (the file in `files`, how to restore it in `info`), so any desktop's
 //! trash can put it back.
