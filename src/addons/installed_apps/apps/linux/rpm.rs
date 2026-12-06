@@ -23,7 +23,7 @@ pub(super) fn read(reading: &Reading) -> Read {
     // The signing keys rpm imported are listed as "gpg-pubkey" packages.
     let packages: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|f| f.len() == 7 && !f[0].is_empty() && f[0] != "gpg-pubkey").collect();
     let entries = SystemEntries::read(root);
-    let owners = owners(&entries, runner);
+    let (owners, unowned) = owners(&entries, runner);
     let mut apps = Vec::new();
     for fields in &packages {
         let [name, version, arch, vendor, packager, size, time] = fields[..] else { continue };
@@ -50,7 +50,10 @@ pub(super) fn read(reading: &Reading) -> Read {
             ..Default::default()
         });
     }
-    Read::all(apps)
+    // Only an entry rpm says no package owns may be hand-installed: one it
+    // gave no clear answer for may be a package's.
+    let claimed = entries.visible().into_iter().map(|e| e.path.clone()).filter(|p| !unowned.contains(p)).collect();
+    Read::Claiming(apps, claimed)
 }
 
 /// Gives each rpm row the newer version its front end finds in the
@@ -89,30 +92,42 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
 }
 
 /// The visible desktop entries of the system's application folders by the
-/// package that owns them, asked of rpm in one command.
-fn owners(entries: &SystemEntries, runner: &dyn ProcessRunner) -> HashMap<String, Vec<String>> {
+/// package that owns them, asked of rpm in one command, and the ones rpm
+/// says no package owns (paths relative to the root). An entry in neither
+/// got no clear answer.
+fn owners(entries: &SystemEntries, runner: &dyn ProcessRunner) -> (HashMap<String, Vec<String>>, HashSet<String>) {
     let visible = entries.visible();
-    let mut owners: HashMap<String, Vec<String>> = HashMap::new();
+    let (mut owners, mut unowned): (HashMap<String, Vec<String>>, HashSet<String>) = Default::default();
     if visible.is_empty() {
-        return owners;
+        return (owners, unowned);
     }
     let paths: Vec<String> = visible.iter().map(|e| format!("/{}", e.path)).collect();
-    let mut args = vec!["-qf", "--queryformat", "%{NAME}\\n"];
+    // Every file of each owner, with the owner's name: each line names the
+    // file it is about, so a file two packages own, or a warning, cannot
+    // shift the answers.
+    let mut args = vec!["-qf", "--queryformat", "[%{FILENAMES}\\t%{=NAME}\\n]"];
     args.extend(paths.iter().map(String::as_str));
     // Each file no package owns counts in rpm's exit code.
-    let Some(text) = reply(runner, "rpm", &args, |_| true) else { return owners };
-    // One line per file: its owner, or a sentence when none owns it. A file
-    // two packages own gives two lines: the pairing is then unknown.
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    if lines.len() != visible.len() {
-        return owners;
-    }
-    for (owner, e) in lines.into_iter().zip(visible) {
-        if !owner.is_empty() && !owner.contains(char::is_whitespace) {
-            owners.entry(owner.to_string()).or_default().push(e.path.clone());
+    let Some(text) = reply(runner, "rpm", &args, |_| true) else { return (owners, unowned) };
+    for line in text.lines() {
+        if let Some((file, owner)) = line.rsplit_once('\t') {
+            if let Some(e) = visible.iter().find(|e| file == format!("/{}", e.path)) {
+                let owned = owners.entry(owner.trim().to_string()).or_default();
+                if !owned.contains(&e.path) {
+                    owned.push(e.path.clone());
+                }
+            }
+        } else if let Some(file) = line.strip_prefix("file ").and_then(|l| l.strip_suffix(" is not owned by any package")) {
+            if let Some(e) = visible.iter().find(|e| file == format!("/{}", e.path)) {
+                unowned.insert(e.path.clone());
+            }
         }
     }
-    owners
+    // A file some package owns is never hand-installed.
+    for owned in owners.values().flatten() {
+        unowned.remove(owned);
+    }
+    (owners, unowned)
 }
 
 #[cfg(test)]
@@ -130,9 +145,10 @@ mod tests {
         helper-tool\t1.0-1\tnoarch\t(none)\tJane Doe <jane@example.org>\t12000\t1700000000\n\
         gpg-pubkey\te99d6ad1-64d2612a\t(none)\t(none)\t(none)\t0\t1690000000\n";
 
-    /// `rpm -qf`'s reply for the fixture's visible desktop entries, in
-    /// folder order: firefox.desktop, then some-appimage.desktop.
-    const OWNERS: &str = "firefox\nfile /usr/share/applications/some-appimage.desktop is not owned by any package\n";
+    /// `rpm -qf`'s reply for the fixture's visible desktop entries
+    /// (firefox.desktop, some-appimage.desktop): every file of each owner
+    /// with the owner's name, and a sentence for a file no package owns.
+    const OWNERS: &str = "/usr/lib/firefox/firefox\tfirefox\n/usr/share/applications/firefox.desktop\tfirefox\nfile /usr/share/applications/some-appimage.desktop is not owned by any package\n";
 
     fn runner() -> RecordingRunner {
         let runner = RecordingRunner::default();
@@ -184,7 +200,7 @@ mod tests {
             .collect();
         assert_eq!(
             asked[1],
-            ["rpm", "-qf", "--queryformat", "%{NAME}\\n", "/usr/share/applications/firefox.desktop", "/usr/share/applications/some-appimage.desktop"],
+            ["rpm", "-qf", "--queryformat", "[%{FILENAMES}\\t%{=NAME}\\n]","/usr/share/applications/firefox.desktop", "/usr/share/applications/some-appimage.desktop"],
             "the owners of the visible entries, asked in one command"
         );
         assert_eq!(asked.len(), 2, "two commands in all: {asked:?}");
@@ -198,6 +214,56 @@ mod tests {
         let hand: Vec<&str> = apps.iter().filter(|a| a.source == Source::DesktopEntry).map(|a| a.package.as_str()).collect();
         let appimage = root.path("usr/share/applications/some-appimage.desktop").display().to_string();
         assert_eq!(hand, [appimage.as_str()], "only the entry no package owns");
+    }
+
+    /// The rows read from the fixture with `owners` as `rpm -qf`'s reply
+    /// (none: it does not start): the entries each package row records, and
+    /// the hand-installed entries (relative to the root).
+    fn owned_with(owners: Option<&str>) -> (HashMap<String, Vec<String>>, Vec<String>) {
+        let root = fixture("installed-rpm");
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("-qa".into()), 0, PACKAGES);
+        if let Some(owners) = owners {
+            runner.prepare(When::Arg("-qf".into()), 1, owners);
+        }
+        let apps = read_apps(&root, &runner).apps;
+        assert!(apps.iter().any(|a| a.source == Source::Rpm), "the packages are listed");
+        let recorded = apps.iter().filter(|a| a.source == Source::Rpm && !a.entries.is_empty()).map(|a| (a.package.clone(), a.entries.clone())).collect();
+        let prefix = root.path("usr").display().to_string();
+        let hand = apps.iter().filter(|a| a.source == Source::DesktopEntry).map(|a| a.package.replace(&prefix, "usr")).collect();
+        (recorded, hand)
+    }
+
+    fn recorded(pairs: &[(&str, &str)]) -> HashMap<String, Vec<String>> {
+        pairs.iter().map(|(p, e)| (p.to_string(), vec![e.to_string()])).collect()
+    }
+
+    #[test]
+    fn an_entry_two_packages_own_stays_package_owned_and_the_others_keep_their_owners() {
+        let reply = "/usr/share/applications/firefox.desktop\tfirefox\n/usr/lib/firefox/firefox\tfirefox\n\
+            /usr/share/applications/firefox.desktop\tfirefox-wayland\n\
+            /usr/share/applications/some-appimage.desktop\thelper-tool\n/usr/share/applications/helper-tool.desktop\thelper-tool\n";
+        let (entries, hand) = owned_with(Some(reply));
+        assert_eq!(entries, recorded(&[("firefox", "usr/share/applications/firefox.desktop"), ("helper-tool", "usr/share/applications/some-appimage.desktop")]));
+        assert!(hand.is_empty(), "no entry is hand-installed: {hand:?}");
+    }
+
+    #[test]
+    fn a_warning_in_rpms_reply_never_makes_a_system_entry_hand_installed() {
+        let warning = "warning: Found bdb_ro database while attempting sqlite backend: using bdb_ro backend.\n";
+        let (entries, hand) = owned_with(Some(&format!("{warning}{OWNERS}")));
+        assert_eq!(entries, recorded(&[("firefox", "usr/share/applications/firefox.desktop")]));
+        assert_eq!(hand, ["usr/share/applications/some-appimage.desktop"], "the entry rpm says no package owns");
+        let (_, hand) = owned_with(Some(&format!("/usr/share/applications/firefox.desktop\tfirefox\n{warning}")));
+        assert!(hand.is_empty(), "rpm said nothing of some-appimage.desktop: it may be a package's: {hand:?}");
+        let (_, hand) = owned_with(Some("il file /usr/share/applications/some-appimage.desktop non appartiene ad alcun pacchetto\n"));
+        assert!(hand.is_empty(), "a sentence that is not rpm's own: {hand:?}");
+    }
+
+    #[test]
+    fn when_rpm_cannot_tell_the_owners_no_system_entry_is_hand_installed() {
+        let (entries, hand) = owned_with(None);
+        assert!(entries.is_empty() && hand.is_empty(), "rpm -qf did not start: {entries:?} {hand:?}");
     }
 
     #[test]

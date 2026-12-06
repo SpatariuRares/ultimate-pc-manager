@@ -11,6 +11,7 @@ use super::*;
 use crate::fs_root::FsRoot;
 use crate::platform::ProcessRunner;
 use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
+use std::collections::HashSet;
 
 mod desktop_entries;
 mod dpkg;
@@ -44,6 +45,10 @@ pub(super) enum Read {
     /// The source is there: its rows, and why some or all of its records
     /// could not be read (in words that follow its label).
     Found(Vec<App>, Option<String>),
+    /// rpm's rows, read whole, and the system's desktop entries it does not
+    /// say are hand-installed (paths relative to the root): a package owns
+    /// them, or may.
+    Claiming(Vec<App>, Vec<String>),
 }
 
 impl Read {
@@ -86,8 +91,16 @@ pub fn read_apps_in(root: &FsRoot, runner: &dyn ProcessRunner, env: &dyn Fn(&str
 fn read_listing(reading: &Reading) -> Listing {
     let readers: [(Source, fn(&Reading) -> Read); 5] = [(Source::Pacman, pacman::read), (Source::Dpkg, dpkg::read), (Source::Rpm, rpm::read), (Source::Snap, snap::read), (Source::Flatpak, flatpak::read)];
     let mut listing = Listing { no_source: true, ..Default::default() };
+    let mut claimed = HashSet::new();
     for (source, read) in readers {
-        let Read::Found(rows, failed) = read(reading) else { continue };
+        let (rows, failed) = match read(reading) {
+            Read::Absent => continue,
+            Read::Found(rows, failed) => (rows, failed),
+            Read::Claiming(rows, entries) => {
+                claimed.extend(entries.iter().map(|e| reading.root.path(e).display().to_string()));
+                (rows, None)
+            }
+        };
         listing.no_source = false;
         listing.apps.extend(rows);
         if let Some(why) = failed {
@@ -96,7 +109,7 @@ fn read_listing(reading: &Reading) -> Listing {
     }
     // Last: the package rows tell which entries are theirs.
     let entries = desktop_entries::read(reading, &listing.apps);
-    listing.apps.extend(entries);
+    listing.apps.extend(entries.into_iter().filter(|a| !claimed.contains(&a.entry)));
     listing
 }
 

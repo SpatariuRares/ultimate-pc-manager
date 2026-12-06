@@ -182,7 +182,8 @@ pub struct App {
     pub desktop_app: bool,
     /// Linux package rows: the desktop entries the package installed, as
     /// its source recorded them (relative to the root, visible or not). An
-    /// entry no row records is hand-installed.
+    /// entry no row records is hand-installed, unless rpm could not say no
+    /// package owns it.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub entries: Vec<String>,
     /// Linux: the file of the desktop entry the row is named after, as the
