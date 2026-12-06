@@ -379,7 +379,7 @@ mod tests {
                 "Runs apt (dpkg systems)",
                 "Runs flatpak",
                 "Runs snap",
-                "Runs rpm, dnf or zypper",
+                "Runs rpm, dnf, yum or zypper",
                 "Runs pkexec (polkit)",
                 "Runs checkupdates (pacman-contrib, for updates)",
                 "Runs gio (to move hand-installed desktop entries to the trash)"

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Name[it]=Firefox italiano
+Icon=firefox
+Exec=/usr/lib/firefox/firefox %u

@@ -182,9 +182,13 @@ pub struct App {
     pub desktop_app: bool,
     /// Linux package rows: the desktop entries the package installed, as
     /// its source recorded them (relative to the root, visible or not). An
-    /// entry no row records is hand-installed.
+    /// entry no row records is hand-installed, unless rpm could not say no
+    /// package owns it.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub entries: Vec<String>,
+    /// Linux: why its source can't uninstall or update it on this system,
+    /// in a sentence; empty when it can.
+    pub blocked: String,
     /// Linux: the file of the desktop entry the row is named after, as the
     /// system names it; empty when it has none.
     pub entry: String,
@@ -268,6 +272,9 @@ impl App {
     pub fn uninstall_blocker(&self) -> Option<String> {
         if !self.not_removable.is_empty() {
             return Some(self.not_removable.clone());
+        }
+        if !self.blocked.is_empty() {
+            return Some(self.blocked.clone());
         }
         if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
             return Some(why.replace("%1", &self.name));

@@ -283,6 +283,10 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 use linux as system;
+/// Where a program run as root is found (Installed Apps tells from it
+/// whether a source's front end is installed).
+#[cfg(target_os = "linux")]
+pub(crate) use linux::root_program;
 #[cfg(target_os = "macos")]
 use macos as system;
 #[cfg(windows)]

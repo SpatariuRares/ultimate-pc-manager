@@ -1,5 +1,6 @@
 //! The rpm database's packages are removed and updated by its installed
-//! front end: dnf when present (Fedora, RHEL), zypper otherwise (openSUSE).
+//! front end: dnf when present (Fedora, RHEL 8 and later), else yum (RHEL
+//! and CentOS 7), else zypper (openSUSE).
 
 use std::sync::atomic::AtomicBool;
 
@@ -12,21 +13,26 @@ use crate::platform::{AddonContext, Ran};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FrontEnd {
     Dnf,
+    Yum,
     Zypper,
 }
 
 impl FrontEnd {
-    /// dnf when it starts, else zypper.
+    /// dnf when it starts, else yum when it starts, else zypper. (With
+    /// none of them installed the rows offer no action at all.)
     pub(super) fn of(ctx: &AddonContext, stop: &AtomicBool) -> Self {
-        match run_reading_untranslated(ctx, "dnf", &["--version"], stop) {
-            (Ran::Exited(0), _) => FrontEnd::Dnf,
-            _ => FrontEnd::Zypper,
+        for (program, front_end) in [("dnf", FrontEnd::Dnf), ("yum", FrontEnd::Yum)] {
+            if let (Ran::Exited(0), _) = run_reading_untranslated(ctx, program, &["--version"], stop) {
+                return front_end;
+            }
         }
+        FrontEnd::Zypper
     }
 
     pub(super) fn program(self) -> &'static str {
         match self {
             FrontEnd::Dnf => "dnf",
+            FrontEnd::Yum => "yum",
             FrontEnd::Zypper => "zypper",
         }
     }
@@ -36,6 +42,8 @@ impl FrontEnd {
         match (self, work) {
             (FrontEnd::Dnf, PackageWork::Remove) => vec!["dnf", "remove", "-y"],
             (FrontEnd::Dnf, PackageWork::Update) => vec!["dnf", "upgrade", "-y"],
+            (FrontEnd::Yum, PackageWork::Remove) => vec!["yum", "remove", "-y"],
+            (FrontEnd::Yum, PackageWork::Update) => vec!["yum", "update", "-y"],
             (FrontEnd::Zypper, PackageWork::Remove) => vec!["zypper", "--non-interactive", "remove"],
             (FrontEnd::Zypper, PackageWork::Update) => vec!["zypper", "--non-interactive", "update"],
         }
@@ -53,8 +61,8 @@ impl FrontEnd {
     }
 }
 
-/// Asks rpm, without root, what removing `ids` would break: dnf and zypper
-/// remove the packages that need them too, so the removal is refused when
+/// Asks rpm, without root, what removing `ids` would break: dnf, yum and
+/// zypper remove the packages that need them too, so the removal is refused when
 /// any other package needs one. rpm checks against the database it reads,
 /// where dnf 4 asks for root before its own dry run. `name` names the
 /// packages in the messages.

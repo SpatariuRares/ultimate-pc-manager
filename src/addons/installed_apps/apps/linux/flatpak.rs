@@ -310,7 +310,7 @@ mod tests {
                 assert_eq!(failed, None, "every installation reads");
                 rows
             }
-            Read::Absent => Vec::new(),
+            Read::Absent | Read::Claiming(..) => Vec::new(),
         }
     }
 
