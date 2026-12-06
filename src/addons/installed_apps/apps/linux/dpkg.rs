@@ -26,9 +26,15 @@ pub(super) fn read(reading: &Reading) -> Read {
         let fields = fields(paragraph);
         let field = |key: &str| fields.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| *v).unwrap_or_default();
         let name = field("Package");
-        // Removed packages whose configuration is kept, and packages dpkg
-        // did not finish installing, are not installed.
-        if name.is_empty() || field("Status") != "install ok installed" {
+        // "<wanted> <error flag> <state>": removed packages whose
+        // configuration is kept, and packages dpkg did not finish
+        // installing, are not installed; a held one ("apt-mark hold") is.
+        let held = match field("Status") {
+            "install ok installed" => false,
+            "hold ok installed" => true,
+            _ => continue,
+        };
+        if name.is_empty() {
             continue;
         }
         // A package installed for several architectures is one per
@@ -54,6 +60,7 @@ pub(super) fn read(reading: &Reading) -> Read {
             size_reported: field("Installed-Size").parse::<u64>().unwrap_or(0) * 1024,
             installed,
             no_remove: field("Essential") == "yes",
+            held,
             source: Source::Dpkg,
             package,
             // Its entries are its own, not hand-installed ones.
@@ -173,6 +180,46 @@ mod tests {
         let apps = read_apps(&FsRoot::at(&dir), &crate::platform::RecordingRunner::default()).apps;
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(apps.iter().map(|a| a.installed.as_str()).collect::<Vec<_>>(), ["2023-07-22"]);
+    }
+
+    /// The rows of a dpkg database whose status file is `status`, each
+    /// package's file list written on 2023-07-22.
+    fn rows_of_status(tag: &str, status: &str, packages: &[&str]) -> Vec<App> {
+        let dir = std::env::temp_dir().join(format!("upcm-dpkg-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let info = dir.join("var/lib/dpkg/info");
+        std::fs::create_dir_all(&info).unwrap();
+        std::fs::write(dir.join("var/lib/dpkg/status"), status).unwrap();
+        for package in packages {
+            let list = std::fs::File::create(info.join(format!("{package}.list"))).unwrap();
+            // 2023-07-22 12:00 UTC.
+            list.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_690_027_200)).unwrap();
+        }
+        let apps = read_apps(&FsRoot::at(&dir), &crate::platform::RecordingRunner::default()).apps;
+        let _ = std::fs::remove_dir_all(&dir);
+        apps
+    }
+
+    const HELD: &str = "Package: vlc\nStatus: hold ok installed\nInstalled-Size: 2000\nMaintainer: Debian Multimedia Maintainers <debian-multimedia@lists.debian.org>\nArchitecture: amd64\nVersion: 3.0.21-0+deb12u1\n\nPackage: gimp\nStatus: install ok installed\nInstalled-Size: 19876\nVersion: 2.10.34-1+deb12u2\n\nPackage: oldapp\nStatus: deinstall ok config-files\nVersion: 0.9-1\n\nPackage: gone\nStatus: hold ok not-installed\nVersion: 1\n";
+
+    #[test]
+    fn a_held_package_is_listed_with_its_version_size_and_date() {
+        let apps = rows_of_status("held", HELD, &["vlc", "gimp"]);
+        let vlc = the(&apps, "dpkg\\vlc");
+        assert_eq!((vlc.version.as_str(), vlc.size_reported, vlc.installed.as_str(), vlc.publisher.as_str()), ("3.0.21-0+deb12u1", 2000 * 1024, "2023-07-22", "Debian Multimedia Maintainers"));
+    }
+
+    #[test]
+    fn a_held_package_is_marked_held_and_the_others_are_not() {
+        let apps = rows_of_status("held-mark", HELD, &["vlc", "gimp"]);
+        assert!(the(&apps, "dpkg\\vlc").held, "apt-mark hold");
+        assert!(!the(&apps, "dpkg\\gimp").held);
+    }
+
+    #[test]
+    fn packages_that_are_not_installed_are_still_left_out() {
+        let mut keys: Vec<String> = rows_of_status("not-installed", HELD, &["vlc", "gimp"]).into_iter().map(|a| a.key).collect();
+        keys.sort();
+        assert_eq!(keys, ["dpkg\\gimp", "dpkg\\vlc"], "neither \"deinstall ok config-files\" nor \"hold ok not-installed\"");
     }
 
     #[test]

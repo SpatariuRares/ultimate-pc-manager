@@ -191,6 +191,9 @@ pub struct App {
     /// Linux desktop-entry rows: the files Uninstall moves to the trash
     /// (the entry, and the AppImage it starts).
     pub files: Vec<String>,
+    /// Linux: its source holds it at its version (dpkg: `apt-mark hold`),
+    /// so an update of the system leaves it as it is.
+    pub held: bool,
 }
 
 impl App {

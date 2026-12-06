@@ -891,7 +891,10 @@ impl AppsPage {
                     let y2 = r.top() + 30.0;
                     let n = fit(p, &name, &text(13.5), cols[0]);
                     p.text(Pos2::new(r.left() + xs[0], y1), Align2::LEFT_CENTER, n, text(13.5), if selected { th.on_selected } else { th.text });
-                    let pubs = if a.publisher.is_empty() { kind_words(a).to_string() } else { a.publisher.clone() };
+                    let mut pubs = if a.publisher.is_empty() { kind_words(a).to_string() } else { a.publisher.clone() };
+                    if a.held {
+                        pubs.push_str(" \u{00b7} held");
+                    }
                     let s = fit(p, &pubs, &text(11.5), cols[0]);
                     p.text(Pos2::new(r.left() + xs[0], y2), Align2::LEFT_CENTER, s, text(11.5), parts::sub_colour(&th, selected));
                     // Version, and the newer one when winget has it.
@@ -1148,6 +1151,9 @@ impl AppsPage {
             // A Linux row's package id (a desktop entry's id is its file, below).
             if a.source.catalog().is_some() && a.source != Source::DesktopEntry {
                 fact("Package", a.package.clone());
+            }
+            if a.held {
+                fact("Held", "apt keeps it at this version: updates leave it as it is (apt-mark hold).".into());
             }
             fact("Desktop entry", a.entry.clone());
             fact("Registry key", a.registry_key().into());
@@ -1874,6 +1880,18 @@ mod linux_tests {
 
         let words = words_of_page(vec![package("firefox", "Firefox", true)], |_| {});
         assert!(!has(&words, "pacman-contrib (checkupdates is not installed)"), "{words:?}");
+    }
+
+    #[test]
+    fn a_held_package_says_so_on_its_row_and_in_the_side_panel() {
+        let vlc = App { key: "dpkg\\vlc".into(), name: "VLC media player".into(), package: "vlc".into(), publisher: "Debian Multimedia Maintainers".into(), version: "3.0.21".into(), source: Source::Dpkg, desktop_app: true, held: true, ..Default::default() };
+        let words = words_of_page(vec![vlc.clone()], |_| {});
+        assert!(has(&words, "Debian Multimedia Maintainers \u{00b7} held"), "the row: {words:?}");
+        let words = words_of_page(vec![vlc], |p| p.apps_ui.selected = Some("dpkg\\vlc".into()));
+        assert!(has(&words, "Held") && has(&words, "apt-mark hold"), "the side panel: {words:?}");
+
+        let words = words_of_page(vec![package("gimp", "GIMP", true)], |p| p.apps_ui.selected = Some("pacman\\gimp".into()));
+        assert!(!has(&words, "held") && !has(&words, "Held"), "{words:?}");
     }
 
     #[test]
