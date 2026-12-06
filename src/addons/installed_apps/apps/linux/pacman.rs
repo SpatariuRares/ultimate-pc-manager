@@ -8,26 +8,34 @@ use crate::signature::Database;
 /// file holding the package's details.
 const LOCAL: &str = "var/lib/pacman/local";
 
-/// The packages of pacman's local database; nothing when there is none.
-pub(super) fn read(reading: &Reading) -> Vec<App> {
+/// The packages of pacman's local database; absent when there is none.
+/// A package folder without a readable `desc` naming it is a record that
+/// could not be read.
+pub(super) fn read(reading: &Reading) -> Read {
     let root = reading.root;
     if !Database::Pacman.present(root) {
-        return Vec::new();
+        return Read::Absent;
+    }
+    if let Err(e) = std::fs::read_dir(root.path(LOCAL)) {
+        return Read::failed(format!("its local database could not be read ({e})"));
     }
     let entries = SystemEntries::read(root);
     let mut apps = Vec::new();
-    for dir in root.list_dir(LOCAL) {
-        let Some(desc) = root.read(&format!("{LOCAL}/{dir}/desc")) else { continue };
-        // The package's files, as pacman recorded them when it installed it.
-        let files = root.read(&format!("{LOCAL}/{dir}/files")).unwrap_or_default();
-        let owned = owned_entries(files.lines());
-        let entry = entries.first_visible(&owned);
+    let mut unreadable = 0;
+    // One folder per package (beside a file with the database's version).
+    for dir in root.list_dir(LOCAL).into_iter().filter(|d| root.path(&format!("{LOCAL}/{d}")).is_dir()) {
+        let desc = root.read(&format!("{LOCAL}/{dir}/desc")).unwrap_or_default();
         let fields = fields(&desc);
         let field = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str()).unwrap_or_default();
         let name = field("NAME");
         if name.is_empty() {
+            unreadable += 1;
             continue;
         }
+        // The package's files, as pacman recorded them when it installed it.
+        let files = root.read(&format!("{LOCAL}/{dir}/files")).unwrap_or_default();
+        let owned = owned_entries(files.lines());
+        let entry = entries.first_visible(&owned);
         apps.push(App {
             key: Source::Pacman.row_key(name),
             name: row_name(entry, name),
@@ -43,7 +51,8 @@ pub(super) fn read(reading: &Reading) -> Vec<App> {
             ..Default::default()
         });
     }
-    apps
+    let failed = (unreadable > 0).then(|| format!("the records of {} in its local database could not be read", crate::addons::plural(unreadable, "package")));
+    Read::Found(apps, failed)
 }
 
 /// The `%KEY%` sections of a pacman database file, each with its first line.
@@ -102,7 +111,7 @@ mod tests {
     #[test]
     fn the_pacman_reader_lists_every_installed_package_with_its_details() {
         let runner = crate::platform::RecordingRunner::default();
-        let apps = read_apps(&fixture("installed-pacman"), &runner);
+        let apps = read_apps(&fixture("installed-pacman"), &runner).apps;
         assert!(runner.launches().is_empty(), "read from the files, no command: {:?}", runner.launches());
         let glibc = row("pacman\\glibc", "glibc", "2.40-1", "Frederik Schwan", 48_000_000, "2023-07-22");
         assert!(rows(&apps).contains(&glibc), "{:?}", rows(&apps));
@@ -119,7 +128,7 @@ mod tests {
 
     #[test]
     fn a_package_owning_a_visible_desktop_entry_is_a_desktop_app_named_after_it() {
-        let apps = read_apps(&fixture("installed-pacman"), &crate::platform::RecordingRunner::default());
+        let apps = read_apps(&fixture("installed-pacman"), &crate::platform::RecordingRunner::default()).apps;
         assert_eq!(shown(&apps, "firefox"), ("Firefox".into(), true));
         assert_eq!(shown(&apps, "gimp"), ("GNU Image Manipulation Program".into(), true));
         assert_eq!(shown(&apps, "glibc"), ("glibc".into(), false), "no desktop entry: the package name");
@@ -131,7 +140,7 @@ mod tests {
     #[test]
     fn a_desktop_app_row_names_the_file_of_its_desktop_entry() {
         let root = fixture("installed-pacman");
-        let apps = read_apps(&root, &crate::platform::RecordingRunner::default());
+        let apps = read_apps(&root, &crate::platform::RecordingRunner::default()).apps;
         let entry = |package: &str| apps.iter().find(|a| a.package == package).map(|a| a.entry.clone()).unwrap_or_default();
         assert_eq!(entry("gimp"), root.path("usr/share/applications/gimp.desktop").display().to_string());
         assert_eq!(entry("helper-tool"), "", "no visible entry");
@@ -260,7 +269,7 @@ mod tests {
     #[ignore]
     fn real_linux_lists_its_pacman_packages() {
         let t = std::time::Instant::now();
-        let apps = read_apps(&FsRoot::system(), &crate::platform::SystemRunner);
+        let apps = read_apps(&FsRoot::system(), &crate::platform::SystemRunner).apps;
         println!("{} packages in {:?}, {} desktop apps", apps.len(), t.elapsed(), apps.iter().filter(|a| a.desktop_app).count());
         for a in apps.iter().filter(|a| a.desktop_app) {
             println!("{:<40} {:<24} {:<10} {:>12} {:<28} {}", a.name, a.version, a.installed, a.size_reported, a.publisher, a.package);
@@ -272,7 +281,7 @@ mod tests {
     #[test]
     fn no_pacman_database_lists_nothing() {
         let runner = crate::platform::RecordingRunner::default();
-        assert!(read_apps(&fixture("pkg-dpkg"), &runner).is_empty());
-        assert!(read_apps(&fixture("desktop"), &runner).is_empty());
+        assert!(read_apps(&fixture("pkg-dpkg"), &runner).apps.is_empty());
+        assert!(read_apps(&fixture("desktop"), &runner).apps.is_empty());
     }
 }

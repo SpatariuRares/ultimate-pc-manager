@@ -348,6 +348,40 @@ pub struct State {
     pub message: Option<(String, bool)>,
     /// Output of the last winget run.
     pub output: String,
+    /// The sources of the last read whose records could not be read: the
+    /// list is incomplete without their rows.
+    pub unread: Vec<Unread>,
+    /// The last read found no package source on this PC (Linux).
+    pub no_source: bool,
+}
+
+/// What the system's reader listed: the rows, and what it could not read.
+/// The one channel every source reports a read failure through.
+#[derive(Clone, Debug, Default)]
+pub struct Listing {
+    pub apps: Vec<App>,
+    /// The sources whose records are there but could not be read.
+    pub unread: Vec<Unread>,
+    /// No package source was found on this PC (Linux): an empty list then
+    /// says so, not that the sources list nothing.
+    pub no_source: bool,
+}
+
+/// Every row read, nothing left unread (Windows, macOS, tests).
+impl From<Vec<App>> for Listing {
+    fn from(apps: Vec<App>) -> Self {
+        Listing { apps, ..Default::default() }
+    }
+}
+
+/// A source whose records are on the PC but could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub source: Source,
+    /// Why, in words that follow the source's label.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub why: String,
 }
 
 #[derive(Clone)]
@@ -378,8 +412,8 @@ pub struct Hub {
 /// The publisher a bundle's code signature names, if it is signed.
 type SignerOf = dyn Fn(&str) -> Option<String> + Send + Sync;
 
-/// The apps the uninstall registry views list.
-type ListRegistry = dyn Fn() -> Vec<App> + Send + Sync;
+/// The apps the uninstall registry views (or the system's sources) list.
+type ListRegistry = dyn Fn() -> Listing + Send + Sync;
 
 /// Bytes in a folder, skipping the nested folders given.
 type MeasureFolder = dyn Fn(&std::path::Path, &[String]) -> u64 + Send + Sync;
@@ -396,7 +430,7 @@ impl Hub {
             sizes: Default::default(),
             series,
             measure_folder: Arc::new(folder_size),
-            list_registry: Arc::new(system::list_registry),
+            list_registry: Arc::new(|| system::list_registry().into()),
             signer_of: Arc::new(|path| crate::signature::verify(path).map(|s| s.signer)),
         }
     }
@@ -415,8 +449,18 @@ impl Hub {
 
     /// The hub with the registry read as `list` (a test's fake apps).
     #[cfg(test)]
-    pub fn with_registry(self, list: impl Fn() -> Vec<App> + Send + Sync + 'static) -> Self {
-        Hub { list_registry: Arc::new(list), ..self }
+    pub fn with_registry<L: Into<Listing>>(self, list: impl Fn() -> L + Send + Sync + 'static) -> Self {
+        Hub { list_registry: Arc::new(move || list().into()), ..self }
+    }
+
+    /// Reads the list's rows, keeping what could not be read for the page.
+    fn read_listing(&self) -> Vec<App> {
+        let Listing { apps, unread, no_source } = (self.list_registry)();
+        if let Some(mut st) = self.live() {
+            st.unread = unread;
+            st.no_source = no_source;
+        }
+        apps
     }
 
     pub fn lock(&self) -> MutexGuard<'_, State> {
@@ -472,7 +516,7 @@ impl Hub {
         if self.stopped() {
             return;
         }
-        let mut apps = (self.list_registry)();
+        let mut apps = self.read_listing();
         let (msix, links) = system::list_msix_and_links(&self.ctx);
         apps.extend(msix);
         sort_apps(&mut apps);
@@ -520,7 +564,7 @@ impl Hub {
 
     fn refresh_now(&self) {
         let generation = self.pass.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut apps = (self.list_registry)();
+        let mut apps = self.read_listing();
         self.publish(&mut apps, false);
         if self.stopped() {
             return;
@@ -1464,7 +1508,7 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
     #[ignore]
     fn lists_this_pc() {
         let t = std::time::Instant::now();
-        let mut apps = system::list_registry();
+        let mut apps = Listing::from(system::list_registry()).apps;
         println!("registry: {} in {:?}", apps.len(), t.elapsed());
         let (msix, links) = system::list_msix_and_links(&AddonContext::system(crate::availability::Availability::this_system()));
         println!("msix: {} links: {} in {:?}", msix.len(), links.len(), t.elapsed());

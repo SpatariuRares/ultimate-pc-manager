@@ -2,6 +2,7 @@
 //! read from dpkg's status file and file lists; removed and updated with apt.
 
 use super::*;
+use crate::signature::Database;
 
 /// dpkg's status file: one paragraph per package it knows.
 const STATUS: &str = "var/lib/dpkg/status";
@@ -9,10 +10,16 @@ const STATUS: &str = "var/lib/dpkg/status";
 /// package installed for several architectures).
 const INFO: &str = "var/lib/dpkg/info";
 
-/// The packages dpkg installed; nothing when there is no dpkg database.
-pub(super) fn read(reading: &Reading) -> Vec<App> {
+/// The packages dpkg installed; absent when there is no dpkg database.
+pub(super) fn read(reading: &Reading) -> Read {
     let root = reading.root;
-    let Some(status) = root.read(STATUS) else { return Vec::new() };
+    if !Database::Dpkg.present(root) {
+        return Read::Absent;
+    }
+    let status = match std::fs::read(root.path(STATUS)) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) => return Read::failed(format!("its status file could not be read ({e})")),
+    };
     let entries = SystemEntries::read(root);
     let mut apps = Vec::new();
     for paragraph in status.split("\n\n") {
@@ -54,7 +61,7 @@ pub(super) fn read(reading: &Reading) -> Vec<App> {
             ..Default::default()
         });
     }
-    apps
+    Read::all(apps)
 }
 
 /// Gives the dpkg rows the newer versions of the package lists apt already
@@ -95,7 +102,7 @@ mod tests {
     /// Every row of the fixture, its user's environment empty.
     fn all_rows() -> Vec<App> {
         let runner = crate::platform::RecordingRunner::default();
-        let apps = read_apps_in(&fixture("installed-dpkg"), &runner, &|_| None);
+        let apps = read_apps_in(&fixture("installed-dpkg"), &runner, &|_| None).apps;
         let others: Vec<_> = runner.launches().into_iter().filter(|l| !matches!(l, crate::platform::Launch::Run { program, .. } if program == "snap" || program == "rpm")).collect();
         assert!(others.is_empty(), "read from the files, no command: {others:?}");
         apps
@@ -163,7 +170,7 @@ mod tests {
         let list = std::fs::File::create(info.join("tool.list")).unwrap();
         // 2023-07-22 12:00 UTC.
         list.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_690_027_200)).unwrap();
-        let apps = read_apps(&FsRoot::at(&dir), &crate::platform::RecordingRunner::default());
+        let apps = read_apps(&FsRoot::at(&dir), &crate::platform::RecordingRunner::default()).apps;
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(apps.iter().map(|a| a.installed.as_str()).collect::<Vec<_>>(), ["2023-07-22"]);
     }
@@ -171,8 +178,8 @@ mod tests {
     #[test]
     fn no_dpkg_database_lists_no_dpkg_row() {
         let runner = crate::platform::RecordingRunner::default();
-        assert!(read_apps(&fixture("installed-pacman"), &runner).iter().all(|a| a.source != Source::Dpkg));
-        assert!(read_apps(&fixture("desktop"), &runner).iter().all(|a| a.source != Source::Dpkg));
+        assert!(read_apps(&fixture("installed-pacman"), &runner).apps.iter().all(|a| a.source != Source::Dpkg));
+        assert!(read_apps(&fixture("desktop"), &runner).apps.iter().all(|a| a.source != Source::Dpkg));
     }
 
     fn dpkg_row(package: &str, name: &str) -> App {
@@ -287,7 +294,7 @@ mod tests {
             return;
         }
         let t = std::time::Instant::now();
-        let apps: Vec<App> = read_apps(&root, &crate::platform::SystemRunner).into_iter().filter(|a| a.source == Source::Dpkg).collect();
+        let apps: Vec<App> = read_apps(&root, &crate::platform::SystemRunner).apps.into_iter().filter(|a| a.source == Source::Dpkg).collect();
         println!("{} dpkg packages in {:?}, {} desktop apps", apps.len(), t.elapsed(), apps.iter().filter(|a| a.desktop_app).count());
         for a in apps.iter().filter(|a| a.desktop_app) {
             println!("{:<40} {:<24} {:<10} {:>12} {:<28} {}", a.name, a.version, a.installed, a.size_reported, a.publisher, a.package);

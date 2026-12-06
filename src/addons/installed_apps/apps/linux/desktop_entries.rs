@@ -80,7 +80,7 @@ mod tests {
 
     /// The desktop-entry rows of the fixture `name`, by key.
     fn entry_rows(root: &FsRoot, runner: &RecordingRunner) -> Vec<App> {
-        let mut apps: Vec<App> = read_apps_in(root, runner, &env).into_iter().filter(|a| a.source == Source::DesktopEntry).collect();
+        let mut apps: Vec<App> = read_apps_in(root, runner, &env).apps.into_iter().filter(|a| a.source == Source::DesktopEntry).collect();
         apps.sort_by(|a, b| a.key.cmp(&b.key));
         apps
     }
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     #[ignore]
     fn real_linux_lists_its_hand_installed_desktop_entries() {
-        let apps: Vec<App> = super::super::read_apps(&FsRoot::system(), &crate::platform::SystemRunner).into_iter().filter(|a| a.source == Source::DesktopEntry).collect();
+        let apps: Vec<App> = super::super::read_apps(&FsRoot::system(), &crate::platform::SystemRunner).apps.into_iter().filter(|a| a.source == Source::DesktopEntry).collect();
         for a in &apps {
             println!("{:<40} {:<12} {:<60} {}", a.name, a.scope_label(), a.package, a.files.join(" "));
         }

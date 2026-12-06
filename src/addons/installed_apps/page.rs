@@ -305,8 +305,9 @@ enum ListNote {
 const SCANNING: (&str, &str) = ("Scanning", "Reading the machine and current-user application inventory.");
 
 /// What the list says while `shown` apps are listed. `total` counts every
-/// app the system reported, before the group and the search.
-fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: ListGroup) -> Option<ListNote> {
+/// app the system reported, before the group and the search; `no_source`:
+/// the system found no source of software to read.
+fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: ListGroup, no_source: bool) -> Option<ListNote> {
     let note = if listing {
         if shown > 0 {
             ListNote::Above(SCANNING.0, SCANNING.1)
@@ -316,7 +317,7 @@ fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: Lis
     } else if shown > 0 {
         return None;
     } else if total == 0 {
-        ListNote::Instead("No installed applications were reported", WORDS.nothing_reported)
+        ListNote::Instead("No installed applications were reported", WORDS.no_source.filter(|_| no_source).or(WORDS.nothing_reported))
     } else if !search.trim().is_empty() {
         ListNote::Instead("No app or publisher matches what you typed.", None)
     } else if group == ListGroup::Updates {
@@ -445,6 +446,9 @@ impl AppsPage {
         let waiting = st.waiting;
         let message = st.message.clone();
         let output = st.output.clone();
+        // The sources that could not be read, named under the list.
+        let unread: Vec<String> = st.unread.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
+        let no_source = st.no_source;
         drop(st);
         let idle = busy.is_none();
         let t = now();
@@ -538,11 +542,21 @@ impl AppsPage {
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
         let side_w = 370.0f32.min(area.width() * 0.38);
-        let list_rect = Rect::from_min_max(area.min, Pos2::new(area.right() - side_w - 16.0, area.bottom()));
+        // The unread sources' lines take the bottom of the list's column.
+        let notes_h = if unread.is_empty() { 0.0 } else { 8.0 + 18.0 * (unread.len() + 1) as f32 };
+        let list_rect = Rect::from_min_max(area.min, Pos2::new(area.right() - side_w - 16.0, (area.bottom() - notes_h).max(area.top())));
         let side_rect = Rect::from_min_max(Pos2::new(area.right() - side_w, area.top()), area.max);
         let mut list_ui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut side_ui = ui.new_child(egui::UiBuilder::new().max_rect(side_rect));
-        self.apps_list(&mut list_ui, group, shown, list.len(), listing, t);
+        self.apps_list(&mut list_ui, group, shown, list.len(), listing, no_source, t);
+        if !unread.is_empty() {
+            let notes_rect = Rect::from_min_max(Pos2::new(list_rect.left(), list_rect.bottom() + 8.0), Pos2::new(list_rect.right(), area.bottom()));
+            let mut notes_ui = ui.new_child(egui::UiBuilder::new().max_rect(notes_rect));
+            notes_ui.label(RichText::new("The list is incomplete: some sources could not be read.").size(12.0).color(th.amber));
+            for line in &unread {
+                notes_ui.label(RichText::new(line).size(12.0).color(th.label));
+            }
+        }
         self.apps_side(&mut side_ui, &list, checked, t, idle);
         self.apps_dialogs(ui, &list);
     }
@@ -720,9 +734,10 @@ impl AppsPage {
         }
     }
 
-    fn apps_list(&mut self, ui: &mut Ui, group: ListGroup, mut shown: Vec<&App>, total: usize, listing: bool, t: i64) {
+    #[allow(clippy::too_many_arguments)]
+    fn apps_list(&mut self, ui: &mut Ui, group: ListGroup, mut shown: Vec<&App>, total: usize, listing: bool, no_source: bool, t: i64) {
         let th = theme::of_ui(ui);
-        match list_note(listing, shown.len(), total, &self.apps_ui.search, group) {
+        match list_note(listing, shown.len(), total, &self.apps_ui.search, group, no_source) {
             Some(ListNote::Instead(title, detail)) => {
                 ui.label(RichText::new(title).color(th.label));
                 if let Some(detail) = detail {
@@ -1550,11 +1565,11 @@ mod tests {
         #[cfg(target_os = "macos")]
         let why = Some("No app bundle or Homebrew cask was found in the application folders.");
         #[cfg(target_os = "linux")]
-        let why = Some("No software source was found on this PC, or its sources list no package.");
+        let why = Some("The package sources on this PC list no package.");
         let nothing = ListNote::Instead("No installed applications were reported", why);
         let no_match = ListNote::Instead("No app or publisher matches what you typed.", None);
         let no_update = ListNote::Instead("No app has a newer version.", None);
-        let note = |listing, total, search, group| list_note(listing, 0, total, search, group);
+        let note = |listing, total, search, group| list_note(listing, 0, total, search, group, false);
 
         // Reading wins over everything else, even with a search typed.
         assert_eq!(note(true, 0, "zip", ListGroup::Updates), Some(reading));
@@ -1573,10 +1588,10 @@ mod tests {
     fn a_read_in_progress_shows_above_the_apps_of_the_last_read() {
         // Refresh: the apps of the last read stay listed, the scan is told above them.
         let above = ListNote::Above("Scanning", "Reading the machine and current-user application inventory.");
-        assert_eq!(list_note(true, 30, 30, "", ListGroup::All), Some(above));
-        assert_eq!(list_note(true, 2, 30, "zip", ListGroup::Updates), Some(above));
+        assert_eq!(list_note(true, 30, 30, "", ListGroup::All, false), Some(above));
+        assert_eq!(list_note(true, 2, 30, "zip", ListGroup::Updates, false), Some(above));
         // Read: the rows alone.
-        assert_eq!(list_note(false, 30, 30, "", ListGroup::All), None);
+        assert_eq!(list_note(false, 30, 30, "", ListGroup::All, false), None);
     }
 }
 
@@ -1782,9 +1797,25 @@ mod linux_tests {
 
     #[test]
     fn the_empty_list_says_why_in_linux_words() {
-        let words = words_of_page(Vec::new(), |_| {});
+        let words = words_of_page(Vec::new(), |p| p.apps.lock().no_source = true);
         assert!(has(&words, "No installed applications were reported"), "{words:?}");
-        assert!(has(&words, "No software source"), "{words:?}");
+        assert!(has(&words, "No package source was found on this PC"), "{words:?}");
+        assert!(!has(&words, "list no package"), "{words:?}");
+
+        let words = words_of_page(Vec::new(), |_| {});
+        assert!(has(&words, "The package sources on this PC list no package"), "{words:?}");
+        assert!(!has(&words, "No package source was found"), "{words:?}");
+    }
+
+    #[test]
+    fn a_source_that_could_not_be_read_is_named_under_the_list() {
+        let unread = vec![apps::Unread { source: Source::Pacman, why: "its local database could not be read (Permission denied)".into() }];
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |p| p.apps.lock().unread = unread);
+        assert!(has(&words, "Firefox"), "the other rows stay: {words:?}");
+        assert!(has(&words, "pacman: its local database could not be read (Permission denied)"), "{words:?}");
+
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |_| {});
+        assert!(!has(&words, "could not be read"), "{words:?}");
     }
 
     #[test]

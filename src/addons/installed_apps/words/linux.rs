@@ -31,7 +31,8 @@ fetched. Desktop entries no package owns (AppImages and other hand-installed app
 and its AppImage, to the trash.",
         ),
     },
-    nothing_reported: Some("No software source was found on this PC, or its sources list no package."),
+    nothing_reported: Some("The package sources on this PC list no package."),
+    no_source: Some("No package source was found on this PC: no pacman, dpkg or rpm database, no Flatpak installation and no snapd."),
     // Only dpkg marks a package essential.
     essential_package: Some("%1 is essential to the system: apt does not remove it."),
     settings_link: None,

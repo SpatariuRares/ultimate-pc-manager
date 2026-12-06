@@ -16,6 +16,9 @@ pub struct Words {
     /// were reported"; none when the system's own availability wording
     /// already says why.
     pub nothing_reported: Option<&'static str>,
+    /// Why the list is empty when no source of software was found on the
+    /// PC at all; none where the system always has its list.
+    pub no_source: Option<&'static str>,
     /// Why a package its own source will not remove (one the system needs
     /// to run) is not uninstalled, `%1` standing for its name; none where
     /// no source marks a package so.

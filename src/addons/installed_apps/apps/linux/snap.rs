@@ -12,14 +12,17 @@ const SNAPS: &str = "var/lib/snapd/snaps";
 /// Where snapd exports the snaps' desktop entries, `<name>_<app>.desktop`.
 const DESKTOP: &str = "var/lib/snapd/desktop/applications";
 
-/// The installed snaps; nothing when snapd is not on the PC or `snap`
-/// does not answer.
-pub(super) fn read(reading: &Reading) -> Vec<App> {
+/// The installed snaps; absent when snapd is not on the PC, a failure when
+/// `snap` does not answer.
+pub(super) fn read(reading: &Reading) -> Read {
     let root = reading.root;
     if !root.probe(SNAPD) {
-        return Vec::new();
+        return Read::Absent;
     }
-    let Some(text) = reply(reading.runner, "snap", &["list"], |code| code == 0) else { return Vec::new() };
+    let text = match query(reading.runner, "snap", &["list"]) {
+        Ok(text) => text,
+        Err(why) => return Read::failed(why),
+    };
     let dirs = [DESKTOP.to_string()];
     let entries: Vec<DesktopEntry> = desktop_entries_in(root, &dirs).collect();
     let mut apps = Vec::new();
@@ -45,7 +48,7 @@ pub(super) fn read(reading: &Reading) -> Vec<App> {
             ..Default::default()
         });
     }
-    apps
+    Read::all(apps)
 }
 
 /// The (name, version, revision, publisher, notes) of each line of a
@@ -99,7 +102,7 @@ snapd     2.61.1         20671  latest/stable    canonical✓    snapd
     fn listed() -> (Vec<App>, Vec<crate::platform::Launch>) {
         let (_, runner) = AddonContext::recording();
         runner.prepare(crate::platform::When::Arg("list".into()), 0, LIST);
-        let apps = read_apps(&fixture("installed-snap"), &*runner);
+        let apps = read_apps(&fixture("installed-snap"), &*runner).apps;
         (apps, runner.launches())
     }
 
@@ -140,13 +143,13 @@ snapd     2.61.1         20671  latest/stable    canonical✓    snapd
     #[test]
     fn without_snapd_the_source_is_skipped_silently() {
         let runner = crate::platform::RecordingRunner::default();
-        assert!(read_apps(&fixture("installed-pacman"), &runner).iter().all(|a| a.source != Source::Snap));
+        assert!(read_apps(&fixture("installed-pacman"), &runner).apps.iter().all(|a| a.source != Source::Snap));
         assert!(runner.launches().is_empty(), "no snapd folder: `snap` is not asked");
         // snapd's folder is there but `snap` does not start: nothing either.
-        assert!(read_apps(&fixture("installed-snap"), &runner).is_empty());
+        assert!(read_apps(&fixture("installed-snap"), &runner).apps.is_empty());
         let (_, runner) = AddonContext::recording();
         runner.prepare(crate::platform::When::Arg("list".into()), 0, "No snaps are installed yet. Try 'snap install hello-world'.\n");
-        assert!(read_apps(&fixture("installed-snap"), &*runner).is_empty(), "no snap installed");
+        assert!(read_apps(&fixture("installed-snap"), &*runner).apps.is_empty(), "no snap installed");
     }
 
     fn snap_row(package: &str, name: &str) -> App {
@@ -217,7 +220,7 @@ snapd     2.61.1         20671  latest/stable    canonical✓    snapd
             println!("snapd is not on this PC: skipped");
             return;
         }
-        let apps = read(&Reading { root: &root, runner: &crate::platform::SystemRunner, env: &|_| None });
+        let apps = read_apps(&root, &crate::platform::SystemRunner).apps.into_iter().filter(|a| a.source == Source::Snap).collect::<Vec<_>>();
         println!("{} snaps, {} desktop apps", apps.len(), apps.iter().filter(|a| a.desktop_app).count());
         for a in &apps {
             println!("{:<32} {:<20} {:>12} {:<20} {} {}", a.name, a.version, a.size_reported, a.publisher, a.package, a.desktop_app);

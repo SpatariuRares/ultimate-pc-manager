@@ -5,13 +5,27 @@ use super::*;
 
 /// The apps and runtimes of the system and user installations under the
 /// root; the environment locates the user's installation. A missing
-/// installation lists nothing.
-pub(super) fn read(reading: &Reading) -> Vec<App> {
-    let mut apps = installation(reading.root, SYSTEM, false);
-    if let Some(dir) = user_dir(reading.env) {
-        apps.extend(installation(reading.root, &dir, true));
+/// installation lists nothing; absent when there is neither.
+pub(super) fn read(reading: &Reading) -> Read {
+    let mut found = false;
+    let mut apps = Vec::new();
+    let mut failed = Vec::new();
+    let user = user_dir(reading.env);
+    for (base, user) in [(Some(SYSTEM.to_string()), false), (user, true)] {
+        let Some(base) = base else { continue };
+        let base = base.trim_start_matches('/').to_string();
+        if !reading.root.probe(&base) {
+            continue;
+        }
+        found = true;
+        let (rows, why) = installation(reading.root, &base, user);
+        apps.extend(rows);
+        failed.extend(why);
     }
-    apps
+    match found {
+        false => Read::Absent,
+        true => Read::Found(apps, (!failed.is_empty()).then(|| failed.join("; "))),
+    }
 }
 
 /// Gives each Flatpak row the newer version its installation's remotes
@@ -50,12 +64,22 @@ fn user_dir(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
 }
 
 /// The rows of the installation `base`: each app's current deployment, and
-/// every deployed runtime (one row per branch).
-fn installation(root: &FsRoot, base: &str, user: bool) -> Vec<App> {
-    let base = base.trim_start_matches('/');
+/// every deployed runtime (one row per branch); and why a folder of it
+/// could not be read.
+fn installation(root: &FsRoot, base: &str, user: bool) -> (Vec<App>, Option<String>) {
     let mut apps = Vec::new();
+    let mut failed = None;
     for kind in ["app", "runtime"] {
-        for id in root.list_dir(&format!("{base}/{kind}")) {
+        let folder = format!("{base}/{kind}");
+        // An installation without apps (or runtimes) has no such folder.
+        if let Err(e) = std::fs::read_dir(root.path(&folder)).map(drop) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                let scope = if user { "your" } else { "the system" };
+                failed = Some(format!("{scope} installation's {kind} folder could not be read ({e})"));
+            }
+            continue;
+        }
+        for id in root.list_dir(&folder) {
             let mut deployed = deployments(root, &format!("{base}/{kind}/{id}"));
             if kind == "app" {
                 deployed.truncate(1);
@@ -68,7 +92,7 @@ fn installation(root: &FsRoot, base: &str, user: bool) -> Vec<App> {
             }
         }
     }
-    apps
+    (apps, failed)
 }
 
 /// The (arch, branch) pairs of `dir` (an app's or runtime's folder) that
@@ -212,7 +236,13 @@ mod tests {
 
     /// The Flatpak rows under `root` for the user of `env`.
     fn apps(root: &FsRoot, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
-        read(&Reading { root, runner: &crate::platform::RecordingRunner::default(), env })
+        match read(&Reading { root, runner: &crate::platform::RecordingRunner::default(), env }) {
+            Read::Found(rows, failed) => {
+                assert_eq!(failed, None, "every installation reads");
+                rows
+            }
+            Read::Absent => Vec::new(),
+        }
     }
 
     fn listed() -> Vec<App> {

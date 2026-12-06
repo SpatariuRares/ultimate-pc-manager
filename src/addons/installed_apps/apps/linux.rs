@@ -35,34 +35,83 @@ pub(super) struct Reading<'a> {
     env: &'a dyn Fn(&str) -> Option<String>,
 }
 
+/// What a package source's `read` found.
+pub(super) enum Read {
+    /// The source is not on this PC.
+    Absent,
+    /// The source is there: its rows, and why some or all of its records
+    /// could not be read (in words that follow its label).
+    Found(Vec<App>, Option<String>),
+}
+
+impl Read {
+    /// Rows read whole.
+    fn all(rows: Vec<App>) -> Self {
+        Read::Found(rows, None)
+    }
+
+    /// The source is there but its records could not be read at all.
+    fn failed(why: String) -> Self {
+        Read::Found(Vec::new(), Some(why))
+    }
+}
+
 /// The software of this PC's sources. In the app's tests it is empty: a
 /// page test would otherwise list every package of the PC running them. The
 /// readers are tested on fixture roots ([`read_apps`]) and on this PC by
 /// ignored `real_linux_` tests.
-pub fn list_registry() -> Vec<App> {
+pub fn list_registry() -> Listing {
     if cfg!(test) {
-        return Vec::new();
+        return Listing::default();
     }
     read_apps(&FsRoot::system(), &crate::platform::SystemRunner)
 }
 
-/// The rows of every source found under `root`; a source that is not there
-/// lists nothing. `runner` answers what the records on disk do not.
-pub fn read_apps(root: &FsRoot, runner: &dyn ProcessRunner) -> Vec<App> {
+/// The rows of every source found under `root`, and the sources that could
+/// not be read; a source that is not there lists nothing. `runner` answers
+/// what the records on disk do not.
+pub fn read_apps(root: &FsRoot, runner: &dyn ProcessRunner) -> Listing {
     read_apps_in(root, runner, &|name| std::env::var(name).ok())
 }
 
 /// [`read_apps`] for the user whose environment is `env` (their own
 /// application folder).
-pub fn read_apps_in(root: &FsRoot, runner: &dyn ProcessRunner, env: &dyn Fn(&str) -> Option<String>) -> Vec<App> {
+pub fn read_apps_in(root: &FsRoot, runner: &dyn ProcessRunner, env: &dyn Fn(&str) -> Option<String>) -> Listing {
     let reading = Reading { root, runner, env };
-    let mut apps = Vec::new();
-    for read in [pacman::read, dpkg::read, rpm::read, snap::read, flatpak::read] {
-        apps.extend(read(&reading));
+    let readers: [(Source, fn(&Reading) -> Read); 5] = [(Source::Pacman, pacman::read), (Source::Dpkg, dpkg::read), (Source::Rpm, rpm::read), (Source::Snap, snap::read), (Source::Flatpak, flatpak::read)];
+    let mut listing = Listing { no_source: true, ..Default::default() };
+    for (source, read) in readers {
+        let Read::Found(rows, failed) = read(&reading) else { continue };
+        listing.no_source = false;
+        listing.apps.extend(rows);
+        if let Some(why) = failed {
+            listing.unread.push(Unread { source, why });
+        }
     }
     // Last: the package rows tell which entries are theirs.
-    apps.extend(desktop_entries::read(&reading, &apps));
-    apps
+    let entries = desktop_entries::read(&reading, &listing.apps);
+    listing.apps.extend(entries);
+    listing
+}
+
+/// The last line `said`, without an "error:" in front: why a command failed.
+fn last_line(said: &str) -> &str {
+    let last = said.lines().map(str::trim).rev().find(|l| !l.is_empty()).unwrap_or_default();
+    last.strip_prefix("error:").or_else(|| last.strip_prefix("Error:")).unwrap_or(last).trim()
+}
+
+/// The source's query `program` with `args`, which must end with exit code
+/// 0: its output, or why it could not be read.
+fn query(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Result<String, String> {
+    use crate::addons::package_manager::readiness::{ask_with, Answer};
+    match ask_with(runner, program, args, &std::sync::atomic::AtomicBool::new(false)) {
+        Some(Answer::Exited(0, text)) => Ok(text),
+        Some(Answer::Exited(code, text)) => Err(match last_line(&text) {
+            "" => format!("{program} ended with exit code {code}"),
+            why => format!("{program} could not read its records ({why})"),
+        }),
+        Some(Answer::NotStarted) | None => Err(format!("{program} did not start")),
+    }
 }
 
 pub fn list_msix_and_links(_: &AddonContext) -> (Vec<App>, Vec<Link>) {
@@ -168,6 +217,77 @@ fn entry_file(root: &FsRoot, entry: Option<&DesktopEntry>) -> String {
 /// "Jan Steffens <jan@example.org>" → "Jan Steffens".
 fn without_email(packager: &str) -> String {
     packager.split('<').next().unwrap_or_default().trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fs_root::fixture;
+    use crate::platform::{RecordingRunner, When};
+
+    /// A root of its own under the system's temporary folder, removed by
+    /// the caller.
+    fn scratch(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("upcm-unread-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The unread sources of `listing`, by label.
+    fn unread(listing: &Listing) -> Vec<&'static str> {
+        listing.unread.iter().map(|u| u.source.label()).collect()
+    }
+
+    #[test]
+    fn a_source_whose_records_cannot_be_read_is_named_and_the_others_are_listed() {
+        let dir = scratch("pacman");
+        // pacman's local database is a file, not a folder; dpkg's status file reads.
+        std::fs::create_dir_all(dir.join("var/lib/pacman")).unwrap();
+        std::fs::write(dir.join("var/lib/pacman/local"), "").unwrap();
+        std::fs::create_dir_all(dir.join("var/lib/dpkg")).unwrap();
+        std::fs::write(dir.join("var/lib/dpkg/status"), "Package: tool\nStatus: install ok installed\nVersion: 1\n").unwrap();
+        let listing = read_apps(&FsRoot::at(&dir), &RecordingRunner::default());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(listing.apps.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(), ["dpkg\\tool"], "dpkg's rows are still listed");
+        assert_eq!(unread(&listing), ["pacman"]);
+        assert!(listing.unread[0].why.contains("local database"), "{:?}", listing.unread);
+        assert!(!listing.no_source);
+    }
+
+    #[test]
+    fn a_failed_query_command_is_a_read_failure_too() {
+        let runner = RecordingRunner::default();
+        runner.prepare(When::Arg("-qa".into()), 1, "error: rpmdb: damaged header #42 retrieved -- skipping.\n");
+        let listing = read_apps(&fixture("installed-rpm"), &runner);
+        assert_eq!(unread(&listing), ["dnf/zypper"]);
+        assert!(listing.unread[0].why.contains("damaged header #42"), "{:?}", listing.unread);
+        assert!(listing.apps.iter().all(|a| a.source != Source::Rpm));
+    }
+
+    #[test]
+    fn the_hub_keeps_what_the_read_could_not_read_for_the_page() {
+        let (ctx, _) = AddonContext::recording();
+        let unread = vec![Unread { source: Source::Snap, why: "snap did not start".into() }];
+        let listing = Listing { apps: Vec::new(), unread: unread.clone(), no_source: false };
+        let hub = Hub::new(ctx).with_registry(move || listing.clone());
+        hub.refresh();
+        crate::addons::until("the list is read", || !hub.lock().listing && !hub.lock().listed_at.is_empty());
+        assert_eq!(hub.lock().unread, unread);
+    }
+
+    #[test]
+    fn no_source_on_the_pc_is_told_apart_from_sources_that_list_nothing() {
+        let runner = RecordingRunner::default();
+        let none = read_apps(&fixture("desktop"), &runner);
+        assert!(none.no_source && none.unread.is_empty(), "no package source: {:?}", none.unread);
+        let dir = scratch("empty-dpkg");
+        std::fs::create_dir_all(dir.join("var/lib/dpkg")).unwrap();
+        std::fs::write(dir.join("var/lib/dpkg/status"), "\n").unwrap();
+        let empty = read_apps(&FsRoot::at(&dir), &runner);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!empty.no_source && empty.apps.is_empty() && empty.unread.is_empty(), "dpkg is there and lists nothing: {:?}", empty.unread);
+    }
 }
 
 /// The page's and hub's helpers the sources' tests share.

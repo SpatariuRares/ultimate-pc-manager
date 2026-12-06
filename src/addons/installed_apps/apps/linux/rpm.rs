@@ -9,14 +9,17 @@ use crate::signature::Database;
 /// arch, vendor, packager, installed size (bytes), install time (seconds).
 const QUERY_FORMAT: &str = "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\t%{VENDOR}\\t%{PACKAGER}\\t%{SIZE}\\t%{INSTALLTIME}\\n";
 
-/// The packages of the rpm database; nothing when the system has none or
-/// rpm cannot be asked.
-pub(super) fn read(reading: &Reading) -> Vec<App> {
+/// The packages of the rpm database; absent when the system has none, and
+/// a failure when rpm cannot read it.
+pub(super) fn read(reading: &Reading) -> Read {
     let (root, runner) = (reading.root, reading.runner);
     if !Database::Rpm.present(root) {
-        return Vec::new();
+        return Read::Absent;
     }
-    let Some(text) = reply(runner, "rpm", &["-qa", "--queryformat", QUERY_FORMAT], |code| code == 0) else { return Vec::new() };
+    let text = match query(runner, "rpm", &["-qa", "--queryformat", QUERY_FORMAT]) {
+        Ok(text) => text,
+        Err(why) => return Read::failed(why),
+    };
     // The signing keys rpm imported are listed as "gpg-pubkey" packages.
     let packages: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|f| f.len() == 7 && !f[0].is_empty() && f[0] != "gpg-pubkey").collect();
     let entries = SystemEntries::read(root);
@@ -47,7 +50,7 @@ pub(super) fn read(reading: &Reading) -> Vec<App> {
             ..Default::default()
         });
     }
-    apps
+    Read::all(apps)
 }
 
 /// Gives each rpm row the newer version its front end finds in the
@@ -150,7 +153,7 @@ mod tests {
 
     #[test]
     fn the_rpm_reader_lists_every_installed_package_with_its_details() {
-        let apps = packages(read_apps(&fixture("installed-rpm"), &runner()));
+        let apps = packages(read_apps(&fixture("installed-rpm"), &runner()).apps);
         let firefox = of(&apps, "rpm\\firefox");
         assert_eq!(
             (firefox.package.as_str(), firefox.version.as_str(), firefox.publisher.as_str(), firefox.size_reported, firefox.installed.as_str(), firefox.source, firefox.user_scope),
@@ -166,7 +169,7 @@ mod tests {
     #[test]
     fn a_package_owning_a_visible_desktop_entry_is_a_desktop_app_named_after_it() {
         let runner = runner();
-        let apps = read_apps(&fixture("installed-rpm"), &runner);
+        let apps = read_apps(&fixture("installed-rpm"), &runner).apps;
         let shown = |key: &str| (of(&apps, key).name.clone(), of(&apps, key).desktop_app);
         assert_eq!(shown("rpm\\firefox"), ("Firefox".into(), true));
         assert_eq!(shown("rpm\\helper-tool"), ("helper-tool".into(), false), "its only entry has NoDisplay=true");
@@ -190,7 +193,7 @@ mod tests {
     #[test]
     fn an_entry_rpm_owns_is_not_listed_as_a_hand_installed_desktop_entry() {
         let root = fixture("installed-rpm");
-        let apps = read_apps(&root, &runner());
+        let apps = read_apps(&root, &runner()).apps;
         assert_eq!(of(&apps, "rpm\\firefox").entries, ["usr/share/applications/firefox.desktop"], "the package records its entry");
         let hand: Vec<&str> = apps.iter().filter(|a| a.source == Source::DesktopEntry).map(|a| a.package.as_str()).collect();
         let appimage = root.path("usr/share/applications/some-appimage.desktop").display().to_string();
@@ -200,7 +203,7 @@ mod tests {
     #[test]
     fn without_an_rpm_database_the_source_is_skipped_and_the_others_still_list() {
         let runner = runner();
-        let apps = packages(read_apps(&fixture("installed-pacman"), &runner));
+        let apps = packages(read_apps(&fixture("installed-pacman"), &runner).apps);
         assert!(runner.launches().is_empty(), "rpm is not asked: {:?}", runner.launches());
         assert_eq!(apps.len(), 5, "the pacman rows are all there");
         assert!(apps.iter().all(|a| a.source == Source::Pacman));
@@ -208,7 +211,7 @@ mod tests {
 
     #[test]
     fn an_rpm_command_that_does_not_start_lists_nothing() {
-        let apps = read_apps(&fixture("installed-rpm"), &RecordingRunner::default());
+        let apps = read_apps(&fixture("installed-rpm"), &RecordingRunner::default()).apps;
         assert!(apps.is_empty(), "{:?}", apps.iter().map(|a| &a.key).collect::<Vec<_>>());
     }
 
@@ -341,7 +344,7 @@ mod tests {
             return;
         }
         let t = std::time::Instant::now();
-        let apps = read(&Reading { root: &root, runner: &crate::platform::SystemRunner, env: &|_| None });
+        let apps = read_apps(&root, &crate::platform::SystemRunner).apps.into_iter().filter(|a| a.source == Source::Rpm).collect::<Vec<_>>();
         println!("{} packages in {:?}, {} desktop apps", apps.len(), t.elapsed(), apps.iter().filter(|a| a.desktop_app).count());
         for a in apps.iter().filter(|a| a.desktop_app) {
             println!("{:<40} {:<28} {:<10} {:>12} {:<24} {}", a.name, a.version, a.installed, a.size_reported, a.publisher, a.package);
