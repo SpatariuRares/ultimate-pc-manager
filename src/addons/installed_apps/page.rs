@@ -339,6 +339,12 @@ fn in_view(list: &[App], all_packages: bool) -> (Vec<App>, usize) {
     (shown, hidden)
 }
 
+/// The row matches the search `q` (lowercase): by its name, its publisher,
+/// or a Linux row's package id.
+fn matches_search(a: &App, q: &str) -> bool {
+    a.name.to_lowercase().contains(q) || a.publisher.to_lowercase().contains(q) || (a.source.catalog().is_some() && a.package.to_lowercase().contains(q))
+}
+
 fn kind_words(a: &App) -> &'static str {
     match a.source {
         Source::Msix => "Microsoft Store app",
@@ -527,7 +533,7 @@ impl AppsPage {
                 ListGroup::All => true,
                 ListGroup::Store => a.source.is_store(),
             })
-            .filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q) || a.publisher.to_lowercase().contains(&q))
+            .filter(|a| q.is_empty() || matches_search(a, &q))
             .collect();
         let area = ui.available_rect_before_wrap();
         ui.allocate_rect(area, Sense::hover());
@@ -1774,5 +1780,14 @@ mod linux_tests {
         let words = words_of_page(Vec::new(), |_| {});
         assert!(has(&words, "No installed applications were reported"), "{words:?}");
         assert!(has(&words, "No software source"), "{words:?}");
+    }
+
+    #[test]
+    fn search_matches_the_package_id_too() {
+        let apps = || vec![flatpak("org.mozilla.firefox", "Firefox", false), package("gimp", "GIMP", true)];
+        let words = words_of_page(apps(), |p| p.apps_ui.search = "mozilla".into());
+        assert!(has(&words, "Firefox") && !has(&words, "GIMP"), "found by its package id: {words:?}");
+        let words = words_of_page(apps(), |p| p.apps_ui.search = "gim".into());
+        assert!(has(&words, "GIMP") && !has(&words, "Firefox"), "still by its name: {words:?}");
     }
 }
