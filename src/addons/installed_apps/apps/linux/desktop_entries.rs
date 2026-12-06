@@ -276,7 +276,7 @@ mod tests {
         let root = fixture("installed-desktop");
         let apps = entry_rows(&root, &RecordingRunner::default());
         let (commands, _) = uninstall(vec![named(&apps, "Tool").clone()]);
-        assert_eq!(commands[0], ["pkexec", "gio", "trash", "--", &real(&root, "usr/share/applications/tool.desktop")]);
+        assert_eq!(commands[0], ["/usr/bin/pkexec", "/usr/bin/gio", "trash", "--", &real(&root, "usr/share/applications/tool.desktop")]);
     }
 
     /// Reads this PC's hand-installed desktop entries (read-only, no command).

@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use super::{PackageSource, PackageWork};
 use crate::addons::package_manager::readiness::run_reading;
+use crate::fs_root::FsRoot;
 use crate::platform::winget::join_names;
 use crate::platform::{AddonContext, Ran};
 
@@ -58,6 +59,9 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
     if let Some(id) = ids.iter().find(|id| !ends_options && id.starts_with('-')) {
         return Err(format!("{name} was not {done}: {} can't take the package name \"{id}\".", front_end.program()));
     }
+    if !user_scope {
+        elevate(&programs_root(), &mut command, name, done)?;
+    }
     if work == PackageWork::Remove {
         front_end.check_removal(ctx, ids, name, stop)?;
     }
@@ -65,9 +69,6 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
         command.push("--".into());
     }
     command.extend(ids.iter().cloned());
-    if !user_scope {
-        command.insert(0, "pkexec".into());
-    }
     let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
     let (ran, said) = run_reading(ctx, &command[0], &args, stop);
     match ran {
@@ -80,6 +81,43 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource,
         Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
         Ran::Stopped => Err(format!("Stopped {doing} {name}.")),
     }
+}
+
+/// pkexec, by its full path: never one the user's PATH finds first.
+const PKEXEC: &str = "/usr/bin/pkexec";
+
+/// The folders only root writes, where a program run as root is looked for
+/// (never the user's PATH, where a planted program would run as root).
+const ROOT_BIN_DIRS: [&str; 4] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin"];
+
+/// The root the programs run as root are looked for under: the system's
+/// (in the app's tests, a fixture holding each front end).
+#[cfg(not(test))]
+fn programs_root() -> FsRoot {
+    FsRoot::system()
+}
+
+#[cfg(test)]
+fn programs_root() -> FsRoot {
+    crate::fs_root::fixture("root-programs")
+}
+
+/// `program`'s full path in the first of [`ROOT_BIN_DIRS`] under `root`
+/// that holds it.
+fn root_program(root: &FsRoot, program: &str) -> Option<String> {
+    ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/{program}")).find(|path| root.path(path).is_file())
+}
+
+/// Makes `command` run as root: its program by its full path in
+/// [`ROOT_BIN_DIRS`] under `root`, behind pkexec by its own. The source is
+/// unavailable when its program is not there.
+fn elevate(root: &FsRoot, command: &mut Vec<String>, name: &str, done: &str) -> Result<(), String> {
+    let Some(program) = root_program(root, &command[0]) else {
+        return Err(format!("{name} was not {done}: {} was not found in {}.", command[0], ROOT_BIN_DIRS.join(", ")));
+    };
+    command[0] = program;
+    command.insert(0, PKEXEC.into());
+    Ok(())
 }
 
 /// The program that removes and updates a source's packages.
@@ -228,4 +266,63 @@ fn refuse_dependents(ids: &[String], name: &str, removed: impl Iterator<Item = S
     let needs = if others.len() == 1 { "needs" } else { "need" };
     let (was, it) = if ids.len() == 1 { ("was", "it") } else { ("were", "them") };
     Err(format!("{name} {was} not uninstalled: {} {needs} {it}.", join_names(&others)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::{Launch, When};
+
+    /// The last command `run_package` ran for the system-wide `source`
+    /// (dnf installed when `dnf` is set), its dry runs answering yes.
+    fn elevated(source: PackageSource, work: PackageWork, dnf: bool) -> Vec<String> {
+        let (ctx, runner) = AddonContext::recording();
+        if dnf {
+            runner.prepare(When::Arg("--version".into()), 0, "");
+        }
+        runner.prepare(When::Arg("--test".into()), 0, "");
+        runner.prepare(When::Arg("--simulate".into()), 0, "");
+        let _ = run_package(&ctx, work, source, &["tool".into()], false, "Tool", &AtomicBool::new(false));
+        let commands = runner.launches().into_iter().filter_map(|l| match l {
+            Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect::<Vec<String>>()),
+            _ => None,
+        });
+        commands.last().unwrap_or_default()
+    }
+
+    #[test]
+    fn a_root_program_is_found_only_in_the_folders_root_writes() {
+        let root = crate::fs_root::fixture("root-programs");
+        assert_eq!(root_program(&root, "pacman").as_deref(), Some("/usr/bin/pacman"));
+        assert_eq!(root_program(&root, "zypper").as_deref(), Some("/usr/sbin/zypper"));
+        assert_eq!(root_program(&root, "planted"), None, "a program only in a user's folder is not run as root");
+        let mut command = vec!["planted".to_string(), "-R".into()];
+        let refused = elevate(&root, &mut command, "Tool", "uninstalled");
+        assert_eq!(refused, Err("Tool was not uninstalled: planted was not found in /usr/bin, /usr/sbin, /bin, /sbin.".into()));
+        assert_eq!(command, ["planted", "-R"], "nothing to run");
+    }
+
+    #[test]
+    fn every_root_command_runs_pkexec_and_its_program_by_absolute_path() {
+        let jobs = [
+            (PackageSource::Pacman, PackageWork::Remove, false),
+            (PackageSource::Pacman, PackageWork::Update, false),
+            (PackageSource::Dpkg, PackageWork::Remove, false),
+            (PackageSource::Dpkg, PackageWork::Update, false),
+            (PackageSource::Rpm, PackageWork::Remove, true),
+            (PackageSource::Rpm, PackageWork::Update, true),
+            (PackageSource::Rpm, PackageWork::Remove, false),
+            (PackageSource::Rpm, PackageWork::Update, false),
+            (PackageSource::Flatpak, PackageWork::Remove, false),
+            (PackageSource::Flatpak, PackageWork::Update, false),
+            (PackageSource::Snap, PackageWork::Remove, false),
+            (PackageSource::Snap, PackageWork::Update, false),
+            (PackageSource::DesktopEntry, PackageWork::Remove, false),
+        ];
+        for (source, work, dnf) in jobs {
+            let command = elevated(source, work, dnf);
+            assert_eq!(command.first().map(String::as_str), Some("/usr/bin/pkexec"), "{source:?} {work:?}: {command:?}");
+            assert!(command.get(1).is_some_and(|p| p.starts_with('/')), "{source:?} {work:?}: {command:?}");
+        }
+    }
 }

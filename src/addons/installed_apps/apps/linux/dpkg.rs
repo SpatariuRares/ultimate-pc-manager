@@ -211,8 +211,8 @@ mod tests {
         let simulated = "NOTE: This is only a simulation!\nRemv firefox-esr [128.5.0esr-1~deb12u1]\nRemv gimp [2.10.34-1+deb12u2]\n";
         let (commands, message, _) = uninstall(apps, &["dpkg\\firefox-esr", "dpkg\\gimp"], &[("--simulate", 0, simulated), ("--yes", 0, "")]);
         assert_eq!(commands[0], words(&["apt-get", "--simulate", "remove", "--", "firefox-esr", "gimp"]), "first what apt would remove, without root");
-        assert_eq!(commands[1], words(&["pkexec", "apt-get", "remove", "--yes", "--", "firefox-esr", "gimp"]));
-        assert_eq!(commands.iter().filter(|c| c[0] == "pkexec").count(), 1, "one command: {commands:?}");
+        assert_eq!(commands[1], words(&["/usr/bin/pkexec", "/usr/bin/apt-get", "remove", "--yes", "--", "firefox-esr", "gimp"]));
+        assert_eq!(commands.iter().filter(|c| c[0] == "/usr/bin/pkexec").count(), 1, "one command: {commands:?}");
         assert_eq!(message, Some(("2 of 2 applications were uninstalled.".into(), false)));
     }
 
@@ -220,7 +220,7 @@ mod tests {
     fn apt_removing_packages_that_need_the_ticked_one_is_refused_in_plain_words() {
         let simulated = "Remv firefox-esr [128.5.0esr-1~deb12u1] [libgtk-3-0:amd64 ]\nRemv gimp [2.10.34-1+deb12u2] [libgtk-3-0:amd64 ]\nRemv libgtk-3-0:amd64 [3.24.38-2~deb12u3]\n";
         let (commands, message, left) = uninstall(vec![dpkg_row("libgtk-3-0:amd64", "libgtk-3-0")], &["dpkg\\libgtk-3-0:amd64"], &[("--simulate", 0, simulated)]);
-        assert!(commands.iter().all(|c| c[0] != "pkexec"), "nothing is removed: {commands:?}");
+        assert!(commands.iter().all(|c| c[0] != "/usr/bin/pkexec"), "nothing is removed: {commands:?}");
         assert_eq!(message, Some(("libgtk-3-0 was not uninstalled: firefox-esr and gimp need it.".into(), true)));
         assert_eq!(left, 1, "the row stays");
     }
@@ -246,7 +246,7 @@ mod tests {
     fn an_essential_package_is_not_handed_to_apt() {
         let bash = App { no_remove: true, ..dpkg_row("bash", "bash") };
         let (commands, message, _) = uninstall(vec![bash], &["dpkg\\bash"], &[]);
-        assert!(commands.iter().all(|c| c[0] != "pkexec" && !c.contains(&"remove".to_string())), "nothing is removed: {commands:?}");
+        assert!(commands.iter().all(|c| c[0] != "/usr/bin/pkexec" && !c.contains(&"remove".to_string())), "nothing is removed: {commands:?}");
         assert_eq!(message, Some(("bash is essential to the system: apt does not remove it.".into(), true)));
     }
 
@@ -279,7 +279,7 @@ mod tests {
         let with_update = |package: &str, name: &str| App { available: "2".into(), ..dpkg_row(package, name) };
         let apps = vec![with_update("firefox-esr", "Firefox ESR"), with_update("gimp", "GIMP")];
         let (commands, message, _) = job(apps, &[("--only-upgrade", 0, "")], |hub| hub.update(vec!["dpkg\\firefox-esr".into(), "dpkg\\gimp".into()]));
-        assert_eq!(commands[0], words(&["pkexec", "apt-get", "install", "--only-upgrade", "--yes", "--", "firefox-esr", "gimp"]));
+        assert_eq!(commands[0], words(&["/usr/bin/pkexec", "/usr/bin/apt-get", "install", "--only-upgrade", "--yes", "--", "firefox-esr", "gimp"]));
         assert_eq!(message, Some(("Updated Firefox ESR and GIMP.".into(), false)));
     }
 

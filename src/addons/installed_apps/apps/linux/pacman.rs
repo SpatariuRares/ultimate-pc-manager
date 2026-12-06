@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn uninstalling_a_pacman_row_removes_it_with_pacman_through_pkexec() {
         let (commands, message, _) = uninstall(vec![pacman_row("firefox", "Firefox")], &["pacman\\firefox"], 0, "");
-        assert_eq!(commands[0], words(&["pkexec", "pacman", "-R", "--noconfirm", "--", "firefox"]));
+        assert_eq!(commands[0], words(&["/usr/bin/pkexec", "/usr/bin/pacman", "-R", "--noconfirm", "--", "firefox"]));
         assert_eq!(commands[1..], [words(&["checkupdates"])], "then the list is read again");
         assert_eq!(message, Some(("Firefox was uninstalled.".into(), false)));
     }
@@ -173,15 +173,15 @@ mod tests {
     #[test]
     fn a_package_id_that_looks_like_an_option_comes_after_the_end_of_options() {
         let (commands, _, _) = uninstall(vec![pacman_row("--root=/x", "X")], &["pacman\\--root=/x"], 0, "");
-        assert_eq!(commands[0], words(&["pkexec", "pacman", "-R", "--noconfirm", "--", "--root=/x"]));
+        assert_eq!(commands[0], words(&["/usr/bin/pkexec", "/usr/bin/pacman", "-R", "--noconfirm", "--", "--root=/x"]));
     }
 
     #[test]
     fn two_ticked_pacman_rows_are_removed_in_one_command() {
         let apps = vec![pacman_row("firefox", "Firefox"), pacman_row("gimp", "GIMP")];
         let (commands, message, _) = uninstall(apps, &["pacman\\firefox", "pacman\\gimp"], 0, "");
-        assert_eq!(commands[0], words(&["pkexec", "pacman", "-R", "--noconfirm", "--", "firefox", "gimp"]));
-        assert_eq!(commands.iter().filter(|c| c[0] == "pkexec").count(), 1, "one command: {commands:?}");
+        assert_eq!(commands[0], words(&["/usr/bin/pkexec", "/usr/bin/pacman", "-R", "--noconfirm", "--", "firefox", "gimp"]));
+        assert_eq!(commands.iter().filter(|c| c[0] == "/usr/bin/pkexec").count(), 1, "one command: {commands:?}");
         assert_eq!(message, Some(("2 of 2 applications were uninstalled.".into(), false)));
     }
 
@@ -266,7 +266,7 @@ mod tests {
         let hub = hub_of(ctx, vec![with_update("firefox", "Firefox"), with_update("gimp", "GIMP")]);
         hub.update(vec!["pacman\\firefox".into(), "pacman\\gimp".into()]);
         until_idle(&hub);
-        assert_eq!(commands(&runner)[0], words(&["pkexec", "pacman", "-Syu", "--needed", "--noconfirm", "--", "firefox", "gimp"]));
+        assert_eq!(commands(&runner)[0], words(&["/usr/bin/pkexec", "/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--", "firefox", "gimp"]));
         assert_eq!(hub.lock().message.clone(), Some(("Updated Firefox and GIMP.".into(), false)));
     }
 

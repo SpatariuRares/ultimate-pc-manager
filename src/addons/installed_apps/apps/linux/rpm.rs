@@ -250,15 +250,15 @@ mod tests {
         let (commands, message) = uninstall(true, &["rpm\\firefox", "rpm\\gimp"], 0, "");
         assert_eq!(commands[0], words(&["dnf", "--version"]), "which front end is installed");
         assert_eq!(commands[1], words(&["rpm", "--erase", "--test", "--", "firefox", "gimp"]), "first what the removal would break, without root");
-        assert_eq!(commands[2], words(&["pkexec", "dnf", "remove", "-y", "--", "firefox", "gimp"]));
-        assert_eq!(commands.iter().filter(|c| c[0] == "pkexec").count(), 1, "one command: {commands:?}");
+        assert_eq!(commands[2], words(&["/usr/bin/pkexec", "/usr/bin/dnf", "remove", "-y", "--", "firefox", "gimp"]));
+        assert_eq!(commands.iter().filter(|c| c[0] == "/usr/bin/pkexec").count(), 1, "one command: {commands:?}");
         assert_eq!(message, Some(("2 of 2 applications were uninstalled.".into(), false)));
     }
 
     #[test]
     fn with_only_zypper_the_rpm_row_is_removed_by_zypper_through_pkexec() {
         let (commands, message) = uninstall(false, &["rpm\\firefox"], 0, "");
-        assert_eq!(commands[2], words(&["pkexec", "zypper", "--non-interactive", "remove", "firefox"]));
+        assert_eq!(commands[2], words(&["/usr/bin/pkexec", "/usr/sbin/zypper", "--non-interactive", "remove", "firefox"]));
         assert_eq!(message, Some(("Firefox was uninstalled.".into(), false)));
     }
 
@@ -276,7 +276,7 @@ mod tests {
         let apps = vec![rpm_row("gtk3", "gtk3"), rpm_row("firefox", "Firefox")];
         for dnf in [true, false] {
             let (commands, message) = job(apps.clone(), dnf, &[("--test", 1, broken)], |hub| hub.uninstall(vec!["rpm\\gtk3".into(), "rpm\\firefox".into()]));
-            assert!(commands.iter().all(|c| c[0] != "pkexec"), "nothing is removed: {commands:?}");
+            assert!(commands.iter().all(|c| c[0] != "/usr/bin/pkexec"), "nothing is removed: {commands:?}");
             assert_eq!(message, Some(("0 of 2 applications were uninstalled. gtk3 and Firefox were not uninstalled: gimp and gnome-shell-extension-user-theme need them.".into(), true)));
         }
     }
@@ -349,10 +349,10 @@ mod tests {
         let with_update = |package: &str, name: &str| App { available: "2".into(), ..rpm_row(package, name) };
         let apps = vec![with_update("firefox", "Firefox"), with_update("gimp", "GIMP")];
         let (commands, message) = job(apps.clone(), true, &[("upgrade", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into(), "rpm\\gimp".into()]));
-        assert_eq!(commands[1], words(&["pkexec", "dnf", "upgrade", "-y", "--", "firefox", "gimp"]));
+        assert_eq!(commands[1], words(&["/usr/bin/pkexec", "/usr/bin/dnf", "upgrade", "-y", "--", "firefox", "gimp"]));
         assert_eq!(message, Some(("Updated Firefox and GIMP.".into(), false)));
         let (commands, _) = job(apps, false, &[("update", 0, "")], |hub| hub.update(vec!["rpm\\firefox".into()]));
-        assert_eq!(commands[1], words(&["pkexec", "zypper", "--non-interactive", "update", "firefox"]));
+        assert_eq!(commands[1], words(&["/usr/bin/pkexec", "/usr/sbin/zypper", "--non-interactive", "update", "firefox"]));
     }
 
     /// Reads this PC's rpm database through rpm (read-only); a system

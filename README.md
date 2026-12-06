@@ -104,7 +104,9 @@ Optional, only for some features:
   removed. Updating a pacman package upgrades the whole system, so it is
   confirmed first. Uninstalling or
   updating a package installed for the whole system asks for your password
-  through `pkexec` (polkit); your own Flatpaks ask nothing. Newer versions are
+  through `pkexec` (polkit); your own Flatpaks ask nothing. A command run as
+  root is `/usr/bin/pkexec` with its program from `/usr/bin`, `/usr/sbin`,
+  `/bin` or `/sbin`, never from your `PATH`. Newer versions are
   shown when `checkupdates` (pacman-contrib) is installed, for dpkg from the
   package lists apt already downloaded, for rpm from the
   metadata dnf or zypper already downloaded (never refreshed by this app), and

@@ -449,7 +449,7 @@ mod tests {
         let _ = u.uninstall("Tool", &package(false), |w| told.push(w));
         let _ = u.uninstall("Tool", &package(true), |_| {});
         let programs: Vec<String> = runner.launches().into_iter().filter_map(|l| if let Launch::Run { program, .. } = l { Some(program) } else { None }).collect();
-        assert_eq!(programs, ["pkexec", "pacman"]);
+        assert_eq!(programs, ["/usr/bin/pkexec", "pacman"], "the user's own runs without root, from their PATH");
         assert_eq!(told, vec![true, false], "the page offers Stop while it runs");
     }
 
