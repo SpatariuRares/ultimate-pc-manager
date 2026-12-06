@@ -336,6 +336,12 @@ fn kind_words(a: &App) -> &'static str {
         Source::Bundle => "App bundle",
         Source::AppStore => "Mac App Store app",
         Source::Cask => "Homebrew cask",
+        Source::Pacman => "pacman package",
+        Source::Dpkg => "apt package",
+        Source::Rpm => "rpm package",
+        Source::Flatpak => "Flatpak app",
+        Source::Snap => "Snap",
+        Source::DesktopEntry => "Desktop entry",
     }
 }
 
@@ -1238,6 +1244,12 @@ fn single_uninstall_note(a: &App) -> &'static str {
         apps::Source::Registry => REGISTRY_UNINSTALL_NOTE,
         #[cfg(any(windows, test))]
         apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
+        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap | apps::Source::DesktopEntry if a.user_scope => {
+            "It is removed from your account by its own source; no password is asked. This can't be undone from here."
+        }
+        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap | apps::Source::DesktopEntry => {
+            "It is removed by its own source (pacman, apt, \u{2026}), which asks for your password first. This can't be undone from here."
+        }
     }
 }
 

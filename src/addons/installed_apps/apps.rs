@@ -47,13 +47,51 @@ pub enum Source {
     /// macOS: a Homebrew cask (its token in [`App::package`]).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Cask,
+    /// Linux: a package of pacman's local database (AUR packages too).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Pacman,
+    /// Linux: a package of dpkg's database (apt).
+    // Read by the later sources' readers (spec #271).
+    #[allow(dead_code)]
+    Dpkg,
+    /// Linux: a package of the rpm database (dnf or zypper).
+    // Read by the later sources' readers (spec #271).
+    #[allow(dead_code)]
+    Rpm,
+    /// Linux: a Flatpak app or runtime.
+    // Read by the later sources' readers (spec #271).
+    #[allow(dead_code)]
+    Flatpak,
+    /// Linux: a Snap.
+    // Read by the later sources' readers (spec #271).
+    #[allow(dead_code)]
+    Snap,
+    /// Linux: a desktop entry no package owns (an AppImage or another
+    /// program installed by hand).
+    // Read by the later sources' readers (spec #271).
+    #[allow(dead_code)]
+    DesktopEntry,
 }
 
 impl Source {
     /// An app from a store (the Microsoft Store, the Mac App Store): what
     /// the "Store apps" group lists.
     pub fn is_store(self) -> bool {
-        matches!(self, Source::Msix | Source::AppStore)
+        matches!(self, Source::Msix | Source::AppStore | Source::Flatpak | Source::Snap)
+    }
+
+    /// A Linux source: the catalog its install-queue items and its
+    /// uninstall target name ("pacman", "flatpak", …); `None` elsewhere.
+    pub fn catalog(self) -> Option<&'static str> {
+        Some(match self {
+            Source::Pacman => "pacman",
+            Source::Dpkg => "dpkg",
+            Source::Rpm => "rpm",
+            Source::Flatpak => "flatpak",
+            Source::Snap => "snap",
+            Source::DesktopEntry => "desktop",
+            _ => return None,
+        })
     }
 
     /// Registered in the uninstall list: a classic installer or an MSI.
@@ -75,6 +113,12 @@ impl Source {
             Source::Bundle => "App bundle",
             Source::AppStore => "Mac App Store",
             Source::Cask => "Homebrew cask",
+            Source::Pacman => "pacman",
+            Source::Dpkg => "apt",
+            Source::Rpm => "dnf/zypper",
+            Source::Flatpak => "Flatpak",
+            Source::Snap => "Snap",
+            Source::DesktopEntry => "Desktop entry",
         }
     }
 }
@@ -118,6 +162,9 @@ pub struct App {
     /// A newer version winget offers.
     pub available: String,
     pub winget_source: String,
+    /// Linux: it owns a visible desktop entry (what the "desktop apps"
+    /// view lists); Flatpak, Snap and desktop-entry rows always do.
+    pub desktop_app: bool,
 }
 
 impl App {
@@ -159,8 +206,8 @@ impl App {
     /// package, else the uninstall command it registered.
     pub fn uninstall_text(&self) -> &str {
         match self.source {
-            Source::Msix | Source::Cask => &self.package,
-            Source::Bundle | Source::AppStore => &self.location,
+            Source::Msix | Source::Cask | Source::Pacman | Source::Dpkg | Source::Rpm | Source::Flatpak | Source::Snap => &self.package,
+            Source::Bundle | Source::AppStore | Source::DesktopEntry => &self.location,
             Source::Registry => &self.uninstall,
             #[cfg(any(windows, test))]
             Source::Msi => &self.uninstall,
@@ -172,8 +219,10 @@ impl App {
         matches!(self.source, Source::Bundle | Source::AppStore | Source::Cask)
     }
 
+    /// A newer version is known: from winget, or from the row's own Linux
+    /// source.
     pub fn has_update(&self) -> bool {
-        !self.available.is_empty() && !self.winget_id.is_empty()
+        !self.available.is_empty() && (!self.winget_id.is_empty() || self.source.catalog().is_some())
     }
 
     /// Why it can't be uninstalled, if it can't.
@@ -194,6 +243,7 @@ impl App {
             // The Package Manager's catalog of casks: the same id there.
             Source::Cask => ("cask".into(), self.package.clone()),
             Source::Bundle | Source::AppStore => ("bundle".into(), self.location.clone()),
+            Source::Pacman | Source::Dpkg | Source::Rpm | Source::Flatpak | Source::Snap | Source::DesktopEntry => (self.source.catalog().unwrap_or_default().into(), self.package.clone()),
             Source::Registry => ("registry".into(), self.key.clone()),
             #[cfg(any(windows, test))]
             Source::Msi => ("registry".into(), self.key.clone()),
@@ -204,6 +254,8 @@ impl App {
     pub fn uninstall_target(&self) -> Target {
         if self.source == Source::Msix {
             Target::Msix { package: self.package.clone() }
+        } else if let Some(catalog) = self.source.catalog() {
+            Target::Package { catalog: catalog.into(), ids: vec![self.package.clone()], user_scope: self.user_scope }
         } else {
             Target::Registry { key: self.key.clone(), command: self.uninstall.clone(), msi_code: self.msi_code.clone() }
         }
@@ -643,8 +695,11 @@ impl Hub {
         let n = targets.len();
         self.uninstaller.wait_again();
         self.spawn(format!("Uninstalling {}\u{2026}", plural(n, "app")), true, move |hub, run| {
-            let label = |a: &App, i: usize| {
-                if n == 1 {
+            let label = |b: &Vec<App>, i: usize| {
+                let a = &b[0];
+                if let Some(source) = package_source(b) {
+                    format!("Uninstalling {} with {source}\u{2026}", batch_name(b))
+                } else if n == 1 {
                     format!("Waiting for the uninstaller of {} \u{2014} answer its questions in its own window\u{2026}", a.name)
                 } else {
                     format!("Uninstalling {} ({} of {n}) \u{2014} answer its questions in its own window\u{2026}", a.name, i + 1)
@@ -652,14 +707,16 @@ impl Hub {
             };
             let items = targets.iter().map(App::queue_item).collect();
             let Some(turn) = run.queue(hub.ctx.install_queue(), queue_request(Work::Uninstall, items)) else { return };
+            // Rows of one source and scope go in one command.
+            let batches = batches(&targets);
             // Turned off: no further app of the batch starts.
-            let outcomes = run.each(&targets, label, |a| uninstall_one(hub, a));
+            let outcomes = run.each(&batches, label, |b| uninstall_batch(hub, b));
             drop(turn);
             let mut gone = Vec::new();
             let mut notes = Vec::new();
-            for (a, outcome) in targets.iter().zip(outcomes) {
+            for (b, outcome) in batches.iter().zip(outcomes) {
                 match outcome {
-                    Some(Ok(())) => gone.push(a.name.clone()),
+                    Some(Ok(())) => gone.extend(b.iter().map(|a| a.name.clone())),
                     Some(Err(e)) => notes.push(e),
                     None => {}
                 }
@@ -712,6 +769,51 @@ fn queue_request(work: Work, items: Vec<(String, String)>) -> Request {
     Request { addon: super::ID, name: super::NAME, work, items }
 }
 
+/// The apps to work on in turn: the rows of one Linux source and scope
+/// together (their source takes several ids in one command), every other
+/// app on its own.
+fn batches(apps: &[App]) -> Vec<Vec<App>> {
+    let mut out: Vec<Vec<App>> = Vec::new();
+    for a in apps {
+        if a.source.catalog().is_some() && a.uninstall_blocker().is_none() {
+            if let Some(b) = out.iter_mut().find(|b| b[0].source == a.source && b[0].user_scope == a.user_scope && b[0].uninstall_blocker().is_none()) {
+                b.push(a.clone());
+                continue;
+            }
+        }
+        out.push(vec![a.clone()]);
+    }
+    out
+}
+
+/// The label of the Linux source of a batch of its rows ("pacman").
+fn package_source(batch: &[App]) -> Option<&'static str> {
+    batch.first().filter(|a| a.source.catalog().is_some()).map(|a| a.source.label())
+}
+
+/// The names of a batch's apps: "A", "A and B".
+fn batch_name(batch: &[App]) -> String {
+    crate::platform::winget::join_names(&batch.iter().map(|a| a.name.clone()).collect::<Vec<_>>())
+}
+
+/// The target of a batch of one Linux source's rows: their ids together.
+fn batch_target(batch: &[App]) -> Target {
+    let a = &batch[0];
+    Target::Package { catalog: a.source.catalog().unwrap_or_default().into(), ids: batch.iter().map(|a| a.package.clone()).collect(), user_scope: a.user_scope }
+}
+
+/// Uninstalls a batch: one app, or the rows of one Linux source in one
+/// command; "Stop waiting" ends that command.
+fn uninstall_batch(hub: &Hub, batch: &[App]) -> Result<(), String> {
+    if package_source(batch).is_none() {
+        return uninstall_one(hub, &batch[0]);
+    }
+    if let Some(why) = batch[0].uninstall_blocker() {
+        return Err(why);
+    }
+    hub.uninstaller.uninstall(&batch_name(batch), &batch_target(batch), |waiting| hub.follow().waiting = waiting)
+}
+
 /// Uninstalls one app through the platform's uninstaller, telling the
 /// page while its uninstaller is waited for.
 fn uninstall_one(hub: &Hub, a: &App) -> Result<(), String> {
@@ -724,6 +826,9 @@ fn uninstall_one(hub: &Hub, a: &App) -> Result<(), String> {
         #[cfg(any(windows, test))]
         Source::Msi => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
         Source::Registry | Source::Msix => hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting),
+        Source::Pacman | Source::Dpkg | Source::Rpm | Source::Flatpak | Source::Snap | Source::DesktopEntry => {
+            hub.uninstaller.uninstall(&a.name, &a.uninstall_target(), |waiting| hub.follow().waiting = waiting)
+        }
     }
 }
 

@@ -22,3 +22,8 @@ pub fn remove_package(_: &crate::platform::AddonContext, _: &str) -> Result<serd
 pub fn split_arguments(params: &str) -> Vec<String> {
     params.split_whitespace().map(str::to_string).collect()
 }
+
+/// There are no packages of the system's own sources here (only Linux has them).
+pub fn run_package(_: &crate::platform::AddonContext, _: super::PackageWork, _: &str, _: &[String], _: bool, _: &str, _: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+    Err(crate::availability::not_read_on_this_system())
+}

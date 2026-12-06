@@ -1,24 +1,106 @@
-//! Linux: no uninstall registry yet.
+//! Linux: no uninstall registry of programs; the packages of the system's
+//! own sources are removed and updated with each source's own command.
 
-/// The uninstall registry is not available on this system yet. `Uninstaller::uninstall`
-/// reports that before it gets here, so "still listed" is never asked.
+use std::sync::atomic::AtomicBool;
+
+use super::PackageWork;
+use crate::platform::winget::join_names;
+use crate::platform::{AddonContext, Ran};
+
+/// Linux has no uninstall registry entries: nothing lists one, so "still
+/// listed" is never asked.
 pub fn still_listed(_: &str) -> bool {
     true
 }
 
-/// The uninstall registry is not available on this system yet: no entry is there.
+/// Linux has no uninstall registry: no entry is there.
 pub fn entry(_: &str) -> Option<(String, bool)> {
     None
 }
 
 /// There are no Store packages on this system.
-pub fn remove_package(_: &crate::platform::AddonContext, _: &str) -> Result<serde_json::Value, String> {
+pub fn remove_package(_: &AddonContext, _: &str) -> Result<serde_json::Value, String> {
     Err(crate::availability::not_read_on_this_system())
 }
 
 /// Splits the arguments of a command line at whitespace: no uninstall
 /// registry here, and Windows' quoting rules do not apply.
-/// Only for uninstall entries, which this system does not have yet.
+/// Only for uninstall entries, which this system does not have.
 pub fn split_arguments(params: &str) -> Vec<String> {
     params.split_whitespace().map(str::to_string).collect()
+}
+
+/// Runs the source's own command on its packages `ids` through the
+/// context's process runner, behind `pkexec` unless they are the user's
+/// own; a set `stop` ends it. `name` names the packages in the messages.
+pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[String], user_scope: bool, name: &str, stop: &AtomicBool) -> Result<(), String> {
+    let (done, doing, verb) = match work {
+        PackageWork::Remove => ("uninstalled", "uninstalling", "uninstall"),
+        PackageWork::Update => ("updated", "updating", "update"),
+    };
+    let Some(mut command) = command(work, catalog) else {
+        return Err(format!("{name} was not {done}: its source is not supported yet."));
+    };
+    command.extend(ids.iter().map(String::as_str));
+    if !user_scope {
+        command.insert(0, "pkexec");
+    }
+    let output = output_file();
+    let ran = ctx.run(command[0], &command[1..], &output, stop, &mut |_| {});
+    let said = std::fs::read(&output).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let _ = std::fs::remove_file(&output);
+    match ran {
+        Ran::Exited(0) => Ok(()),
+        // pkexec's own codes: the prompt was dismissed, or permission was
+        // not granted.
+        Ran::Exited(126) if !user_scope => Err(format!("{name} was not {done}: the password prompt was closed.")),
+        Ran::Exited(127) if !user_scope => Err(format!("{name} was not {done}: permission was not granted.")),
+        Ran::Exited(code) => Err(refusal(catalog, name, (done, verb), code, &said)),
+        Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
+        Ran::Stopped => Err(format!("Stopped {doing} {name}.")),
+    }
+}
+
+/// The source's own command for `work`, before the package ids.
+fn command(work: PackageWork, catalog: &str) -> Option<Vec<&'static str>> {
+    Some(match (catalog, work) {
+        ("pacman", PackageWork::Remove) => vec!["pacman", "-R", "--noconfirm"],
+        // Arch does not support partial upgrades: the databases are synced
+        // and the whole system is upgraded together with the packages asked for.
+        ("pacman", PackageWork::Update) => vec!["pacman", "-Syu", "--needed", "--noconfirm"],
+        _ => return None,
+    })
+}
+
+/// Why the source refused, in plain words: the packages that need the one
+/// being removed, else the source's last line.
+fn refusal(catalog: &str, name: &str, (done, verb): (&str, &str), code: i32, said: &str) -> String {
+    // pacman: ":: removing gtk3 breaks dependency 'gtk3' required by gimp".
+    let mut removed: Vec<&str> = Vec::new();
+    let mut by: Vec<String> = Vec::new();
+    for line in said.lines() {
+        let Some(rest) = line.trim().strip_prefix(":: removing ") else { continue };
+        let Some((package, rest)) = rest.split_once(" breaks dependency ") else { continue };
+        let Some((_, needer)) = rest.split_once(" required by ") else { continue };
+        if !removed.contains(&package.trim()) {
+            removed.push(package.trim());
+        }
+        by.push(needer.trim().to_string());
+    }
+    if !by.is_empty() {
+        let needs = if by.len() == 1 { "needs" } else { "need" };
+        return format!("{name} was not {done}: {} {needs} {}.", join_names(&by), removed.join(", "));
+    }
+    match said.lines().map(str::trim).rev().find(|l| !l.is_empty()) {
+        Some(last) => format!("{catalog} did not {verb} {name}: {}.", last.trim_start_matches("error:").trim().trim_end_matches('.')),
+        None => format!("{catalog} did not {verb} {name} (exit code {code})."),
+    }
+}
+
+/// A temporary file no other run shares, for a command's output.
+fn output_file() -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    std::env::temp_dir().join(format!("upcm-package-{}-{nanos}-{n}.txt", std::process::id()))
 }

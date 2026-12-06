@@ -8,6 +8,9 @@
 //!   and asks for administrator rights itself (UAC) when the product is
 //!   machine-wide; a closed prompt is a cancelled uninstall (1602).
 //! - A Store app (MSIX): its package removed for this account.
+//! - A package of one of the system's own sources (Linux: pacman, …): the
+//!   source's own command through the process runner, behind `pkexec` when
+//!   it is installed for the whole system.
 //!
 //! Every program starts through the [`AddonContext`]'s executor.
 
@@ -31,6 +34,24 @@ pub enum Target {
     },
     /// A Store package (its full name), removed for this account.
     Msix { package: String },
+    /// Packages of one of the system's own sources (Linux), removed or
+    /// updated with that source's own command.
+    Package {
+        /// The source: "pacman", "dpkg", "rpm", "flatpak", "snap" or "desktop".
+        catalog: String,
+        /// The ids the source's command takes: several of one source and
+        /// scope go in one command.
+        ids: Vec<String>,
+        /// Installed for this user only: the command runs without `pkexec`.
+        user_scope: bool,
+    },
+}
+
+/// What a source's own command does to its packages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageWork {
+    Remove,
+    Update,
 }
 
 /// Starts uninstallers and waits for them. Cheap to clone; clones share
@@ -81,6 +102,7 @@ impl Uninstaller {
                     Err(format!("{name} could not be uninstalled: {}", v["error"].as_str().unwrap_or("unknown error")))
                 };
             }
+            Target::Package { .. } => return self.run_package(name, PackageWork::Remove, target, waiting),
             Target::Registry { key, command, msi_code } => (key, command, msi_code),
         };
         if command.trim().is_empty() && msi_code.is_empty() {
@@ -113,6 +135,25 @@ impl Uninstaller {
             Waited::Stopped => format!("Stopped waiting for the uninstaller of {name}."),
             Waited::TimedOut => format!("The uninstaller for {name} was still running after an hour."),
         })
+    }
+
+    /// Updates the packages of `target` (a [`Target::Package`]) with their
+    /// source's own command; `waiting` is told while it runs, and "Stop
+    /// waiting" ends it. Ok once the command succeeded.
+    pub fn update(&self, name: &str, target: &Target, waiting: impl FnMut(bool)) -> Result<(), String> {
+        self.run_package(name, PackageWork::Update, target, waiting)
+    }
+
+    /// Runs the source's command of a [`Target::Package`] through the
+    /// context's process runner.
+    fn run_package(&self, name: &str, work: PackageWork, target: &Target, mut waiting: impl FnMut(bool)) -> Result<(), String> {
+        let Target::Package { catalog, ids, user_scope } = target else {
+            return Err(crate::availability::not_read_on_this_system());
+        };
+        waiting(true);
+        let result = system::run_package(&self.ctx, work, catalog, ids, *user_scope, name, &self.stop);
+        waiting(false);
+        result
     }
 
     /// Starts a command line and waits for it and every process it starts,
@@ -381,6 +422,20 @@ mod tests {
         let result = u.uninstall("Tool", &registry("\"C:\\Definitely\\Not\\Here\\uninst.exe\" /S", ""), |_| {});
         assert_eq!(result, Err("The uninstaller Tool registered is missing (C:\\Definitely\\Not\\Here\\uninst.exe).".into()));
         assert!(runner.launches().is_empty());
+    }
+
+    // Linux only: the packages of the system's own sources.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_system_package_is_removed_through_pkexec_and_a_users_own_without_it() {
+        let (u, runner) = through_the_host();
+        let package = |user_scope| Target::Package { catalog: "pacman".into(), ids: vec!["tool".into()], user_scope };
+        let mut told = Vec::new();
+        let _ = u.uninstall("Tool", &package(false), |w| told.push(w));
+        let _ = u.uninstall("Tool", &package(true), |_| {});
+        let programs: Vec<String> = runner.launches().into_iter().filter_map(|l| if let Launch::Run { program, .. } = l { Some(program) } else { None }).collect();
+        assert_eq!(programs, ["pkexec", "pacman"]);
+        assert_eq!(told, vec![true, false], "the page offers Stop while it runs");
     }
 
     #[test]
