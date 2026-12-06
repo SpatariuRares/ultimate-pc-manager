@@ -95,12 +95,15 @@ Optional, only for some features:
 - **winget** (App Installer, from the Microsoft Store) to search for and install
   new versions of apps on the Installed Apps page.
 - **Linux, Installed Apps:** the packages are read from pacman's local
-  database and the Flatpak installations (system and your own); other sources
-  follow. Uninstalling or updating a package installed for the whole system
-  asks for your password through `pkexec` (polkit); your own Flatpaks ask
-  nothing. Newer versions are shown when `checkupdates` (pacman-contrib) is
-  installed, and for Flatpaks from the metadata Flatpak already fetched. The
-  list shows the desktop apps by default; a setting lists every package.
+  database, the Flatpak installations (system and your own) and the rpm
+  database (through `rpm`); other sources follow. rpm packages are removed
+  and updated with `dnf`, or `zypper` where dnf is missing. Uninstalling or
+  updating a package installed for the whole system asks for your password
+  through `pkexec` (polkit); your own Flatpaks ask nothing. Newer versions are
+  shown when `checkupdates` (pacman-contrib) is installed, for rpm from the
+  metadata dnf or zypper already downloaded (never refreshed by this app), and
+  for Flatpaks from the metadata Flatpak already fetched. The list shows the
+  desktop apps by default; a setting lists every package.
   Snaps are listed with `snap list` when snapd is installed; `snap refresh
   --list` shows their newer versions, and `snap remove` and `snap refresh`
   run through `pkexec`.

@@ -1,13 +1,15 @@
 //! Linux: the software of every source present on the PC (spec #271), read
-//! from the sources' own records on disk through an [`FsRoot`]: pacman's
-//! local database and Flatpak's installations so far. There is no Store package, UserAssist or
-//! last-opened record here.
+//! from the sources' own records on disk through an [`FsRoot`] (pacman's
+//! local database, Flatpak's installations), or by their own query command
+//! where the records are not plain files (rpm, snap). There is no Store
+//! package, UserAssist or last-opened record here.
 
 use super::*;
 use crate::fs_root::FsRoot;
 use crate::version_info::{application_dirs, desktop_entries_in, DesktopEntry};
 
 mod flatpak;
+mod rpm;
 mod snap;
 
 /// The sources' records stand for the uninstall registry on Linux.
@@ -32,6 +34,7 @@ pub fn list_registry() -> Vec<App> {
 /// lists nothing. `runner` answers what the records on disk do not.
 pub fn read_apps(root: &FsRoot, runner: &dyn crate::platform::ProcessRunner) -> Vec<App> {
     let mut apps = pacman(root);
+    apps.extend(rpm::rpm(root, runner));
     apps.extend(snap::read(root, runner));
     apps.extend(flatpak::apps(root, &|name| std::env::var(name).ok()));
     apps
@@ -106,11 +109,12 @@ pub fn last_opened(_: &AddonContext, _: &mut [App]) {}
 /// Gives each row the newer version its source reports, where the source
 /// can tell without root and without syncing the system's databases:
 /// pacman through `checkupdates` (pacman-contrib), which syncs a copy of
-/// them; Flatpak from the metadata it already fetched. Whether any
-/// source could check (else the Updates group is hidden).
+/// them; rpm through its front end's cached metadata; Flatpak from the
+/// metadata it already fetched. Whether any source could check (else the
+/// Updates group is hidden).
 pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
     // Every source is asked: `|`, not `||`.
-    pacman_updates(ctx, apps) | snap::updates(ctx, apps) | flatpak::updates(ctx, apps)
+    pacman_updates(ctx, apps) | rpm::updates(ctx, apps) | snap::updates(ctx, apps) | flatpak::updates(ctx, apps)
 }
 
 /// pacman's part of [`updates`].

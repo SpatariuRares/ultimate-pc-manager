@@ -7,6 +7,8 @@ use super::PackageWork;
 use crate::platform::winget::join_names;
 use crate::platform::{AddonContext, Ran};
 
+mod rpm;
+
 /// Linux has no uninstall registry entries: nothing lists one, so "still
 /// listed" is never asked.
 pub fn still_listed(_: &str) -> bool {
@@ -38,9 +40,10 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
         PackageWork::Remove => ("uninstalled", "uninstalling", "uninstall"),
         PackageWork::Update => ("updated", "updating", "update"),
     };
-    let Some(mut command) = command(work, catalog, user_scope) else {
+    let Some(mut command) = command(ctx, work, catalog, user_scope, stop) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
+    let front_end = command[0];
     command.extend(ids.iter().map(String::as_str));
     if !user_scope {
         command.insert(0, "pkexec");
@@ -55,7 +58,7 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
         // not granted.
         Ran::Exited(126) if !user_scope => Err(format!("{name} was not {done}: the password prompt was closed.")),
         Ran::Exited(127) if !user_scope => Err(format!("{name} was not {done}: permission was not granted.")),
-        Ran::Exited(code) => Err(refusal(catalog, name, (done, verb), code, &said)),
+        Ran::Exited(code) => Err(refusal(front_end, name, (done, verb), code, &said)),
         Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
         Ran::Stopped => Err(format!("Stopped {doing} {name}.")),
     }
@@ -63,9 +66,10 @@ pub fn run_package(ctx: &AddonContext, work: PackageWork, catalog: &str, ids: &[
 
 /// The source's own command for `work` on packages of the user's own
 /// installation or of the system's, before the package ids.
-fn command(work: PackageWork, catalog: &str, user_scope: bool) -> Option<Vec<&'static str>> {
+fn command(ctx: &AddonContext, work: PackageWork, catalog: &str, user_scope: bool, stop: &AtomicBool) -> Option<Vec<&'static str>> {
     let scope = if user_scope { "--user" } else { "--system" };
     Some(match (catalog, work) {
+        ("rpm", work) => rpm::command(ctx, work, stop),
         ("pacman", PackageWork::Remove) => vec!["pacman", "-R", "--noconfirm"],
         // Arch does not support partial upgrades: the databases are synced
         // and the whole system is upgraded together with the packages asked for.
@@ -84,9 +88,12 @@ fn command(work: PackageWork, catalog: &str, user_scope: bool) -> Option<Vec<&'s
     })
 }
 
-/// Why the source refused, in plain words: the packages that need the one
-/// being removed, else the source's last line.
-fn refusal(catalog: &str, name: &str, (done, verb): (&str, &str), code: i32, said: &str) -> String {
+/// Why the source's front end refused, in plain words: the packages that
+/// need the one being removed, else the front end's last line.
+fn refusal(front_end: &str, name: &str, (done, verb): (&str, &str), code: i32, said: &str) -> String {
+    if let Some(why) = rpm::refusal(front_end, name, done, said) {
+        return why;
+    }
     // pacman: ":: removing gtk3 breaks dependency 'gtk3' required by gimp".
     let mut removed: Vec<&str> = Vec::new();
     let mut by: Vec<String> = Vec::new();
@@ -104,8 +111,8 @@ fn refusal(catalog: &str, name: &str, (done, verb): (&str, &str), code: i32, sai
         return format!("{name} was not {done}: {} {needs} {}.", join_names(&by), removed.join(", "));
     }
     match said.lines().map(str::trim).rev().find(|l| !l.is_empty()) {
-        Some(last) => format!("{catalog} did not {verb} {name}: {}.", last.trim_start_matches("error:").trim().trim_end_matches('.')),
-        None => format!("{catalog} did not {verb} {name} (exit code {code})."),
+        Some(last) => format!("{front_end} did not {verb} {name}: {}.", last.trim_start_matches("error:").trim_start_matches("Error:").trim().trim_end_matches('.')),
+        None => format!("{front_end} did not {verb} {name} (exit code {code})."),
     }
 }
 
