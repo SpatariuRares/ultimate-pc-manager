@@ -22,15 +22,22 @@ pub fn description(path: &str) -> Option<String> {
 /// The folders (relative to the root) the desktop entries are read from: the
 /// user's data folder, the system's data folders and Flatpak's exports.
 pub fn application_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    data_dirs(env).into_iter().map(|base| format!("{base}/applications")).collect()
+}
+
+/// The data folders, most important first: the user's, the system's and
+/// Flatpak's exports. Desktop entries live in their `applications`, icon
+/// themes in their `icons`.
+pub fn data_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let set = |name: &str| env(name).filter(|v| !v.is_empty());
     let home = set("XDG_DATA_HOME").or_else(|| set("HOME").map(|h| format!("{}/.local/share", h.trim_end_matches('/'))));
     let system = set("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let flatpak = ["/var/lib/flatpak/exports/share".to_string()];
     let mut dirs: Vec<String> = Vec::new();
     for base in home.into_iter().chain(system.split(':').map(String::from)).chain(flatpak) {
-        let dir = format!("{}/applications", base.trim_end_matches('/'));
-        if !base.is_empty() && !dirs.contains(&dir) {
-            dirs.push(dir);
+        let base = base.trim_end_matches('/').to_string();
+        if !base.is_empty() && !dirs.contains(&base) {
+            dirs.push(base);
         }
     }
     dirs
@@ -38,6 +45,23 @@ pub fn application_dirs(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
 
 /// [`description`] over the folders `dirs` of `root`.
 pub fn description_in(root: &FsRoot, dirs: &[String], path: &str) -> Option<String> {
+    entry_value_in(root, dirs, path, DesktopEntry::description)
+}
+
+/// The icon (a theme's icon name, or a file) named by the desktop entry
+/// of the program at `path`, found as [`description_in`] finds its entry.
+pub fn icon_in(root: &FsRoot, dirs: &[String], path: &str) -> Option<String> {
+    entry_value_in(root, dirs, path, DesktopEntry::icon)
+}
+
+/// The icon named by the desktop entry `<id>.desktop` of an app's id.
+pub fn icon_of_app_in(root: &FsRoot, dirs: &[String], id: &str) -> Option<String> {
+    dirs.iter().find_map(|dir| DesktopEntry::parse(&root.read(&format!("{dir}/{id}.desktop"))?).icon())
+}
+
+/// `value` of the desktop entry that launches the program at `path`: the
+/// entry naming its full path, else the first naming its file name.
+fn entry_value_in(root: &FsRoot, dirs: &[String], path: &str, value: fn(&DesktopEntry) -> Option<String>) -> Option<String> {
     let file_name = path.rsplit('/').next().filter(|n| !n.is_empty())?;
     let mut by_name = None;
     for dir in dirs {
@@ -45,7 +69,7 @@ pub fn description_in(root: &FsRoot, dirs: &[String], path: &str) -> Option<Stri
         for entry in root.list_dir(dir).into_iter().filter(|n| n.ends_with(".desktop")) {
             let Some(text) = root.read(&format!("{dir}/{entry}")) else { continue };
             let entry = DesktopEntry::parse(&text);
-            let Some(text) = entry.description() else { continue };
+            let Some(text) = value(&entry) else { continue };
             let programs = entry.programs();
             if programs.iter().any(|p| p == path) {
                 return Some(text);
@@ -66,6 +90,7 @@ struct DesktopEntry {
     comment: String,
     generic_name: String,
     name: String,
+    icon: String,
 }
 
 impl DesktopEntry {
@@ -83,6 +108,7 @@ impl DesktopEntry {
                     "Comment" => &mut entry.comment,
                     "GenericName" => &mut entry.generic_name,
                     "Name" => &mut entry.name,
+                    "Icon" => &mut entry.icon,
                     _ => continue,
                 };
                 *field = value.trim().to_string();
@@ -95,6 +121,11 @@ impl DesktopEntry {
     /// name, else its name.
     fn description(&self) -> Option<String> {
         [&self.comment, &self.generic_name, &self.name].into_iter().find(|t| !t.is_empty()).cloned()
+    }
+
+    /// The icon the entry names, if any.
+    fn icon(&self) -> Option<String> {
+        (!self.icon.is_empty()).then(|| self.icon.clone())
     }
 
     /// The programs the entry launches, leaving out the generic launchers:

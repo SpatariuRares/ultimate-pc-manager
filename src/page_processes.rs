@@ -148,6 +148,8 @@ pub struct ProcessesPage {
     explorer_restarts: Vec<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// Each program file's description, read off the UI thread.
     descriptions: crate::version_info::Descriptions,
+    /// Each process's icon, read off the UI thread.
+    pub icons: crate::process_icons::ProcessIcons,
     /// The open Process Inspector windows, one per process.
     pub inspectors: Vec<crate::inspector::Inspector>,
     /// The open Analyze wait chain windows, one per process.
@@ -293,6 +295,8 @@ impl CorePage for ProcessesPage {
             }
         }
         let lines = &view.lines;
+        // Each process's icon, once read (off the UI thread).
+        let icons = self.icons.textures(ui.ctx(), view.processes().filter_map(|l| crate::process_icons::key_of(&l.row)));
         // A lit row goes dark after a moment, even without a new sample.
         if view.processes().any(|l| l.lit) {
             ui.ctx().request_repaint_after(process_view::LIT_FOR);
@@ -500,6 +504,7 @@ impl CorePage for ProcessesPage {
                                         } else if parts::tree_chevron(ui, l.chevron == Chevron::Open, on).clicked() {
                                             toggle_row = Some((p.pid, l.chevron == Chevron::Closed));
                                         }
+                                        process_icon(ui, crate::process_icons::key_of(p).and_then(|k| icons.get(k)).copied());
                                     }
                                     if shows(c.col) {
                                         proc_cell(ui, c.col, l, on, &totals, percents, figures, files);
@@ -968,7 +973,7 @@ const fn addition(col: ProcCol, key: &'static str, title: &'static str, width: f
 /// A new column is one more row here: the layout, the chooser and the saved
 /// settings follow.
 pub const PROC_COLUMNS: [ProcColumn; 19] = [
-    column(ProcCol::Name, "name", "Name", 165.0),
+    column(ProcCol::Name, "name", "Name", 190.0),
     column(ProcCol::Pid, "pid", "PID", 50.0),
     column(ProcCol::Status, "status", "Status", 70.0),
     column(ProcCol::User, "user", "User name", 85.0),
@@ -1230,6 +1235,17 @@ fn column_menu(ui: &mut Ui, columns: &[ProcColumn], saved: &mut crate::settings:
 /// "Unavailable". Publisher and Description show the program file's
 /// `files` texts.
 #[allow(clippy::too_many_arguments)]
+/// A process's icon before its name, or its empty room for a process the
+/// system gives none, so the names stay aligned.
+fn process_icon(ui: &mut Ui, texture: Option<egui::TextureId>) {
+    let side = crate::process_icons::DRAW_SIZE;
+    let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+    if let Some(texture) = texture {
+        let whole = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        ui.painter().image(texture, rect, whole, egui::Color32::WHITE);
+    }
+}
+
 fn proc_cell(ui: &mut Ui, col: ProcCol, l: &ProcessLine, on: bool, totals: &Totals, percents: bool, figures: &Figures, files: &FileTexts) {
     let p = &l.row;
     let mem_total = totals.mem.max(1);
@@ -2337,6 +2353,48 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_process_shows_its_icon_before_its_name_and_one_without_keeps_the_room() {
+        let mut snap = loaded();
+        for p in snap.procs.iter_mut() {
+            match p.pid {
+                16244 => p.exe = "C:\\Code\\Code.exe".into(),
+                8944 => p.exe = "C:\\Windows\\explorer.exe".into(),
+                _ => {}
+            }
+        }
+        let mut app = Shown::headless(crate::settings::Settings::default(), snap);
+        app.page.icons = crate::process_icons::ProcessIcons::known(vec![
+            ("C:\\Code\\Code.exe", Some(egui::ColorImage::filled([32, 32], egui::Color32::RED))),
+            ("C:\\Windows\\explorer.exe", None),
+        ]);
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        // The first frame asks for the textures, the second draws them.
+        page_frame(&ctx, &mut app, vec![], &mut Vec::new());
+        let out = page_frame(&ctx, &mut app, vec![], &mut Vec::new());
+        let spots = text_spots(&out);
+        let at = |name: &str| spots.iter().find(|(t, _)| t == name).map(|(_, r)| *r).unwrap_or_else(|| panic!("{name} drawn"));
+        let icons: Vec<egui::Rect> = crate::test_ui::flat_shapes(&out)
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default() => Some(m.calc_bounds()),
+                _ => None,
+            })
+            .collect();
+        let (code, explorer) = (at("Code.exe"), at("explorer.exe"));
+        // The images on a name's line, before it (the page's own glyphs
+        // sit elsewhere).
+        let before = |name: egui::Rect| icons.iter().filter(|r| (r.center().y - name.center().y).abs() < 4.0 && r.right() <= name.left() + 1.0).copied().collect::<Vec<_>>();
+        let icon = match before(code)[..] {
+            [icon] => icon,
+            ref other => panic!("one icon before Code.exe: {other:?}"),
+        };
+        assert_eq!(icon.size(), vec2(16.0, 16.0));
+        assert!(code.left() - icon.right() < 12.0, "just before the name: {icon:?} {code:?}");
+        assert!(before(explorer).is_empty(), "explorer.exe has no icon");
+        assert!((code.left() - explorer.left()).abs() < 0.5, "a name without an icon keeps the room: {code:?} {explorer:?}");
+    }
+
+    #[test]
     fn the_table_takes_the_details_room_while_no_process_is_picked() {
         let many: Vec<ProcRow> = (1..=60).map(|i| proc(1000 + i, &format!("worker-{i:02}.exe"), "spata", 0.0, 1_000_000)).collect();
         let snap = crate::sampler::Snapshot { procs: many, mem_total: 16 * 1_073_741_824, ..Default::default() };
@@ -3335,7 +3393,7 @@ pub(crate) mod tests {
     #[test]
     fn a_column_hidden_by_default_shows_only_once_the_user_shows_it() {
         static TABLE: [ProcColumn; 3] = [
-            column(ProcCol::Name, "name", "Name", 165.0),
+            column(ProcCol::Name, "name", "Name", 190.0),
             ProcColumn { col: ProcCol::Cmd, key: "command", title: "Command", width: 135.0, hidden: true },
             column(ProcCol::Pid, "pid", "PID", 50.0),
         ];
@@ -3368,12 +3426,12 @@ pub(crate) mod tests {
         let drawn = headings_drawn(&mut app);
         assert_eq!(&drawn[..5], ["Name", "PID", "User name", "CPU", "Status"], "{drawn:?}");
 
-        // The Name column's divider sits halfway in the gap after its 165
+        // The Name column's divider sits halfway in the gap after its 190
         // points.
         let mut draw = |events| crate::test_ui::run(&ctx, (3000.0, 900.0), events, |ui| app.page_processes(ui, &mut Vec::new()));
         let out = draw(vec![]);
         let (name, pid) = (spot(&out, "Name"), spot(&out, "PID"));
-        let divider = egui::pos2((name.left() + 165.0 + pid.left()) / 2.0, name.center().y);
+        let divider = egui::pos2((name.left() + 190.0 + pid.left()) / 2.0, name.center().y);
         draw(vec![egui::Event::PointerMoved(divider), press(divider, true)]);
         for step in 1..=10 {
             draw(vec![egui::Event::PointerMoved(divider + vec2(6.0 * step as f32, 0.0))]);
@@ -3381,7 +3439,7 @@ pub(crate) mod tests {
         draw(vec![press(divider + vec2(60.0, 0.0), false)]);
         draw(vec![]);
         let width = proc_layout(&app.settings.process_table).iter().find(|p| p.col == ProcCol::Name).unwrap().width;
-        assert!((width - 225.0).abs() <= 2.0, "{width}");
+        assert!((width - 250.0).abs() <= 2.0, "190 + 60: {width}");
     }
 
     #[test]
