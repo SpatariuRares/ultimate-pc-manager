@@ -42,6 +42,8 @@ pub(super) fn rpm(root: &FsRoot, runner: &dyn ProcessRunner) -> Vec<App> {
             installed: time.parse::<i64>().map(ymd).unwrap_or_default(),
             source: Source::Rpm,
             package,
+            // Its entries are its own, not hand-installed ones.
+            entries: entries.iter().filter(|(owner, _)| owner == name).map(|(_, e)| e.path.clone()).collect(),
             ..Default::default()
         });
     }
@@ -195,6 +197,16 @@ mod tests {
             "the owners of the visible entries, asked in one command"
         );
         assert_eq!(asked.len(), 2, "two commands in all: {asked:?}");
+    }
+
+    #[test]
+    fn an_entry_rpm_owns_is_not_listed_as_a_hand_installed_desktop_entry() {
+        let root = fixture("installed-rpm");
+        let apps = read_apps(&root, &runner());
+        assert_eq!(of(&apps, "rpm\\firefox").entries, ["usr/share/applications/firefox.desktop"], "the package records its entry");
+        let hand: Vec<&str> = apps.iter().filter(|a| a.source == Source::DesktopEntry).map(|a| a.package.as_str()).collect();
+        let appimage = root.path("usr/share/applications/some-appimage.desktop").display().to_string();
+        assert_eq!(hand, [appimage.as_str()], "only the entry no package owns");
     }
 
     #[test]
