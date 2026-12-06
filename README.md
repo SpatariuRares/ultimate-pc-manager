@@ -138,7 +138,9 @@ Optional, only for some features:
   the package lists apt already downloaded, for rpm from the metadata the
   installed front end already downloaded (never refreshed by this app),
   for snaps from `snap refresh --list`, and for Flatpaks from the metadata
-  Flatpak already fetched, per installation. The list shows the desktop
+  Flatpak already fetched, per installation. "Update all" updates every
+  listed app with a newer version after a confirmation that says what
+  each source will do. The list shows the desktop
   apps by default; a setting lists every package. A source that could not
   be read is named under the list.
 
