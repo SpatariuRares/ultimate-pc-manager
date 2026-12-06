@@ -634,6 +634,13 @@ mod tests {
         SystemInfoPage::over(Vec::new())
     }
 
+    /// "N cores · " for the machine the tests run on: without the machine's
+    /// facts the page counts the cores the system reports, and the
+    /// snapshot has none of its own.
+    fn host_cores() -> String {
+        sysinfo::System::physical_core_count().filter(|c| *c > 0).map(|c| format!("{c} cores \u{b7} ")).unwrap_or_default()
+    }
+
     #[test]
     fn it_draws_the_machine_facts_of_a_snapshot_without_the_app() {
         let drawn = draw(&mut snapshot_page(), &Settings::default(), &snapshot());
@@ -641,7 +648,7 @@ mod tests {
         for band in ["Operating system", "Processor", "Memory"] {
             assert!(has(band), "band {band}: {:?}", drawn.texts);
         }
-        assert!(has("6 cores \u{b7} 12 threads \u{b7} 3.60 GHz"), "the logical processors under the figure: {:?}", drawn.texts);
+        assert!(has(&format!("{}12 threads \u{b7} 3.60 GHz", host_cores())), "the logical processors under the figure: {:?}", drawn.texts);
         assert!(has("Speed") && has("3.60 GHz"), "{:?}", drawn.texts);
         assert!(has("16.0 GB") && has("usable by the system"), "what the system can use, called so: {:?}", drawn.texts);
         assert!(!has("Network"), "the network's rows sit in the system's band: {:?}", drawn.texts);
@@ -904,7 +911,7 @@ mod tests {
         let without_clocks = Availability::everything_without(&[SystemFacility::CpuClocks]);
         let drawn = crate::core_page::testing::draw_as(&mut snapshot_page(), &Settings::default(), &snapshot(), without_clocks);
         assert!(!drawn.texts.iter().any(|s| s == "Speed" || s == "3.60 GHz"), "{:?}", drawn.texts);
-        assert!(drawn.texts.iter().any(|s| s == "6 cores \u{b7} 12 threads"), "the rest stays: {:?}", drawn.texts);
+        assert!(drawn.texts.iter().any(|s| *s == format!("{}12 threads", host_cores())), "the rest stays: {:?}", drawn.texts);
     }
 
     #[test]

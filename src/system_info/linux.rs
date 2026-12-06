@@ -275,6 +275,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "the PCI slot's folder holds colons, which Windows cannot create")]
     fn each_graphics_card_is_named_with_its_memory_and_driver_the_separate_card_first() {
         let tree = NvidiaTree::new();
         assert_eq!(
