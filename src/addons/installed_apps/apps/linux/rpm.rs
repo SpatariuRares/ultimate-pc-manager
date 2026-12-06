@@ -240,14 +240,15 @@ mod tests {
     fn uninstall(dnf: bool, keys: &[&str], code: i32, output: &str) -> (Vec<Vec<String>>, Option<(String, bool)>) {
         let apps = vec![rpm_row("firefox", "Firefox"), rpm_row("gimp", "GIMP")];
         let keys: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
-        job(apps, dnf, &[("remove", code, output)], |hub| hub.uninstall(keys))
+        job(apps, dnf, &[("--test", 0, ""), ("remove", code, output)], |hub| hub.uninstall(keys))
     }
 
     #[test]
     fn with_dnf_ticked_rpm_rows_are_removed_by_dnf_through_pkexec_in_one_command() {
         let (commands, message) = uninstall(true, &["rpm\\firefox", "rpm\\gimp"], 0, "");
         assert_eq!(commands[0], words(&["dnf", "--version"]), "which front end is installed");
-        assert_eq!(commands[1], words(&["pkexec", "dnf", "remove", "-y", "firefox", "gimp"]));
+        assert_eq!(commands[1], words(&["rpm", "--erase", "--test", "firefox", "gimp"]), "first what the removal would break, without root");
+        assert_eq!(commands[2], words(&["pkexec", "dnf", "remove", "-y", "firefox", "gimp"]));
         assert_eq!(commands.iter().filter(|c| c[0] == "pkexec").count(), 1, "one command: {commands:?}");
         assert_eq!(message, Some(("2 of 2 applications were uninstalled.".into(), false)));
     }
@@ -255,8 +256,19 @@ mod tests {
     #[test]
     fn with_only_zypper_the_rpm_row_is_removed_by_zypper_through_pkexec() {
         let (commands, message) = uninstall(false, &["rpm\\firefox"], 0, "");
-        assert_eq!(commands[1], words(&["pkexec", "zypper", "--non-interactive", "remove", "firefox"]));
+        assert_eq!(commands[2], words(&["pkexec", "zypper", "--non-interactive", "remove", "firefox"]));
         assert_eq!(message, Some(("Firefox was uninstalled.".into(), false)));
+    }
+
+    #[test]
+    fn packages_that_need_the_ticked_one_refuse_its_removal_with_either_front_end() {
+        let broken = "error: Failed dependencies:\n\tlibgtk-3.so.0()(64bit) is needed by (installed) gimp-2.10.38-1.fc41.x86_64\n\tgtk3 = 3.24.43-1.fc41 is needed by (installed) gnome-shell-extension-user-theme-47.0-1.fc41.noarch\n\tlibgtk-3.so.0()(64bit) is needed by (installed) firefox-134.0-1.fc41.x86_64\n";
+        let apps = vec![rpm_row("gtk3", "gtk3"), rpm_row("firefox", "Firefox")];
+        for dnf in [true, false] {
+            let (commands, message) = job(apps.clone(), dnf, &[("--test", 1, broken)], |hub| hub.uninstall(vec!["rpm\\gtk3".into(), "rpm\\firefox".into()]));
+            assert!(commands.iter().all(|c| c[0] != "pkexec"), "nothing is removed: {commands:?}");
+            assert_eq!(message, Some(("0 of 2 applications were uninstalled. gtk3 and Firefox were not uninstalled: gimp and gnome-shell-extension-user-theme need them.".into(), true)));
+        }
     }
 
     #[test]

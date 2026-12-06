@@ -4,6 +4,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::super::PackageWork;
+use super::refuse_dependents;
 use crate::addons::package_manager::readiness::run_reading;
 use crate::platform::{AddonContext, Ran};
 
@@ -50,4 +51,34 @@ impl FrontEnd {
         let (_, protected) = said.lines().find_map(|l| l.split_once("the following protected packages:"))?;
         Some(format!("{name} was not {done}: the system protects {}.", protected.trim()))
     }
+}
+
+/// Asks rpm, without root, what removing `ids` would break: dnf and zypper
+/// remove the packages that need them too, so the removal is refused when
+/// any other package needs one. rpm checks against the database it reads,
+/// where dnf 4 asks for root before its own dry run. `name` names the
+/// packages in the messages.
+pub(super) fn check_removal(ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
+    let mut args = vec!["--erase", "--test"];
+    args.extend(ids.iter().map(String::as_str));
+    let (ran, said) = run_reading(ctx, "rpm", &args, stop);
+    match ran {
+        Ran::Exited(0) => return Ok(()),
+        Ran::Exited(_) => {}
+        Ran::NotStarted(why) => return Err(format!("{name} was not uninstalled: rpm did not start ({why}).")),
+        Ran::Stopped => return Err(format!("Stopped uninstalling {name}.")),
+    }
+    // "\tlibgtk-3.so.0()(64bit) is needed by (installed) gimp-2.10.38-1.fc41.x86_64"
+    let needers: Vec<&str> = said.lines().filter_map(|l| l.split_once(" is needed by ")).map(|(_, by)| by.trim().trim_start_matches("(installed)").trim()).collect();
+    if needers.is_empty() {
+        let why = said.lines().map(str::trim).rev().find(|l| !l.is_empty()).unwrap_or("it could not check the removal");
+        return Err(format!("rpm did not uninstall {name}: {}.", why.trim_start_matches("error:").trim().trim_end_matches('.')));
+    }
+    refuse_dependents(ids, name, needers.into_iter().map(|p| without_version(p).to_string()), str::to_string)
+}
+
+/// A package's name from its full name: "gimp-2.10.38-1.fc41.x86_64" is
+/// gimp (its version and release hold no dash).
+fn without_version(package: &str) -> &str {
+    package.rsplitn(3, '-').nth(2).unwrap_or(package)
 }

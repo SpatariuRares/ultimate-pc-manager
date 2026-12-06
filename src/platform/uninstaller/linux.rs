@@ -131,6 +131,7 @@ impl FrontEnd {
     fn check_removal(self, ctx: &AddonContext, ids: &[String], name: &str, stop: &AtomicBool) -> Result<(), String> {
         match self {
             FrontEnd::Apt => dpkg::check_removal(ctx, ids, name, stop),
+            FrontEnd::Rpm(_) => rpm::check_removal(ctx, ids, name, stop),
             _ => Ok(()),
         }
     }
@@ -209,6 +210,6 @@ fn refuse_dependents(ids: &[String], name: &str, removed: impl Iterator<Item = S
         return Ok(());
     }
     let needs = if others.len() == 1 { "needs" } else { "need" };
-    let it = if ids.len() == 1 { "it" } else { "them" };
-    Err(format!("{name} was not uninstalled: {} {needs} {it}.", join_names(&others)))
+    let (was, it) = if ids.len() == 1 { ("was", "it") } else { ("were", "them") };
+    Err(format!("{name} {was} not uninstalled: {} {needs} {it}.", join_names(&others)))
 }
