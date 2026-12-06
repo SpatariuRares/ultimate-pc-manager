@@ -1801,6 +1801,26 @@ mod linux_tests {
         assert!(has(&words, "2.0-1"), "{words:?}");
     }
 
+    #[test]
+    fn the_updates_group_follows_whether_a_source_could_check_not_the_rows() {
+        let newer = || vec![App { available: "2.0-1".into(), ..package("firefox", "Firefox", true) }];
+        let updates = |words: &[String]| words.iter().any(|w| w.starts_with("Updates"));
+        let words = words_of_page(newer(), |p| p.apps.lock().sources_checked = false);
+        assert!(!updates(&words), "hidden when no source could check, even with a newer version: {words:?}");
+        let words = words_of_page(newer(), |p| p.apps.lock().sources_checked = true);
+        assert!(updates(&words), "shown beside All apps when one could: {words:?}");
+        let words = words_of_page(vec![package("firefox", "Firefox", true)], |p| p.apps.lock().sources_checked = true);
+        assert!(updates(&words), "shown when one could, even with nothing newer: {words:?}");
+    }
+
+    #[test]
+    fn snap_rows_are_store_apps() {
+        let snap = App { key: "snap\\firefox".into(), name: "Firefox".into(), package: "firefox".into(), version: "134.0".into(), source: Source::Snap, desktop_app: true, ..Default::default() };
+        let words = words_of_page(vec![snap, package("gimp", "GIMP", true)], |p| p.apps_ui.list_group = Some(ListGroup::Store));
+        assert!(has(&words, "Firefox") && !has(&words, "GIMP"), "the Snap, not the pacman row: {words:?}");
+        assert!(words.iter().any(|w| w.starts_with("Store apps") && w.contains('1')), "counted under Store apps: {words:?}");
+    }
+
     fn flatpak(id: &str, name: &str, runtime: bool) -> App {
         App { key: format!("flatpak\\system\\{id}"), name: name.into(), package: id.into(), version: "1".into(), source: Source::Flatpak, desktop_app: !runtime, ..Default::default() }
     }
