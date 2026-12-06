@@ -444,6 +444,7 @@ impl AppsPage {
         let checked = st.winget.is_some() || st.sources_checked;
         let busy = st.busy.clone();
         let waiting = st.waiting;
+        let as_root = st.as_root;
         let message = st.message.clone();
         let output = st.output.clone();
         // The sources that could not be read, named under the list.
@@ -483,7 +484,7 @@ impl AppsPage {
         if self.context.availability().is_available(SystemFacility::Winget) {
             self.apps_band(ui, &list, checked, &checked_at, busy.as_deref(), waiting, message.as_ref(), t, idle);
         } else if apps::PACKAGE_VIEW {
-            self.sources_band(ui, &list, checked, busy.as_deref(), waiting, message.as_ref());
+            self.sources_band(ui, &list, checked, busy.as_deref(), (waiting, as_root), message.as_ref());
         }
         if !output.is_empty() {
             egui::CollapsingHeader::new(RichText::new("Output of the last winget run").color(th.label)).id_salt("apps-output").show(ui, |ui| {
@@ -618,8 +619,10 @@ impl AppsPage {
     }
 
     /// The status band where the list's own sources report newer versions
-    /// (Linux): what is running and how it ended, Stop while a command runs.
-    fn sources_band(&mut self, ui: &mut Ui, list: &[App], checked: bool, busy: Option<&str>, waiting: bool, message: Option<&(String, bool)>) {
+    /// (Linux): what is running and how it ended; Stop while a command the
+    /// user's stop can end runs (`waiting`), else that a command running
+    /// as root (`as_root`) can't be stopped from here.
+    fn sources_band(&mut self, ui: &mut Ui, list: &[App], checked: bool, busy: Option<&str>, (waiting, as_root): (bool, bool), message: Option<&(String, bool)>) {
         let th = theme::of_ui(ui);
         let n = list.iter().filter(|a| a.has_update()).count();
         let headline = match busy {
@@ -637,7 +640,7 @@ impl AppsPage {
         };
         let mut band = StatusBand::new(mark, &headline).actions_width(170.0);
         if busy.is_some() {
-            band = band.sub("You can keep using the app while this runs.");
+            band = band.sub(if as_root { "It runs with administrator rights, so it can't be stopped from here. You can keep using the app while it runs." } else { "You can keep using the app while this runs." });
         } else if !checked {
             band = band.sub("None of the sources on this PC can tell without administrator rights. For pacman, install pacman-contrib (checkupdates).");
         }
@@ -1841,6 +1844,24 @@ mod linux_tests {
 
         let words = words_of_page(vec![gimp], |p| p.apps_ui.confirm_update = Some(vec!["pacman\\gimp".into()]));
         assert!(has(&words, "upgrades the whole system"), "{words:?}");
+    }
+
+    #[test]
+    fn a_job_running_as_root_says_it_cant_be_stopped_and_offers_no_stop() {
+        let busy = |as_root: bool, waiting: bool| {
+            words_of_page(vec![package("firefox", "Firefox", true)], move |p| {
+                let mut st = p.apps.lock();
+                st.busy = Some("Uninstalling Firefox".into());
+                (st.as_root, st.waiting) = (as_root, waiting);
+            })
+        };
+        let words = busy(true, false);
+        assert!(has(&words, "administrator rights") && has(&words, "can't be stopped"), "{words:?}");
+        assert!(!words.iter().any(|w| w == "Stop"), "{words:?}");
+
+        let words = busy(false, true);
+        assert!(words.iter().any(|w| w == "Stop"), "the user's own job can be stopped: {words:?}");
+        assert!(!has(&words, "can't be stopped"), "{words:?}");
     }
 
     #[test]

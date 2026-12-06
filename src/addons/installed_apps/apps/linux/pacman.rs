@@ -199,20 +199,20 @@ mod tests {
     }
 
     #[test]
-    fn stop_ends_a_running_uninstall() {
+    fn a_running_pacman_uninstall_runs_as_root_and_offers_no_stop() {
         let (ctx, runner) = AddonContext::recording();
         runner.hold();
         let hub = hub_of(ctx, vec![pacman_row("firefox", "Firefox")]);
         hub.uninstall(vec!["pacman\\firefox".into()]);
         runner.wait_for(1);
-        assert!(hub.lock().waiting, "the page offers Stop while pacman runs");
-        hub.stop_waiting();
-        crate::addons::until("the uninstall ends", || runner.stopped() == 1);
-        // The list is read again afterwards (its check is held too).
+        {
+            let st = hub.lock();
+            assert!(!st.waiting, "a user's stop can't end pkexec's root child");
+            assert!(st.as_root, "the page says the job runs as root");
+        }
         runner.release();
         until_idle(&hub);
-        assert_eq!(runner.stopped(), 1, "the command was ended");
-        assert_eq!(hub.lock().message.clone(), Some(("Stopped uninstalling Firefox.".into(), true)));
+        assert!(!hub.lock().as_root && !hub.lock().waiting, "cleared once it ends");
     }
 
     /// Reads the list of `apps` with `checkupdates` answering `reply`

@@ -320,6 +320,23 @@ mod tests {
     }
 
     #[test]
+    fn stop_ends_a_running_uninstall_of_the_users_own_flatpak() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.hold();
+        let hub = hub_of(ctx, vec![flatpak_row("org.mozilla.firefox", "Firefox", true)]);
+        hub.uninstall(vec!["flatpak\\user\\org.mozilla.firefox".into()]);
+        runner.wait_for(1);
+        assert!(hub.lock().waiting && !hub.lock().as_root, "the page offers Stop while flatpak runs as the user");
+        hub.stop_waiting();
+        crate::addons::until("the uninstall ends", || runner.stopped() == 1);
+        // The list is read again afterwards (its reads are held too).
+        runner.release();
+        crate::addons::until("the job ends", || hub.lock().busy.is_none() && !hub.running());
+        assert_eq!(runner.stopped(), 1, "the command was ended");
+        assert_eq!(hub.lock().message.clone(), Some(("Stopped uninstalling Firefox.".into(), true)));
+    }
+
+    #[test]
     fn a_user_flatpak_is_uninstalled_without_pkexec_and_a_system_one_with_it() {
         let (commands, message) = uninstall(vec![flatpak_row("org.mozilla.firefox", "Firefox", true)], &["flatpak\\user\\org.mozilla.firefox"]);
         assert_eq!(commands[0], words(&["flatpak", "uninstall", "--user", "--noninteractive", "org.mozilla.firefox"]));

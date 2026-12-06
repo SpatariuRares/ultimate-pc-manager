@@ -344,6 +344,9 @@ pub struct State {
     pub busy: Option<String>,
     /// An uninstaller is running and the page offers "Stop waiting".
     pub waiting: bool,
+    /// A package command runs as root through pkexec (Linux): a stop from
+    /// this app can't end it, so the page says so instead of offering Stop.
+    pub as_root: bool,
     /// Last outcome; the flag marks an error.
     pub message: Option<(String, bool)>,
     /// Output of the last winget run.
@@ -793,7 +796,7 @@ impl Hub {
             let items = targets.iter().map(App::queue_item).collect();
             let Some(turn) = run.queue(hub.ctx.install_queue(), queue_request(Work::Update, items)) else { return };
             let batches = batches(&targets);
-            let outcomes = run.each(&batches, label, |b| hub.uninstaller.update(&batch_name(b), &batch_target(b), |waiting| hub.follow().waiting = waiting));
+            let outcomes = run.each(&batches, label, |b| hub.uninstaller.update(&batch_name(b), &batch_target(b), follow_batch(hub, b)));
             drop(turn);
             let mut ok = Vec::new();
             let mut failed = Vec::new();
@@ -807,6 +810,7 @@ impl Hub {
             {
                 let mut st = hub.follow();
                 st.waiting = false;
+                st.as_root = false;
                 st.message = Some(if failed.is_empty() {
                     update_summary(&ok, &[])
                 } else if ok.is_empty() {
@@ -861,6 +865,7 @@ impl Hub {
             {
                 let mut st = hub.follow();
                 st.waiting = false;
+                st.as_root = false;
                 st.message = Some(uninstall_summary(n, &gone, &notes));
             }
             hub.relist();
@@ -943,6 +948,18 @@ fn batch_target(batch: &[App]) -> Target {
     }
 }
 
+/// Tells the page while a batch's command runs: Stop for a command the
+/// user's stop can end, else that it runs as root (a system-wide package,
+/// through pkexec, whose root child a user's stop can't end).
+fn follow_batch<'a>(hub: &'a Hub, batch: &[App]) -> impl FnMut(bool) + 'a {
+    let as_root = batch[0].source.package_source().is_some() && !batch[0].user_scope;
+    move |running| {
+        let mut st = hub.follow();
+        st.waiting = running && !as_root;
+        st.as_root = running && as_root;
+    }
+}
+
 /// Uninstalls a batch ([`batches`]): a macOS bundle or cask on its own,
 /// else through the platform's uninstaller (one app's own uninstaller, or
 /// the rows of one Linux source in one command), telling the page while it
@@ -955,7 +972,7 @@ fn uninstall_batch(hub: &Hub, batch: &[App]) -> Result<(), String> {
     match a.source {
         Source::Bundle | Source::AppStore => trash_bundle(hub, a),
         Source::Cask => uninstall_cask(hub, a),
-        _ => hub.uninstaller.uninstall(&batch_name(batch), &batch_target(batch), |waiting| hub.follow().waiting = waiting),
+        _ => hub.uninstaller.uninstall(&batch_name(batch), &batch_target(batch), follow_batch(hub, batch)),
     }
 }
 
