@@ -895,6 +895,9 @@ impl AppsPage {
                     if a.held {
                         pubs.push_str(" \u{00b7} held");
                     }
+                    if !a.installation_name.is_empty() {
+                        pubs.push_str(&format!(" \u{00b7} {}", a.installation_name));
+                    }
                     let s = fit(p, &pubs, &text(11.5), cols[0]);
                     p.text(Pos2::new(r.left() + xs[0], y2), Align2::LEFT_CENTER, s, text(11.5), parts::sub_colour(&th, selected));
                     // Version, and the newer one when winget has it.
@@ -1152,8 +1155,9 @@ impl AppsPage {
             if a.source.catalog().is_some() && a.source != Source::DesktopEntry {
                 fact("Package", a.package.clone());
             }
+            fact("Installation", a.installation_name.clone());
             if a.held {
-                fact("Held", "apt keeps it at this version: updates leave it as it is (apt-mark hold).".into());
+                fact("Held","apt keeps it at this version: updates leave it as it is (apt-mark hold).".into());
             }
             fact("Desktop entry", a.entry.clone());
             fact("Registry key", a.registry_key().into());
@@ -1936,6 +1940,19 @@ mod linux_tests {
 
         let words = words_of_page(vec![package("glibc", "glibc", true)], |p| p.apps_ui.selected = Some("pacman\\glibc".into()));
         assert!(!has(&words, "Desktop entry"), "none recorded: {words:?}");
+    }
+
+    #[test]
+    fn a_flatpak_of_another_installation_names_it_on_its_row_and_in_the_side_panel() {
+        let key = "flatpak\\installation=sdcard\\org.mozilla.firefox";
+        let sd = App { key: key.into(), publisher: "flathub".into(), installation: "sdcard".into(), installation_name: "SD card".into(), ..flatpak("org.mozilla.firefox", "Firefox", false) };
+        let words = words_of_page(vec![sd.clone()], |_| {});
+        assert!(has(&words, "flathub \u{00b7} SD card"), "the row: {words:?}");
+        let words = words_of_page(vec![sd], |p| p.apps_ui.selected = Some(key.into()));
+        assert!(words.iter().any(|w| w == "Installation") && words.iter().any(|w| w == "SD card"), "the side panel: {words:?}");
+
+        let words = words_of_page(vec![flatpak("org.gimp.GIMP", "GIMP", false)], |p| p.apps_ui.selected = Some("flatpak\\system\\org.gimp.GIMP".into()));
+        assert!(!words.iter().any(|w| w == "Installation"), "the default installations as before: {words:?}");
     }
 
     #[test]

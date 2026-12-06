@@ -45,11 +45,13 @@ fn words(work: PackageWork) -> (&'static str, &'static str, &'static str) {
 
 /// Runs the source's own command on its packages `ids` through the
 /// context's process runner, behind `pkexec` unless they are the user's
-/// own; a set `stop` ends it. `name` names the packages in the messages.
-pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], user_scope: bool, name: &str, stop: &AtomicBool) -> Result<(), String> {
+/// own (`user_scope`); `installation` names the Flatpak installation they
+/// are in when it is not a default one. A set `stop` ends it. `name` names
+/// the packages in the messages.
+pub fn run_package(ctx: &AddonContext, work: PackageWork, source: PackageSource, ids: &[String], (user_scope, installation): (bool, &str), name: &str, stop: &AtomicBool) -> Result<(), String> {
     let (done, doing, verb) = words(work);
     let front_end = FrontEnd::of(ctx, source, stop);
-    let Some(mut command) = front_end.command(work, user_scope) else {
+    let Some(mut command) = front_end.command(work, user_scope, installation) else {
         return Err(format!("{name} was not {done}: its source is not supported yet."));
     };
     // An id must never be read as an option of the command run as root:
@@ -145,11 +147,16 @@ impl FrontEnd {
         }
     }
 
-    /// Its command for `work` on packages of the user's own installation or
-    /// of the system's, before the package ids.
-    fn command(self, work: PackageWork, user_scope: bool) -> Option<Vec<String>> {
+    /// Its command for `work` on packages of the user's own installation, of
+    /// the system's or of the Flatpak `installation` named (when not
+    /// empty), before the package ids.
+    fn command(self, work: PackageWork, user_scope: bool, installation: &str) -> Option<Vec<String>> {
         let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect();
-        let scope = if user_scope { "--user" } else { "--system" };
+        let scope = match user_scope {
+            _ if !installation.is_empty() => &format!("--installation={installation}"),
+            true => "--user",
+            false => "--system",
+        };
         Some(match (self, work) {
             (FrontEnd::Rpm(front_end), work) => words(&front_end.command(work)),
             (FrontEnd::Pacman, PackageWork::Remove) => words(&["pacman", "-R", "--noconfirm"]),
@@ -282,7 +289,7 @@ mod tests {
         }
         runner.prepare(When::Arg("--test".into()), 0, "");
         runner.prepare(When::Arg("--simulate".into()), 0, "");
-        let _ = run_package(&ctx, work, source, &["tool".into()], false, "Tool", &AtomicBool::new(false));
+        let _ = run_package(&ctx, work, source, &["tool".into()], (false, ""), "Tool", &AtomicBool::new(false));
         let commands = runner.launches().into_iter().filter_map(|l| match l {
             Launch::Run { program, args, .. } => Some(std::iter::once(program).chain(args).collect::<Vec<String>>()),
             _ => None,

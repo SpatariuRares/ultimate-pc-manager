@@ -194,6 +194,12 @@ pub struct App {
     /// Linux: its source holds it at its version (dpkg: `apt-mark hold`),
     /// so an update of the system leaves it as it is.
     pub held: bool,
+    /// Linux Flatpak rows of an installation configured besides the
+    /// system's and the user's (`/etc/flatpak/installations.d`): its id,
+    /// which its commands take as `--installation=<id>`, and the name it
+    /// is shown by; empty for the default installations.
+    pub installation: String,
+    pub installation_name: String,
 }
 
 impl App {
@@ -296,7 +302,7 @@ impl App {
         if self.source == Source::Msix {
             Target::Msix { package: self.package.clone() }
         } else if let Some(source) = self.source.package_source() {
-            Target::Package { source, ids: self.package_ids(), user_scope: self.user_scope }
+            Target::Package { source, ids: self.package_ids(), user_scope: self.user_scope, installation: self.installation.clone() }
         } else {
             Target::Registry { key: self.key.clone(), command: self.uninstall.clone(), msi_code: self.msi_code.clone() }
         }
@@ -929,14 +935,14 @@ fn queue_request(work: Work, items: Vec<(String, String)>) -> Request {
     Request { addon: super::ID, name: super::NAME, work, items }
 }
 
-/// The apps to work on in turn: the rows of one Linux source and scope
-/// together (their source takes several ids in one command), every other
-/// app on its own.
+/// The apps to work on in turn: the rows of one Linux source, scope and
+/// installation together (their source takes several ids in one command),
+/// every other app on its own.
 fn batches(apps: &[App]) -> Vec<Vec<App>> {
     let mut out: Vec<Vec<App>> = Vec::new();
     for a in apps {
         if a.source.catalog().is_some() && a.uninstall_blocker().is_none() {
-            if let Some(b) = out.iter_mut().find(|b| b[0].source == a.source && b[0].user_scope == a.user_scope && b[0].uninstall_blocker().is_none()) {
+            if let Some(b) = out.iter_mut().find(|b| b[0].source == a.source && b[0].user_scope == a.user_scope && b[0].installation == a.installation && b[0].uninstall_blocker().is_none()) {
                 b.push(a.clone());
                 continue;
             }
@@ -961,7 +967,7 @@ fn batch_name(batch: &[App]) -> String {
 fn batch_target(batch: &[App]) -> Target {
     let a = &batch[0];
     match a.source.package_source() {
-        Some(source) => Target::Package { source, ids: batch.iter().flat_map(App::package_ids).collect(), user_scope: a.user_scope },
+        Some(source) => Target::Package { source, ids: batch.iter().flat_map(App::package_ids).collect(), user_scope: a.user_scope, installation: a.installation.clone() },
         None => a.uninstall_target(),
     }
 }

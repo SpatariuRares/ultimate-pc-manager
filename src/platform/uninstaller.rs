@@ -44,6 +44,10 @@ pub enum Target {
         ids: Vec<String>,
         /// Installed for this user only: the command runs without `pkexec`.
         user_scope: bool,
+        /// A Flatpak installation besides the system's and the user's: its
+        /// id, which the command takes as `--installation=<id>`; empty for
+        /// the default ones (and the other sources).
+        installation: String,
     },
 }
 
@@ -162,11 +166,11 @@ impl Uninstaller {
     /// Runs the source's command of a [`Target::Package`] through the
     /// context's process runner.
     fn run_package(&self, name: &str, work: PackageWork, target: &Target, mut waiting: impl FnMut(bool)) -> Result<(), String> {
-        let Target::Package { source, ids, user_scope } = target else {
+        let Target::Package { source, ids, user_scope, installation } = target else {
             return Err(crate::availability::not_read_on_this_system());
         };
         waiting(true);
-        let result = system::run_package(&self.ctx, work, *source, ids, *user_scope, name, &self.stop);
+        let result = system::run_package(&self.ctx, work, *source, ids, (*user_scope, installation), name, &self.stop);
         waiting(false);
         result
     }
@@ -444,7 +448,7 @@ mod tests {
     #[test]
     fn a_system_package_is_removed_through_pkexec_and_a_users_own_without_it() {
         let (u, runner) = through_the_host();
-        let package = |user_scope| Target::Package { source: PackageSource::Pacman, ids: vec!["tool".into()], user_scope };
+        let package = |user_scope| Target::Package { source: PackageSource::Pacman, ids: vec!["tool".into()], user_scope, installation: String::new() };
         let mut told = Vec::new();
         let _ = u.uninstall("Tool", &package(false), |w| told.push(w));
         let _ = u.uninstall("Tool", &package(true), |_| {});
