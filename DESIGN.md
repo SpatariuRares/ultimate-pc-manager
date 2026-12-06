@@ -182,6 +182,13 @@ Cool blue-grey neutrals with one mint accent and a fixed family of part colours;
 - **Inks** (ink-text, ink-soft, ink-label, ink-faint): names and values; secondary lines and detail labels; part names above figures; hints and disabled words.
 - **Bar Track** (bar-track): the empty part of a level bar in the dark mode; the light mode uses rule-light.
 
+### Disk Space canvas pieces
+The always-dark Disk Space canvas has its own palette, `Theme::pieces` (`PIECES` in `src/theme.rs`), the same in both modes:
+- **Category fills** (Media #a33f6e, Documents #636420, Code #2f5fa8, Archives #8a5230, Applications #7445a8, System #4f5d70, Other #5e5852): mid-dark, so none reads as the status red or amber, a part's ink or the mint selection; white words pass 4.5:1 on each. The legend's dots use the same fills.
+- **Frames** (#252a34, #1f232c, #1a1d25, #16191f, #13151b): a folder in the Block view that shows what it holds, one tone deeper per depth; border and name band #303644.
+- **Files here** (#3d4453 dashed border): the room of a folder's own files and of items too small to draw.
+- **Selection**: 2 px mint between 1 px dark rings, drawn over the block's contents; hover is a 1 px ink-text outline.
+
 ### Named Rules
 **The One Part, One Colour Rule.** A part's colour appears only where that part is shown, the same hue on every page. Board and firmware have no part colour and use ink-text.
 
