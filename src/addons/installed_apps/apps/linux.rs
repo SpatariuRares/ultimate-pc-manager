@@ -456,6 +456,8 @@ mod tests {
     #[test]
     fn every_command_whose_output_is_read_runs_in_the_fixed_locale() {
         let reading = RecordingRunner::default();
+        // rpm lists its packages, so the owners of the entries are asked too.
+        reading.prepare(When::Arg("-qa".into()), 0, "");
         for root in ["installed-rpm", "installed-snap"] {
             read_apps(&fixture(root), &reading);
         }
@@ -474,6 +476,13 @@ mod tests {
             })
             .collect();
         assert_eq!(programs.into_iter().collect::<Vec<_>>(), ["apt-get", "checkupdates", "dnf", "flatpak", "rpm", "snap", "yum", "zypper"], "every reading and every update check");
+        // rpm's "is not owned by any package" and yum's cached check are
+        // read in English too.
+        let ran = |program: &str, first: &[&str]| {
+            runs.iter().any(|l| matches!(l, crate::platform::Launch::Run { program: p, args, .. } if p == program && args.iter().zip(first).all(|(a, b)| a == b) && args.len() >= first.len()))
+        };
+        assert!(ran("rpm", &["-qf", "--queryformat"]), "rpm's owners of the desktop entries: {runs:?}");
+        assert!(ran("yum", &["-C", "-q", "check-update"]), "yum's cached check: {runs:?}");
         assert!(
             runs.iter().any(|l| matches!(l, crate::platform::Launch::Run { args, .. } if args.iter().any(|a| a == "--installation=sdcard"))),
             "a Flatpak installation is asked too: {runs:?}"
