@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox Web Browser
+Exec=/snap/bin/firefox %u
+Icon=/snap/firefox/3779/default256.png

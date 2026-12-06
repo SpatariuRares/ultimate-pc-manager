@@ -100,6 +100,9 @@ Optional, only for some features:
   (polkit). Newer versions are shown only when `checkupdates` (pacman-contrib)
   is installed. The list shows the desktop apps by default; a setting lists
   every package.
+  Snaps are listed with `snap list` when snapd is installed; `snap refresh
+  --list` shows their newer versions, and `snap remove` and `snap refresh`
+  run through `pkexec`.
 - **Administrator rights** to install drivers, stop services and drivers, and
   scan hardware. The app should not be started as administrator: when needed,
   Windows asks for it with the UAC window.
