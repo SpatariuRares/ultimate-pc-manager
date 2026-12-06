@@ -1,0 +1,4 @@
+[Desktop Entry]
+Type=Application
+Name=My Tool
+Exec=/opt/tool/tool

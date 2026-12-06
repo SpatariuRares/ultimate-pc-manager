@@ -22,7 +22,7 @@ pub(super) fn read(reading: &Reading) -> Read {
     };
     // The signing keys rpm imported are listed as "gpg-pubkey" packages.
     let packages: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|f| f.len() == 7 && !f[0].is_empty() && f[0] != "gpg-pubkey").collect();
-    let entries = SystemEntries::read(root);
+    let entries = SystemEntries::read(reading);
     let owners = owners(&entries, runner);
     let mut apps = Vec::new();
     for fields in &packages {
@@ -169,7 +169,8 @@ mod tests {
     #[test]
     fn a_package_owning_a_visible_desktop_entry_is_a_desktop_app_named_after_it() {
         let runner = runner();
-        let apps = read_apps(&fixture("installed-rpm"), &runner).apps;
+        // No locale: the plain names, whatever the locale running the tests.
+        let apps = read_apps_in(&fixture("installed-rpm"), &runner, &|_| None).apps;
         let shown = |key: &str| (of(&apps, key).name.clone(), of(&apps, key).desktop_app);
         assert_eq!(shown("rpm\\firefox"), ("Firefox".into(), true));
         assert_eq!(shown("rpm\\helper-tool"), ("helper-tool".into(), false), "its only entry has NoDisplay=true");
