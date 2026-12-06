@@ -205,7 +205,7 @@ fn row(reading: &Reading, entry: &DesktopEntry, scope: Removal) -> App {
     let location = program.as_deref().and_then(|p| p.rsplit_once('/')).map(|(dir, _)| root.path(dir).display().to_string()).unwrap_or_default();
     App {
         key: Source::DesktopEntry.row_key(&path),
-        blocked: scope.blocker(&name).unwrap_or_default(),
+        blocked: scope.blocker(&name),
         name,
         icon: entry.icon.clone(),
         location,

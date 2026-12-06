@@ -203,7 +203,7 @@ fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &st
     let name = deploy.name.clone().or_else(|| entry.as_ref().map(|e| e.name.clone())).unwrap_or_else(|| id.to_string());
     Some(App {
         key: if app { Source::Flatpak.row_key(&format!("{scope}\\{id}")) } else { Source::Flatpak.row_key(&format!("{scope}\\{id}/{arch}/{branch}")) },
-        blocked: place.moved.as_ref().map(|dir| format!("{name} is in the system installation that FLATPAK_SYSTEM_DIR moves to {dir}: it can't be uninstalled or updated here, as the command run as root would change /{SYSTEM} instead.")).unwrap_or_default(),
+        blocked: place.moved.as_ref().map(|dir| format!("{name} is in the system installation that FLATPAK_SYSTEM_DIR moves to {dir}: it can't be uninstalled or updated here, as the command run as root would change /{SYSTEM} instead.")),
         name,
         entry: entry_file(root, entry.as_ref()),
         version: deploy.version.clone().unwrap_or_else(|| if app { String::new() } else { branch.to_string() }),

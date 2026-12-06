@@ -189,13 +189,13 @@ pub struct App {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub entries: Vec<String>,
     /// Linux: why the row offers no Uninstall and no Update here, in a
-    /// sentence; empty when it offers them. A package its source can't
+    /// sentence; none when it offers them. A package its source can't
     /// change on this system (no front end, a system image, a Flatpak
     /// system installation moved by `FLATPAK_SYSTEM_DIR`), or a desktop
     /// entry neither the user nor root removes (another user's, a read-only
     /// store's). [`App::uninstall_blocker`] reports it first and
     /// no newer version is given to it.
-    pub blocked: String,
+    pub blocked: Option<String>,
     /// Linux: the file of the desktop entry the row is named after, as the
     /// system names it; empty when it has none.
     pub entry: String,
@@ -272,8 +272,8 @@ impl App {
 
     /// Why it can't be uninstalled, if it can't.
     pub fn uninstall_blocker(&self) -> Option<String> {
-        if !self.blocked.is_empty() {
-            return Some(self.blocked.clone());
+        if let Some(why) = &self.blocked {
+            return Some(why.clone());
         }
         if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
             return Some(why.replace("%1", &self.name));

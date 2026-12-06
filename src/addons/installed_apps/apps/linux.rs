@@ -114,7 +114,7 @@ fn read_listing(reading: &Reading) -> Listing {
     // entries live outside it.
     if system_image(reading.root) {
         for a in listing.apps.iter_mut().filter(|a| matches!(a.source, Source::Pacman | Source::Dpkg | Source::Rpm)) {
-            a.blocked = format!("{} is part of the system image: it can't be uninstalled or updated here.", a.name);
+            a.blocked = Some(format!("{} is part of the system image: it can't be uninstalled or updated here.", a.name));
         }
     }
     // Last: the package rows tell which entries are theirs.
@@ -197,7 +197,7 @@ pub fn updates(ctx: &AddonContext, apps: &mut [App]) -> Checked {
 /// given one. Whether it could check: false, and the rows untouched, when
 /// no row is `of` or `check` could not tell.
 fn give_newer<T>(apps: &mut [App], of: impl Fn(&App) -> bool, check: impl FnOnce() -> Option<T>, newer: impl Fn(&T, &App) -> Option<String>) -> bool {
-    let of = |a: &App| of(a) && a.blocked.is_empty();
+    let of = |a: &App| of(a) && a.blocked.is_none();
     if !apps.iter().any(of) {
         return false;
     }
