@@ -9,19 +9,25 @@ use super::*;
 struct Place {
     base: String,
     installation: Installation,
+    /// The system installation moved by `FLATPAK_SYSTEM_DIR`: its folder.
+    /// pkexec does not pass that variable on, so a command run as root
+    /// would change the default one instead.
+    moved: Option<String>,
 }
 
 /// The apps and runtimes of the system and user installations, and of
 /// those configured in `installations.d`, under the root; the environment
-/// locates the system's (`FLATPAK_SYSTEM_DIR`) and the user's. A missing
+/// locates the system's (`FLATPAK_SYSTEM_DIR`) and the user's. The rows of
+/// a system installation moved elsewhere offer no action. A missing
 /// installation lists nothing; absent when there is none.
 pub(super) fn read(reading: &Reading) -> Read {
     let mut found = false;
     let mut apps = Vec::new();
     let mut failed = Vec::new();
     let set = |name: &str| (reading.env)(name).filter(|v| !v.is_empty());
-    let system = Place { base: set("FLATPAK_SYSTEM_DIR").unwrap_or_else(|| SYSTEM.to_string()), installation: Installation::System };
-    let user = user_dir(reading.env).map(|base| Place { base, installation: Installation::User });
+    let moved = set("FLATPAK_SYSTEM_DIR").filter(|dir| dir.trim_matches('/') != SYSTEM);
+    let system = Place { base: moved.clone().unwrap_or_else(|| SYSTEM.to_string()), installation: Installation::System, moved };
+    let user = user_dir(reading.env).map(|base| Place { base, installation: Installation::User, moved: None });
     for mut place in std::iter::once(system).chain(user).chain(configured(reading.root)) {
         place.base = place.base.trim_start_matches('/').to_string();
         if !reading.root.probe(&place.base) {
@@ -58,7 +64,7 @@ impl Group {
             return None;
         }
         let name = if self.display_name.is_empty() { self.id.clone() } else { self.display_name };
-        Some(Place { base: self.path, installation: Installation::Named { id: self.id, name } })
+        Some(Place { base: self.path, installation: Installation::Named { id: self.id, name }, moved: None })
     }
 }
 
@@ -197,9 +203,11 @@ fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &st
     let scope = place.installation.flatpak_option().trim_start_matches('-').to_string();
     let exported = [format!("/{dir}/export/share/applications")];
     let entry = desktop_entries_in(root, &exported).find(|e| e.visible() && !e.name.is_empty()).map(|e| e.localized(locales));
+    let name = deploy.name.clone().or_else(|| entry.as_ref().map(|e| e.name.clone())).unwrap_or_else(|| id.to_string());
     Some(App {
         key: if app { Source::Flatpak.row_key(&format!("{scope}\\{id}")) } else { Source::Flatpak.row_key(&format!("{scope}\\{id}/{arch}/{branch}")) },
-        name: deploy.name.clone().or_else(|| entry.as_ref().map(|e| e.name.clone())).unwrap_or_else(|| id.to_string()),
+        blocked: place.moved.as_ref().map(|dir| format!("{name} is in the system installation that FLATPAK_SYSTEM_DIR moves to {dir}: it can't be uninstalled or updated here, as the command run as root would change /{SYSTEM} instead.")).unwrap_or_default(),
+        name,
         entry: entry_file(root, entry.as_ref()),
         version: deploy.version.clone().unwrap_or_else(|| if app { String::new() } else { branch.to_string() }),
         publisher: deploy.origin,
@@ -392,6 +400,43 @@ mod tests {
         let moved = |name: &str| (name == "FLATPAK_SYSTEM_DIR").then(|| "/opt/flatpak".to_string());
         assert_eq!(keys(&root, &moved), ["flatpak\\installation=sdcard\\org.mozilla.firefox", "flatpak\\system\\org.gimp.GIMP"], "/opt/flatpak, not /var/lib/flatpak");
         assert_eq!(keys(&root, &|_| None), ["flatpak\\installation=sdcard\\org.mozilla.firefox", "flatpak\\system\\org.gnome.Platform/x86_64/46"]);
+    }
+
+    /// The environment that moves the system installation to /opt/flatpak.
+    fn moved(name: &str) -> Option<String> {
+        (name == "FLATPAK_SYSTEM_DIR").then(|| "/opt/flatpak".to_string())
+    }
+
+    const MOVED: &str = "GNU Image Manipulation Program is in the system installation that FLATPAK_SYSTEM_DIR moves to /opt/flatpak: it can't be uninstalled or updated here, as the command run as root would change /var/lib/flatpak instead.";
+
+    #[test]
+    fn the_apps_of_a_system_installation_moved_by_flatpak_system_dir_offer_no_action_and_say_why() {
+        let apps = apps(&fixture("installed-flatpak-installations"), &moved);
+        let gimp = row(&apps, "flatpak\\system\\org.gimp.GIMP");
+        assert_eq!(gimp.uninstall_blocker().as_deref(), Some(MOVED));
+        assert_eq!(row(&apps, "flatpak\\installation=sdcard\\org.mozilla.firefox").uninstall_blocker(), None, "another installation keeps its actions");
+        let (commands, message) = uninstall(vec![gimp.clone()], &["flatpak\\system\\org.gimp.GIMP"]);
+        assert!(commands.is_empty(), "nothing runs: {commands:?}");
+        assert_eq!(message, Some((MOVED.into(), true)));
+    }
+
+    #[test]
+    fn the_apps_of_a_moved_system_installation_get_no_update_check_result() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(crate::platform::When::Arg("--system".into()), 0, "app/org.gimp.GIMP/x86_64/stable\t3.0\n");
+        runner.prepare(crate::platform::When::Arg("--installation=sdcard".into()), 0, "app/org.mozilla.firefox/x86_64/stable\t134.0\n");
+        let mut apps = apps(&fixture("installed-flatpak-installations"), &moved);
+        assert!(updates(&ctx, &mut apps), "the other installation could check");
+        assert_eq!(row(&apps, "flatpak\\system\\org.gimp.GIMP").available, "", "no newer version for a row without Update");
+        assert_eq!(row(&apps, "flatpak\\installation=sdcard\\org.mozilla.firefox").available, "134.0");
+        assert!(!commands(&runner).iter().any(|c| c.contains(&"--system".to_string())), "the moved installation is not asked: {:?}", commands(&runner));
+    }
+
+    #[test]
+    fn flatpak_system_dir_naming_the_default_folder_moves_nothing() {
+        let default = |name: &str| (name == "FLATPAK_SYSTEM_DIR").then(|| "/var/lib/flatpak/".to_string());
+        let apps = apps(&fixture("installed-flatpak-installations"), &default);
+        assert_eq!(row(&apps, "flatpak\\system\\org.gnome.Platform/x86_64/46").uninstall_blocker(), None);
     }
 
     fn sdcard() -> Installation {

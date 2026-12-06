@@ -190,9 +190,10 @@ pub struct App {
     pub entries: Vec<String>,
     /// Linux: why the row offers no Uninstall and no Update here, in a
     /// sentence; empty when it offers them. A package its source can't
-    /// change on this system (no front end, a system image), or a
-    /// desktop entry neither the user nor root removes (another user's, a
-    /// read-only store's). [`App::uninstall_blocker`] reports it first and
+    /// change on this system (no front end, a system image, a Flatpak
+    /// system installation moved by `FLATPAK_SYSTEM_DIR`), or a desktop
+    /// entry neither the user nor root removes (another user's, a read-only
+    /// store's). [`App::uninstall_blocker`] reports it first and
     /// no newer version is given to it.
     pub blocked: String,
     /// Linux: the file of the desktop entry the row is named after, as the
