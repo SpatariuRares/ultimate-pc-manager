@@ -64,6 +64,8 @@ windows-sys = { version = "0.61", features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# Processes: the program icons of the icon themes, most of them SVG (no text, no raster images).
+resvg = { version = "0.50.0", default-features = false }
 # GPU benchmark: wgpu on Vulkan.
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan"] }
 

@@ -1,0 +1,23 @@
+[Icon Theme]
+Name=Hicolor
+Directories=16x16/apps,48x48/apps,256x256/apps,scalable/apps
+
+[16x16/apps]
+Size=16
+Type=Threshold
+
+[48x48/apps]
+Size=48
+Type=Threshold
+
+[256x256/apps]
+Size=256
+MinSize=64
+MaxSize=256
+Type=Scalable
+
+[scalable/apps]
+Size=128
+Type=Scalable
+MinSize=1
+MaxSize=512
