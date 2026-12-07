@@ -2517,6 +2517,9 @@ fn kernel_detail_rows(d: &KernelDriver, admin: bool, signature: Option<&Signatur
     if !depends.is_empty() {
         rows.push(("Depends on", depends));
     }
+    if !d.used_by.is_empty() {
+        rows.push(("Used by", d.used_by.join(", ")));
+    }
     rows.extend([
         ("Kernel memory", d.image_size.map(fmt_size).unwrap_or_else(dash)),
         ("Location", d.path.clone()),
@@ -2991,6 +2994,14 @@ Unload: ";
         assert!(!bare.contains("Load order group") && !bare.contains("Depends on"), "{bare}");
         assert!(kernel_details(&sample(), true, None, true).contains("Load order group: Boot Bus Extender\n"));
         assert!(!kernel_details(&sample(), true, None, true).contains("Depends on"));
+    }
+
+    #[test]
+    fn the_modules_using_a_kernel_module_show_only_when_it_has_some() {
+        let d = KernelDriver { used_by: vec!["nvidia_drm".into(), "nvidia_uvm".into()], ..sample() };
+        let text = kernel_details(&d, true, None, true);
+        assert!(text.contains("Load order group: Boot Bus Extender\nUsed by: nvidia_drm, nvidia_uvm\nKernel memory: "), "{text}");
+        assert!(!kernel_details(&sample(), true, None, true).contains("Used by"));
     }
 
     #[test]

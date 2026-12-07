@@ -1,0 +1,5 @@
+nvidia_drm 98304 12 - Live 0x0000000000000000 (POE)
+nvidia 54329344 1 nvidia_drm, Live 0x0000000000000000 (POE)
+vboxdrv 618496 0 - Live 0x0000000000000000 (OE)
+snd_hda_codec 212992 2 snd_hda_codec_hdmi,snd_hda_intel, Live 0x0000000000000000
+ext4 1159168 1 - Live 0x0000000000000000
