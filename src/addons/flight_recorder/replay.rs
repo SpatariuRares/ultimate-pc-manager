@@ -119,7 +119,8 @@ pub fn check(trace: &Trace) -> Result<(), String> {
         return Err(CELLS_MISMATCH.into());
     }
     for s in samples {
-        if s.memory_used_bytes > header.memory_total_bytes || s.hottest_c.is_some_and(|c| !super::thermals::BOUNDS.contains(&c)) {
+        let pressure_out = s.figures.pressures().iter().any(|(_, v)| v.is_some_and(|v| !(0.0..=100.0).contains(&v)));
+        if s.memory_used_bytes > header.memory_total_bytes || s.hottest_c.is_some_and(|c| !super::thermals::BOUNDS.contains(&c)) || pressure_out {
             return Err(INVALID_VALUE.into());
         }
         if s.panels.len() != header.panels.len() {
@@ -361,6 +362,13 @@ mod tests {
         t.samples[1].hottest_c = Some(400.0);
         assert_eq!(rejected(&t), INVALID_VALUE, "a hottest temperature out of bounds");
         t.samples[1].hottest_c = Some(88.0);
+        assert_eq!(open_trace(&t.to_json()), Ok(t), "one in bounds");
+        let mut t = good();
+        t.samples[1].figures.pressure_io_full = Some(250.0);
+        assert_eq!(rejected(&t), INVALID_VALUE, "a pressure figure is a share of time, at most 100%");
+        t.samples[1].figures.pressure_io_full = Some(-1.0);
+        assert_eq!(rejected(&t), INVALID_VALUE, "and never negative");
+        t.samples[1].figures.pressure_io_full = Some(12.5);
         assert_eq!(open_trace(&t.to_json()), Ok(t), "one in bounds");
     }
 

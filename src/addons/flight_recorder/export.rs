@@ -2,7 +2,7 @@
 //! one column for the time and one per series and header cell. The trace
 //! file stays the saved format; CSV is only an export.
 
-use super::trace::{Panel, Trace};
+use super::trace::{Figures, Panel, Trace};
 use crate::platform::csv_field;
 
 /// A panel's title, as the page shows it.
@@ -22,7 +22,9 @@ const SERIES_SUFFIX: [&str; 3] = ["", " (secondary)", " (tertiary)"];
 
 /// The trace as CSV text: "Time (ms)", then for every panel of the header
 /// each of its series (as many as its samples carry) with one column per
-/// cell, then "Memory used (bytes)". A value a sample lacks stays empty.
+/// cell, then "Memory used (bytes)", then one "Pressure: ..." column per
+/// pressure stall figure (Linux) some sample holds. A value a sample lacks
+/// stays empty.
 pub fn csv(trace: &Trace) -> String {
     // (panel, series index, cell index) of every value column, in order.
     let mut columns = Vec::new();
@@ -44,6 +46,11 @@ pub fn csv(trace: &Trace) -> String {
         }
     }
     names.push("Memory used (bytes)".into());
+    // The pressure stall figures (Linux) some sample holds, by their index.
+    let pressures: Vec<usize> = (0..5).filter(|&n| trace.samples.iter().any(|s| s.figures.pressures()[n].1.is_some())).collect();
+    for &n in &pressures {
+        names.push(format!("Pressure: {} (%)", Figures::default().pressures()[n].0));
+    }
     let mut out = String::new();
     push_row(&mut out, names);
     for sample in &trace.samples {
@@ -53,6 +60,8 @@ pub fn csv(trace: &Trace) -> String {
             row.push(value.map_or_else(String::new, |v| v.to_string()));
         }
         row.push(sample.memory_used_bytes.to_string());
+        let figures = sample.figures.pressures();
+        row.extend(pressures.iter().map(|&n| figures[n].1.map_or_else(String::new, |v| v.to_string())));
         push_row(&mut out, row);
     }
     out
@@ -114,6 +123,21 @@ mod tests {
         assert_eq!(lines.next().unwrap(), "0,12.5,3.25,40,2,1800,1800,8000000000");
         assert_eq!(lines.next().unwrap(), "500,99,0.1,41,0,2100,2100,8100000000");
         assert_eq!(lines.next(), None);
+    }
+
+    #[test]
+    fn a_linux_trace_exports_its_pressure_figures_as_columns() {
+        let mut trace = small_trace();
+        let f = &mut trace.samples[0].figures;
+        (f.pressure_cpu_some, f.pressure_memory_some, f.pressure_memory_full, f.pressure_io_some, f.pressure_io_full) = (Some(1.5), Some(3.25), Some(0.1), Some(7.5), Some(1.0));
+        trace.samples[1].figures.pressure_cpu_some = Some(2.0);
+        assert_eq!(
+            csv(&trace),
+            "Time (ms),Performance cores: CPU 0,Performance cores: CPU 1,Memory used (bytes),\
+             Pressure: CPU some (%),Pressure: Memory some (%),Pressure: Memory full (%),Pressure: I/O some (%),Pressure: I/O full (%)\n\
+             0,12.5,3.25,8000000000,1.5,3.25,0.1,7.5,1\n\
+             500,99,0.1,8100000000,2,,,,\n"
+        );
     }
 
     #[test]

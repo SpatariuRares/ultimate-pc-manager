@@ -13,6 +13,8 @@ use crate::platform::{ProcessRunner, Ran};
 pub const LOCAL_IPC_NOTE: &str = "not available on this system";
 /// The last sentence of the screen-reader summary, on the same gap.
 pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is not available on this system.";
+/// No services are read here; the rule is Windows's.
+pub const SERVICES_OF_HOSTS_ONLY: bool = true;
 
 /// A reading of the four tables (TCP4, TCP6, UDP4, UDP6).
 pub type Tables = [Result<Vec<Row>, TableError>; 4];
