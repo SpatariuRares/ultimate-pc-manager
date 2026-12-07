@@ -51,6 +51,8 @@ system_facilities! {
     Winget,
     /// The Homebrew package manager.
     Homebrew,
+    /// The Flatpak command: the Package Manager's Flatpak source (Linux).
+    Flatpak,
     /// Starting programs and following their output.
     ProgramLaunch,
     /// Restarting the app with elevated rights.
@@ -157,7 +159,7 @@ enum Owner {
     Drivers,
     /// The installed programs' list of the Installed Apps add-on.
     InstalledApps,
-    /// The Package Manager's package sources (winget, Homebrew).
+    /// The Package Manager's package sources (winget, Homebrew, Flatpak).
     PackageManager,
     /// The process actions: signals and priorities, efficiency mode,
     /// affinity, UAC virtualisation and memory dumps.
@@ -201,7 +203,7 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::Notifications => Owner::Notifications,
         SystemFacility::DriverStore | SystemFacility::FilterDrivers => Owner::Drivers,
         SystemFacility::UninstallRegistry => Owner::InstalledApps,
-        SystemFacility::Winget | SystemFacility::Homebrew => Owner::PackageManager,
+        SystemFacility::Winget | SystemFacility::Homebrew | SystemFacility::Flatpak => Owner::PackageManager,
         SystemFacility::ProcessControl
         | SystemFacility::ProcessEfficiency
         | SystemFacility::ProcessAffinity

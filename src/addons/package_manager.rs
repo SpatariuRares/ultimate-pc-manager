@@ -33,6 +33,8 @@ pub mod batch;
 pub mod bundle;
 /// Catalogs: the interface every catalog answers, and winget's.
 pub mod catalog;
+/// Flatpak's apps: a source on Linux.
+pub mod flatpak;
 /// Homebrew's formulae and casks: the source on macOS.
 pub mod homebrew;
 /// The installed packages: updates and uninstalls (#118).
@@ -1135,6 +1137,7 @@ impl Addon for PackageManager {
     }
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        let sources = self.sources();
         match &self.series {
             // A running install stays on the page until it ends.
             Some(series) => series.stop(|s| {
@@ -1147,6 +1150,8 @@ impl Addon for PackageManager {
                 *s = State::default();
             }
         }
+        // Its sources stay those of the system it was made for.
+        lock_state(&self.state).sources = sources;
         lock_state(&self.commands).clear();
         self.context = None;
     }
@@ -1323,10 +1328,33 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn on_linux_its_requirements_name_no_program_while_no_source_is_implemented() {
+    fn on_linux_its_requirements_name_flatpak_the_internet_and_pkexec_for_system_changes() {
         let d = listed_requirements();
-        assert_eq!(d.requirements, ["Needs nothing extra"], "no source, so no program and no internet");
-        assert_eq!(d.note, None);
+        assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs pkexec"]);
+        let note = d.note.expect("a note under the requirements");
+        for words in ["internet", "Flatpak", "pkexec", "your own"] {
+            assert!(note.contains(words), "the note says {words:?}: {note}");
+        }
+    }
+
+    /// On Linux the page searches Flatpak through the install queue's
+    /// add-on and shows each result with its catalog and remotes.
+    #[test]
+    fn on_linux_the_page_searches_flatpak_and_marks_each_result_with_its_remotes() {
+        let logs = scratch("linux-search");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("search".into()), 0, "Firefox\torg.mozilla.firefox\t134.0\tflathub\n");
+        runner.prepare(When::Arg("list".into()), 0, "Firefox\torg.mozilla.firefox\t133.0\tsystem\n");
+        act(&mut host, &commands, Command::Search("firefox".into()));
+        until("found", || found_of(&view).is_some());
+        let found = found_of(&view).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].catalog.as_str(), found[0].remote.as_str(), found[0].installed), ("flatpak", "flathub", true));
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        assert!(text.contains("flatpak \u{b7} flathub"), "the result names its source and remote: {text}");
     }
 
     #[test]
@@ -1408,7 +1436,7 @@ mod tests {
         until("the run is ended", || runner.stopped() == 1);
         runner.release();
         std::thread::sleep(Duration::from_millis(30));
-        assert_eq!(*lock_state(&view), State::default());
+        assert_eq!(*lock_state(&view), State { sources: catalog::Sources::on(System::Windows), ..State::default() }, "nothing kept but the sources it was made with");
         assert_eq!(runner.launches().len(), 1);
     }
 
@@ -1529,7 +1557,7 @@ VLC UWP                        9NBLGGH4VVNH                     Unknown         
     const EXPORT: &str = r#"{ "Sources": [ { "Packages": [ { "PackageIdentifier": "VideoLAN.VLC", "Version": "3.0.21" } ], "SourceDetails": { "Name": "winget" } } ] }"#;
 
     fn found(name: &str, id: &str, version: &str, catalog: &str, installed: bool) -> Found {
-        Found { name: name.into(), id: id.into(), version: version.into(), catalog: catalog.into(), installed }
+        Found { name: name.into(), id: id.into(), version: version.into(), catalog: catalog.into(), installed, remote: String::new() }
     }
 
     fn found_of(view: &Mutex<State>) -> Option<Vec<Found>> {

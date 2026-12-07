@@ -425,7 +425,7 @@ impl PackageManager {
                         // A machine-wide install needs administrator rights.
                         let admin = pin.scope == Some(Scope::Machine) || needs_admin(sources, &catalog, &id) == Some(true);
                         let version = pin.version.clone().unwrap_or_default();
-                        Item { pin, ..Item::new(Found { name, id, version, catalog, installed: false }, admin) }
+                        Item { pin, ..Item::new(Found { name, id, version, catalog, installed: false, remote: String::new() }, admin) }
                     }
                     Entry::Manual { url, .. } => Item { status: Status::Manual(url), ..Item::new(Found { name, ..Found::default() }, false) },
                 }

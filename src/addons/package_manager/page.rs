@@ -510,7 +510,7 @@ impl PackageManager {
                 1 => cell_text(ui, &p.name, pal.text, false),
                 2 => cell_text(ui, &p.id, pal.label, true),
                 3 => cell_text(ui, &p.version, pal.text, false),
-                4 => cell_text(ui, &p.catalog, pal.label, false),
+                4 => cell_text(ui, &p.origin(), pal.label, false),
                 _ => {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if p.installed {
@@ -668,7 +668,7 @@ impl PackageManager {
                     ui.label(RichText::new("Version").size(12.0).color(pal.label));
                     ui.label(RichText::new(&p.version).font(display_font(ui, 20.0)).color(pal.text));
                     let on_pc = if p.installed { RichText::new("Installed").color(pal.green) } else { RichText::new("Not installed").color(pal.text) };
-                    key_values(ui, "package-manager-result", vec![("Id", RichText::new(&p.id).monospace()), ("Catalog", RichText::new(&p.catalog)), ("On this PC", on_pc)]);
+                    key_values(ui, "package-manager-result", vec![("Id", RichText::new(&p.id).monospace()), ("Catalog", RichText::new(p.origin())), ("On this PC", on_pc)]);
                     crate::widgets::separator(ui);
                     if p.installed {
                         ui.label(RichText::new("Already installed").color(pal.green));

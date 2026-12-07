@@ -37,6 +37,10 @@ pub const REGISTER_APP_INSTALLER: &str = "Add-AppxPackage -RegisterByFamilyName 
 /// Where to get Homebrew when it is missing.
 pub const GET_HOMEBREW: &str = "https://brew.sh";
 
+/// Where to set Flatpak up when it is missing: Flathub's page has the
+/// steps for each distribution.
+pub const GET_FLATPAK: &str = "https://flathub.org/setup";
+
 /// Whether the package source is ready.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Readiness {
@@ -52,6 +56,10 @@ pub enum Readiness {
     HomebrewMissing,
     /// Homebrew works; its version.
     HomebrewReady(String),
+    /// The `flatpak` command does not start on this PC.
+    FlatpakMissing,
+    /// Flatpak works; its version.
+    FlatpakReady(String),
 }
 
 /// What repairs a readiness that is not [`Readiness::Ready`].
@@ -66,7 +74,7 @@ pub enum Repair {
 impl Readiness {
     /// The source works: the page can search, list and install.
     pub fn is_ready(&self) -> bool {
-        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_))
+        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_))
     }
 
     /// The headline the page shows.
@@ -78,6 +86,8 @@ impl Readiness {
             Readiness::Ready(v) => format!("winget {v} is ready"),
             Readiness::HomebrewMissing => crate::availability::unavailable_error(crate::availability::SystemFacility::Homebrew),
             Readiness::HomebrewReady(v) => format!("Homebrew {v} is ready"),
+            Readiness::FlatpakMissing => crate::availability::unavailable_error(crate::availability::SystemFacility::Flatpak),
+            Readiness::FlatpakReady(v) => format!("Flatpak {v} is ready"),
         }
     }
 
@@ -97,6 +107,10 @@ impl Readiness {
                 from its website, then check again."
                 .into(),
             Readiness::HomebrewReady(_) => "You can search and install Homebrew formulae and casks.".into(),
+            Readiness::FlatpakMissing => "Package Manager installs, updates and removes apps with Flatpak. Install the \"flatpak\" \
+                package with your distribution's package manager, then check again."
+                .into(),
+            Readiness::FlatpakReady(_) => "You can search and install Flatpak apps.".into(),
         }
     }
 
@@ -107,7 +121,8 @@ impl Readiness {
             Readiness::NotRegistered => Some((Repair::Register, "Register App Installer")),
             Readiness::TooOld(_) => Some((Repair::Open(STORE_PAGE), "Update in the Microsoft Store")),
             Readiness::HomebrewMissing => Some((Repair::Open(GET_HOMEBREW), "Get Homebrew")),
-            Readiness::Ready(_) | Readiness::HomebrewReady(_) => None,
+            Readiness::FlatpakMissing => Some((Repair::Open(GET_FLATPAK), "Set up Flatpak")),
+            Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) => None,
         }
     }
 }

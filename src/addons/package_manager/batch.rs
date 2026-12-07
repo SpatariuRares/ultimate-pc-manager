@@ -217,7 +217,7 @@ mod tests {
     const WINDOWS: Sources = Sources::on(crate::system::System::Windows);
 
     fn item(name: &str, status: Status) -> Item {
-        let package = Found { name: name.into(), id: format!("Vendor.{name}"), version: "1.0".into(), catalog: "winget".into(), installed: false };
+        let package = Found { name: name.into(), id: format!("Vendor.{name}"), version: "1.0".into(), catalog: "winget".into(), installed: false, remote: String::new() };
         Item { status, ..Item::new(package, false) }
     }
 
