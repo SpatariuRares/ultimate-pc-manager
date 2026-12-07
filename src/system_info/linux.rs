@@ -124,7 +124,7 @@ fn iso_date(dmi: &str) -> String {
 pub fn graphics(root: &FsRoot) -> Option<String> {
     let mut names: Vec<String> = root.list_dir("sys/class/drm").into_iter().filter(|n| n.strip_prefix("card").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))).collect();
     names.sort_by_key(|n| n[4..].parse::<u32>().unwrap_or(u32::MAX));
-    let ids = std::cell::OnceCell::new();
+    let ids = IdLists::new(root);
     let mut cards: Vec<(bool, String)> = Vec::new();
     for card in names {
         let device = |file: &str| root.read(&format!("sys/class/drm/{card}/device/{file}"));
@@ -141,8 +141,7 @@ pub fn graphics(root: &FsRoot) -> Option<String> {
         let by_driver = event("PCI_SLOT_NAME").and_then(|slot| root.read(&format!("proc/driver/nvidia/gpus/{slot}/information"))).and_then(|info| info.lines().find_map(|l| l.strip_prefix("Model:")).map(|m| m.trim().to_string()));
         let by_list = || {
             let id = device("device")?.trim_start_matches("0x").to_ascii_lowercase();
-            let list = ids.get_or_init(|| root.read_first(&["usr/share/hwdata/pci.ids", "usr/share/misc/pci.ids"]).unwrap_or_default());
-            let (vendor_name, model) = pci_name(list, &vendor, &id)?;
+            let (Some(vendor_name), Some(model)) = ids.pci(&vendor, &id) else { return None };
             // "Raphael [Radeon 610M]": the bracket holds the name it is sold by.
             let sold = model.rsplit_once('[').and_then(|(_, b)| b.strip_suffix(']')).unwrap_or(&model).to_string();
             let maker = if maker.is_empty() { vendor_name } else { maker.to_string() };
@@ -165,14 +164,45 @@ pub fn graphics(root: &FsRoot) -> Option<String> {
     (!cards.is_empty()).then(|| cards.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("\n"))
 }
 
-/// The vendor's and the device's names in a PCI ID list: a vendor line
+/// The PCI and USB ID lists (`hwdata`'s `pci.ids` and `usb.ids`) under a
+/// root, each read once and only when asked for. System Info names graphics
+/// cards with the PCI list; the Drivers add-on names devices with both.
+pub(crate) struct IdLists<'a> {
+    root: &'a FsRoot,
+    pci: std::cell::OnceCell<String>,
+    usb: std::cell::OnceCell<String>,
+}
+
+impl<'a> IdLists<'a> {
+    pub(crate) fn new(root: &'a FsRoot) -> Self {
+        Self { root, pci: std::cell::OnceCell::new(), usb: std::cell::OnceCell::new() }
+    }
+
+    /// The vendor's and the device's names in the PCI ID list.
+    pub(crate) fn pci(&self, vendor: &str, device: &str) -> (Option<String>, Option<String>) {
+        id_names(self.list(&self.pci, "pci.ids"), vendor, device)
+    }
+
+    /// The vendor's and the device's names in the USB ID list.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // the Drivers add-on's, Linux only
+    pub(crate) fn usb(&self, vendor: &str, product: &str) -> (Option<String>, Option<String>) {
+        id_names(self.list(&self.usb, "usb.ids"), vendor, product)
+    }
+
+    fn list<'c>(&self, cell: &'c std::cell::OnceCell<String>, file: &str) -> &'c str {
+        cell.get_or_init(|| self.root.read_first(&[&format!("usr/share/hwdata/{file}"), &format!("usr/share/misc/{file}")]).unwrap_or_default())
+    }
+}
+
+/// The vendor's and the device's names in an ID list: a vendor line
 /// ("1002  Advanced Micro Devices…") holds its devices on the lines under
-/// it, one tab in ("\t164e  Raphael [Radeon 610M]").
-fn pci_name(list: &str, vendor: &str, device: &str) -> Option<(String, String)> {
+/// it, one tab in ("\t164e  Raphael [Radeon 610M]"). The vendor's name
+/// alone when the device is not listed; neither when the vendor is not.
+fn id_names(list: &str, vendor: &str, device: &str) -> (Option<String>, Option<String>) {
     let mut lines = list.lines().skip_while(|l| !l.starts_with(&format!("{vendor}  ")));
-    let vendor_name = lines.next()?[vendor.len()..].trim().to_string();
-    let model = lines.take_while(|l| l.starts_with('\t') || l.starts_with('#') || l.is_empty()).find_map(|l| l.strip_prefix('\t')?.strip_prefix(&format!("{device}  ")))?;
-    Some((vendor_name, model.trim().to_string()))
+    let Some(vendor_line) = lines.next() else { return (None, None) };
+    let model = lines.take_while(|l| l.starts_with('\t') || l.starts_with('#') || l.is_empty()).find_map(|l| l.strip_prefix('\t')?.strip_prefix(&format!("{device}  ")));
+    (Some(vendor_line[vendor.len()..].trim().to_string()), model.map(|m| m.trim().to_string()))
 }
 
 /// The running system's facts (production: root `/`, the process environment).

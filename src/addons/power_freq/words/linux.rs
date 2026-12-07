@@ -4,10 +4,11 @@ use crate::addons::Requirements;
 
 /// No administrator rights (the app asks for none on Linux), no internet,
 /// and the only maker's library Linux loads: NVIDIA's (`libnvidia-ml.so.1`),
-/// when the driver installed it. AMD's Ryzen SDK, ADLX, IGCL and Intel DTT
+/// when the driver installed it, and `gdbus` for the power profile
+/// service (read and switched through the process runner). AMD's Ryzen SDK, ADLX, IGCL and Intel DTT
 /// have providers only on Windows (`sensors::provider::standard`).
 pub fn requirements() -> Requirements {
-    Requirements { admin: false, network: false, programs: &["NVIDIA's management library (NVML) if installed"], note: None, ..Requirements::default() }
+    Requirements { admin: false, network: false, programs: &["NVIDIA's management library (NVML) if installed", "gdbus, to read and switch the power profile"], note: None, ..Requirements::default() }
 }
 
 /// The link that opens the power settings.

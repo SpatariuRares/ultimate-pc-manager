@@ -162,7 +162,7 @@ A good test checks the behavior visible from outside (which value, which text, w
 
 ## Out of Scope
 
-- Changing the power plan, deleting duplicate plans, changing power limits or voltages (the page only reads).
+- Changing the power plan, deleting duplicate plans, changing power limits or voltages (the page only reads; the one exception is switching the power mode, see `docs/prd/power-mode.md`).
 - Overclocking, fan curves, LED control.
 - Export or logging of the sensors (belongs to Flight Recorder).
 - Permanent graphs. Pinning sensors to the Summary tile is now in scope (#193, see "Pinned sensors" above).

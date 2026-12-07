@@ -112,6 +112,11 @@ pub struct KernelDriver {
     /// Not shipped with the running system, as the Drivers adapter says
     /// (not Microsoft's on Windows, not Apple's on a Mac).
     pub third_party: bool,
+    /// The adapter's own ruling on unloading this driver, where the system
+    /// rules on it rather than its start type (Linux: use count, users and
+    /// critical class): offered, or not offered and why. `None` leaves it to
+    /// the start type (Windows, macOS).
+    pub unload_verdict: Option<Result<(), &'static str>>,
 }
 
 
@@ -155,6 +160,12 @@ impl KernelDriver {
     pub fn unload_note(&self, admin: bool) -> (bool, &'static str) {
         if !self.is_loaded() {
             (false, "Not loaded.")
+        } else if let Some(verdict) = self.unload_verdict {
+            match verdict {
+                Err(why) => (false, why),
+                Ok(()) if admin => (true, "Offered."),
+                Ok(()) => (true, words().unload_asks_rights),
+            }
         } else if self.start_code.is_none() {
             (false, "Not offered: its configuration could not be read.")
         } else if self.start_code <= Some(1) {

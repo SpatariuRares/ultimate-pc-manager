@@ -126,7 +126,6 @@ impl AddonContext {
 
     /// The program runner add-ons launch their tools through: the system's
     /// in the app, a recording one in tests.
-    #[cfg(any(target_os = "macos", windows))]
     pub fn runner(&self) -> Arc<dyn ProcessRunner> {
         Arc::clone(&self.runner)
     }

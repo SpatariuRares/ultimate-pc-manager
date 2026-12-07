@@ -138,8 +138,9 @@ fn reason(facility: SystemFacility) -> Option<&'static str> {
 /// each system and declares, next to that code, whether it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Owner {
-    /// The CPU power reader (the Energy Meter, built only on Windows).
-    EnergyMeter,
+    /// The CPU power reader: the Energy Meter on Windows, the powercap
+    /// energy counters on Linux.
+    CpuPower,
     /// The disk counters reader.
     DiskCounters,
     /// The graphics adapters' interface (DXCore, built only on Windows).
@@ -192,7 +193,7 @@ enum Owner {
 /// that owns it.
 fn owner(facility: SystemFacility) -> Owner {
     match facility {
-        SystemFacility::CpuPower => Owner::EnergyMeter,
+        SystemFacility::CpuPower => Owner::CpuPower,
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
@@ -237,7 +238,10 @@ fn declaration(owner: Owner) -> (&'static [SystemFacility], &'static [(SystemFac
         };
     }
     match owner {
-        Owner::EnergyMeter => of!(crate::sensors::energy),
+        #[cfg(windows)]
+        Owner::CpuPower => of!(crate::sensors::energy),
+        #[cfg(not(windows))]
+        Owner::CpuPower => of!(crate::sensors::rapl),
         Owner::DiskCounters => of!(crate::sensors::disk),
         Owner::GraphicsAdapters => of!(crate::sensors::dxcore),
         Owner::VendorLibraries => of!(crate::sensors::nvml),

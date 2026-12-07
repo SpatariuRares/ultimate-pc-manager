@@ -14,6 +14,9 @@ pub mod watch;
 mod alerts_ui;
 /// Sensors pinned to the Summary tile.
 mod pins;
+/// Linux: switching the power profile.
+#[cfg(target_os = "linux")]
+mod power_mode;
 #[cfg_attr(not(test), allow(unused_imports))] // the paths tests and other add-ons name
 pub use pins::{pinned_lines, NOT_ON_THIS_PC, PIN, PINS_TIER_ID, UNPIN};
 
@@ -390,7 +393,7 @@ const HEALTHY: &str = "Healthy";
 
 /// The Summary tile's lines for the whole PC, each only when this PC reads
 /// its value (no grey placeholder lines): Core Average, the CPU package's
-/// temperature and power, one line per GPU with its Board Power and
+/// temperature and power, the power mode (Linux), one line per GPU with its Board Power and
 /// temperature, then S.M.A.R.T. ("Healthy", or the first disk's problem).
 /// Later lines (pinned sensors) are appended after these.
 pub fn tile_lines(frame: &Frame, fahrenheit: bool) -> Vec<String> {
@@ -399,6 +402,9 @@ pub fn tile_lines(frame: &Frame, fahrenheit: bool) -> Vec<String> {
         .into_iter()
         .filter_map(|(name, id)| read(id).map(|v| format!("{name}: {v}")))
         .collect();
+    // Linux: the power profile, while the power profile service answers.
+    #[cfg(target_os = "linux")]
+    lines.extend(read(crate::sensors::power_plan::PROFILE).map(|v| format!("Power mode: {v}")));
     for card in frame.devices.iter().filter(|d| d.device.kind == DeviceKind::Gpu) {
         let values: Vec<String> = [crate::sensors::gpu::BOARD_POWER, crate::sensors::gpu::TEMPERATURE].into_iter().filter_map(|what| read(&crate::sensors::gpu::metric(&card.device, what))).collect();
         if !values.is_empty() {
@@ -516,6 +522,9 @@ pub struct PowerFreq {
     recording: Recording,
     /// Where its features' tiers are read ([`crate::addons::FEATURE_TIERS`]).
     tiers: Tiers,
+    /// Linux: switches of the power profile (page and Summary tile).
+    #[cfg(target_os = "linux")]
+    power_mode: power_mode::Switcher,
 }
 
 /// Where the add-on reads its features' tiers: [`crate::addons::tier_of`]
@@ -635,6 +644,24 @@ impl PowerFreq {
         }
     }
 
+    /// Linux: the power mode and its switch, while it is on and the power
+    /// profile service answers (`at` tells the page's from the tile's).
+    #[cfg(target_os = "linux")]
+    fn power_mode_control(&self, ui: &mut Ui, at: &str) {
+        if let Some(profile) = power_mode::control(ui, at, &self.power_mode, self.on && self.context.is_some()) {
+            self.choose_power_mode(&profile);
+        }
+    }
+
+    /// Linux: switches the power profile to `profile` through its context's
+    /// runner (what picking it in the control does); `false` when nothing
+    /// started (off, no service, or a switch already running).
+    #[cfg(target_os = "linux")]
+    fn choose_power_mode(&self, profile: &str) -> bool {
+        let (Some(ctx), Some(service)) = (self.context.as_ref().filter(|_| self.on), self.power_mode.service()) else { return false };
+        self.power_mode.switch(ctx.runner(), &service, profile)
+    }
+
     /// The latest frame (with the service's statistics) through what the
     /// host gave this draw (page or tile); asking is what makes the host keep
     /// the service running while it is drawn.
@@ -724,6 +751,8 @@ impl Addon for PowerFreq {
             return;
         };
         crate::addons::summary_tile(ui, page, "Power & Freq", tile_lines(&frame, page.settings.fahrenheit));
+        #[cfg(target_os = "linux")]
+        self.power_mode_control(ui, "tile");
         self.pinned_rows(ui, &frame, page);
     }
 
@@ -828,6 +857,8 @@ impl Addon for PowerFreq {
                 self.take_offer(ui, offer, page);
             }
             self.record_row(ui, page);
+            #[cfg(target_os = "linux")]
+            self.power_mode_control(ui, "page");
             if let (Some(f), Some(s)) = (frame.as_deref(), &top) {
                 self.tiles(ui, f, s, width);
             }
@@ -1643,6 +1674,24 @@ mod tests {
         }
 
         #[test]
+        fn a_root_only_powercap_counter_shows_the_cpu_package_row_needing_permission() {
+            use crate::sensors::provider::Provider;
+            let zone = "sys/class/powercap/intel-rapl:0";
+            let tree = crate::sensors::hwmon::fixture::Tree::empty()
+                .file("proc/cpuinfo", "processor\t: 0\nmodel name\t: CPU\n")
+                .file(&format!("{zone}/name"), "package-0")
+                .folder(&format!("{zone}/energy_uj"));
+            let now = Instant::now();
+            // The processor's clocks come from another provider, as on a real PC.
+            let clocks = vec![Reading::measure(CORE_AVERAGE, Device::cpu("CPU"), Group::Clocks, "Core Average", Unit::Hz, "test", now).with(Some(4.0e9), "")];
+            let powers = crate::sensors::rapl::Rapl::at(tree.root()).read(now);
+            let rows = tree_view(Some(&Frame::build(1, &[clocks, powers], Vec::new())), &Stats::default(), &View::default()).unwrap();
+            let package = at(&rows, "CPU Package");
+            assert_eq!((package.value.as_str(), package.unavailable), (crate::sensors::rapl::NEEDS_PERMISSION, true), "never empty, never a zero");
+            assert!(names(&rows).contains(&"Powers"), "{:?}", names(&rows));
+        }
+
+        #[test]
         fn an_unavailable_reading_shows_why_never_zero() {
             let rows = rows(&View::default());
             let spare = at(&rows, "Available Spare");
@@ -1899,7 +1948,7 @@ mod tests {
     fn on_linux_the_requirements_name_only_what_linux_loads_and_ask_no_administrator() {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (false, false, None), "the app asks for no administrator rights on Linux");
-        assert_eq!(r.programs, ["NVIDIA's management library (NVML) if installed"], "no Windows vendor library");
+        assert_eq!(r.programs, ["NVIDIA's management library (NVML) if installed", "gdbus, to read and switch the power profile"], "no Windows vendor library; gdbus for the power profile service");
         // Linux has no power settings panel yet (the link is hidden there);
         // its words, where a system has one, are Linux's.
         let words = side_and_band_words(Availability::everything());
@@ -2062,6 +2111,81 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(tile_lines(&two, true), vec!["Core Average: 5.11 GHz", "RTX 4080: 285.3 W, 147.2 °F", "Radeon 780M: 123.8 °F"], "a card with nothing read has no line");
+    }
+
+    /// Linux: Power & Freq on the test context (recording runner) whose power
+    /// profile service last answered `store` (the test's own, as the reader's
+    /// last answer is in the app).
+    #[cfg(target_os = "linux")]
+    fn power_mode_page(remember: fn(Option<crate::sensors::power_plan::Service>), current: fn() -> Option<crate::sensors::power_plan::Service>) -> (PowerFreq, std::sync::Arc<crate::platform::RecordingRunner>) {
+        let (ctx, runner) = AddonContext::recording();
+        let mut p = PowerFreq { power_mode: power_mode::Switcher::new(remember, current), ..PowerFreq::default() };
+        p.start(&ctx);
+        (p, runner)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn choosing_a_power_mode_on_the_page_sets_it_and_shows_what_the_service_then_reports() {
+        use crate::platform::{Launch, When};
+        use crate::sensors::power_plan::linux_tests::{answer, service};
+        use std::sync::Mutex;
+        static LAST: Mutex<Option<crate::sensors::power_plan::Service>> = Mutex::new(None);
+        fn remember(s: Option<crate::sensors::power_plan::Service>) {
+            *LAST.lock().unwrap() = s;
+        }
+        fn current() -> Option<crate::sensors::power_plan::Service> {
+            LAST.lock().unwrap().clone()
+        }
+        remember(Some(service("balanced")));
+        let (mut p, runner) = power_mode_page(remember, current);
+        assert!(crate::test_ui::page_text(|ui, page| p.ui(ui, page)).contains("Balanced"), "the active mode next to Power mode");
+        runner.prepare(When::Nth(0), 0, "()\n");
+        runner.prepare(When::Nth(1), 0, &answer("power-saver"));
+        assert!(p.choose_power_mode("power-saver"), "as the control does when Power saving is picked");
+        until("the switch ends", || !p.power_mode.running());
+        let set: Vec<String> = [
+            "call", "--system", "--dest", "org.freedesktop.UPower.PowerProfiles", "--object-path", "/org/freedesktop/UPower/PowerProfiles",
+            "--method", "org.freedesktop.DBus.Properties.Set", "org.freedesktop.UPower.PowerProfiles", "ActiveProfile", "<'power-saver'>",
+        ]
+        .map(String::from)
+        .to_vec();
+        let first = runner.launches().into_iter().next();
+        assert!(matches!(&first, Some(Launch::Run { program, args, .. }) if program == "gdbus" && *args == set), "{first:?}");
+        let text = crate::test_ui::page_text(|ui, page| p.ui(ui, page));
+        assert!(text.contains("Power mode\nPower saving"), "the re-read mode: {text}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_refused_power_mode_on_the_page_says_nothing_was_changed() {
+        use crate::platform::When;
+        use crate::sensors::power_plan::linux_tests::service;
+        use std::sync::Mutex;
+        static LAST: Mutex<Option<crate::sensors::power_plan::Service>> = Mutex::new(None);
+        fn remember(s: Option<crate::sensors::power_plan::Service>) {
+            *LAST.lock().unwrap() = s;
+        }
+        fn current() -> Option<crate::sensors::power_plan::Service> {
+            LAST.lock().unwrap().clone()
+        }
+        remember(Some(service("balanced")));
+        let (mut p, runner) = power_mode_page(remember, current);
+        runner.prepare(When::Nth(0), 1, "Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: Not authorized to perform operation\n");
+        assert!(p.choose_power_mode("performance"));
+        until("the switch ends", || !p.power_mode.running());
+        let text = crate::test_ui::page_text(|ui, page| p.ui(ui, page));
+        assert!(text.contains("Power mode\nBalanced"), "the mode stays: {text}");
+        assert!(text.contains("The system did not allow changing the power mode. Nothing was changed."), "{text}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_tile_shows_the_linux_power_mode_when_it_is_read() {
+        let profile = |active: &str| Reading::state(crate::sensors::power_plan::PROFILE, Device::cpu("CPU"), Group::General, "Power Profile", "t", Instant::now()).with_text(Some(active.into()), "");
+        let read = Frame::build(1, &[cpu_readings(None, None), vec![profile("Power saving")]], Vec::new());
+        assert_eq!(tile_lines(&read, false), vec!["Core Average: 5.11 GHz", "Power mode: Power saving"]);
+        assert_eq!(tile_lines(&Frame::build(1, &[cpu_readings(None, None)], Vec::new()), false), vec!["Core Average: 5.11 GHz"], "no service: no line");
     }
 
     #[test]
