@@ -168,6 +168,8 @@ pub struct Theme {
     pub canvas_line: Color32,
     /// Always dark: behind the recording timer.
     pub timer_bg: Color32,
+    /// Always dark: Disk Space's pieces on its canvas ([`PIECES`]).
+    pub pieces: PiecePalette,
     pub graphs: GraphPalette,
     pub fonts: FontRoles,
 }
@@ -299,6 +301,34 @@ pub struct Shading {
     pub chip_shadow: Color32,
 }
 
+/// The colours of Disk Space's pieces on its canvas (sheet P14b), the same
+/// in both modes since the canvas stays dark.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PiecePalette {
+    /// The fills of the file categories, in the legend's order (Media,
+    /// Documents, Code, Archives, Applications, System, Other): mid-dark,
+    /// so none reads as the status red or amber, a part's ink or the mint
+    /// selection, and white words pass 4.5:1 on each.
+    pub categories: [Color32; 7],
+    /// A folder's frame, one tone deeper per depth toward the canvas (the
+    /// last repeats).
+    pub frames: [Color32; 5],
+    /// A frame's border and its name band.
+    pub frame_line: Color32,
+    /// The dashed border of "files here".
+    pub rest_line: Color32,
+    /// A size under or beside a name on a filled block.
+    pub size_ink: Color32,
+}
+
+pub const PIECES: PiecePalette = PiecePalette {
+    categories: [hex(0xa33f6e), hex(0x636420), hex(0x2f5fa8), hex(0x8a5230), hex(0x7445a8), hex(0x4f5d70), hex(0x5e5852)],
+    frames: [hex(0x252a34), hex(0x1f232c), hex(0x1a1d25), hex(0x16191f), hex(0x13151b)],
+    frame_line: hex(0x303644),
+    rest_line: hex(0x3d4453),
+    size_ink: hex(0xe0e2e8),
+};
+
 /// The tint that draws an image as it is (the page icons carry their own
 /// colours, one set per theme).
 pub const UNTINTED: Color32 = Color32::WHITE;
@@ -404,6 +434,7 @@ impl Theme {
                 canvas_bg,
                 canvas_line,
                 timer_bg,
+                pieces: PIECES,
                 graphs,
                 fonts,
             },
@@ -454,6 +485,7 @@ impl Theme {
                 canvas_bg,
                 canvas_line,
                 timer_bg,
+                pieces: PIECES,
                 graphs,
                 fonts,
             },
@@ -538,6 +570,26 @@ mod tests {
             ];
             for (name, got, want) in expected {
                 assert_eq!(css(got), want, "{name} in {mode:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_disk_space_pieces_have_the_p14b_tones() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let p = Theme::of(mode).pieces;
+            assert_eq!(p.categories.map(css), ["#a33f6e", "#636420", "#2f5fa8", "#8a5230", "#7445a8", "#4f5d70", "#5e5852"], "{mode:?}");
+            assert_eq!(p.frames.map(css), ["#252a34", "#1f232c", "#1a1d25", "#16191f", "#13151b"], "{mode:?}");
+            assert_eq!([p.frame_line, p.rest_line, p.size_ink].map(css), ["#303644", "#3d4453", "#e0e2e8"], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_words_on_a_piece_are_readable_on_every_category_fill() {
+        let t = Theme::of(Mode::Dark);
+        for fill in t.pieces.categories {
+            for (name, ink) in [("white", Color32::WHITE), ("text", t.text), ("size", t.pieces.size_ink)] {
+                assert!(contrast(ink, fill) >= 4.5, "{name} on {}: {}", css(fill), contrast(ink, fill));
             }
         }
     }
@@ -659,6 +711,7 @@ mod tests {
             (l.graph_bg, l.canvas_bg, l.canvas_line, l.timer_bg)
         );
         assert_eq!(d.graphs, l.graphs);
+        assert_eq!(d.pieces, l.pieces);
         assert_eq!((d.globe_wire, d.record), (l.globe_wire, l.record));
         assert_eq!(css(l.primary), "#17734f", "the light main action is a deep mint");
     }

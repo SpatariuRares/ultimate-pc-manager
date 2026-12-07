@@ -212,8 +212,10 @@ fn default_folder_in(data: Option<PathBuf>) -> String {
 }
 /// History's caption while it is empty.
 pub const EMPTY: &str = "Finished scans are saved here.";
-/// The note beside Start.
+/// The note before a scan: what happens to it once it finishes.
 pub const SAVED_NOTE: &str = "Saved to History when it finishes";
+/// The note once the scan shown is in History.
+pub const SAVED: &str = "Saved to History";
 pub const CLEAR_TITLE: &str = "Clear the scan history?";
 
 /// How many files the history folder may hold before saving stops.

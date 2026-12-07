@@ -271,7 +271,7 @@ fn walk_faulty(workers: usize, cap: Option<usize>, faults: Faults, root: &Path, 
     let faults = &faults;
     let links = cap.map(Links::new);
     let links = links.as_ref();
-    let mounts = std::sync::Arc::new(faults.mounts.clone().unwrap_or_else(system::mounts));
+    let mounts = std::sync::Arc::new(faults.mounts.clone().unwrap_or_else(system::mounts).for_root(root));
     let mounts = &mounts;
     let queue = Mutex::new(Queue { folders: vec![root.to_path_buf()], busy: 0, stopped: false });
     let wake = Condvar::new();
@@ -446,13 +446,56 @@ use system::list;
 pub struct Mounts {
     /// The mount points; None when the mount table could not be read.
     points: Option<std::collections::HashSet<PathBuf>>,
+    /// The whole table (Linux): which filesystem each mount comes from and
+    /// what part of it it shows (see [`Mounts::for_root`]).
+    table: Vec<crate::disks::mounts::MountPoint>,
 }
 
 impl Mounts {
     /// The mounts listed by these mount points.
     #[allow(dead_code)]
     pub fn of(points: impl IntoIterator<Item = String>) -> Self {
-        Mounts { points: Some(points.into_iter().map(PathBuf::from).collect()) }
+        Mounts { points: Some(points.into_iter().map(PathBuf::from).collect()), table: Vec::new() }
+    }
+
+    /// The mounts of a mount table, with what each shows.
+    #[allow(dead_code)]
+    pub fn of_table(table: Vec<crate::disks::mounts::MountPoint>) -> Self {
+        Mounts { points: Some(table.iter().map(|m| PathBuf::from(&m.path)).collect()), table }
+    }
+
+    /// The mounts a walk of `root` keeps out of: all of them, except the
+    /// mounts of `root`'s own filesystem that show a part of it the walk
+    /// would not reach otherwise. A btrfs installation mounts its
+    /// subvolumes beside each other (`@` at /, `@home` at /home), so a
+    /// scan of / measures the whole drive only by entering them. A mount
+    /// of a part already walked (a bind mount, the same subvolume mounted
+    /// twice) stays out, so no file is counted twice, and so do snapshots,
+    /// which share their blocks with the files they keep.
+    fn for_root(mut self, root: &Path) -> Self {
+        // When a path is mounted twice, the last mount hides the first.
+        let mut table: Vec<&crate::disks::mounts::MountPoint> = Vec::new();
+        for m in &self.table {
+            table.retain(|t| t.path != m.path);
+            table.push(m);
+        }
+        let depth = |m: &crate::disks::mounts::MountPoint| Path::new(&m.path).components().count();
+        let Some(own) = table.iter().filter(|m| root.starts_with(&m.path)).max_by_key(|m| depth(m)) else { return self };
+        let mut walked = vec![Path::new(&own.part)];
+        let mut beside: Vec<_> = table.iter().filter(|m| m.key == own.key && m.path != own.path && Path::new(&m.path).starts_with(root) && !is_snapshots(m)).collect();
+        // Closest to the root first, in table order.
+        beside.sort_by_key(|m| depth(m));
+        for m in beside {
+            let part = Path::new(&m.part);
+            if walked.iter().any(|w| part.starts_with(w)) {
+                continue;
+            }
+            walked.push(part);
+            if let Some(points) = &mut self.points {
+                points.remove(Path::new(&m.path));
+            }
+        }
+        self
     }
 
     /// Whether `path` is a mount point; None when the mount table is not known.
@@ -460,6 +503,11 @@ impl Mounts {
     fn is_mount(&self, path: &Path) -> Option<bool> {
         self.points.as_ref().map(|p| p.contains(path))
     }
+}
+
+/// Whether a mount holds snapshots (snapper's `.snapshots`, `@snapshots`).
+fn is_snapshots(m: &crate::disks::mounts::MountPoint) -> bool {
+    [&m.path, &m.part].iter().any(|p| Path::new(p).file_name().is_some_and(|n| n == ".snapshots" || n == "@snapshots"))
 }
 
 #[cfg(target_os = "linux")]
