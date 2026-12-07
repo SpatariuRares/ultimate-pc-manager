@@ -175,6 +175,11 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
         older_confirm: "Offered: {0} ({1}).",
         install_confirm: "{0} will be downloaded and installed.",
         details_line: "Update offered: {0} ({1}, {2})",
+        not_checked: "Drivers have not been checked for updates yet",
+        ready_noun: "newer driver",
+        update_noun: "driver update",
+        install_title: "Install driver updates?",
+        install_warning: None,
     },
 };
 

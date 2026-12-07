@@ -91,3 +91,4 @@ Never flash real firmware from an automated test. Test scratch state stays outsi
 Open questions (must be answered before implementation):
 
 1. Refresh firmware metadata when the page opens, or only on request? (Recorded in `ideas.md`; Drivers already defaults the Windows Update search to off.)
+   - Answered by the build (#330): only on request. The check refreshes the metadata, then lists the updates; it runs when the user presses "Check for updates", or when the page opens only if the user turned that setting on (off by default). The flags were checked against `fwupdmgr --help` of fwupd 2.1.10: `get-updates`, `refresh`, `update [DEVICE-ID]`, `--json` (no interactive prompts), `--assume-yes`, `--no-reboot-check`. The JSON shape of a release (`Version`, `Description`, `Created`, `Size`, `Vendor`) and the device flags `needs-reboot` and `needs-shutdown` still need the manual check on a PC with a pending update.
