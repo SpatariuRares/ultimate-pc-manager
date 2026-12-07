@@ -77,7 +77,7 @@ Shared:
    - Non-interactive runs (`--noninteractive` or `-y`, assumption on which applies to each verb).
 3. **A new Flatpak package source** behind the existing `PackageSource` interface, with the catalog name `flatpak`. It answers name, catalogs, availability, search, list of installed packages (with available version), installed version, install, update, uninstall, exit-code classification and description, and the last useful lines of output. Its readiness uses new readiness states for Flatpak ("missing" and "ready with version"), in the same style as the Homebrew states.
 4. **The Linux source list.** `sources_on(Linux)` returns Flatpak (and, after the native slice, PackageKit) instead of winget. winget leaves the Linux list, since it does not exist there. The Linux requirements of Package Manager and Installed Apps name the new programs instead of winget and PowerShell.
-5. **User or system installation.** Flatpak has a per-user installation and a system installation; user installs need no polkit, system installs do. Rows carry their installation. Which installation new installs go to is an open question (see Further Notes).
+5. **User or system installation.** Flatpak has a per-user installation and a system installation; user installs need no polkit, system installs do. Rows carry their installation. New installs go to the user installation when one of its remotes has the app (no prompt), else to the system installation (pkexec); a bundle's `machine` or `user` scope picks it instead. Updates and uninstalls act on the installation the app is in (implemented in #322; see Further Notes, question 1).
 6. **Installed Apps on Linux.** The Linux reader of Installed Apps lists Flatpak apps through the same `flatpak` listing the source uses, as `App` rows with a new Flatpak source label (as macOS added "Homebrew cask"). Runtimes are excluded. Update availability comes from the source's update listing. Uninstall and update go through the source and the install queue; the uninstaller's Linux "registry" stays empty. Modify and repair are not offered (hidden, per ADR 0001).
 7. **Last opened on Linux.** Not decided (open question). Until it is, Installed Apps on Linux hides "last opened" rather than showing it empty.
 8. **Install queue.** Every job enters the shared install queue with items `("flatpak", <app id>)` and later `("packagekit", <package id>)` (exact catalog name of the native slice to be decided with it). Native managers hold a global lock, so the queue applies to both slices.
@@ -126,7 +126,7 @@ Test scratch state stays outside the worktree (`mktemp -d`). Follow the PC booki
 
 Open questions (must be answered before implementation):
 
-1. Flatpak slice: do new installs go to the user installation (no permission prompt) or the system installation, or does the user choose per install?
+1. Flatpak slice: do new installs go to the user installation (no permission prompt) or the system installation, or does the user choose per install? *Answered by #322 for now: the user installation when its remotes have the app, else the system one; a bundle scope overrides. A per-install choice on the page stays open.*
 2. Flatpak slice: is "last opened" possible on Linux (desktop entry access times are unreliable), or is it hidden on Linux? (Recorded in `ideas.md`.)
 3. Native slice: should bundles carry a per-distribution package name map? (Recorded in `ideas.md`.)
 4. Native slice: PackageKit through its command-line client (process runner) or its D-Bus API (new dependency and seam)?
