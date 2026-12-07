@@ -9,6 +9,7 @@ use super::store::StorePackage;
 use super::DriversAdapter;
 use crate::availability::{declares, not_read_on_this_system, SystemFacility};
 use crate::fs_root::FsRoot;
+use crate::system_info::linux::IdLists;
 
 /// The system facilities the Drivers adapter implements on Linux: none yet
 /// (no driver store nor filter drivers).
@@ -98,30 +99,6 @@ const BUSES: &[Bus] = &[
     Bus { dir: "virtio", label: "Virtio" },
 ];
 
-/// The PCI and USB ID lists (`hwdata`'s `pci.ids` and `usb.ids`), read
-/// once per listing and only when a device needs them.
-#[derive(Default)]
-struct IdLists {
-    pci: std::cell::OnceCell<String>,
-    usb: std::cell::OnceCell<String>,
-}
-
-impl IdLists {
-    fn list<'a>(cell: &'a std::cell::OnceCell<String>, root: &FsRoot, file: &str) -> &'a str {
-        cell.get_or_init(|| root.read_first(&[&format!("usr/share/hwdata/{file}"), &format!("usr/share/misc/{file}")]).unwrap_or_default())
-    }
-}
-
-/// The vendor's and the device's names in an ID list: a vendor line
-/// ("8086  Intel Corporation") holds its devices on the lines under it, one
-/// tab in ("\ta780  Raptor Lake-S GT1 [UHD Graphics 770]").
-fn id_names(list: &str, vendor: &str, device: &str) -> (Option<String>, Option<String>) {
-    let mut lines = list.lines().skip_while(|l| !l.starts_with(&format!("{vendor}  ")));
-    let Some(vendor_line) = lines.next() else { return (None, None) };
-    let model = lines.take_while(|l| l.starts_with('\t') || l.starts_with('#') || l.is_empty()).find_map(|l| l.strip_prefix('\t')?.strip_prefix(&format!("{device}  ")));
-    (Some(vendor_line[vendor.len()..].trim().to_string()), model.map(|m| m.trim().to_string()))
-}
-
 /// The driver bound to the device folder `dir`: the name its `driver` link
 /// points to, else the `DRIVER` its uevent names; empty when none is bound.
 fn bound_driver(root: &FsRoot, dir: &str) -> String {
@@ -145,13 +122,13 @@ fn hex_id(root: &FsRoot, rel: &str) -> Option<String> {
 /// (a USB interface, folded into its device). A USB device is driven
 /// through its interfaces, so their drivers are its drivers; the generic
 /// `usb` driver every USB device carries says nothing.
-fn bus_device(root: &FsRoot, ids: &IdLists, bus: &Bus, name: &str, names: &[String]) -> Option<DeviceDriver> {
+fn bus_device(root: &FsRoot, ids: &IdLists<'_>, bus: &Bus, name: &str, names: &[String]) -> Option<DeviceDriver> {
     let dir = format!("sys/bus/{}/devices/{name}", bus.dir);
     let attribute = |file: &str| root.read(&format!("{dir}/{file}"));
     let (driver, maker, model) = match bus.dir {
         "pci" => {
             let (vendor, device) = (hex_id(root, &format!("{dir}/vendor"))?, hex_id(root, &format!("{dir}/device"))?);
-            let (v, d) = id_names(IdLists::list(&ids.pci, root, "pci.ids"), &vendor, &device);
+            let (v, d) = ids.pci(&vendor, &device);
             let model = match (d, &v) {
                 (Some(d), _) => d,
                 (None, Some(v)) => format!("{v} device {device}"),
@@ -168,7 +145,7 @@ fn bus_device(root: &FsRoot, ids: &IdLists, bus: &Bus, name: &str, names: &[Stri
             let interfaces: Vec<&String> = names.iter().filter(|n| n.starts_with(&prefix)).collect();
             let (vendor, product) = (hex_id(root, &format!("{dir}/idVendor")), hex_id(root, &format!("{dir}/idProduct")));
             let (v, d) = match (&vendor, &product) {
-                (Some(v), Some(p)) => id_names(IdLists::list(&ids.usb, root, "usb.ids"), v, p),
+                (Some(v), Some(p)) => ids.usb(v, p),
                 _ => (None, None),
             };
             let maker = attribute("manufacturer").or(v);
@@ -218,7 +195,7 @@ impl DriversAdapter for SystemAdapter {
         if !self.root.probe("sys/bus") {
             return Err(DEVICES_UNREAD.to_string());
         }
-        let ids = IdLists::default();
+        let ids = IdLists::new(&self.root);
         let mut devices = Vec::new();
         for bus in BUSES {
             let names = self.root.list_dir(&format!("sys/bus/{}/devices", bus.dir));
