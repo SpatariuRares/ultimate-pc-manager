@@ -188,6 +188,9 @@ The always-dark Disk Space canvas has its own palette, `Theme::pieces` (`PIECES`
 - **Frames** (#252a34, #1f232c, #1a1d25, #16191f, #13151b): a folder in the Block view that shows what it holds, one tone deeper per depth; border and name band #303644.
 - **Files here** (#3d4453 dashed border): the room of a folder's own files and of items too small to draw.
 - **Selection**: 2 px mint between 1 px dark rings, drawn over the block's contents; hover is a 1 px ink-text outline.
+- **Balls view**: the same pieces as circles. A folder ball of radius 40 or more opens (three levels at most) as a frame circle, one tone deeper per depth, its name ("a / b" for a merged chain) and size on a #303644 band at its top from radius 44; a smaller folder stays filled with its category colour and shaded, with a faint inner ring (from radius 9) saying there is more inside; a folder's loose files and items too small to draw are one "small items" circle with the #3d4453 dashed border. Selection and hover are the blocks' rings, round.
+- **What the balls show**: under the Balls view, a bar and three kinds (files, closed folders, small items) account for every byte of the level with size, share and ball count; pointing at a kind dims the other balls to the canvas, a click keeps it lit.
+- **While a scan runs**: no ball opens; the balls still growing turn a 2 px dashed mint rim.
 
 ### Named Rules
 **The One Part, One Colour Rule.** A part's colour appears only where that part is shown, the same hue on every page. Board and firmware have no part colour and use ink-text.

@@ -47,6 +47,23 @@ pub fn find<'a>(pieces: &'a [Piece], key: &Key) -> Option<&'a Piece> {
     pieces.iter().find_map(|p| if &p.key == key { Some(p) } else { find(&p.inside, key) })
 }
 
+/// The last folder of the chain that starts at `p` (each the only thing
+/// the previous one shows, holding at least 90 % of it), the way to it
+/// from `at`, and the chain's names (both views show such a chain as
+/// one folder, "a / b").
+pub fn chain<'a>(p: &'a Piece, at: &[usize]) -> (&'a Piece, Vec<usize>, Vec<&'a str>) {
+    let (mut last, mut way, mut names) = (p, at.to_vec(), vec![p.label.as_str()]);
+    while let [only] = last.inside.as_slice() {
+        if !matches!(only.key, Key::Folder(_)) || (only.bytes as u128) * 10 < (last.bytes as u128) * 9 {
+            break;
+        }
+        last = only;
+        way.push(0);
+        names.push(&only.label);
+    }
+    (last, way, names)
+}
+
 /// The smallest share of the level a piece inside a folder takes (1 in
 /// this many): a few points of the canvas, below which it is not drawn.
 const NESTED_SHARE: u64 = 5000;

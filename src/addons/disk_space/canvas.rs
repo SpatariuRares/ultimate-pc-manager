@@ -8,11 +8,12 @@ use egui::{vec2, Align, Align2, Color32, CornerRadius, FontId, Layout, Modifiers
 use super::balls::{self, Ball};
 use super::block::{self, Tile};
 use super::keys::{self, Press};
-use super::nav::{Crumb, Key, Move, Piece};
+use super::nav::{chain, Crumb, Key, Move, Piece};
+use super::nest::{self, Disc, Kind};
 use super::actions::Verb;
 use super::{text, Chip, Drawing, View};
 use crate::theme::{self, Mode, Theme};
-use crate::widgets::{dashed_rect, fit_path, icon_button, shaded_ball, Glyph};
+use crate::widgets::{dashed_circle, dashed_rect, fit_path, icon_button, shaded_ball, Glyph};
 
 /// The canvas is dark in both themes (spec #123, US36): its fill and
 /// border are the theme's always-dark tokens, and what is drawn on it
@@ -132,22 +133,6 @@ fn laid_blocks(pieces: &[Piece], tiles: &[Tile]) -> Vec<Block> {
 /// Whether a folder's frame has room for its name on top.
 fn has_header(t: Tile) -> bool {
     t.w >= 60.0 && t.h >= 40.0
-}
-
-/// The last folder of the chain that starts at `p` (each the only thing
-/// the previous one shows, holding at least 90 % of it), the way to it
-/// from `at`, and the chain's names.
-fn chain<'a>(p: &'a Piece, at: &[usize]) -> (&'a Piece, Vec<usize>, Vec<&'a str>) {
-    let (mut last, mut way, mut names) = (p, at.to_vec(), vec![p.label.as_str()]);
-    while let [only] = last.inside.as_slice() {
-        if !matches!(only.key, Key::Folder(_)) || (only.bytes as u128) * 10 < (last.bytes as u128) * 9 {
-            break;
-        }
-        last = only;
-        way.push(0);
-        names.push(&only.label);
-    }
-    (last, way, names)
 }
 
 /// Adds the block of `p` in its room `r` (before the gap), then what it
@@ -292,10 +277,7 @@ fn draw_block(painter: &egui::Painter, origin: Pos2, b: &Block, piece: &Piece, d
                 painter.rect_filled(band, CornerRadius { nw: round, ne: round, sw: 0, se: 0 }, dark.pieces.frame_line);
                 let size = text::size(piece.bytes);
                 let room = t.w - 12.0 - size.chars().count() as f32 * LABEL_CHAR - 6.0;
-                // Semibold where the face is loaded (a bare context, as in tests, has only the body face).
-                let bold = FontId::new(LABEL_SIZE, theme::semibold());
-                let bold = if painter.ctx().fonts(|f| f.definitions().families.contains_key(&bold.family)) { bold } else { font.clone() };
-                let name = painter.layout_no_wrap(cut(names, room), bold, dark.text);
+                let name = painter.layout_no_wrap(cut(names, room), bold_font(painter), dark.text);
                 let at = rect.min + vec2(6.0, (HEADER - name.size().y) / 2.0);
                 let after = at.x + name.size().x + if name.size().x > 0.0 { 6.0 } else { 0.0 };
                 painter.galley(at, name, dark.text);
@@ -311,6 +293,96 @@ fn draw_block(painter: &egui::Painter, origin: Pos2, b: &Block, piece: &Piece, d
             }
         }
     }
+}
+
+/// The labels' semibold face where it is loaded (a bare context, as in
+/// tests, has only the body face).
+fn bold_font(painter: &egui::Painter) -> FontId {
+    let bold = FontId::new(LABEL_SIZE, theme::semibold());
+    if painter.ctx().fonts(|f| f.definitions().families.contains_key(&bold.family)) {
+        bold
+    } else {
+        FontId::proportional(LABEL_SIZE)
+    }
+}
+
+/// The deepest ball at (`x`, `y`), canvas coordinates.
+fn deepest_disc(discs: &[Disc], x: f32, y: f32) -> Option<&Disc> {
+    // What a ball holds comes after it and lies inside it.
+    discs.iter().rev().find(|d| (x - d.ball.x).powi(2) + (y - d.ball.y).powi(2) <= d.ball.r * d.ball.r)
+}
+
+/// The ball of the piece `key` (not a folder's "small items", which
+/// stands for the folder too).
+fn disc_of<'a>(pieces: &[Piece], discs: &'a [Disc], key: &Key) -> Option<&'a Disc> {
+    discs.iter().find(|d| {
+        let p = piece_at(pieces, &d.at);
+        p.key == *key && !(d.kind == Kind::Small && matches!(p.key, Key::Folder(_)))
+    })
+}
+
+/// What hovering a folder's "small items" says.
+fn small_text(bytes: u64, of: &str) -> String {
+    format!("small items \u{00b7} {} \u{00b7} loose files of {of} and items too small to draw. Double click to look closer.", text::size(bytes))
+}
+
+/// Draws `d` (whose piece is `piece`; `lit` under the pointer) on the
+/// canvas whose top left is `origin`: a filled ball (a closed folder with
+/// its inner ring), an open folder's frame with its name on a band, or
+/// "small items" in a dashed circle.
+fn draw_disc(painter: &egui::Painter, origin: Pos2, d: &Disc, piece: &Piece, lit: bool, dark: &Theme) {
+    let (c, r) = (origin + vec2(d.ball.x, d.ball.y), d.ball.r);
+    let font = FontId::proportional(LABEL_SIZE);
+    match d.kind {
+        Kind::File | Kind::Closed => {
+            let (cr, cg, cb) = piece.category.colour();
+            let fill = Color32::from_rgb(cr, cg, cb);
+            // The piece under the pointer lights up.
+            let fill = if lit { brighter(fill) } else { fill };
+            shaded_ball(painter, c, r, fill, Stroke::new((r * 0.05).max(1.0), crate::theme::SHADING.ball_line));
+            if d.kind == Kind::Closed && r >= nest::RING {
+                painter.circle_stroke(c, r * 0.66, Stroke::new(1.0, dark.pieces.inner_ring));
+            }
+            if let Some((width, big)) = Shape::Ball(d.ball).room() {
+                centred_label(painter, c, piece, width, big, dark);
+            }
+        }
+        Kind::Open { header } => {
+            painter.circle(c, r, frame_tone(d.depth), Stroke::new(1.0, dark.pieces.frame_line));
+            if header {
+                // "name size" ("a / b" for a merged chain) on a band at the top, as wide as the ball allows there.
+                let size = painter.layout_no_wrap(text::size(piece.bytes), font, dark.soft);
+                let room = r * 1.44 - 14.0 - size.size().x - 6.0;
+                let names = chain(piece, &d.at).2.join(" / ");
+                let name = painter.layout_no_wrap(cut(&names, room), bold_font(painter), dark.text);
+                let gap = if name.size().x > 0.0 { 6.0 } else { 0.0 };
+                let w = name.size().x + gap + size.size().x + 14.0;
+                let band = Rect::from_min_size(Pos2::new(c.x - w / 2.0, c.y - r + 4.0), vec2(w, HEADER));
+                painter.rect_filled(band, CornerRadius::same(8), dark.pieces.frame_line);
+                let (nw, nh, sh) = (name.size().x, name.size().y, size.size().y);
+                painter.galley(Pos2::new(band.left() + 7.0, band.center().y - nh / 2.0), name, dark.text);
+                painter.galley(Pos2::new(band.left() + 7.0 + nw + gap, band.center().y - sh / 2.0), size, dark.soft);
+            }
+        }
+        Kind::Small => {
+            let fill = if d.depth > 0 { frame_tone(d.depth - 1) } else { dark.canvas_bg };
+            painter.circle_filled(c, r, fill);
+            dashed_circle(painter, c, r - 0.5, Stroke::new(1.0, dark.pieces.rest_line), 0.0);
+            if r >= 30.0 {
+                // A folder's own small items; the level's "this folder" and "N other items" keep their names.
+                let name = if matches!(piece.key, Key::Folder(_)) { "small items" } else { piece.label.as_str() };
+                draw_label(painter, Rect::from_center_size(c, vec2(r * 1.6, 36.0)), Label::Two(cut(name, r * 1.6 - 8.0), text::size(d.bytes)), dark.label, dark.label);
+            }
+        }
+    }
+}
+
+/// Outlines the selected ball (centre `c`, radius `r`), over what it
+/// holds: 2 points of mint between 1-point dark rings.
+fn outline_ball_selection(painter: &egui::Painter, c: Pos2, r: f32, dark: &Theme) {
+    painter.circle_stroke(c, r + 0.5, Stroke::new(1.0, dark.canvas_bg));
+    painter.circle_stroke(c, r - 1.0, Stroke::new(2.0, dark.link));
+    painter.circle_stroke(c, r - 2.5, Stroke::new(1.0, dark.canvas_bg));
 }
 
 /// A block's label in the middle of `rect`: the name in `ink`, the size
@@ -376,11 +448,12 @@ fn layout(drawing: Drawing, sizes: &[u64], width: f32, height: f32) -> Vec<Shape
 
 /// The balls of `sizes` in a `width` x `height` canvas, those with a
 /// centre in `kept` (canvas coordinates) left there, the others added
-/// around them (#228).
+/// around them (#228), unless that leaves them too small to read: then
+/// laid out afresh ([`balls::settle`]).
 fn keep_balls(kept: &[Option<(f32, f32)>], sizes: &[u64], width: f32, height: f32) -> Vec<Shape> {
     let (w, h) = inside(width, height);
     let kept: Vec<_> = kept.iter().map(|c| c.map(|(x, y)| (x - PADDING, y - PADDING))).collect();
-    balls::keep(&kept, sizes, w, h).into_iter().map(placed_ball).collect()
+    balls::settle(&kept, sizes, w, h).into_iter().map(placed_ball).collect()
 }
 
 /// The area the pieces are laid out in: the canvas less [`PADDING`] all
@@ -401,6 +474,8 @@ struct Kept {
     level: (Vec<Crumb>, bool),
     key: [u32; 2],
     at: Vec<(Key, (f32, f32))>,
+    /// Each piece's bytes at that layout, to tell which still grow.
+    bytes: Vec<(Key, u64)>,
 }
 
 /// The last layout: what was laid out (the view, the pieces, the canvas
@@ -412,6 +487,8 @@ struct Laid {
     shapes: Vec<Shape>,
     /// The blocks of the Block view, what the folders hold included.
     blocks: Vec<Block>,
+    /// The balls of the Balls view, what the folders hold included.
+    discs: Vec<Disc>,
 }
 
 /// The canvas and its last layout: the same pieces in the same size and
@@ -428,6 +505,17 @@ pub struct Canvas {
     trash_rect: Option<Rect>,
     /// The item action asked from the chip (a click, or Enter), until taken.
     acted: Option<(Verb, Key)>,
+    /// The kind of ball pointed at in the strip under the Balls view.
+    pointed: Option<Kind>,
+    /// The kind kept lit by a click in the strip.
+    pinned: Option<Kind>,
+    /// Where the strip's kinds were drawn last.
+    kind_rects: Vec<(Kind, Rect)>,
+    /// While a scan runs: the level's pieces that grew at the last
+    /// layout (being measured), each ball with a turning rim.
+    growing: Vec<Key>,
+    /// The height of the strip under the Balls view, last drawn.
+    strip_h: f32,
 }
 
 impl Canvas {
@@ -436,7 +524,10 @@ impl Canvas {
     /// right click on a piece selects it and opens `menu` for it (#90).
     pub fn show(&mut self, ui: &mut Ui, v: &View, drawing: Drawing, selected: Option<&Key>, menu: &mut dyn FnMut(&mut Ui, &Key)) -> Option<Move> {
         let mut asked = nav_bar(ui, v);
-        let (rect, response) = focus_area(ui);
+        // The Balls view keeps room under the canvas for what it shows.
+        let strip = drawing == Drawing::Balls && !v.pieces.is_empty();
+        let (rect, response) = focus_area(ui, if strip { self.strip_h.max(STRIP) } else { 0.0 });
+        let lit = self.lit();
         let painter = ui.painter_at(rect);
         let dark = on_canvas();
         painter.rect(rect, CornerRadius::same(6), dark.canvas_bg, Stroke::new(1.0, dark.canvas_line), StrokeKind::Inside);
@@ -460,40 +551,63 @@ impl Canvas {
                 }
                 None => layout(drawing, &sizes, rect.width(), rect.height()),
             };
+            // The balls that grew (or came) since the last layout are being measured.
+            self.growing = match (&self.kept, scanning) {
+                (Some(k), true) => v.pieces.iter().filter(|p| k.bytes.iter().find(|(key, _)| *key == p.key).is_none_or(|e| p.bytes > e.1)).map(|p| p.key.clone()).collect(),
+                _ => Vec::new(),
+            };
             if scanning {
                 let at = v.pieces.iter().zip(&shapes).filter_map(|(p, s)| if let Shape::Ball(b) = s { Some((p.key.clone(), (b.x, b.y))) } else { None }).collect();
-                self.kept = Some(Kept { level, key, at });
+                let bytes = v.pieces.iter().map(|p| (p.key.clone(), p.bytes)).collect();
+                self.kept = Some(Kept { level, key, at, bytes });
             }
             // Block: each folder's frame shows what it holds.
             let blocks = match drawing {
                 Drawing::Block => laid_blocks(&v.pieces, &shapes.iter().map(|s| if let Shape::Block(t) = s { *t } else { Tile { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }).collect::<Vec<_>>()),
                 Drawing::Balls => Vec::new(),
             };
-            self.last = Some(Laid { drawing, pieces: v.pieces.clone(), key, shapes, blocks });
+            // Balls: the folders big enough open, but not while a scan runs.
+            let discs = match drawing {
+                Drawing::Balls => {
+                    let top: Vec<Ball> = shapes.iter().map(|s| if let Shape::Ball(b) = s { *b } else { Ball { x: 0.0, y: 0.0, r: 0.0 } }).collect();
+                    nest::laid(&v.pieces, &top, if scanning { 0 } else { nest::DEPTHS })
+                }
+                Drawing::Block => Vec::new(),
+            };
+            self.last = Some(Laid { drawing, pieces: v.pieces.clone(), key, shapes, blocks, discs });
         }
         let laid = self.last.as_ref().map(|l| l.shapes.as_slice()).unwrap_or_default();
         let blocks = self.last.as_ref().map(|l| l.blocks.as_slice()).unwrap_or_default();
+        let discs = self.last.as_ref().map(|l| l.discs.as_slice()).unwrap_or_default();
         let pointer = response.hover_pos();
-        // Block: the deepest block under the pointer is the piece hovered,
-        // clicked and outlined ("files here" stands for its folder).
+        // The deepest block or ball under the pointer is the piece hovered,
+        // clicked and outlined ("files here" and "small items" stand for
+        // their folder).
         let deep = pointer.and_then(|p| deepest(blocks, p.x - area.min.x, p.y - area.min.y));
-        let mut hovered = deep.map(|b| piece_at(&v.pieces, &b.at));
-        for (piece, shape) in v.pieces.iter().zip(laid) {
-            let Shape::Ball(b) = shape else { continue };
-            let over = pointer.is_some_and(|p| shape.contains(area.min, p));
-            if over && hovered.is_none() {
-                hovered = Some(piece);
+        let deep_disc = pointer.and_then(|p| deepest_disc(discs, p.x - area.min.x, p.y - area.min.y));
+        let hovered = deep.map(|b| piece_at(&v.pieces, &b.at)).or_else(|| deep_disc.map(|d| piece_at(&v.pieces, &d.at)));
+        for d in discs {
+            let over = deep_disc.is_some_and(|h| std::ptr::eq(h, d));
+            draw_disc(&painter, area.min, d, piece_at(&v.pieces, &d.at), over, &dark);
+            // A kind lit in the strip dims the others (open folders stay: they are the structure).
+            if lit.is_some_and(|k| k != d.kind) && !matches!(d.kind, Kind::Open { .. }) {
+                painter.circle_filled(area.min + vec2(d.ball.x, d.ball.y), d.ball.r + 0.5, dark.canvas_bg.gamma_multiply(0.84));
             }
-            let (r, g, bl) = piece.category.colour();
-            let fill = Color32::from_rgb(r, g, bl);
-            // The piece under the pointer lights up.
-            let fill = if over { brighter(fill) } else { fill };
-            let centre = area.min + vec2(b.x, b.y);
-            let rim = if selected == Some(&piece.key) { Stroke::new(3.0, dark.link) } else { Stroke::new((b.r * 0.05).max(1.0), crate::theme::SHADING.ball_line) };
-            shaded_ball(&painter, centre, b.r, fill, rim);
-            if let Some((width, big)) = shape.room() {
-                centred_label(&painter, shape.centre(area.min), piece, width, big, &dark);
+        }
+        if v.running.is_some() && !self.growing.is_empty() {
+            let turn = ui.input(|i| i.time) as f32 * 0.9;
+            for d in discs.iter().filter(|d| d.depth == 0 && self.growing.contains(&piece_at(&v.pieces, &d.at).key)) {
+                dashed_circle(&painter, area.min + vec2(d.ball.x, d.ball.y), d.ball.r + 4.0, Stroke::new(2.0, dark.link), turn);
             }
+            ui.ctx().request_repaint();
+        }
+        let total: u64 = v.pieces.iter().map(|p| p.bytes).sum();
+        let shown = nest::shown(discs, total);
+        if let Some(d) = deep_disc.filter(|d| matches!(d.kind, Kind::Open { .. } | Kind::Small)) {
+            painter.circle_stroke(area.min + vec2(d.ball.x, d.ball.y), d.ball.r - 0.5, Stroke::new(1.0, dark.text));
+        }
+        if let Some(d) = selected.and_then(|key| disc_of(&v.pieces, discs, key)) {
+            outline_ball_selection(&painter, area.min + vec2(d.ball.x, d.ball.y), d.ball.r, &dark);
         }
         for b in blocks {
             draw_block(&painter, area.min, b, piece_at(&v.pieces, &b.at), &dark);
@@ -517,7 +631,7 @@ impl Canvas {
         };
         self.chip_rect = None;
         self.trash_rect = None;
-        if let Some((chip, anchor)) = chip_anchor(v, laid, blocks, area.min) {
+        if let Some((chip, anchor)) = chip_anchor(v, laid, blocks, discs, area.min) {
             let (r, trash) = draw_chip(ui, &painter, rect, anchor, chip);
             self.chip_rect = Some(r);
             self.trash_rect = trash;
@@ -555,8 +669,10 @@ impl Canvas {
         // Not `clicked()`: egui also counts Enter on the focused canvas as a click.
         let pointer_click = response.clicked_by(egui::PointerButton::Primary);
         if let Some(p) = hovered {
-            let tip = match deep.map(|b| &b.look) {
-                Some(Look::Rest { bytes, of }) => rest_text(*bytes, of),
+            let tip = match (deep.map(|b| &b.look), deep_disc) {
+                (Some(Look::Rest { bytes, of }), _) => rest_text(*bytes, of),
+                (_, Some(d)) if d.kind == Kind::Small && matches!(p.key, Key::Folder(_)) => small_text(d.bytes, &p.label),
+                (_, Some(d)) if d.kind == Kind::Closed => format!("{}\nclosed: double click to see inside", hover_text(p)),
                 _ => hover_text(p),
             };
             // A click opens the piece's chip where it was clicked; a
@@ -570,7 +686,31 @@ impl Canvas {
         } else if pointer_click {
             asked = Some(Move::Select(None));
         }
+        self.kind_rects.clear();
+        if strip {
+            let of = v.crumbs.last().map_or("this level", |c| c.label.as_str());
+            let top = ui.cursor().top();
+            let (pointed, clicked, rects) = draw_strip(ui, of, total, shown, self.pinned);
+            // The canvas keeps room for the strip as it was last drawn.
+            self.strip_h = ui.cursor().top() - top;
+            if pointed != self.pointed {
+                ui.ctx().request_repaint();
+            }
+            self.pointed = pointed;
+            if let Some(k) = clicked {
+                self.pinned = if self.pinned == Some(k) { None } else { Some(k) };
+            }
+            self.kind_rects = rects;
+        } else {
+            self.pointed = None;
+        }
         asked
+    }
+
+    /// The kind of ball lit by the strip: the one kept by a click, else
+    /// the one pointed at.
+    fn lit(&self) -> Option<Kind> {
+        self.pinned.or(self.pointed)
     }
 
     /// The item action asked from the chip since the last call: a click
@@ -583,11 +723,13 @@ impl Canvas {
 /// The chip of `v` and where it is anchored on the canvas whose top left
 /// is `origin`: the click point while it is still on its piece (the balls
 /// keep their place during a scan, #228), else the piece's centre.
-fn chip_anchor<'a>(v: &'a View, laid: &[Shape], blocks: &[Block], origin: Pos2) -> Option<(&'a Chip, Pos2)> {
+fn chip_anchor<'a>(v: &'a View, laid: &[Shape], blocks: &[Block], discs: &[Disc], origin: Pos2) -> Option<(&'a Chip, Pos2)> {
     let chip = v.chip.as_ref()?;
     let top = v.pieces.iter().position(|p| p.key == chip.key).and_then(|i| laid.get(i)).copied();
-    // A piece inside a folder's frame (Block view).
-    let shape = top.or_else(|| block_of(&v.pieces, blocks, &chip.key).map(|b| Shape::Block(b.tile)))?;
+    // A piece inside a folder's frame (Block view) or ball (Balls view).
+    let shape = top
+        .or_else(|| block_of(&v.pieces, blocks, &chip.key).map(|b| Shape::Block(b.tile)))
+        .or_else(|| disc_of(&v.pieces, discs, &chip.key).map(|d| Shape::Ball(d.ball)))?;
     let click = chip.at.map(|[x, y]| origin + vec2(x, y)).filter(|p| shape.contains(origin, *p));
     Some((chip, click.unwrap_or_else(|| shape.centre(origin))))
 }
@@ -596,6 +738,101 @@ fn chip_anchor<'a>(v: &'a View, laid: &[Shape], blocks: &[Block], origin: Pos2) 
 /// folder too).
 fn block_of<'a>(pieces: &[Piece], blocks: &'a [Block], key: &Key) -> Option<&'a Block> {
     blocks.iter().find(|b| !matches!(b.look, Look::Rest { .. }) && piece_at(pieces, &b.at).key == *key)
+}
+
+/// The least height kept under the Balls view for [`draw_strip`] (its
+/// height as last drawn, when more).
+const STRIP: f32 = 96.0;
+
+/// The three kinds of ball and what each holds of a level of `total`
+/// bytes: (kind, name, "size · share", "N balls, what they are").
+fn shown_rows(s: nest::Shown, total: u64) -> [(Kind, String, String, String); 3] {
+    let size = |bytes: u64| {
+        let share = bytes as f64 * 100.0 / total.max(1) as f64;
+        let share = if bytes > 0 && share < 1.0 { "<1".to_string() } else { format!("{share:.0}") };
+        let size = if bytes == 0 { "0 B".to_string() } else { text::size(bytes) };
+        format!("{size} \u{00b7} {share}%")
+    };
+    let balls = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    [
+        (Kind::File, "Files".into(), size(s.files.0), format!("{}, {}", balls(s.files.1, "ball"), if s.files.1 == 1 { "one file" } else { "one per file" })),
+        (Kind::Closed, "Folders, closed".into(), size(s.closed.0), format!("{} \u{00b7} double click one to see inside", balls(s.closed.1, "ball"))),
+        (Kind::Small, "Small items, grouped".into(), size(s.small.0), format!("{} \u{00b7} loose files and items too small to draw", balls(s.small.1, "dashed ball"))),
+    ]
+}
+
+/// What the balls show of the level named `of` (`total` bytes), under the
+/// canvas: a bar and the three kinds. Gives the kind pointed at, the one
+/// clicked and where each was drawn.
+fn draw_strip(ui: &mut Ui, of: &str, total: u64, s: nest::Shown, pinned: Option<Kind>) -> (Option<Kind>, Option<Kind>, Vec<(Kind, Rect)>) {
+    let pal = theme::of_ui(ui);
+    let swatch = |k: Kind| match k {
+        Kind::File => pal.label,
+        Kind::Closed => pal.faint,
+        _ => pal.control_line,
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(format!("What the balls show of {of}")).size(13.0).strong());
+        ui.label(RichText::new(format!("{} \u{00b7} every byte is in one of these three", text::size(total))).size(12.0).color(pal.label));
+    });
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
+    let mut x = bar.left();
+    for (k, bytes) in [(Kind::File, s.files.0), (Kind::Closed, s.closed.0), (Kind::Small, s.small.0)] {
+        let w = (bar.width() - 4.0).max(0.0) * bytes as f32 / total.max(1) as f32;
+        if w >= 0.5 {
+            let part = Rect::from_min_size(Pos2::new(x, bar.top()), vec2(w, bar.height()));
+            if k == Kind::Small {
+                dashed_rect(ui.painter(), part.shrink(0.5), Stroke::new(1.0, swatch(k)));
+            } else {
+                ui.painter().rect_filled(part, CornerRadius::same(2), swatch(k));
+            }
+            x += w + 2.0;
+        }
+    }
+    let (mut pointed, mut clicked, mut rects) = (None, None, Vec::new());
+    // One column per kind, so the lines under each wrap in its own third.
+    let rows = shown_rows(s, total);
+    ui.columns(3, |cols| {
+        for (i, ((k, name, size, sub), ui)) in rows.into_iter().zip(cols.iter_mut()).enumerate() {
+            let fill = if pinned == Some(k) { pal.selected } else { Color32::TRANSPARENT };
+            let inner = egui::Frame::new().fill(fill).corner_radius(5).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                    let (c, r) = (dot.center(), 6.5);
+                    match k {
+                        Kind::Small => dashed_circle(ui.painter(), c, r, Stroke::new(1.0, pal.label), 0.0),
+                        _ => {
+                            ui.painter().circle_filled(c, r, swatch(k));
+                        }
+                    }
+                    if k == Kind::Closed {
+                        ui.painter().circle_stroke(c, 3.5, Stroke::new(1.0, theme::PIECES.inner_ring));
+                    }
+                    ui.set_min_width(ui.available_width());
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(name).size(13.0));
+                            ui.label(RichText::new(size).size(13.0).color(pal.soft));
+                        });
+                        ui.add(egui::Label::new(RichText::new(sub).size(12.0).color(pal.label)).wrap());
+                    });
+                });
+            });
+            let resp = ui
+                .interact(inner.response.rect, focus_id().with(("kind", i)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Point at a kind to light up its balls on the canvas; a click keeps it lit.");
+            if resp.hovered() {
+                pointed = Some(k);
+            }
+            if resp.clicked() {
+                clicked = Some(k);
+            }
+            rects.push((k, resp.rect));
+        }
+    });
+    (pointed, clicked, rects)
 }
 
 /// The gap between the anchor and the chip, so the anchor (where a
@@ -665,7 +902,7 @@ pub fn focus_id() -> egui::Id {
 /// The veil over the empty canvas before the first scan, inviting to
 /// "Measure C:\"; true when clicked, or Enter/Space while it has the focus.
 pub fn veil(ui: &mut Ui, invite: &str) -> bool {
-    let (rect, response) = focus_area(ui);
+    let (rect, response) = focus_area(ui, 0.0);
     let painter = ui.painter_at(rect);
     let dark = on_canvas();
     painter.rect(rect, CornerRadius::same(6), dark.canvas_bg, Stroke::new(1.0, dark.canvas_line), StrokeKind::Inside);
@@ -688,14 +925,14 @@ pub fn veil(ui: &mut Ui, invite: &str) -> bool {
     response.clicked()
 }
 
-/// The canvas rectangle, as one widget Tab can reach; a click gives it
-/// the focus too.
-fn focus_area(ui: &mut Ui) -> (egui::Rect, egui::Response) {
+/// The canvas rectangle, as one widget Tab can reach, leaving `reserve`
+/// points under it on screen; a click gives it the focus too.
+fn focus_area(ui: &mut Ui, reserve: f32) -> (egui::Rect, egui::Response) {
     let width = ui.available_width();
     // The room under the canvas's top in the visible part of the column,
     // measured from the column's top so scrolling does not change it.
     let below_top = ui.cursor().top() - ui.min_rect().top();
-    let room = ui.clip_rect().height() - below_top - 6.0;
+    let room = ui.clip_rect().height() - below_top - 6.0 - reserve;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height(width, room)), Sense::hover());
     let response = ui.interact(rect, focus_id(), Sense::click());
     if response.clicked() {
@@ -1184,6 +1421,19 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn while_a_scan_runs_the_balls_still_growing_turn_a_rim() {
+        let ctx = egui::Context::default();
+        let mut c = Canvas::default();
+        let growing = |c: &Canvas| c.growing.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>();
+        balls_of(&ctx, &mut c, &scan_level(&[("a", 1000), ("b", 500)], "C:\\", true));
+        balls_of(&ctx, &mut c, &scan_level(&[("a", 1000), ("b", 700), ("c", 50)], "C:\\", true));
+        let folder = |n: &str| format!("{:?}", Key::Folder(PathBuf::from(n)));
+        assert_eq!(growing(&c), [folder("b"), folder("c")], "b grew, c came; a did not change");
+        balls_of(&ctx, &mut c, &scan_level(&[("a", 1000), ("b", 700), ("c", 50)], "C:\\", false));
+        assert!(c.growing.is_empty(), "the scan is over");
+    }
+
     fn ball<'a>(balls: &'a [(String, Ball)], name: &str) -> &'a Ball {
         &balls.iter().find(|(n, _)| n == name).unwrap_or_else(|| panic!("no ball for {name}")).1
     }
@@ -1325,6 +1575,90 @@ mod tests {
         let others = View { chip: Some(Chip { path: None, ..chip_of(&a, Some([at.x, at.y])) }), ..big_ball() };
         frame(&ctx, vec![], |ui| c.show(ui, &others, Drawing::Balls, Some(&a), &mut |_, _| {}));
         assert_eq!(c.trash_rect, None);
+    }
+
+    #[test]
+    fn the_balls_view_opens_big_folders_and_acts_on_what_they_hold() {
+        let ctx = egui::Context::default();
+        let v = View { pieces: users(), ..Default::default() };
+        let (u, docs) = (Key::Folder(PathBuf::from("C:/U")), Key::Folder(PathBuf::from("C:/U/Docs")));
+        let mut c = Canvas::default();
+        frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Balls, None, &mut |_, _| {}));
+        let discs = c.last.as_ref().expect("laid out").discs.clone();
+        let kinds: Vec<(Vec<usize>, Kind)> = discs.iter().map(|d| (d.at.clone(), d.kind)).collect();
+        let open = Kind::Open { header: true };
+        assert_eq!(kinds, [(vec![0], open), (vec![0, 0], Kind::File), (vec![0, 1], open), (vec![0, 1, 0], Kind::File), (vec![0], Kind::Small)]);
+        let origin = ctx.read_response(focus_id()).expect("the canvas").rect.min;
+        let at = |d: &Disc, dx: f32| origin + vec2(d.ball.x + dx, d.ball.y);
+        // Docs' rim, off a.pdf: a double click enters Docs.
+        let rim = at(&discs[2], discs[2].ball.r - 3.0);
+        click(&ctx, &mut c, &v, rim, egui::PointerButton::Primary);
+        assert_eq!(click(&ctx, &mut c, &v, rim, egui::PointerButton::Primary), [Move::Activate(docs.clone())]);
+        // The small items stand for their folder.
+        let small = at(&discs[4], 0.0);
+        let picked = click(&ctx, &mut c, &v, small, egui::PointerButton::Primary);
+        assert_eq!(picked, [Move::Pick(u.clone(), [small.x - origin.x, small.y - origin.y])]);
+        // The chip of a piece inside a ball sits on that ball.
+        let v = View { chip: Some(chip_of(&docs, None)), ..v };
+        frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Balls, Some(&docs), &mut |_, _| {}));
+        assert!(c.chip_rect.is_some(), "the chip of Docs");
+    }
+
+    #[test]
+    fn the_strip_says_how_much_each_kind_of_ball_holds() {
+        let s = nest::Shown { files: (900, 16), closed: (4000, 1), small: (100, 4) };
+        assert_eq!(
+            shown_rows(s, 5000),
+            [
+                (Kind::File, "Files".to_string(), format!("{} \u{00b7} 18%", text::size(900)), "16 balls, one per file".to_string()),
+                (Kind::Closed, "Folders, closed".to_string(), format!("{} \u{00b7} 80%", text::size(4000)), "1 ball \u{00b7} double click one to see inside".to_string()),
+                (Kind::Small, "Small items, grouped".to_string(), format!("{} \u{00b7} 2%", text::size(100)), "4 dashed balls \u{00b7} loose files and items too small to draw".to_string()),
+            ]
+        );
+        // Under 1 % but not nothing says so; nothing says 0 B.
+        let rows = shown_rows(nest::Shown { files: (1, 1), closed: (0, 0), small: (999, 1) }, 1000);
+        assert_eq!((rows[0].2.as_str(), rows[1].2.as_str()), (format!("{} \u{00b7} <1%", text::size(1)).as_str(), "0 B \u{00b7} 0%"));
+        assert_eq!((rows[0].3.as_str(), rows[2].3.as_str()), ("1 ball, one file", "1 dashed ball \u{00b7} loose files and items too small to draw"));
+    }
+
+    #[test]
+    fn pointing_at_a_kind_lights_its_balls_and_a_click_keeps_it_lit() {
+        let ctx = egui::Context::default();
+        let v = View { pieces: users(), ..Default::default() };
+        let mut c = Canvas::default();
+        let draw = |c: &mut Canvas, events| frame(&ctx, events, |ui| c.show(ui, &v, Drawing::Balls, None, &mut |_, _| {}));
+        draw(&mut c, vec![]);
+        let row = c.kind_rects.iter().find(|r| r.0 == Kind::File).expect("the Files row").1;
+        assert!(c.kind_rects.iter().all(|r| r.1.min.y >= ctx.read_response(focus_id()).unwrap().rect.max.y), "under the canvas");
+        draw(&mut c, vec![egui::Event::PointerMoved(row.center())]);
+        draw(&mut c, vec![]);
+        assert_eq!(c.lit(), Some(Kind::File));
+        let press = |pressed| egui::Event::PointerButton { pos: row.center(), button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        draw(&mut c, vec![press(true)]);
+        draw(&mut c, vec![press(false)]);
+        let away = ctx.read_response(focus_id()).unwrap().rect.center();
+        draw(&mut c, vec![egui::Event::PointerMoved(away)]);
+        draw(&mut c, vec![]);
+        assert_eq!(c.lit(), Some(Kind::File), "kept after the pointer leaves");
+        draw(&mut c, vec![egui::Event::PointerMoved(row.center())]);
+        draw(&mut c, vec![press(true)]);
+        draw(&mut c, vec![press(false)]);
+        draw(&mut c, vec![egui::Event::PointerMoved(away)]);
+        draw(&mut c, vec![]);
+        assert_eq!(c.lit(), None, "a second click lets it go");
+        // The Block view has no strip.
+        frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Block, None, &mut |_, _| {}));
+        assert!(c.kind_rects.is_empty());
+    }
+
+    #[test]
+    fn while_a_scan_runs_no_ball_opens() {
+        let ctx = egui::Context::default();
+        let v = View { pieces: users(), running: Some("C:/U".into()), ..Default::default() };
+        let mut c = Canvas::default();
+        frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Balls, None, &mut |_, _| {}));
+        let kinds: Vec<Kind> = c.last.as_ref().expect("laid out").discs.iter().map(|d| d.kind).collect();
+        assert_eq!(kinds, [Kind::Closed]);
     }
 
     #[test]
