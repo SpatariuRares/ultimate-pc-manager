@@ -14,6 +14,9 @@ pub mod watch;
 mod alerts_ui;
 /// Sensors pinned to the Summary tile.
 mod pins;
+/// Linux: switching the power profile.
+#[cfg(target_os = "linux")]
+mod power_mode;
 #[cfg_attr(not(test), allow(unused_imports))] // the paths tests and other add-ons name
 pub use pins::{pinned_lines, NOT_ON_THIS_PC, PIN, PINS_TIER_ID, UNPIN};
 
@@ -390,7 +393,7 @@ const HEALTHY: &str = "Healthy";
 
 /// The Summary tile's lines for the whole PC, each only when this PC reads
 /// its value (no grey placeholder lines): Core Average, the CPU package's
-/// temperature and power, one line per GPU with its Board Power and
+/// temperature and power, the power mode (Linux), one line per GPU with its Board Power and
 /// temperature, then S.M.A.R.T. ("Healthy", or the first disk's problem).
 /// Later lines (pinned sensors) are appended after these.
 pub fn tile_lines(frame: &Frame, fahrenheit: bool) -> Vec<String> {
@@ -399,6 +402,9 @@ pub fn tile_lines(frame: &Frame, fahrenheit: bool) -> Vec<String> {
         .into_iter()
         .filter_map(|(name, id)| read(id).map(|v| format!("{name}: {v}")))
         .collect();
+    // Linux: the power profile, while the power profile service answers.
+    #[cfg(target_os = "linux")]
+    lines.extend(read(crate::sensors::power_plan::PROFILE).map(|v| format!("Power mode: {v}")));
     for card in frame.devices.iter().filter(|d| d.device.kind == DeviceKind::Gpu) {
         let values: Vec<String> = [crate::sensors::gpu::BOARD_POWER, crate::sensors::gpu::TEMPERATURE].into_iter().filter_map(|what| read(&crate::sensors::gpu::metric(&card.device, what))).collect();
         if !values.is_empty() {
@@ -516,6 +522,9 @@ pub struct PowerFreq {
     recording: Recording,
     /// Where its features' tiers are read ([`crate::addons::FEATURE_TIERS`]).
     tiers: Tiers,
+    /// Linux: switches of the power profile (page and Summary tile).
+    #[cfg(target_os = "linux")]
+    power_mode: power_mode::Switcher,
 }
 
 /// Where the add-on reads its features' tiers: [`crate::addons::tier_of`]
@@ -635,6 +644,15 @@ impl PowerFreq {
         }
     }
 
+    /// Linux: the power mode and its switch, while it is on and the power
+    /// profile service answers (`at` tells the page's from the tile's).
+    #[cfg(target_os = "linux")]
+    fn power_mode_control(&self, ui: &mut Ui, at: &str) {
+        // The system's runner, like the power plan reader's own reads.
+        let runner = (self.on && self.context.is_some()).then(|| -> std::sync::Arc<dyn crate::platform::ProcessRunner> { std::sync::Arc::new(crate::platform::SystemRunner) });
+        power_mode::control(ui, at, &self.power_mode, runner);
+    }
+
     /// The latest frame (with the service's statistics) through what the
     /// host gave this draw (page or tile); asking is what makes the host keep
     /// the service running while it is drawn.
@@ -724,6 +742,8 @@ impl Addon for PowerFreq {
             return;
         };
         crate::addons::summary_tile(ui, page, "Power & Freq", tile_lines(&frame, page.settings.fahrenheit));
+        #[cfg(target_os = "linux")]
+        self.power_mode_control(ui, "tile");
         self.pinned_rows(ui, &frame, page);
     }
 
@@ -828,6 +848,8 @@ impl Addon for PowerFreq {
                 self.take_offer(ui, offer, page);
             }
             self.record_row(ui, page);
+            #[cfg(target_os = "linux")]
+            self.power_mode_control(ui, "page");
             if let (Some(f), Some(s)) = (frame.as_deref(), &top) {
                 self.tiles(ui, f, s, width);
             }
@@ -1899,7 +1921,7 @@ mod tests {
     fn on_linux_the_requirements_name_only_what_linux_loads_and_ask_no_administrator() {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (false, false, None), "the app asks for no administrator rights on Linux");
-        assert_eq!(r.programs, ["NVIDIA's management library (NVML) if installed"], "no Windows vendor library");
+        assert_eq!(r.programs, ["NVIDIA's management library (NVML) if installed", "gdbus, to read and switch the power profile"], "no Windows vendor library; gdbus for the power profile service");
         // Linux has no power settings panel yet (the link is hidden there);
         // its words, where a system has one, are Linux's.
         let words = side_and_band_words(Availability::everything());
@@ -2062,6 +2084,15 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(tile_lines(&two, true), vec!["Core Average: 5.11 GHz", "RTX 4080: 285.3 W, 147.2 °F", "Radeon 780M: 123.8 °F"], "a card with nothing read has no line");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_tile_shows_the_linux_power_mode_when_it_is_read() {
+        let profile = |active: &str| Reading::state(crate::sensors::power_plan::PROFILE, Device::cpu("CPU"), Group::General, "Power Profile", "t", Instant::now()).with_text(Some(active.into()), "");
+        let read = Frame::build(1, &[cpu_readings(None, None), vec![profile("Power saving")]], Vec::new());
+        assert_eq!(tile_lines(&read, false), vec!["Core Average: 5.11 GHz", "Power mode: Power saving"]);
+        assert_eq!(tile_lines(&Frame::build(1, &[cpu_readings(None, None)], Vec::new()), false), vec!["Core Average: 5.11 GHz"], "no service: no line");
     }
 
     #[test]

@@ -123,3 +123,11 @@ Test scratch state stays outside the worktree (`mktemp -d`).
 ### Open questions (must be answered before implementation)
 
 - Should a laptop on battery get a different default? This decides whether the macOS switch applies to all power sources or to battery only (`pmset` can set them apart), and whether the app ever changes the mode by itself when the power source changes.
+
+## Linux, as built (#319)
+
+- Reader and switch: `src/sensors/power_plan/linux.rs`. `gdbus call --system` (fixed C locale, each value its own argument) reads `Properties.GetAll` from `org.freedesktop.UPower.PowerProfiles`, then from `net.hadess.PowerProfiles` when the first does not answer; a switch sets `ActiveProfile` on the name that answered and reads it again there.
+- Rows under CPU › General: Frequency Driver, Power Profile (`cpu.power.profile`: Power saving, Balanced, Performance, or the service's own name) and, only while the service says so, Performance Held Back with its reason ("The computer is on a lap", "The computer is too hot", or the service's words). With no service the provider is left out: no source, no row.
+- The service's answer is reused for 3 seconds; a confirmed switch replaces it at once.
+- The switch (`src/addons/power_freq/power_mode.rs`) runs on its own thread, one at a time, and is drawn under the Flight Recorder row on the page and under the lines of the Summary tile, which adds "Power mode: <mode>". Refused: "The system did not allow changing the power mode. Nothing was changed."
+- Not done here: the macOS switch and the Windows link (Implementation Decisions 2 and 4).
