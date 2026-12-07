@@ -1,8 +1,10 @@
-//! The Linux Drivers adapter and words: the devices with their bound driver and the loaded kernel modules are read; every other list says it is not available yet.
+//! The Linux Drivers adapter and words: the devices with their bound driver and the loaded kernel modules are read, and a module the owner's rule deems safe can be unloaded through pkexec; every other list says it is not available yet.
 
 use std::sync::atomic::AtomicBool;
 
-use super::action::{Offered, Outcome, PackageRuns, Search, Told, UpdatesInstalled};
+use super::action::{Offered, Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
+use crate::addons::package_manager::readiness::{run_reading, Locale};
+use crate::platform::Ran as RunEnd;
 use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
 use super::store::StorePackage;
@@ -19,31 +21,45 @@ pub const FACILITIES: &[SystemFacility] = &[];
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 
 /// The Drivers adapter on Linux: it reads the kernel's device model and
-/// loaded modules from `/sys` and `/proc` under its filesystem root and runs
-/// nothing; every
-/// other read answers "not available yet" explicitly.
-#[derive(Clone, Debug)]
+/// loaded modules from `/sys` and `/proc` under its filesystem root, and
+/// runs only `modprobe -r` through pkexec to unload a module; every other
+/// read answers "not available yet" explicitly.
+#[derive(Clone)]
 pub struct SystemAdapter {
     root: FsRoot,
+    /// Where the programs run as root (pkexec, modprobe) are looked for.
+    programs: FsRoot,
+    ctx: crate::platform::AddonContext,
 }
 
 impl SystemAdapter {
-    /// No driver action on Linux yet; the driver store and the filter
-    /// drivers are read only where [`FACILITIES`] declares them.
+    /// Unloading a module is the one driver action on Linux; the driver
+    /// store and the filter drivers are read only where [`FACILITIES`]
+    /// declares them.
     pub const OFFERED: Offered = Offered {
+        unload: true,
         reads_store: declares(FACILITIES, SystemFacility::DriverStore),
         reads_filters: declares(FACILITIES, SystemFacility::FilterDrivers),
         ..Offered::NONE
     };
 
-    /// The adapter for the add-on context (whose runner it does not need yet).
-    pub fn from_context(_ctx: &crate::platform::AddonContext) -> Self {
-        Self::at(FsRoot::system())
+    /// The adapter for the add-on context: it reads the running system and
+    /// runs `modprobe` through the context's runner.
+    pub fn from_context(ctx: &crate::platform::AddonContext) -> Self {
+        Self { root: FsRoot::system(), programs: crate::platform::uninstaller::programs_root(ctx), ctx: ctx.clone() }
     }
 
-    /// The adapter reading the system under `root` (a fixture tree in tests).
+    /// The adapter reading the system under `root` (a fixture tree), running
+    /// nothing real.
+    #[cfg(test)]
     pub fn at(root: FsRoot) -> Self {
-        Self { root }
+        Self::from_context(&crate::platform::AddonContext::recording().0).reading(root)
+    }
+
+    /// The same adapter reading the system under `root` (a fixture tree).
+    #[cfg(test)]
+    fn reading(self, root: FsRoot) -> Self {
+        Self { root, ..self }
     }
 }
 
@@ -54,14 +70,16 @@ const MODULES_UNREAD: &str = "The kernel's list of loaded modules could not be r
 /// [taint]`, the users comma-ended or `-`), with the module's version and
 /// taint from `/sys/module/<name>` when it has them. A module whose taint
 /// says "out of tree" (`O`: built outside the kernel, as DKMS and vendor
-/// modules are) is not shipped with the system.
-fn loaded_module(root: &FsRoot, line: &str) -> Option<KernelDriver> {
+/// modules are) is not shipped with the system. `mounted` are the file
+/// system types mounted now.
+fn loaded_module(root: &FsRoot, mounted: &[String], line: &str) -> Option<KernelDriver> {
     let mut words = line.split_whitespace();
     let name = words.next()?.to_string();
     let size = words.next()?.parse::<u64>().ok();
-    let _refcount = words.next()?;
-    let used_by = words.next()?.split(',').filter(|u| !u.is_empty() && *u != "-").map(str::to_string).collect();
-    let _state = words.next()?;
+    let refcount = words.next()?;
+    let used_by: Vec<String> = words.next()?.split(',').filter(|u| !u.is_empty() && *u != "-").map(str::to_string).collect();
+    let state = words.next()?;
+    let unload_verdict = Some(unload_verdict(root, mounted, &name, refcount, &used_by, state));
     let _address = words.next();
     let listed_taint = words.next().and_then(|t| t.strip_prefix('(')?.strip_suffix(')')).unwrap_or_default().to_string();
     let attribute = |file: &str| root.read(&format!("sys/module/{name}/{file}"));
@@ -75,8 +93,103 @@ fn loaded_module(root: &FsRoot, line: &str) -> Option<KernelDriver> {
         used_by,
         third_party: taint.contains('O'),
         service: name,
+        unload_verdict,
         ..Default::default()
     })
+}
+
+// Why a module is not offered for unloading (#326).
+const OTHER_MODULES_USE_IT: &str = "Not offered: other modules use it.";
+const IN_USE: &str = "Not offered: it is in use.";
+const CANNOT_UNLOAD: &str = "Not offered: the kernel cannot unload it.";
+const NOT_SETTLED: &str = "Not offered: it is loading or unloading.";
+const MOUNTED: &str = "Not offered: a mounted file system uses it.";
+const STORAGE: &str = "Not offered: it drives a storage device.";
+const GRAPHICS: &str = "Not offered: it drives a graphics card in use.";
+const NETWORK: &str = "Not offered: it drives a network connection in use.";
+
+/// The owner's rule for unloading a module (#326): offered only when no
+/// one uses it (use count 0, no dependent module), it is settled (`Live`)
+/// and it is in no critical class (a mounted file system, a storage device,
+/// a graphics card in use, a network connection that is up). A module of
+/// `/proc/modules` is never built into the kernel: built-in ones are not
+/// listed there. A use count of `-` means the kernel cannot unload it.
+fn unload_verdict(root: &FsRoot, mounted: &[String], name: &str, refcount: &str, used_by: &[String], state: &str) -> Result<(), &'static str> {
+    if !used_by.is_empty() {
+        return Err(OTHER_MODULES_USE_IT);
+    }
+    match refcount.parse::<u32>() {
+        Err(_) => return Err(CANNOT_UNLOAD),
+        Ok(n) if n > 0 => return Err(IN_USE),
+        Ok(_) => {}
+    }
+    if state != "Live" {
+        return Err(NOT_SETTLED);
+    }
+    if mounted.iter().any(|t| filesystem_module(t) == name) {
+        return Err(MOUNTED);
+    }
+    let devices = driven_devices(root, name);
+    if devices.iter().any(|(bus, dir)| is_storage(root, bus, dir)) {
+        return Err(STORAGE);
+    }
+    if devices.iter().any(|(bus, dir)| bus == "pci" && pci_class(root, dir).as_deref() == Some("03")) {
+        return Err(GRAPHICS);
+    }
+    if devices.iter().any(|(_, dir)| root.list_dir(&format!("{dir}/net")).iter().any(|i| root.read(&format!("{dir}/net/{i}/operstate")).as_deref() == Some("up"))) {
+        return Err(NETWORK);
+    }
+    Ok(())
+}
+
+/// The file system types mounted now (the third word of each `/proc/mounts` line).
+fn mounted_types(root: &FsRoot) -> Vec<String> {
+    root.read("proc/mounts").unwrap_or_default().lines().filter_map(|l| l.split_whitespace().nth(2).map(str::to_string)).collect()
+}
+
+/// The module behind a mounted file system type: FUSE's types ("fuseblk",
+/// "fuse.sshfs") are the `fuse` module's, the others their own.
+fn filesystem_module(fstype: &str) -> &str {
+    if fstype == "fuseblk" || fstype.starts_with("fuse.") {
+        "fuse"
+    } else {
+        fstype
+    }
+}
+
+/// The devices the module `name` drives, each with its bus and its folder:
+/// its drivers are listed in `/sys/module/<name>/drivers` as `bus:driver`,
+/// each folder holding the devices bound to it.
+fn driven_devices(root: &FsRoot, name: &str) -> Vec<(String, String)> {
+    let mut devices = Vec::new();
+    for driver in root.list_dir(&format!("sys/module/{name}/drivers")) {
+        let Some((bus, _)) = driver.split_once(':') else { continue };
+        for device in root.list_dir(&format!("sys/module/{name}/drivers/{driver}")) {
+            let dir = format!("sys/bus/{bus}/devices/{device}");
+            if root.probe(&dir) {
+                devices.push((bus.to_string(), dir));
+            }
+        }
+    }
+    devices
+}
+
+/// The PCI base class of the device folder `dir` ("01" storage, "02"
+/// network, "03" display).
+fn pci_class(root: &FsRoot, dir: &str) -> Option<String> {
+    root.read(&format!("{dir}/class")).and_then(|c| c.trim_start_matches("0x").get(..2).map(str::to_string))
+}
+
+/// A storage device: a PCI mass storage controller, a USB mass storage
+/// interface, a SCSI or MMC device, or a device holding block devices.
+fn is_storage(root: &FsRoot, bus: &str, dir: &str) -> bool {
+    let by_class = match bus {
+        "pci" => pci_class(root, dir).as_deref() == Some("01"),
+        "usb" => root.read(&format!("{dir}/bInterfaceClass")).as_deref() == Some("08"),
+        "scsi" | "mmc" => true,
+        _ => false,
+    };
+    by_class || root.probe(&format!("{dir}/block"))
 }
 
 /// What the device list says when the kernel's device model (`/sys/bus`)
@@ -205,7 +318,8 @@ impl DriversAdapter for SystemAdapter {
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
         let text = self.root.read("proc/modules").ok_or_else(|| MODULES_UNREAD.to_string())?;
-        Ok(text.lines().filter_map(|line| loaded_module(&self.root, line)).collect())
+        let mounted = mounted_types(&self.root);
+        Ok(text.lines().filter_map(|line| loaded_module(&self.root, &mounted, line)).collect())
     }
     fn security(&self) -> SecurityReading {
         SecurityReading::unreadable(&not_read_on_this_system())
@@ -219,7 +333,7 @@ impl DriversAdapter for SystemAdapter {
     fn signature(&self, path: &str) -> super::signature::Signature {
         super::signature::check(path)
     }
-    // No driver action exists on Linux yet: each is answered as
+    // No other driver action exists on Linux yet: each is answered as
     // unsupported, and nothing is run.
     fn search_updates(&self, _halt: &AtomicBool) -> Search {
         Search::Unsupported
@@ -242,9 +356,65 @@ impl DriversAdapter for SystemAdapter {
     fn scan_hardware(&self) -> Outcome<Told> {
         Outcome::Unsupported
     }
-    fn unload(&self, _service: &str) -> Outcome<Told> {
-        Outcome::Unsupported
+    fn unload(&self, service: &str) -> Outcome<Told> {
+        let not = |why: &str| Outcome::Failed(format!("\"{service}\" was not unloaded{why}"));
+        // The rule is checked again on a fresh read: the list may be old.
+        let Some(module) = self.kernel().ok().and_then(|list| list.into_iter().find(|m| m.service == service)) else {
+            return not(": it is not loaded.");
+        };
+        if let Some(Err(why)) = module.unload_verdict {
+            return not(&format!(". {why}"));
+        }
+        let Some(pkexec) = PKEXEC_PATHS.iter().find(|p| self.programs.path(p).is_file()) else {
+            return not(&format!(". {}", crate::action_elevation::PKEXEC_MISSING));
+        };
+        let Some(modprobe) = ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/modprobe")).find(|p| self.programs.path(p).is_file()) else {
+            return not(&format!(": modprobe was not found in {}.", ROOT_BIN_DIRS.join(", ")));
+        };
+        let (pkexec, modprobe) = (path_text(&self.programs, pkexec), path_text(&self.programs, &modprobe));
+        // pkexec, then modprobe and its arguments, each one word (no shell).
+        let argv = match crate::action_elevation::elevated_argv(crate::system::System::Linux, &format!("{modprobe} -r {service}"), &|_| None) {
+            Ok(mut argv) => {
+                argv[0] = pkexec;
+                argv
+            }
+            Err(why) => return not(&format!(": {why}")),
+        };
+        let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        let (ran, said) = run_reading(&self.ctx, &argv[0], &args, &AtomicBool::new(false), Locale::Fixed);
+        let told = |message: String, error: bool| Outcome::Ran(Ran { restore_note: None, restart: false, value: Told { message, error, output: said.clone() } });
+        match ran {
+            RunEnd::Exited(0) => told(format!("\"{service}\" was unloaded."), false),
+            // pkexec's own codes: the prompt was dismissed; permission was
+            // not granted (or no authentication agent could ask).
+            RunEnd::Exited(126) => Outcome::Cancelled("The password prompt was closed: nothing was changed.".into()),
+            RunEnd::Exited(127) => not(": permission was not granted, or no authentication agent could ask for the password."),
+            RunEnd::Exited(code) => {
+                let last = said.lines().map(str::trim).rev().find(|l| !l.is_empty()).map(|l| l.trim_start_matches("modprobe:").trim().trim_start_matches("FATAL:").trim().trim_end_matches('.').to_string());
+                match last {
+                    Some(why) => told(format!("\"{service}\" was not unloaded: {why}."), true),
+                    None => told(format!("\"{service}\" was not unloaded (modprobe exit code {code})."), true),
+                }
+            }
+            RunEnd::NotStarted(why) => not(&format!(": pkexec did not start ({why}).")),
+            RunEnd::Stopped => not(": it was stopped."),
+        }
     }
+}
+
+/// Where pkexec is looked for, by its full path, as Installed Apps does:
+/// never one the user's PATH finds first (NixOS keeps the setuid one among
+/// its wrappers).
+const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec"];
+
+/// The folders only root writes, where modprobe is looked for (never the
+/// user's PATH); the last is NixOS's system profile.
+const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
+
+/// The full path of the program at `rel` under the programs' root (the
+/// system's `/` outside tests).
+fn path_text(programs: &FsRoot, rel: &str) -> String {
+    programs.path(rel).to_string_lossy().into_owned()
 }
 
 // What the add-on says on Linux. The devices and the loaded kernel modules are read, so
@@ -254,9 +424,9 @@ impl DriversAdapter for SystemAdapter {
 /// What the add-on does.
 pub const DESCRIPTION: &str = "Installed drivers and their versions.";
 
-/// Nothing is run and nothing needs administrator rights yet.
+/// Unloading a module asks for administrator rights through pkexec.
 pub fn requirements() -> crate::addons::Requirements {
-    crate::addons::Requirements::default()
+    crate::addons::Requirements { admin: true, programs: &["pkexec", "modprobe"], ..crate::addons::Requirements::default() }
 }
 
 /// The tab of the drivers that come with the system.
@@ -303,13 +473,13 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
 };
 
 /// The engine's words on Linux: they name no system's facility. Linux
-/// offers no driver action here, so most are never shown.
+/// offers only Unload here, so most are never shown.
 pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
     searching: "Checking for driver updates\u{2026}",
     search_failed: "Could not check for driver updates",
     confirm_prompt: "confirm the administrator prompt",
     started_at_boot: "Not offered: the system loaded it at boot, and the kernel refuses to stop a driver it started itself.",
-    unload_asks_rights: "Needs administrator rights (the system will ask); most drivers refuse the request while the system runs.",
+    unload_asks_rights: "Needs administrator rights (the system will ask).",
     enable_consequence: "The system starts the device again.",
     rollback_consequence: "The system goes back to the previous driver it kept for this device.",
     system_restarts: "the computer restarts",
@@ -423,10 +593,118 @@ mod tests {
     }
 
     #[test]
-    fn every_driver_action_is_unsupported_on_linux_and_nothing_is_run() {
+    fn every_driver_action_but_unload_is_unsupported_on_linux_and_nothing_is_run() {
+        use super::super::action::Search;
         let (ctx, runner) = crate::platform::AddonContext::recording();
-        crate::addons::drivers::action::assert_every_action_unsupported(&SystemAdapter::from_context(&ctx));
+        let adapter = SystemAdapter::from_context(&ctx);
+        assert_eq!(adapter.offers(), Offered { unload: true, ..Offered::NONE }, "only Unload; no store and no filters");
+        let names = vec!["x".to_string()];
+        assert!(matches!(adapter.search_updates(&AtomicBool::new(false)), Search::Unsupported));
+        assert_eq!(adapter.install_updates(&names, true), Outcome::Unsupported);
+        assert_eq!(adapter.install_package("x.inf", true), Outcome::Unsupported);
+        assert_eq!(adapter.remove_packages(&names, false, true), Outcome::Unsupported);
+        assert_eq!(adapter.export_packages(&names, "backup"), Outcome::Unsupported);
+        for action in [DeviceAction::Disable, DeviceAction::Enable, DeviceAction::Restart, DeviceAction::Rollback] {
+            assert_eq!(adapter.device_action(action, "pci", true), Outcome::Unsupported, "{action:?}");
+        }
+        assert_eq!(adapter.scan_hardware(), Outcome::Unsupported);
         assert!(runner.launches().is_empty(), "nothing is run for them");
+    }
+
+    /// The Linux adapter over the `modules` tree, its programs run as root
+    /// found there, and the runner that records what it runs.
+    fn unloading(tree: &Tree) -> (SystemAdapter, std::sync::Arc<crate::platform::RecordingRunner>) {
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        let ctx = ctx.with_programs(tree.root());
+        (SystemAdapter::from_context(&ctx).reading(tree.root()), runner)
+    }
+
+    /// The elevated commands the runner was asked for, each as its words.
+    fn commands(runner: &crate::platform::RecordingRunner) -> Vec<Vec<String>> {
+        use crate::platform::Launch;
+        runner
+            .launches()
+            .into_iter()
+            .map(|l| match l {
+                Launch::Run { program, args, .. } => std::iter::once(program).chain(args).collect(),
+                other => panic!("only runs: {other:?}"),
+            })
+            .collect()
+    }
+
+    fn root_path(tree: &Tree, rel: &str) -> String {
+        tree.0.join(rel).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn unloading_a_free_module_runs_modprobe_through_pkexec_and_tells_it_was_unloaded() {
+        let tree = modules();
+        let (adapter, runner) = unloading(&tree);
+        runner.prepare(crate::platform::When::Nth(0), 0, "");
+        let outcome = adapter.unload("vboxdrv");
+        assert_eq!(commands(&runner), [vec![root_path(&tree, "usr/bin/pkexec"), root_path(&tree, "usr/bin/modprobe"), "-r".into(), "vboxdrv".into()]]);
+        let Outcome::Ran(ran) = outcome else { panic!("it ran: {outcome:?}") };
+        assert_eq!((ran.value.message.as_str(), ran.value.error, ran.restart), ("\"vboxdrv\" was unloaded.", false, false));
+    }
+
+    #[test]
+    fn after_an_unload_the_page_reads_the_modules_again_and_the_module_has_left_the_list() {
+        use super::super::engine::Hub;
+        let tree = modules();
+        let (ctx, runner) = crate::platform::AddonContext::recording();
+        let ctx = ctx.with_programs(tree.root());
+        let hub = Hub::new(ctx.clone(), std::sync::Arc::new(SystemAdapter::from_context(&ctx).reading(tree.root())));
+        let listed = |name: &str| hub.lock().kernel.iter().any(|m| m.service == name);
+        hub.refresh();
+        crate::addons::until("the modules are listed", || listed("vboxdrv"));
+        runner.prepare(crate::platform::When::Nth(0), 0, "");
+        runner.hold();
+        hub.unload("vboxdrv".into());
+        runner.wait_for(1);
+        // The kernel lets go of the module while modprobe runs.
+        let rest: String = tree.root().read("proc/modules").unwrap().lines().filter(|l| !l.starts_with("vboxdrv ")).map(|l| format!("{l}\n")).collect();
+        tree.file("proc/modules", &rest);
+        runner.release();
+        crate::addons::until("the module leaves the list", || !listed("vboxdrv") && listed("nvidia"));
+        assert_eq!(hub.lock().message, Some(("\"vboxdrv\" was unloaded.".to_string(), false)));
+    }
+
+    #[test]
+    fn a_dismissed_prompt_says_nothing_was_changed() {
+        let tree = modules();
+        let (adapter, runner) = unloading(&tree);
+        runner.prepare(crate::platform::When::Nth(0), 126, "");
+        assert_eq!(adapter.unload("vboxdrv"), Outcome::Cancelled("The password prompt was closed: nothing was changed.".into()));
+        runner.prepare(crate::platform::When::Nth(1), 127, "");
+        assert_eq!(adapter.unload("vboxdrv"), Outcome::Failed("\"vboxdrv\" was not unloaded: permission was not granted, or no authentication agent could ask for the password.".into()));
+    }
+
+    #[test]
+    fn a_module_outside_the_rule_is_not_unloaded_and_says_why() {
+        let tree = modules();
+        let (adapter, runner) = unloading(&tree);
+        assert_eq!(adapter.unload("nvme"), Outcome::Failed("\"nvme\" was not unloaded. Not offered: it drives a storage device.".into()));
+        assert_eq!(adapter.unload("absent"), Outcome::Failed("\"absent\" was not unloaded: it is not loaded.".into()));
+        assert!(runner.launches().is_empty(), "nothing is run");
+    }
+
+    #[test]
+    fn a_refusal_of_modprobe_is_told_with_its_words() {
+        let tree = modules();
+        let (adapter, runner) = unloading(&tree);
+        runner.prepare(crate::platform::When::Nth(0), 1, "modprobe: FATAL: Module vboxdrv is in use.\n");
+        let Outcome::Ran(ran) = adapter.unload("vboxdrv") else { panic!("it ran") };
+        assert_eq!((ran.value.message.as_str(), ran.value.error), ("\"vboxdrv\" was not unloaded: Module vboxdrv is in use.", true));
+        assert_eq!(ran.value.output, "modprobe: FATAL: Module vboxdrv is in use.\n");
+    }
+
+    #[test]
+    fn without_pkexec_nothing_is_run_and_the_message_says_what_to_install() {
+        let tree = modules();
+        std::fs::remove_file(tree.0.join("usr/bin/pkexec")).expect("remove");
+        let (adapter, runner) = unloading(&tree);
+        assert_eq!(adapter.unload("vboxdrv"), Outcome::Failed(format!("\"vboxdrv\" was not unloaded. {}", crate::action_elevation::PKEXEC_MISSING)));
+        assert!(runner.launches().is_empty());
     }
 
     /// A device tree written for one test under the system's temporary
@@ -562,6 +840,60 @@ mod tests {
         let missing = SystemAdapter::at(fixture("no-such-tree")).devices().unwrap_err();
         assert_eq!(missing, "The kernel's list of devices could not be read.");
     }
+
+    /// A machine's loaded modules for the unload rule (#326): one free
+    /// module, one other modules use, one in use, one the kernel cannot
+    /// unload, one on its way out, and modules behind a mounted file system,
+    /// a disk, a graphics card, a network connection that is up and a
+    /// wireless card that is down. The programs run as root are under the
+    /// same tree.
+    fn modules() -> Tree {
+        let t = Tree::new("modules");
+        t.file(
+            "proc/modules",
+            "vboxdrv 618496 0 - Live 0x0 (OE)\n\
+             nvidia 54329344 1 nvidia_drm, Live 0x0 (POE)\n\
+             snd_timer 49152 3 - Live 0x0\n\
+             permanent 16384 - - Live 0x0\n\
+             leaving 16384 0 - Unloading 0x0\n\
+             btrfs 2027520 0 - Live 0x0\n\
+             nvme 61440 0 - Live 0x0\n\
+             amdgpu 14741504 0 - Live 0x0\n\
+             e1000e 356352 0 - Live 0x0\n\
+             iwlwifi 598016 0 - Live 0x0\n",
+        );
+        t.file("proc/mounts", "/dev/nvme0n1p2 / btrfs rw,relatime 0 0\nproc /proc proc rw 0 0\n");
+        for (module, driver, device, class) in [("nvme", "pci:nvme", "0000:02:00.0", "0x010802"), ("amdgpu", "pci:amdgpu", "0000:03:00.0", "0x030000"), ("e1000e", "pci:e1000e", "0000:00:1f.6", "0x020000"), ("iwlwifi", "pci:iwlwifi", "0000:04:00.0", "0x028000")] {
+            t.file(&format!("sys/module/{module}/drivers/{driver}/{device}/uevent"), "");
+            t.file(&format!("sys/bus/pci/devices/{device}/class"), class);
+        }
+        t.file("sys/bus/pci/devices/0000:00:1f.6/net/eno1/operstate", "up\n");
+        t.file("sys/bus/pci/devices/0000:04:00.0/net/wlan0/operstate", "down\n");
+        t.file("usr/bin/pkexec", "").file("usr/bin/modprobe", "");
+        t
+    }
+
+    #[test]
+    fn unload_is_offered_only_for_a_free_module_outside_the_critical_classes_and_others_say_why() {
+        let tree = modules();
+        let list = SystemAdapter::at(tree.root()).kernel().expect("read");
+        let notes: Vec<(&str, (bool, &str))> = list.iter().map(|d| (d.service.as_str(), d.unload_note(false))).collect();
+        assert_eq!(
+            notes,
+            [
+                ("vboxdrv", (true, "Needs administrator rights (the system will ask).")),
+                ("nvidia", (false, "Not offered: other modules use it.")),
+                ("snd_timer", (false, "Not offered: it is in use.")),
+                ("permanent", (false, "Not offered: the kernel cannot unload it.")),
+                ("leaving", (false, "Not offered: it is loading or unloading.")),
+                ("btrfs", (false, "Not offered: a mounted file system uses it.")),
+                ("nvme", (false, "Not offered: it drives a storage device.")),
+                ("amdgpu", (false, "Not offered: it drives a graphics card in use.")),
+                ("e1000e", (false, "Not offered: it drives a network connection in use.")),
+                ("iwlwifi", (true, "Needs administrator rights (the system will ask).")),
+            ]
+        );
+        assert_eq!(module(&list, "vboxdrv").unload_note(true), (true, "Offered."), "run as administrator");    }
 
     #[test]
     fn the_windows_only_families_stay_hidden() {
