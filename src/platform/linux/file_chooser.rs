@@ -103,9 +103,21 @@ pub fn save(portal: &dyn Portal, kinds: &[FileType], extension: &str, default_na
         (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => (parent.display().to_string(), name.to_string_lossy().into_owned()),
         _ => (folder.to_string(), default_name.to_string()),
     };
-    let ask = Ask::Save { name, folder, filters: filters(kinds) };
-    let chosen = chosen_path(portal.ask(&ask).ok()?).ok()??;
-    Some(with_extension(chosen, extension))
+    let mut ask = Ask::Save { name, folder, filters: filters(kinds) };
+    loop {
+        let chosen = chosen_path(portal.ask(&ask).ok()?).ok()??;
+        let full = with_extension(chosen.clone(), extension);
+        let full_path = std::path::Path::new(&full);
+        // The chooser checked for overwriting the name as typed, not the one
+        // with the extension added: if that one exists, ask again with it so
+        // the chooser's own overwrite check runs.
+        if full == chosen || !full_path.exists() {
+            return Some(full);
+        }
+        let (Some(parent), Some(name)) = (full_path.parent(), full_path.file_name()) else { return Some(full) };
+        let Ask::Save { filters, .. } = ask else { unreachable!() };
+        ask = Ask::Save { name: name.to_string_lossy().into_owned(), folder: parent.display().to_string(), filters };
+    }
 }
 
 /// A folder dialog titled `title`, its button saying `ok`: the chosen
@@ -181,13 +193,17 @@ mod tests {
 
     /// A chooser that notes what it was asked and gives a set answer.
     struct FakePortal {
-        answer: Result<Answer, ()>,
+        answers: RefCell<Vec<Result<Answer, ()>>>,
         asked: RefCell<Vec<Ask>>,
     }
 
     impl FakePortal {
         fn answering(answer: Result<Answer, ()>) -> Self {
-            FakePortal { answer, asked: RefCell::new(Vec::new()) }
+            Self::answering_in_turn(vec![answer])
+        }
+        /// A chooser giving `answers` in turn, the last one again after that.
+        fn answering_in_turn(answers: Vec<Result<Answer, ()>>) -> Self {
+            FakePortal { answers: RefCell::new(answers), asked: RefCell::new(Vec::new()) }
         }
         fn asked(&self) -> Vec<Ask> {
             self.asked.borrow().clone()
@@ -197,7 +213,8 @@ mod tests {
     impl Portal for FakePortal {
         fn ask(&self, ask: &Ask) -> Result<Answer, ()> {
             self.asked.borrow_mut().push(ask.clone());
-            self.answer.clone()
+            let mut answers = self.answers.borrow_mut();
+            if answers.len() > 1 { answers.remove(0) } else { answers[0].clone() }
         }
     }
 
@@ -248,5 +265,25 @@ mod tests {
         assert_eq!(portal.asked(), [asked]);
         assert_eq!(folder(&FakePortal::answering(Ok(Answer::Cancelled)), "Choose", "Choose"), None);
         assert_eq!(folder(&FakePortal::answering(Err(())), "Choose", "Choose"), None);
+    }
+
+    #[test]
+    fn a_save_dialog_asks_again_when_the_added_extension_names_an_existing_file() {
+        let dir = std::env::temp_dir().join(format!("file-chooser-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("report.csv"), "kept").unwrap();
+        let folder = dir.display().to_string();
+        let bare = Ok(Answer::Chosen(format!("file://{folder}/report")));
+        let confirmed = Ok(Answer::Chosen(format!("file://{folder}/report.csv")));
+        let portal = FakePortal::answering_in_turn(vec![bare, confirmed]);
+        let chosen = save(&portal, &[CSV_FILE], "csv", "disk.csv", &folder);
+        assert_eq!(chosen, Some(format!("{folder}/report.csv")), "the file the user confirmed");
+        let again = Ask::Save { name: "report.csv".into(), folder: folder.clone(), filters: vec![filter("CSV", "*.csv")] };
+        assert_eq!(portal.asked().last(), Some(&again), "asked again with the full name, so the chooser's own overwrite check runs");
+        assert_eq!(portal.asked().len(), 2);
+        let cancelled = FakePortal::answering_in_turn(vec![Ok(Answer::Chosen(format!("file://{folder}/report"))), Ok(Answer::Cancelled)]);
+        assert_eq!(save(&cancelled, &[CSV_FILE], "csv", "disk.csv", &folder), None, "cancelled the second time: nothing is overwritten");
+        assert_eq!(std::fs::read_to_string(dir.join("report.csv")).unwrap(), "kept");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
