@@ -56,6 +56,12 @@ pub struct PageWords {
     /// placeholder date (2006 or before), says in place of that date; None
     /// where the system has no such date and the date is shown.
     pub shipped_with_system: Option<&'static str>,
+    /// The label of a device's driver in its details ("Service" where the
+    /// system names drivers by their service).
+    pub driver_row: &'static str,
+    /// What that row says for a device with no driver bound; None where
+    /// the row is left out then.
+    pub no_driver: Option<&'static str>,
     /// The update column of the list and of the export.
     pub update_column: &'static str,
     /// The restart a driver change still needs.
@@ -288,6 +294,16 @@ fn years_between(s: &str, today: (i64, u32, u32)) -> Option<i64> {
 /// what the date reads, where the system dates its own drivers so.
 fn shipped_with_system(d: &DeviceDriver, words: &PageWords) -> Option<&'static str> {
     words.shipped_with_system.filter(|_| !d.third_party() && parse_date(&d.date).is_some_and(|(y, _, _)| y <= 2006))
+}
+
+/// The details row naming the device's driver (`words`): left out for a
+/// device without one, unless the system names that case.
+pub(super) fn driver_row(d: &DeviceDriver, words: &PageWords) -> Option<(&'static str, String)> {
+    match (d.service.is_empty(), words.no_driver) {
+        (false, _) => Some((words.driver_row, d.service.clone())),
+        (true, Some(none)) => Some((words.driver_row, none.to_string())),
+        (true, None) => None,
+    }
 }
 
 /// How old a third-party driver is, when it is at least `threshold` years
@@ -1456,8 +1472,8 @@ impl DriversPage {
                 }
                 row("Released", shipped_with_system(d, WORDS).map_or_else(|| long_date(&d.date), String::from));
                 row("Package", or_dash(&d.inf));
-                if !d.service.is_empty() {
-                    row("Service", d.service.clone());
+                if let Some((k, v)) = driver_row(d, WORDS) {
+                    row(k, v);
                 }
                 if copies > 1 {
                     row("Entries", format!("{copies} identical entries"));
@@ -2720,7 +2736,8 @@ mod tests {
         assert!(!shown.iter().any(|t| t == "Driver 2999"), "the last row is not");
         let rows = shown.iter().filter(|t| t.starts_with("Driver 0") || t.starts_with("Driver 1") || t.starts_with("Driver 2")).count();
         assert!(rows < 100, "{rows} rows built for a screen of rows");
-        assert!(shown.iter().any(|t| t == "Open in Device Manager"), "the side panel shows the selected driver");
+        // A label of the side panel's own (its buttons may sit below the fold, where it scrolls).
+        assert!(shown.iter().any(|t| t == "Released"), "the side panel shows the selected driver");
     }
 
     #[test]
@@ -3765,6 +3782,13 @@ mod age_tests {
     fn where_the_system_has_no_placeholder_date_its_own_old_drivers_keep_their_date() {
         let words = PageWords { shipped_with_system: None, ..*WORDS };
         assert_eq!(shipped_with_system(&driver("Microsoft", "2006-06-21"), &words), None);
+    }
+
+    #[test]
+    fn where_the_system_names_no_driverless_case_a_device_without_a_service_has_no_driver_row() {
+        let words = PageWords { driver_row: "Service", no_driver: None, ..*WORDS };
+        assert_eq!(driver_row(&DeviceDriver { service: "nvlddmkm".into(), ..driver("Acme", "2025-01-01") }, &words), Some(("Service", "nvlddmkm".to_string())));
+        assert_eq!(driver_row(&driver("Acme", "2025-01-01"), &words), None);
     }
 
     #[test]

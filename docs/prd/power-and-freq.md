@@ -179,6 +179,8 @@ Open points:
 - Sample values of the canvas (Min/Max, iGPU Radeon, per-core usage) are placeholders.
 
 Linux (#41, #315): temperatures, fans, voltages and powers come from the kernel's hardware-monitoring chips (`/sys/class/hwmon`, source "Hardware monitoring (Linux)"). The processor's chip (k10temp, zenpower, coretemp, cpu_thermal) fills the CPU's rows, its package sensor (Tdie, else Tctl, else Package id 0) the usual CPU Package row; every other chip is a device named after it, each row named by its label or, without one, by the chip, kind and number ("nct6798 Fan 1"). The GPU drivers' chips (amdgpu, radeon, nouveau, i915, xe) are left to the GPU rows (#318), which reuse the same reader. A chip without a readable name is left out; a sensor that does not answer is grey with the reason, and neither hides the others.
+
+Linux (#41, #316): the battery rows come from the kernel's power-supply class (`/sys/class/power_supply`, source "Power supplies (Linux)"). Each system battery (type Battery, not a peripheral's battery of scope Device, not marked absent) is a device named after its model ("Battery" without one) with Battery Charge, Charging, Charge Rate ("draining at 12 W", signed watts: from `power_now`, or `current_now` times `voltage_now`, the sign from `status`) and Condition (full capacity against design capacity). Batteries reporting energy (`energy_*`) and batteries reporting charge (`charge_*`) are both read. A PC without a system battery shows no battery rows.
 - To decide: how to update `--page` with the page name, and whether the shared sensor service should be described in the "Add-on platform" PRD or here.
 
 Decisions after the code review:

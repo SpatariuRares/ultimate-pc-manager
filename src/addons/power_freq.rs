@@ -1471,6 +1471,84 @@ mod tests {
         }
     }
 
+    /// The page's rows with the power-supply tree `tree` as the system's.
+    #[cfg(target_os = "linux")]
+    fn power_supply_rows(supplies: crate::sensors::hwmon::fixture::Tree) -> Vec<(u8, String, String)> {
+        use crate::sensors::power::PowerStatusProvider;
+        let root = supplies.root();
+        let service = crate::sensors::SensorService::new(vec![std::sync::Arc::new(move || Box::new(PowerStatusProvider::at(root.clone())))]);
+        let interest = service.interest();
+        until("a frame", || interest.latest().is_some());
+        let frame = interest.latest().unwrap();
+        tree(Some(&frame), &Stats::default()).unwrap().into_iter().map(|r| (r.depth, r.sensor, r.value)).collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn has(rows: &[(u8, String, String)], depth: u8, sensor: &str, value: &str) -> bool {
+        rows.iter().any(|r| r.0 == depth && r.1 == sensor && (value.is_empty() || r.2 == value))
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_page_shows_a_linux_batterys_charge_rate_and_health_from_its_energy_figures() {
+        use crate::sensors::hwmon::fixture::Tree;
+        // A laptop battery reporting energy (µWh, µW), draining.
+        let rows = power_supply_rows(
+            Tree::empty()
+                .file("sys/class/power_supply/AC/type", "Mains")
+                .file("sys/class/power_supply/AC/online", "0")
+                .file("sys/class/power_supply/BAT0/type", "Battery")
+                .file("sys/class/power_supply/BAT0/present", "1")
+                .file("sys/class/power_supply/BAT0/model_name", "5B10W13930")
+                .file("sys/class/power_supply/BAT0/status", "Discharging")
+                .file("sys/class/power_supply/BAT0/capacity", "76")
+                .file("sys/class/power_supply/BAT0/energy_now", "34200000")
+                .file("sys/class/power_supply/BAT0/energy_full", "45000000")
+                .file("sys/class/power_supply/BAT0/energy_full_design", "50000000")
+                .file("sys/class/power_supply/BAT0/power_now", "12000000"),
+        );
+        for (depth, sensor, value) in [(1, "5B10W13930", ""), (3, "Battery Charge", "76 %"), (3, "Charging", "No"), (3, "Charge Rate", "draining at 12 W"), (3, "Condition", "90 %")] {
+            assert!(has(&rows, depth, sensor, value), "no row {:?} in {rows:?}", (depth, sensor, value));
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_page_shows_a_linux_batterys_charge_rate_and_health_from_its_charge_figures() {
+        use crate::sensors::hwmon::fixture::Tree;
+        // A battery reporting charge (µAh, µA, µV) and no capacity file, charging.
+        let rows = power_supply_rows(
+            Tree::empty()
+                .file("sys/class/power_supply/BAT1/type", "Battery")
+                .file("sys/class/power_supply/BAT1/status", "Charging")
+                .file("sys/class/power_supply/BAT1/charge_now", "2000000")
+                .file("sys/class/power_supply/BAT1/charge_full", "4000000")
+                .file("sys/class/power_supply/BAT1/charge_full_design", "5000000")
+                .file("sys/class/power_supply/BAT1/current_now", "2000000")
+                .file("sys/class/power_supply/BAT1/voltage_now", "12500000"),
+        );
+        for (depth, sensor, value) in [(1, "Battery", ""), (3, "Battery Charge", "50 %"), (3, "Charging", "Yes"), (3, "Charge Rate", "charging at 25 W"), (3, "Condition", "80 %")] {
+            assert!(has(&rows, depth, sensor, value), "no row {:?} in {rows:?}", (depth, sensor, value));
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_linux_desktop_without_battery_shows_no_battery_rows() {
+        use crate::sensors::hwmon::fixture::Tree;
+        // A desktop: mains power and a wireless mouse's battery, no system battery.
+        let rows = power_supply_rows(
+            Tree::empty()
+                .file("sys/class/power_supply/AC/type", "Mains")
+                .file("sys/class/power_supply/AC/online", "1")
+                .file("sys/class/power_supply/hidpp_battery_0/type", "Battery")
+                .file("sys/class/power_supply/hidpp_battery_0/scope", "Device")
+                .file("sys/class/power_supply/hidpp_battery_0/capacity", "40"),
+        );
+        assert!(rows.iter().all(|r| !["Battery Charge", "Charging", "Charge Rate", "Condition", "Battery"].contains(&r.1.as_str())), "{rows:?}");
+        assert!(rows.iter().all(|r| r.2 != "No battery in this PC"), "{rows:?}");
+    }
+
     #[test]
     fn the_tree_shows_this_pc_the_cpu_its_groups_and_min_max() {
         let (ctx, _) = AddonContext::recording();
