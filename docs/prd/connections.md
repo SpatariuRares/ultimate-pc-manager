@@ -306,7 +306,8 @@ Open questions:
 - Where the kernel offers it, the four tables are read through the socket-diagnostics interface (a
   `NETLINK_SOCK_DIAG` socket, one dump per table, every state); the rows, owners, units and counts are the same as
   from the text tables for the same sockets.
-- A table the interface does not answer in full (the socket cannot be opened, an error answer, a cut or malformed
-  message, no end of the dump, no answer within 2 seconds) is read from its text table instead, alone; the page shows
-  no difference. Replies are parsed defensively: every length is checked and the read stops after a bounded number of
-  datagrams.
+- A table the interface does not answer in full (the socket cannot be opened, an error answer, an interrupted dump, a
+  cut or malformed message, no end of the dump, no whole answer within 3 seconds) is read from its text table
+  instead, alone; the page shows no difference. Only those text tables are read: a table the interface answered is
+  never read as text. A missing IPv6 text table reads as empty when its IPv4 table was read, from either source.
+  Replies are parsed defensively: every length is checked and the read stops after a bounded number of datagrams.
