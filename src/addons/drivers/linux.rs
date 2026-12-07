@@ -1,4 +1,4 @@
-//! The Linux Drivers adapter and words: not available yet, so every list says so.
+//! The Linux Drivers adapter and words: the loaded kernel modules are read; every other list says it is not available yet.
 
 use std::sync::atomic::AtomicBool;
 
@@ -8,6 +8,7 @@ use super::filters::FilterRead;
 use super::store::StorePackage;
 use super::DriversAdapter;
 use crate::availability::{declares, not_read_on_this_system, SystemFacility};
+use crate::fs_root::FsRoot;
 
 /// The system facilities the Drivers adapter implements on Linux: none yet
 /// (no driver store nor filter drivers).
@@ -16,10 +17,13 @@ pub const FACILITIES: &[SystemFacility] = &[];
 /// The reasons the adapter names for a missing system facility here: none.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 
-/// The Drivers adapter on Linux: every read answers "not available yet"
-/// explicitly, so it runs nothing and needs no program runner.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SystemAdapter;
+/// The Drivers adapter on Linux: it reads the kernel's loaded modules from
+/// `/proc` and `/sys` under its filesystem root and runs nothing; every
+/// other read answers "not available yet" explicitly.
+#[derive(Clone, Debug)]
+pub struct SystemAdapter {
+    root: FsRoot,
+}
 
 impl SystemAdapter {
     /// No driver action on Linux yet; the driver store and the filter
@@ -32,8 +36,45 @@ impl SystemAdapter {
 
     /// The adapter for the add-on context (whose runner it does not need yet).
     pub fn from_context(_ctx: &crate::platform::AddonContext) -> Self {
-        SystemAdapter
+        Self::at(FsRoot::system())
     }
+
+    /// The adapter reading the system under `root` (a fixture tree in tests).
+    pub fn at(root: FsRoot) -> Self {
+        Self { root }
+    }
+}
+
+/// What the kernel list says when `/proc/modules` cannot be read.
+const MODULES_UNREAD: &str = "The kernel's list of loaded modules could not be read.";
+
+/// One line of `/proc/modules` (`name size refcount users state address
+/// [taint]`, the users comma-ended or `-`), with the module's version and
+/// taint from `/sys/module/<name>` when it has them. A module whose taint
+/// says "out of tree" (`O`: built outside the kernel, as DKMS and vendor
+/// modules are) is not shipped with the system.
+fn loaded_module(root: &FsRoot, line: &str) -> Option<KernelDriver> {
+    let mut words = line.split_whitespace();
+    let name = words.next()?.to_string();
+    let size = words.next()?.parse::<u64>().ok();
+    let _refcount = words.next()?;
+    let used_by = words.next()?.split(',').filter(|u| !u.is_empty() && *u != "-").map(str::to_string).collect();
+    let _state = words.next()?;
+    let _address = words.next();
+    let listed_taint = words.next().and_then(|t| t.strip_prefix('(')?.strip_suffix(')')).unwrap_or_default().to_string();
+    let attribute = |file: &str| root.read(&format!("sys/module/{name}/{file}"));
+    let taint = attribute("taint").unwrap_or(listed_taint);
+    Some(KernelDriver {
+        display: name.clone(),
+        running: true,
+        start_type: "Loaded",
+        version: attribute("version").unwrap_or_default(),
+        image_size: size.filter(|s| *s > 0),
+        used_by,
+        third_party: taint.contains('O'),
+        service: name,
+        ..Default::default()
+    })
 }
 
 impl DriversAdapter for SystemAdapter {
@@ -44,7 +85,8 @@ impl DriversAdapter for SystemAdapter {
         Err(not_read_on_this_system())
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-        Err(not_read_on_this_system())
+        let text = self.root.read("proc/modules").ok_or_else(|| MODULES_UNREAD.to_string())?;
+        Ok(text.lines().filter_map(|line| loaded_module(&self.root, line)).collect())
     }
     fn security(&self) -> SecurityReading {
         SecurityReading::unreadable(&not_read_on_this_system())
@@ -86,9 +128,9 @@ impl DriversAdapter for SystemAdapter {
     }
 }
 
-// What the add-on says on Linux. Nothing is listed or read yet, so the words
-// name no system's facility and promise no updates; the page's lists say
-// "not on this system" through the availability wording.
+// What the add-on says on Linux. Only the loaded kernel modules are read, so
+// the words name no system's facility and promise no updates; the other
+// lists say "not on this system" through the availability wording.
 
 /// What the add-on does.
 pub const DESCRIPTION: &str = "Installed drivers and their versions.";
@@ -170,14 +212,64 @@ pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::engine::KernelKind;
+
+    /// A fixture tree of this module's `fixtures` folder.
+    fn fixture(name: &str) -> FsRoot {
+        FsRoot::at(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/addons/drivers/fixtures").join(name))
+    }
+
+    fn module<'a>(list: &'a [KernelDriver], name: &str) -> &'a KernelDriver {
+        list.iter().find(|d| d.service == name).unwrap_or_else(|| panic!("{name} listed"))
+    }
 
     #[test]
-    fn every_list_says_not_available_yet_and_nothing_is_run() {
+    fn each_loaded_module_is_listed_with_size_users_and_version_where_known() {
+        let list = SystemAdapter::at(fixture("linux-modules")).kernel().expect("read");
+        let names: Vec<&str> = list.iter().map(|d| d.service.as_str()).collect();
+        assert_eq!(names, ["nvidia_drm", "nvidia", "vboxdrv", "snd_hda_codec", "ext4"]);
+        let nvidia = module(&list, "nvidia");
+        assert_eq!(nvidia.display, "nvidia");
+        assert_eq!(nvidia.image_size, Some(54_329_344));
+        assert_eq!(nvidia.used_by, ["nvidia_drm"]);
+        assert_eq!(nvidia.version, "560.35.03");
+        assert!(nvidia.running && nvidia.is_loaded());
+        assert_eq!(nvidia.kind, KernelKind::Kernel);
+        let codec = module(&list, "snd_hda_codec");
+        assert_eq!(codec.used_by, ["snd_hda_codec_hdmi", "snd_hda_intel"]);
+        assert_eq!(codec.version, "", "an in-tree module has no version of its own");
+        assert_eq!(codec.image_size, Some(212_992));
+        assert!(module(&list, "ext4").used_by.is_empty(), "\"-\" names no user");
+        assert_eq!(module(&list, "vboxdrv").version, "7.0.20_OSE r163906");
+    }
+
+    #[test]
+    fn out_of_tree_modules_are_marked_and_in_tree_ones_are_not() {
+        let list = SystemAdapter::at(fixture("linux-modules")).kernel().expect("read");
+        let marked: Vec<&str> = list.iter().filter(|d| d.third_party()).map(|d| d.service.as_str()).collect();
+        assert_eq!(marked, ["nvidia_drm", "nvidia", "vboxdrv"]);
+    }
+
+    #[test]
+    fn without_module_attributes_the_taint_of_the_module_list_marks_out_of_tree_modules() {
+        let list = SystemAdapter::at(fixture("linux-modules-bare")).kernel().expect("read");
+        assert!(module(&list, "zfs").third_party());
+        assert!(!module(&list, "loop").third_party());
+        assert_eq!(module(&list, "zfs").version, "");
+    }
+
+    #[test]
+    fn a_kernel_without_a_module_list_says_it_could_not_be_read() {
+        let missing = SystemAdapter::at(fixture("no-such-tree")).kernel().unwrap_err();
+        assert_eq!(missing, "The kernel's list of loaded modules could not be read.");
+    }
+
+    #[test]
+    fn every_other_list_says_not_available_yet_and_nothing_is_run() {
         let (ctx, runner) = crate::platform::AddonContext::recording();
         let adapter = SystemAdapter::from_context(&ctx);
         let not_yet = not_read_on_this_system();
         assert_eq!(adapter.devices().unwrap_err(), not_yet);
-        assert_eq!(adapter.kernel().unwrap_err(), not_yet);
         assert_eq!(adapter.store().unwrap_err(), not_yet);
         assert!(matches!(adapter.filters(), FilterRead::Failed(e) if e == not_yet));
         let s = adapter.security();
