@@ -696,11 +696,10 @@ mod tests {
         }
         #[cfg(target_os = "linux")]
         {
-            // The app reads no GPU engines or NPUs here and its file dialog always cancels.
             assert_eq!(engines, Some("the system reports."));
             assert_eq!(NPU_NOTE, "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.");
             assert_eq!(NO_NPU_NOTE, "No NPU reported by the system: the panel stays empty, not at 0%.");
-            assert_eq!(SAVE_HINT, "Stop keeps the trace here as unsaved: no Save dialog opens on this system yet.");
+            assert_eq!(SAVE_HINT, "Stop opens the Save dialog on a dated name. Cancel it and the trace waits here as unsaved.");
             assert_eq!(gpu_note(14, false, false), "All 14 engines the system reports.");
         }
     }

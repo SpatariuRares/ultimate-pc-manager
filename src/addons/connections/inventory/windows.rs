@@ -23,6 +23,16 @@ pub fn read() -> Inventory {
     Inventory { ages, services: services_by_pid(crate::services::running_service_pids()), ..assemble(tables) }
 }
 
+/// Every owner is read here: owners granted elsewhere add nothing.
+pub fn read_granted(_: &super::GrantedOwners) -> Inventory {
+    read()
+}
+
+/// Nothing is read with administrator permission on this system.
+pub fn read_owners_elevated(_: &crate::platform::AddonContext) -> Result<super::GrantedOwners, String> {
+    Err(crate::availability::not_read_on_this_system())
+}
+
 /// TCP4, TCP6, UDP4, UDP6 (the "owner module" tables, which carry each
 /// socket's creation time), and the age of each socket that has one.
 pub fn tables() -> ([Result<Vec<Row>, TableError>; 4], HashMap<Key, Duration>) {

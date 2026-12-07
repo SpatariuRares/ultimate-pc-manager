@@ -9,12 +9,22 @@
 //! Reading is independent steps, so another source can stand in for any:
 //! where the rows come from ([`socket_tables`]), who owns each socket
 //! ([`Owners`]) and which unit each owner runs in ([`service_unit`]).
+//!
+//! The owners of other users' sockets are read only when the user grants
+//! permission, for that one read ([`read_owners_elevated`]): one fixed,
+//! read-only command (`find` listing the processes' socket links) runs
+//! through `pkexec`, both by their full paths; the app itself never runs as
+//! root and nothing is written. Its output is parsed as untrusted text.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use super::{assemble, services_by_pid, Inventory, Proto, Row, TableError, TcpState, UNKNOWN_PID};
+use crate::action_elevation::elevated_argv;
+use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::fs_root::FsRoot;
+use crate::platform::{AddonContext, Ran};
+use crate::system::System;
 
 /// Why the Local IPC scope is disabled, shown beside it.
 pub const LOCAL_IPC_NOTE: &str = "not available on this system";
@@ -32,28 +42,120 @@ type Owners = HashMap<u64, u32>;
 /// The kernel's socket tables, in table order: (file under `proc/net`, transport).
 const TABLES: [(&str, Proto); 4] = [("tcp", Proto::Tcp), ("tcp6", Proto::Tcp), ("udp", Proto::Udp), ("udp6", Proto::Udp)];
 
+/// Where pkexec is looked for, by its full path: never one the user's PATH
+/// finds first (as Installed Apps does). NixOS keeps the setuid pkexec among
+/// its wrappers.
+const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec"];
+
+/// The folders only root writes, where the program run as root is looked
+/// for (never the user's PATH); the last is NixOS's system profile.
+const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
+
+/// The arguments of the one command run as root, after `find`'s full path:
+/// every descriptor of every process that links to a socket, printed as
+/// `/proc/<pid>/fd socket:[<inode>]`. Fixed text: nothing in it comes from
+/// the user or the system.
+const FIND_ARGS: &str = r"/proc -mindepth 3 -maxdepth 3 -path '/proc/[0-9]*/fd/*' -lname 'socket:*' -printf '%h %l\n'";
+
 /// Reads the four tables of this PC.
+#[cfg_attr(not(test), allow(dead_code))] // the app reads through `read_granted`
 pub fn read() -> Inventory {
     read_at(&FsRoot::system())
 }
 
-/// Reads the four tables under `root` (`/` on this PC, a fake tree in tests),
-/// and the systemd service unit of each owning process.
-pub fn read_at(root: &FsRoot) -> Inventory {
-    let owners = socket_owners(root);
-    let services = services_by_pid(owners.values().filter_map(|&pid| service_unit(root, pid).map(|unit| (pid, unit))));
-    Inventory { services, ..assemble(socket_tables(root, &owners)) }
+/// Reads the four tables of this PC, the owners in `granted` filling in
+/// those this user cannot read.
+pub fn read_granted(granted: &Owners) -> Inventory {
+    read_at_granted(&FsRoot::system(), granted)
 }
 
-/// The four tables under `root`, each row owned through `owners`. A table
-/// whose file cannot be read fails alone; an IPv6 table that does not exist
-/// beside its IPv4 table (IPv6 disabled in the kernel) is empty.
-fn socket_tables(root: &FsRoot, owners: &Owners) -> Tables {
+/// Reads the four tables under `root` (`/` on this PC, a fake tree in tests),
+/// and the systemd service unit of each owning process.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn read_at(root: &FsRoot) -> Inventory {
+    read_at_granted(root, &Owners::new())
+}
+
+/// [`read_at`], with the owners read with administrator permission
+/// (`granted`) beside the ones this user can read; a socket held by several
+/// processes still goes to the lowest PID.
+pub fn read_at_granted(root: &FsRoot, granted: &Owners) -> Inventory {
+    let mut owners = socket_owners(root);
+    for (&inode, &pid) in granted {
+        owners.entry(inode).and_modify(|p| *p = (*p).min(pid)).or_insert(pid);
+    }
+    let services = services_by_pid(owners.values().filter_map(|&pid| service_unit(root, pid).map(|unit| (pid, unit))));
+    let mut unowned = 0;
+    let tables = socket_tables(root, &owners, &mut unowned);
+    Inventory { services, unowned, ..assemble(tables) }
+}
+
+/// Reads the owner of every socket on the PC as root, for this one read:
+/// `pkexec` (by its full path) runs `find` (by its full path in a folder
+/// only root writes) with fixed arguments, in a fixed locale, and its
+/// output is parsed as untrusted text. `Err` says why nothing was read
+/// (pkexec or find missing, the prompt dismissed, permission refused).
+pub fn read_owners_elevated(ctx: &AddonContext) -> Result<Owners, String> {
+    let root = crate::platform::uninstaller::programs_root(ctx);
+    let Some(pkexec) = PKEXEC_PATHS.iter().find(|path| root.path(path).is_file()) else {
+        return Err("pkexec is not installed (it comes with polkit)".into());
+    };
+    let Some(find) = ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/find")).find(|path| root.path(path).is_file()) else {
+        return Err(format!("find was not found in {}", ROOT_BIN_DIRS.join(", ")));
+    };
+    // No environment is passed on: find shows no window.
+    let mut argv = elevated_argv(System::Linux, &format!("{find} {FIND_ARGS}"), &|_| None)?;
+    argv[0] = pkexec.to_string();
+    let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+    let (ran, said) = run_reading(ctx, &argv[0], &args, &std::sync::atomic::AtomicBool::new(false), Locale::Fixed);
+    match ran {
+        // find ends with 1 when a process ended while it was read: what it
+        // printed still holds.
+        Ran::Exited(0 | 1) => Ok(said.lines().filter_map(owner_line).collect()),
+        // pkexec's own codes: the prompt was dismissed; permission was not
+        // granted or no authentication agent could ask.
+        Ran::Exited(126) => Err("the password prompt was closed".into()),
+        Ran::Exited(127) => Err("permission was not granted, or no authentication agent could ask for the password".into()),
+        Ran::Exited(code) => Err(format!("find ended with code {code}")),
+        Ran::NotStarted(why) => Err(format!("pkexec did not start ({why})")),
+        Ran::Stopped => Err("the read was stopped".into()),
+    }
+}
+
+/// One line of the elevated read, `/proc/<pid>/fd socket:[<inode>]`, as
+/// (inode, pid); None for anything else (an error find printed).
+fn owner_line(line: &str) -> Option<(u64, u32)> {
+    let (pid, link) = line.strip_prefix("/proc/")?.split_once("/fd ")?;
+    let inode = link.strip_prefix("socket:[")?.strip_suffix(']')?;
+    // Digits only: `parse` would also take a sign.
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits(pid) || !digits(inode) {
+        return None;
+    }
+    Some((inode.parse().ok()?, pid.parse().ok()?))
+}
+
+/// The four tables under `root`, each row owned through `owners`; the rows
+/// of a socket some process holds whose owner is not among them are
+/// counted in `unowned`. A table whose file cannot be read fails alone; an
+/// IPv6 table that does not exist beside its IPv4 table (IPv6 disabled in
+/// the kernel) is empty.
+fn socket_tables(root: &FsRoot, owners: &Owners, unowned: &mut usize) -> Tables {
     let read = TABLES.map(|(file, _)| std::fs::read_to_string(root.path(&format!("proc/net/{file}"))));
     std::array::from_fn(|i| {
         let (file, proto) = TABLES[i];
         match &read[i] {
-            Ok(text) => Ok(text.lines().skip(1).filter_map(|line| parse_line(line, proto, owners)).collect()),
+            Ok(text) => Ok(text
+                .lines()
+                .skip(1)
+                .filter_map(|line| parse_line(line, proto, owners))
+                .map(|(row, inode)| {
+                    if row.pid == UNKNOWN_PID && inode != 0 {
+                        *unowned += 1;
+                    }
+                    row
+                })
+                .collect()),
             Err(e) if file.ends_with('6') && e.kind() == std::io::ErrorKind::NotFound && read[i - 1].is_ok() => Ok(Vec::new()),
             Err(_) => Err(TableError),
         }
@@ -109,9 +211,9 @@ fn socket_inode(link: &str) -> Option<u64> {
 }
 
 /// One line of a socket table: `sl local rem st tx:rx tr:when retrnsmt uid
-/// timeout inode ...`. None for a malformed line or a TCP state outside the
-/// inventory's.
-fn parse_line(line: &str, proto: Proto, owners: &Owners) -> Option<Row> {
+/// timeout inode ...`, and its inode. None for a malformed line or a TCP
+/// state outside the inventory's.
+fn parse_line(line: &str, proto: Proto, owners: &Owners) -> Option<(Row, u64)> {
     let fields: Vec<&str> = line.split_whitespace().collect();
     let local = endpoint(fields.get(1)?)?;
     let remote = endpoint(fields.get(2)?)?;
@@ -125,7 +227,7 @@ fn parse_line(line: &str, proto: Proto, owners: &Owners) -> Option<Row> {
             ((state != TcpState::Listening).then_some(remote), Some(state))
         }
     };
-    Some(Row { proto, local, remote, state, pid })
+    Some((Row { proto, local, remote, state, pid }, inode))
 }
 
 /// A kernel TCP state (`include/net/tcp_states.h`) as the inventory names it.
@@ -466,6 +568,117 @@ mod tests {
             got,
             [Established, SynSent, SynReceived, FinWait1, FinWait2, TimeWait, Closed, CloseWait, LastAck, Listening, Closing, SynReceived]
         );
+    }
+
+    /// A fake programs root holding pkexec and find where a system keeps them.
+    fn programs(fake: &Fake, files: &[&str]) -> FsRoot {
+        let dir = fake.0.join("programs");
+        for f in files {
+            let path = dir.join(f.trim_start_matches('/'));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        FsRoot::at(dir)
+    }
+
+    /// The one elevated read: pkexec by its full path, find by its full
+    /// path, a fixed argv.
+    const ELEVATED: [&str; 12] = [
+        "/usr/bin/find", "/proc", "-mindepth", "3", "-maxdepth", "3", "-path", "/proc/[0-9]*/fd/*", "-lname", "socket:*", "-printf", "%h %l\\n",
+    ];
+
+    fn elevated_launch(runner: &crate::platform::RecordingRunner) -> Vec<(String, Vec<String>, bool)> {
+        runner
+            .launches()
+            .into_iter()
+            .map(|l| match l {
+                crate::platform::Launch::Run { program, args, untranslated, .. } => (program, args, untranslated),
+                other => panic!("only runs are expected: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn without_permission_other_users_sockets_have_no_owner_and_are_counted() {
+        let fake = Fake::new("unowned");
+        fake.table(
+            "tcp",
+            &[
+                ("00000000:0016", "00000000:0000", "0A", 900), // another user's listener
+                ("0100007F:0277", "00000000:0000", "0A", 901), // the user's own
+                ("0200000A:C738", "0300000A:0016", "06", 0),   // time wait: no process holds it
+            ],
+        );
+        fake.socket(55, 3, 901);
+        let inv = read_at(&fake.root());
+        assert_eq!(inv.rows.iter().map(|r| r.pid).collect::<Vec<_>>(), [UNKNOWN_PID, 55, UNKNOWN_PID]);
+        assert_eq!(inv.unowned, 1, "only a socket some process holds counts");
+    }
+
+    #[test]
+    fn granting_permission_runs_one_fixed_find_through_pkexec_and_fills_the_owners() {
+        use crate::platform::{AddonContext, When};
+        let fake = Fake::new("granted");
+        fake.table("tcp", &[("00000000:0016", "00000000:0000", "0A", 900), ("0100007F:0277", "00000000:0000", "0A", 901)]);
+        fake.socket(55, 3, 901);
+        let (ctx, runner) = AddonContext::recording();
+        let ctx = ctx.with_programs(programs(&fake, &["/usr/bin/pkexec", "/usr/bin/find"]));
+        // What find prints as root: every socket link, lines that are not
+        // one (an error, a forged name) ignored.
+        runner.prepare(
+            When::Arg("/usr/bin/find".into()),
+            1,
+            "/proc/700/fd socket:[900]\n/proc/1/fd socket:[900]\n/proc/55/fd socket:[901]\nfind: '/proc/4242/fd': No such file or directory\n/proc/x/fd socket:[5]\n/proc/9/fd socket:[12]x\n",
+        );
+        let owners = read_owners_elevated(&ctx).unwrap();
+        assert_eq!(elevated_launch(&runner), [("/usr/bin/pkexec".to_string(), ELEVATED.map(String::from).to_vec(), true)]);
+        assert_eq!(owners, Owners::from([(900, 1), (901, 55)]));
+        let inv = read_at_granted(&fake.root(), &owners);
+        assert_eq!(inv.rows.iter().map(|r| r.pid).collect::<Vec<_>>(), [1, 55]);
+        assert_eq!(inv.unowned, 0);
+    }
+
+    #[test]
+    fn a_dismissed_or_refused_prompt_reads_nothing_and_says_why() {
+        use crate::platform::{AddonContext, When};
+        let fake = Fake::new("refused");
+        for (code, why) in [
+            (126, "the password prompt was closed"),
+            (127, "permission was not granted, or no authentication agent could ask for the password"),
+            (2, "find ended with code 2"),
+        ] {
+            let (ctx, runner) = AddonContext::recording();
+            let ctx = ctx.with_programs(programs(&fake, &["/usr/bin/pkexec", "/usr/bin/find"]));
+            runner.prepare(When::Arg("/usr/bin/find".into()), code, "/proc/1/fd socket:[900]\n");
+            assert_eq!(read_owners_elevated(&ctx), Err(why.to_string()), "exit {code}");
+        }
+    }
+
+    #[test]
+    fn without_pkexec_or_find_nothing_is_launched() {
+        use crate::platform::AddonContext;
+        let (no_pkexec, no_find) = (Fake::new("no-pkexec"), Fake::new("no-find"));
+        let (ctx, runner) = AddonContext::recording();
+        let without_pkexec = ctx.clone().with_programs(programs(&no_pkexec, &["/usr/bin/find"]));
+        assert_eq!(read_owners_elevated(&without_pkexec), Err("pkexec is not installed (it comes with polkit)".to_string()));
+        let without_find = ctx.with_programs(programs(&no_find, &["/usr/bin/pkexec"]));
+        assert_eq!(
+            read_owners_elevated(&without_find),
+            Err("find was not found in /usr/bin, /usr/sbin, /bin, /sbin, /run/current-system/sw/bin".to_string())
+        );
+        assert!(runner.launches().is_empty());
+    }
+
+    #[test]
+    fn granted_owners_are_found_through_nixos_wrappers_too() {
+        use crate::platform::{AddonContext, When};
+        let fake = Fake::new("nixos");
+        let (ctx, runner) = AddonContext::recording();
+        let ctx = ctx.with_programs(programs(&fake, &["/run/wrappers/bin/pkexec", "/run/current-system/sw/bin/find"]));
+        runner.prepare(When::Nth(0), 0, "/proc/3/fd socket:[7]\n");
+        assert_eq!(read_owners_elevated(&ctx), Ok(Owners::from([(7, 3)])));
+        let (program, args, _) = &elevated_launch(&runner)[0];
+        assert_eq!((program.as_str(), args[0].as_str()), ("/run/wrappers/bin/pkexec", "/run/current-system/sw/bin/find"));
     }
 
     #[test]
