@@ -107,7 +107,7 @@ fn built(availability: Availability) -> Vec<Listed> {
     add(Some(SystemFacility::CpuPower), Counters, super::energy::factory());
     // Linux: the CPU package power from the kernel's powercap counters
     // (a grey "needs permission" row where only root reads them).
-    add(None, Counters, super::rapl::factory());
+    add(Some(SystemFacility::CpuPower), Counters, super::rapl::factory());
     #[cfg(windows)]
     add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::ryzen::RyzenMaster::new()))));
     add(None, Hardware, super::power_plan::READ_HERE.then(|| -> Factory { Arc::new(|| Box::new(super::power_plan::PowerPlan::new())) }));
@@ -187,6 +187,8 @@ mod tests {
         let mut gated = vec![(SystemFacility::DiskCounters, disk::SOURCE)];
         #[cfg(windows)]
         gated.extend([(SystemFacility::CpuPower, energy::SOURCE), (SystemFacility::GraphicsAdapters, dxcore::SOURCE)]);
+        #[cfg(target_os = "linux")]
+        gated.push((SystemFacility::CpuPower, crate::sensors::rapl::SOURCE));
         assert!(gated.iter().all(|(_, p)| all.contains(p)), "{all:?}");
         for (facility, provider) in gated {
             let left = names(Availability::everything_without(&[facility]));

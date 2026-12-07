@@ -16,13 +16,10 @@ pub mod cpu;
 /// Package, core and system power (Windows Energy Meter).
 #[cfg(windows)]
 pub mod energy;
-/// Off Windows no Energy Meter is built, so nothing reads CPU power through it.
+/// Off Windows no Energy Meter is built, so nothing reads CPU power through
+/// it (Linux reads it with [`rapl`], which declares the facility there).
 #[cfg(not(windows))]
 pub mod energy {
-    /// The system facilities the Energy Meter implements here: none.
-    pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
-    /// The reasons it names for a missing system facility: none.
-    pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
     /// The provider list does not build it here.
     pub fn factory() -> Option<super::provider::Factory> {
         None

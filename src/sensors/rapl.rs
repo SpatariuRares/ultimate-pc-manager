@@ -27,6 +27,10 @@ pub use super::cpu::PACKAGE_POWER as PACKAGE;
 /// Why the package power is missing when the kernel lets only root read
 /// the energy counters, and how to grant reading them.
 pub const NEEDS_PERMISSION: &str = "needs permission to read the energy counters (/sys/class/powercap/*/energy_uj, root-only by default); a udev rule that makes them readable grants it, e.g. SUBSYSTEM==\"powercap\", ACTION==\"add\", RUN+=\"/bin/chmod a+r /sys%p/energy_uj\"";
+/// The CPU Power tile's figure when the counters need permission.
+pub const PERMISSION_NEEDED: &str = "Needs permission";
+/// The CPU Power tile's line on how to grant reading the counters.
+pub const HOW_TO_GRANT: &str = "allow reading the powercap energy counters, e.g. with a udev rule";
 /// Why the package power has no figure yet: it needs two reads.
 pub const MEASURING: &str = "measuring (needs a second reading)";
 /// Why the package power has no figure this time: the counter went back
@@ -36,6 +40,16 @@ pub const COUNTER_RESET: &str = "the energy counter was reset; measuring again";
 pub const NO_PACKAGE: &str = "no package energy counter";
 
 const POWERCAP: &str = "sys/class/powercap";
+
+/// The system facilities the powercap reader implements: CPU power on
+/// Linux (a root-only counter is a grey row that says how to grant it, so
+/// the facility is there either way), none elsewhere.
+#[cfg(target_os = "linux")]
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availability::SystemFacility::CpuPower];
+#[cfg(not(target_os = "linux"))]
+pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
+/// The reasons it names for a missing system facility: none.
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 /// One package zone: its folder under [`POWERCAP`] and its number.
 #[derive(Clone, Debug, PartialEq)]
