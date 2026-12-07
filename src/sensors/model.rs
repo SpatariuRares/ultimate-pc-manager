@@ -69,7 +69,7 @@ pub enum Group {
     Speed,
     Powers,
     Voltages,
-    #[cfg_attr(target_os = "macos", allow(dead_code))] // the macOS backend never builds these
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows power plan builds these
     Levels,
     Smart,
     General,
