@@ -105,6 +105,9 @@ fn built(availability: Availability) -> Vec<Listed> {
     let mut add = |needs: Option<SystemFacility>, group: ProviderGroup, factory: Option<Factory>| all.push((needs, group, factory));
     add(None, Counters, Some(Arc::new(move || Box::new(super::cpu::CpuCounters::new(availability)))));
     add(Some(SystemFacility::CpuPower), Counters, super::energy::factory());
+    // Linux: the CPU package power from the kernel's powercap counters
+    // (a grey "needs permission" row where only root reads them).
+    add(Some(SystemFacility::CpuPower), Counters, super::rapl::factory());
     #[cfg(windows)]
     add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::ryzen::RyzenMaster::new()))));
     add(None, Hardware, super::power_plan::READ_HERE.then(|| -> Factory { Arc::new(|| Box::new(super::power_plan::PowerPlan::new())) }));
@@ -184,6 +187,8 @@ mod tests {
         let mut gated = vec![(SystemFacility::DiskCounters, disk::SOURCE)];
         #[cfg(windows)]
         gated.extend([(SystemFacility::CpuPower, energy::SOURCE), (SystemFacility::GraphicsAdapters, dxcore::SOURCE)]);
+        #[cfg(target_os = "linux")]
+        gated.push((SystemFacility::CpuPower, crate::sensors::rapl::SOURCE));
         assert!(gated.iter().all(|(_, p)| all.contains(p)), "{all:?}");
         for (facility, provider) in gated {
             let left = names(Availability::everything_without(&[facility]));
@@ -235,7 +240,7 @@ mod tests {
 
     #[test]
     fn the_disk_counters_are_listed_only_where_this_system_reads_them() {
-        assert_eq!(names(Availability::this_system()).contains(&disk::SOURCE), cfg!(windows), "only the Windows reader reads disk counters");
+        assert_eq!(names(Availability::this_system()).contains(&disk::SOURCE), cfg!(any(windows, target_os = "linux")), "the Windows and Linux readers read disk counters");
     }
 
     #[test]
@@ -246,6 +251,11 @@ mod tests {
     #[test]
     fn the_amd_and_intel_graphics_drivers_are_listed_only_on_linux() {
         assert_eq!(names(Availability::everything()).contains(&crate::sensors::drm_gpu::SOURCE), cfg!(target_os = "linux"));
+    }
+
+    #[test]
+    fn the_powercap_energy_counters_are_listed_only_on_linux() {
+        assert_eq!(names(Availability::everything()).contains(&crate::sensors::rapl::SOURCE), cfg!(target_os = "linux"));
     }
 
     #[test]

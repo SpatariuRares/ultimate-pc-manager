@@ -51,6 +51,8 @@ system_facilities! {
     Winget,
     /// The Homebrew package manager.
     Homebrew,
+    /// The Flatpak command: the Package Manager's Flatpak source (Linux).
+    Flatpak,
     /// Starting programs and following their output.
     ProgramLaunch,
     /// Restarting the app with elevated rights.
@@ -138,8 +140,9 @@ fn reason(facility: SystemFacility) -> Option<&'static str> {
 /// each system and declares, next to that code, whether it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Owner {
-    /// The CPU power reader (the Energy Meter, built only on Windows).
-    EnergyMeter,
+    /// The CPU power reader: the Energy Meter on Windows, the powercap
+    /// energy counters on Linux.
+    CpuPower,
     /// The disk counters reader.
     DiskCounters,
     /// The graphics adapters' interface (DXCore, built only on Windows).
@@ -157,7 +160,7 @@ enum Owner {
     Drivers,
     /// The installed programs' list of the Installed Apps add-on.
     InstalledApps,
-    /// The Package Manager's package sources (winget, Homebrew).
+    /// The Package Manager's package sources (winget, Homebrew, Flatpak).
     PackageManager,
     /// The process actions: signals and priorities, efficiency mode,
     /// affinity, UAC virtualisation and memory dumps.
@@ -192,7 +195,7 @@ enum Owner {
 /// that owns it.
 fn owner(facility: SystemFacility) -> Owner {
     match facility {
-        SystemFacility::CpuPower => Owner::EnergyMeter,
+        SystemFacility::CpuPower => Owner::CpuPower,
         SystemFacility::DiskCounters => Owner::DiskCounters,
         SystemFacility::GraphicsAdapters => Owner::GraphicsAdapters,
         SystemFacility::VendorLibraries => Owner::VendorLibraries,
@@ -201,7 +204,7 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::Notifications => Owner::Notifications,
         SystemFacility::DriverStore | SystemFacility::FilterDrivers => Owner::Drivers,
         SystemFacility::UninstallRegistry => Owner::InstalledApps,
-        SystemFacility::Winget | SystemFacility::Homebrew => Owner::PackageManager,
+        SystemFacility::Winget | SystemFacility::Homebrew | SystemFacility::Flatpak => Owner::PackageManager,
         SystemFacility::ProcessControl
         | SystemFacility::ProcessEfficiency
         | SystemFacility::ProcessAffinity
@@ -237,7 +240,10 @@ fn declaration(owner: Owner) -> (&'static [SystemFacility], &'static [(SystemFac
         };
     }
     match owner {
-        Owner::EnergyMeter => of!(crate::sensors::energy),
+        #[cfg(windows)]
+        Owner::CpuPower => of!(crate::sensors::energy),
+        #[cfg(not(windows))]
+        Owner::CpuPower => of!(crate::sensors::rapl),
         Owner::DiskCounters => of!(crate::sensors::disk),
         Owner::GraphicsAdapters => of!(crate::sensors::dxcore),
         Owner::VendorLibraries => of!(crate::sensors::nvml),

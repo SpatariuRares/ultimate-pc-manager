@@ -10,8 +10,11 @@ use crate::sensors::model::{Device, Group, Reading, Unit};
 use super::{NEEDS_ADMIN, PROBE_OFF};
 
 /// A SMART page: 512 bytes, 30 entries of 12 bytes after a 2-byte revision.
+#[cfg(any(windows, test))]
 const PAGE: usize = 512;
+#[cfg(any(windows, test))]
 const SLOTS: usize = 30;
+#[cfg(any(windows, test))]
 const ENTRY: usize = 12;
 
 /// One vendor attribute of the SMART READ DATA page.
@@ -36,6 +39,7 @@ pub struct AtaSmart {
 impl AtaSmart {
     /// Decodes the 512-byte attributes page and, when given, the 512-byte
     /// thresholds page; `None` when a buffer is too short.
+    #[cfg(any(windows, test))]
     pub fn decode(data: &[u8], thresholds: Option<&[u8]>) -> Option<Self> {
         if data.len() < PAGE || thresholds.is_some_and(|t| t.len() < PAGE) {
             return None;

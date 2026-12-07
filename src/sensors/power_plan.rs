@@ -2,13 +2,15 @@
 //! minimum / maximum processor state and energy performance preference
 //! (EPP), and the Windows power mode, read with the power plan API
 //! (`PowerGetActiveScheme`, `PowerRead*ValueIndex`, `PowerReadFriendlyName`,
-//! `PowerGetEffectiveOverlayScheme`). Read only: nothing is ever changed,
-//! and `powercfg` is never launched.
+//! `PowerGetEffectiveOverlayScheme`). Read only on Windows: nothing is ever
+//! changed, and `powercfg` is never launched. On Linux it reads the power
+//! profile of the system's power profile service, which Power & Freq can
+//! also switch ([`switch_with`]).
 
 use std::time::Instant;
 
 use super::model::Reading;
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, test))]
 use super::model::{Device, Group, Unit};
 use super::provider::Provider;
 
@@ -19,12 +21,17 @@ pub use imp::{FREQUENCY_DRIVER, SOURCE};
 /// Whether this system reads the power plan (its submodule declares it);
 /// where it does not, the provider is not offered.
 pub use imp::READ_HERE;
+/// Linux: the power profile service, its last answer, and the switch.
+#[cfg(target_os = "linux")]
+pub use imp::{current, profile_words, remember, switch_with, Service, NO_SERVICE, PROFILE};
+#[cfg(all(test, target_os = "linux"))]
+pub use imp::made_up as linux_tests;
 /// The metric of the active plan's name ("Governor").
 pub const GOVERNOR: &str = "cpu.power.governor";
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, test))]
 /// The metric of the Windows power mode ("Power Preference").
 pub const PREFERENCE: &str = "cpu.power.preference";
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, test))]
 const NO_PLAN: &str = "no active power plan";
 
 #[cfg(any(windows, test))]
@@ -40,7 +47,7 @@ pub fn power_mode(overlay: u128) -> &'static str {
     }
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, test))]
 /// One read of the plan's raw values (those of the current power source).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanSample {
@@ -58,7 +65,7 @@ pub struct PlanSample {
     pub epp: Option<u32>,
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, test))]
 impl PlanSample {
     /// The readings of this sample: CPU › General and Levels (Energy Perf).
     pub fn readings(&self, at: Instant) -> Vec<Reading> {
@@ -96,6 +103,13 @@ impl Provider for PowerPlan {
 
     fn availability(&mut self) -> Result<(), String> {
         imp::availability()
+    }
+
+    #[cfg(target_os = "linux")]
+    /// Asked only when the power profile service does not answer: a system
+    /// without one shows no source and no row (ADR 0001).
+    fn for_this_pc(&mut self) -> bool {
+        false
     }
 
     fn read(&mut self, at: Instant) -> Vec<Reading> {

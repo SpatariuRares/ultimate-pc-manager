@@ -162,7 +162,7 @@ A good test checks the behavior visible from outside (which value, which text, w
 
 ## Out of Scope
 
-- Changing the power plan, deleting duplicate plans, changing power limits or voltages (the page only reads).
+- Changing the power plan, deleting duplicate plans, changing power limits or voltages (the page only reads; the one exception is switching the power mode, see `docs/prd/power-mode.md`).
 - Overclocking, fan curves, LED control.
 - Export or logging of the sensors (belongs to Flight Recorder).
 - Permanent graphs. Pinning sensors to the Summary tile is now in scope (#193, see "Pinned sensors" above).
@@ -202,3 +202,4 @@ Decisions after the code review:
 
 - CPU package power (powercap/RAPL): shown when the counter is readable; otherwise the row says it needs permission and explains how to grant it (for example a udev rule). No pkexec on every sample (#317).
 - Disk temperatures and health: temperature from the kernel's hardware-monitoring sensors without root; full SMART/NVMe health from `smartctl` through pkexec on request when it is installed; without `smartctl` a message names what to install (#320).
+  - Built (#320): each disk's temperatures come from the hardware-monitoring chip of the disk (`nvme`, `drivetemp`), shown under the disk and no longer as board rows. Activity and speed come from `/proc/diskstats`. "Manual SMART Probe" runs `pkexec /usr/…/smartctl --json --all /dev/<disk>` once per disk, by full paths and in a fixed locale, on its own thread. If the password prompt is closed, the other disks are not asked again. A disk that cannot be read shows why, and the others still show.

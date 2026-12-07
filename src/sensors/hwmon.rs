@@ -8,7 +8,8 @@
 //! - The provider ([`Hwmon`], Linux only) turns the chips into rows: the
 //!   processor's chips under the CPU (its package temperature in the usual
 //!   row), the others each under a device named after the chip. The GPU
-//!   drivers' chips ([`GPU_CHIPS`]) are left to the GPU rows.
+//!   drivers' chips ([`GPU_CHIPS`]) are left to the GPU rows, the disks'
+//!   ([`DISK_CHIPS`]) to the disk rows.
 //!
 //! Every read goes through an [`FsRoot`]. A chip or a sensor that cannot be
 //! read never hides the others.
@@ -25,6 +26,9 @@ pub const SOURCE: &str = "Hardware monitoring (Linux)";
 pub const UNREADABLE: &str = "the sensor did not answer";
 /// The chips of the GPU drivers: their sensors belong in the GPU rows.
 pub const GPU_CHIPS: &[&str] = &["amdgpu", "radeon", "nouveau", "i915", "xe"];
+/// The chips of the disks (NVMe controllers, drivetemp's SATA disks): their
+/// temperatures belong in the disk rows.
+pub const DISK_CHIPS: &[&str] = &["nvme", "drivetemp"];
 /// The chips of the processor: their sensors sit under the CPU.
 pub const CPU_CHIPS: &[&str] = &["k10temp", "zenpower", "coretemp", "cpu_thermal"];
 
@@ -157,7 +161,7 @@ fn package_sensor(chip: &Chip) -> Option<&Sensor> {
 pub fn readings(chips: &[Chip], cpu_name: &str, at: Instant) -> Vec<Reading> {
     let mut out = Vec::new();
     let mut seen: Vec<&str> = Vec::new();
-    for chip in chips.iter().filter(|c| !GPU_CHIPS.contains(&c.name.as_str())) {
+    for chip in chips.iter().filter(|c| !GPU_CHIPS.contains(&c.name.as_str()) && !DISK_CHIPS.contains(&c.name.as_str())) {
         let rank = seen.iter().filter(|n| **n == chip.name).count() + 1;
         seen.push(&chip.name);
         let key = if rank == 1 { format!("hwmon.{}", chip.name) } else { format!("hwmon.{}.{rank}", chip.name) };
@@ -385,16 +389,29 @@ mod tests {
     #[test]
     fn two_chips_of_the_same_name_keep_apart() {
         let tree = Tree::empty()
+            .file("sys/class/hwmon/hwmon0/name", "spd5118")
+            .file("sys/class/hwmon/hwmon0/temp1_input", "41850")
+            .file("sys/class/hwmon/hwmon1/name", "spd5118")
+            .file("sys/class/hwmon/hwmon1/temp1_input", "36850");
+        let frame = frame_of(&tree);
+        assert_eq!(frame.reading("hwmon.spd5118.temp1").unwrap().value, Some(41.85));
+        assert_eq!(frame.reading("hwmon.spd5118.2.temp1").unwrap().value, Some(36.85));
+        assert_eq!(devices(&frame, DeviceKind::Motherboard).len(), 2);
+    }
+
+    #[test]
+    fn the_disks_chips_are_left_to_the_disk_rows() {
+        let tree = Tree::empty()
             .file("sys/class/hwmon/hwmon0/name", "nvme")
             .file("sys/class/hwmon/hwmon0/temp1_input", "41850")
             .file("sys/class/hwmon/hwmon0/temp1_label", "Composite")
-            .file("sys/class/hwmon/hwmon1/name", "nvme")
-            .file("sys/class/hwmon/hwmon1/temp1_input", "36850")
-            .file("sys/class/hwmon/hwmon1/temp1_label", "Composite");
+            .file("sys/class/hwmon/hwmon1/name", "drivetemp")
+            .file("sys/class/hwmon/hwmon1/temp1_input", "33000")
+            .file("sys/class/hwmon/hwmon2/name", "nct6798")
+            .file("sys/class/hwmon/hwmon2/temp1_input", "32000");
         let frame = frame_of(&tree);
-        assert_eq!(frame.reading("hwmon.nvme.temp1").unwrap().value, Some(41.85));
-        assert_eq!(frame.reading("hwmon.nvme.2.temp1").unwrap().value, Some(36.85));
-        assert_eq!(devices(&frame, DeviceKind::Motherboard).len(), 2);
+        assert!(frame.readings().all(|r| r.value != Some(41.85) && r.value != Some(33.0)), "no board row for a disk's temperature");
+        assert_eq!(devices(&frame, DeviceKind::Motherboard).len(), 1, "the board chip stays");
     }
 
     #[test]

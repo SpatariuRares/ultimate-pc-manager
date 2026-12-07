@@ -57,7 +57,7 @@ impl Package {
 
     /// The package to update, at the version it goes to.
     pub fn update(&self) -> Found {
-        Found { name: self.name.clone(), id: self.id.clone(), version: self.available.clone(), catalog: self.catalog.clone(), installed: false }
+        Found { name: self.name.clone(), id: self.id.clone(), version: self.available.clone(), catalog: self.catalog.clone(), installed: false, remote: String::new() }
     }
 
     /// Its item in the app's install queue: (catalog, id), or the shared

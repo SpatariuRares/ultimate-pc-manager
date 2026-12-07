@@ -103,7 +103,7 @@ pub fn parse_search(text: &str, catalog: &str) -> Vec<Found> {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with("==>") && !l.contains(' '))
-        .map(|name| Found { name: name.to_string(), id: name.to_string(), version: String::new(), catalog: catalog.to_string(), installed: false })
+        .map(|name| Found { name: name.to_string(), id: name.to_string(), version: String::new(), catalog: catalog.to_string(), installed: false, remote: String::new() })
         .collect()
 }
 

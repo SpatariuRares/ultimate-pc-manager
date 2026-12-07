@@ -109,7 +109,7 @@ impl Entry {
             Some(word) => Some(Scope::from_word(word)?),
             None => None,
         };
-        let package = Found { name: self.name.clone(), id: self.id.clone(), version: self.version.clone(), catalog: self.catalog.clone(), installed: false };
+        let package = Found { name: self.name.clone(), id: self.id.clone(), version: self.version.clone(), catalog: self.catalog.clone(), installed: false, remote: String::new() };
         Some(Item { pin: Pin { version: self.pin_version.clone(), scope }, ..Item::new(package, self.admin) })
     }
 
@@ -317,7 +317,7 @@ mod tests {
         let found = interrupted(&dir).expect("an unfinished journal");
         assert_eq!(found.total, 6);
         assert_eq!(ids(&found.missing), ["Vendor.B", "Vendor.C", "9ABC", "Vendor.F"]);
-        assert_eq!(found.missing[2].package, Found { name: "D".into(), id: "9ABC".into(), version: "Unknown".into(), catalog: "msstore".into(), installed: false });
+        assert_eq!(found.missing[2].package, Found { name: "D".into(), id: "9ABC".into(), version: "Unknown".into(), catalog: "msstore".into(), installed: false, remote: String::new() });
         assert_eq!(found.path, dir.join("run-0001.json"));
     }
 
@@ -376,8 +376,8 @@ mod tests {
     #[test]
     fn a_bundle_series_keeps_its_pins_and_lists_its_manual_entries_without_resuming_them() {
         let dir = scratch("pins");
-        let pinned = Item { pin: Pin { version: Some("2.47.0".into()), scope: Some(Scope::Machine) }, ..Item::new(Found { name: "Git".into(), id: "Git.Git".into(), version: "2.47.0".into(), catalog: "winget".into(), installed: false }, true) };
-        let plain = Item::new(Found { name: "B".into(), id: "Vendor.B".into(), version: "1.0".into(), catalog: "winget".into(), installed: false }, false);
+        let pinned = Item { pin: Pin { version: Some("2.47.0".into()), scope: Some(Scope::Machine) }, ..Item::new(Found { name: "Git".into(), id: "Git.Git".into(), version: "2.47.0".into(), catalog: "winget".into(), installed: false, remote: String::new() }, true) };
+        let plain = Item::new(Found { name: "B".into(), id: "Vendor.B".into(), version: "1.0".into(), catalog: "winget".into(), installed: false, remote: String::new() }, false);
         let manual = Item { status: Status::Manual("https://example.com/tool".into()), ..Item::new(Found { name: "Tool".into(), ..Found::default() }, false) };
         let journal = Journal::begin(&dir, Path::new("C:\\logs"), &[pinned.clone(), manual, plain.clone()], Kind::Install);
         let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&journal.path).unwrap()).unwrap();

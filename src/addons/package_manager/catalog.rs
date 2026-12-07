@@ -3,9 +3,11 @@
 //! and the registry ([`Sources`]) lists them. A package is known by its
 //! catalog and its id: ("winget", "VideoLAN.VLC"), ("msstore", "9NBLGGH4VVNH").
 //!
-//! v1 has one source, winget, which serves two catalogs: its own community
-//! catalog and the Microsoft Store (reached with `--source msstore`).
-//! Adding a source means one module and one row in [`sources_on`].
+//! On Windows the source is winget, which serves two catalogs: its own
+//! community catalog and the Microsoft Store (reached with `--source
+//! msstore`); on macOS it is Homebrew, on Linux Flatpak. Adding a source
+//! means one module and one row in [`sources_on`]; a system's sources are
+//! searched together, each result marked with its catalog.
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -13,6 +15,7 @@ use std::sync::atomic::AtomicBool;
 use crate::platform::winget::{parse_local_id, parse_search_table, parse_source_list, parse_winget_table, SearchRow, ELLIPSIS, NO_PACKAGE_FOUND};
 use crate::platform::{AddonContext, Ran};
 
+use super::flatpak::Flatpak;
 use super::homebrew::Homebrew;
 use super::installed::Package;
 use crate::system::System;
@@ -29,6 +32,21 @@ pub struct Found {
     pub catalog: String,
     /// It is installed on this PC already.
     pub installed: bool,
+    /// The remotes it comes from, for a source that has several ("flathub",
+    /// "fedora, flathub"); empty when the catalog says it all.
+    pub remote: String,
+}
+
+impl Found {
+    /// Where it comes from, as the page shows it: its catalog, and its
+    /// remotes when it has them ("flatpak · flathub").
+    pub fn origin(&self) -> String {
+        if self.remote.is_empty() {
+            self.catalog.clone()
+        } else {
+            format!("{} \u{b7} {}", self.catalog, self.remote)
+        }
+    }
 }
 
 /// A package installed on this PC, as a catalog knows it.
@@ -169,12 +187,17 @@ pub trait PackageSource: Send + Sync {
 /// Homebrew, found where it installs itself.
 const HOMEBREW: Homebrew = Homebrew::located();
 
-/// The sources registered on `system`: winget on Windows (and Linux, where
-/// its check says it is missing), Homebrew on macOS.
+/// Flatpak, with the app's own environment.
+const FLATPAK: Flatpak = Flatpak::new();
+
+/// The sources registered on `system`: winget on Windows, Homebrew on
+/// macOS, Flatpak on Linux (the distribution's own packages, through
+/// PackageKit, are to join it there: PRD #181's native slice).
 pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource] {
     match system {
         System::MacOs => &[&HOMEBREW],
-        System::Windows | System::Linux => &[&Winget],
+        System::Windows => &[&Winget],
+        System::Linux => &[&FLATPAK],
     }
 }
 
@@ -353,7 +376,7 @@ impl PackageSource for Winget {
             } else {
                 row
             };
-            found.push(Found { name: row.name, id: row.id, version: row.version, catalog, installed: false });
+            found.push(Found { name: row.name, id: row.id, version: row.version, catalog, installed: false, remote: String::new() });
         }
         Some(Ok(found))
     }
@@ -637,9 +660,16 @@ mod tests {
         assert_eq!(mac.len(), 1);
         assert_eq!(mac[0].name(), "Homebrew");
         assert_eq!(mac[0].catalogs(), ["formula", "cask"]);
-        for system in [System::Windows, System::Linux] {
-            assert_eq!(sources_on(system).iter().map(|s| s.name()).collect::<Vec<_>>(), ["winget"], "{system:?}");
-        }
+        assert_eq!(sources_on(System::Windows).iter().map(|s| s.name()).collect::<Vec<_>>(), ["winget"]);
+    }
+
+    #[test]
+    fn on_linux_the_registry_has_flatpak_serving_its_catalog_and_no_winget() {
+        let linux = Sources::on(System::Linux);
+        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak"]);
+        assert_eq!(linux.primary().name(), "Flatpak");
+        assert_eq!(linux.of("flatpak").map(|s| s.name()), Some("Flatpak"));
+        assert!(linux.of("winget").is_none() && linux.of("msstore").is_none());
     }
 
     #[test]
