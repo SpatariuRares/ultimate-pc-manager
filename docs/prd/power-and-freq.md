@@ -177,6 +177,8 @@ Open points:
 - "Expand all" / "Collapse all" are placed in the header.
 - Still to be confirmed: General and Levels (Energy Perf) groups, rows per logical processor with clock and parked, layout of the GPU devices, power and battery rows of This PC, the "Clock / Power / Memory" line on the GPU header, the equivalence Core Average = average effective clock.
 - Sample values of the canvas (Min/Max, iGPU Radeon, per-core usage) are placeholders.
+
+Linux (#41, #315): temperatures, fans, voltages and powers come from the kernel's hardware-monitoring chips (`/sys/class/hwmon`, source "Hardware monitoring (Linux)"). The processor's chip (k10temp, zenpower, coretemp, cpu_thermal) fills the CPU's rows, its package sensor (Tdie, else Tctl, else Package id 0) the usual CPU Package row; every other chip is a device named after it, each row named by its label or, without one, by the chip, kind and number ("nct6798 Fan 1"). The GPU drivers' chips (amdgpu, radeon, nouveau, i915, xe) are left to the GPU rows (#318), which reuse the same reader. A chip without a readable name is left out; a sensor that does not answer is grey with the reason, and neither hides the others.
 - To decide: how to update `--page` with the page name, and whether the shared sensor service should be described in the "Add-on platform" PRD or here.
 
 Decisions after the code review:
