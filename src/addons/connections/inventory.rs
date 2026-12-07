@@ -62,7 +62,8 @@ pub const SYSTEM_IDLE_PID: u32 = 0;
 /// System: Windows itself (the kernel's sockets, e.g. SMB on 445).
 pub const SYSTEM_PID: u32 = 4;
 /// A socket whose owning process the system does not tell (macOS netstat
-/// rows without a process); shown with the owner unknown.
+/// rows without a process, a Linux socket no readable process holds);
+/// shown with the owner unknown.
 pub const UNKNOWN_PID: u32 = u32::MAX;
 
 impl Row {
