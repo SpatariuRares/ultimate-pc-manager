@@ -136,10 +136,39 @@ fn unload_verdict(root: &FsRoot, mounted: &[String], name: &str, refcount: &str,
     if devices.iter().any(|(bus, dir)| bus == "pci" && pci_class(root, dir).as_deref() == Some("03")) {
         return Err(GRAPHICS);
     }
-    if devices.iter().any(|(_, dir)| root.list_dir(&format!("{dir}/net")).iter().any(|i| root.read(&format!("{dir}/net/{i}/operstate")).as_deref() == Some("up"))) {
+    let driven_up = devices.iter().any(|(_, dir)| root.list_dir(&format!("{dir}/net")).iter().any(|i| active(root, &format!("{dir}/net/{i}"))));
+    if driven_up || owns_active_interface(root, name) {
         return Err(NETWORK);
     }
     Ok(())
+}
+
+/// Whether the network interface folder `dir` may carry traffic: its state
+/// is `up`, `dormant`, or `unknown` (what tunnels such as WireGuard and
+/// TUN report while they are in use).
+fn active(root: &FsRoot, dir: &str) -> bool {
+    matches!(root.read(&format!("{dir}/operstate")).as_deref(), Some("up" | "unknown" | "dormant"))
+}
+
+/// Whether the module `name` owns a network interface that may carry
+/// traffic, virtual ones included (WireGuard, bridges, bonds, VLANs, TUN),
+/// which no device of a bus links to: `modprobe -r` would delete them. An
+/// interface is the module's when its type (`DEVTYPE` in its uevent) or its
+/// device's driver names the module. The loopback interface names none.
+fn owns_active_interface(root: &FsRoot, name: &str) -> bool {
+    root.list_dir("sys/class/net").iter().any(|interface| {
+        let dir = format!("sys/class/net/{interface}");
+        let devtype = uevent(root, &dir, "DEVTYPE");
+        // Interface types whose module has another name.
+        let by_type = devtype.as_deref().map(|t| match t {
+            "bond" => "bonding",
+            "vlan" => "8021q",
+            other => other,
+        });
+        let tun = root.probe(&format!("{dir}/tun_flags")).then_some("tun");
+        let by_driver = std::fs::read_link(root.path(&format!("{dir}/device/driver/module"))).ok().and_then(|t| t.file_name().map(|n| n.to_string_lossy().into_owned()));
+        (by_type == Some(name) || tun == Some(name) || by_driver.as_deref() == Some(name)) && active(root, &dir)
+    })
 }
 
 /// The file system types mounted now (the third word of each `/proc/mounts` line).
@@ -372,16 +401,10 @@ impl DriversAdapter for SystemAdapter {
             return not(&format!(": modprobe was not found in {}.", ROOT_BIN_DIRS.join(", ")));
         };
         let (pkexec, modprobe) = (path_text(&self.programs, pkexec), path_text(&self.programs, &modprobe));
-        // pkexec, then modprobe and its arguments, each one word (no shell).
-        let argv = match crate::action_elevation::elevated_argv(crate::system::System::Linux, &format!("{modprobe} -r {service}"), &|_| None) {
-            Ok(mut argv) => {
-                argv[0] = pkexec;
-                argv
-            }
-            Err(why) => return not(&format!(": {why}")),
-        };
-        let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
-        let (ran, said) = run_reading(&self.ctx, &argv[0], &args, &AtomicBool::new(false), Locale::Fixed);
+        // pkexec runs modprobe; each word is one argument (no shell), and
+        // "--" ends modprobe's options before the module's name.
+        let args = [modprobe.as_str(), "-r", "--", service];
+        let (ran, said) = run_reading(&self.ctx, &pkexec, &args, &AtomicBool::new(false), Locale::Fixed);
         let told = |message: String, error: bool| Outcome::Ran(Ran { restore_note: None, restart: false, value: Told { message, error, output: said.clone() } });
         match ran {
             RunEnd::Exited(0) => told(format!("\"{service}\" was unloaded."), false),
@@ -642,7 +665,7 @@ mod tests {
         let (adapter, runner) = unloading(&tree);
         runner.prepare(crate::platform::When::Nth(0), 0, "");
         let outcome = adapter.unload("vboxdrv");
-        assert_eq!(commands(&runner), [vec![root_path(&tree, "usr/bin/pkexec"), root_path(&tree, "usr/bin/modprobe"), "-r".into(), "vboxdrv".into()]]);
+        assert_eq!(commands(&runner), [vec![root_path(&tree, "usr/bin/pkexec"), root_path(&tree, "usr/bin/modprobe"), "-r".into(), "--".into(), "vboxdrv".into()]]);
         let Outcome::Ran(ran) = outcome else { panic!("it ran: {outcome:?}") };
         assert_eq!((ran.value.message.as_str(), ran.value.error, ran.restart), ("\"vboxdrv\" was unloaded.", false, false));
     }
@@ -860,7 +883,8 @@ mod tests {
              nvme 61440 0 - Live 0x0\n\
              amdgpu 14741504 0 - Live 0x0\n\
              e1000e 356352 0 - Live 0x0\n\
-             iwlwifi 598016 0 - Live 0x0\n",
+             iwlwifi 598016 0 - Live 0x0\n\
+             wireguard 118784 0 - Live 0x0\n",
         );
         t.file("proc/mounts", "/dev/nvme0n1p2 / btrfs rw,relatime 0 0\nproc /proc proc rw 0 0\n");
         for (module, driver, device, class) in [("nvme", "pci:nvme", "0000:02:00.0", "0x010802"), ("amdgpu", "pci:amdgpu", "0000:03:00.0", "0x030000"), ("e1000e", "pci:e1000e", "0000:00:1f.6", "0x020000"), ("iwlwifi", "pci:iwlwifi", "0000:04:00.0", "0x028000")] {
@@ -869,6 +893,9 @@ mod tests {
         }
         t.file("sys/bus/pci/devices/0000:00:1f.6/net/eno1/operstate", "up\n");
         t.file("sys/bus/pci/devices/0000:04:00.0/net/wlan0/operstate", "down\n");
+        // A virtual interface: no device of a bus, its type names the module,
+        // and a tunnel reports its state as unknown while it carries traffic.
+        t.file("sys/class/net/wg0/uevent", "DEVTYPE=wireguard\nINTERFACE=wg0\nIFINDEX=5\n").file("sys/class/net/wg0/operstate", "unknown\n");
         t.file("usr/bin/pkexec", "").file("usr/bin/modprobe", "");
         t
     }
@@ -891,6 +918,7 @@ mod tests {
                 ("amdgpu", (false, "Not offered: it drives a graphics card in use.")),
                 ("e1000e", (false, "Not offered: it drives a network connection in use.")),
                 ("iwlwifi", (true, "Needs administrator rights (the system will ask).")),
+                ("wireguard", (false, "Not offered: it drives a network connection in use.")),
             ]
         );
         assert_eq!(module(&list, "vboxdrv").unload_note(true), (true, "Offered."), "run as administrator");    }
