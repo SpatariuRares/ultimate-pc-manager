@@ -62,7 +62,8 @@ pub const SYSTEM_IDLE_PID: u32 = 0;
 /// System: Windows itself (the kernel's sockets, e.g. SMB on 445).
 pub const SYSTEM_PID: u32 = 4;
 /// A socket whose owning process the system does not tell (macOS netstat
-/// rows without a process); shown with the owner unknown.
+/// rows without a process, a Linux socket no readable process holds);
+/// shown with the owner unknown.
 pub const UNKNOWN_PID: u32 = u32::MAX;
 
 impl Row {
@@ -107,6 +108,10 @@ pub struct Inventory {
     pub ages: HashMap<Key, Duration>,
     /// The running services of each process, by PID (what a svchost runs).
     pub services: HashMap<u32, Vec<String>>,
+    /// The sockets a process holds whose owner could not be read without
+    /// administrator permission (another user's process, on Linux): the
+    /// page offers to read them. Always 0 where every owner is read.
+    pub unowned: usize,
 }
 
 /// How old a socket created at `created` (a FILETIME) is at `now`; None
@@ -358,7 +363,7 @@ pub fn assemble(tables: [Result<Vec<Row>, TableError>; 4]) -> Inventory {
     } else {
         Status::Full
     };
-    Inventory { rows, status, total, at: Instant::now(), ages: HashMap::new(), services: HashMap::new() }
+    Inventory { rows, status, total, at: Instant::now(), ages: HashMap::new(), services: HashMap::new(), unowned: 0 }
 }
 
 /// The inventory line of the page (None: the first reading is running).
@@ -400,7 +405,7 @@ pub fn udp_row(local: IpAddr, local_port: u32, pid: u32) -> Row {
 
 /// (PID, service) pairs grouped by PID, names sorted; PID 0 (a service
 /// that is not running) is left out.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn services_by_pid(pairs: impl IntoIterator<Item = (u32, String)>) -> HashMap<u32, Vec<String>> {
     let mut map: HashMap<u32, Vec<String>> = HashMap::new();
     for (pid, name) in pairs.into_iter().filter(|(pid, _)| *pid != 0) {
@@ -413,9 +418,21 @@ pub fn services_by_pid(pairs: impl IntoIterator<Item = (u32, String)>) -> HashMa
 }
 
 /// Reads the four tables of this PC, and the services each process runs.
+#[cfg_attr(not(test), allow(unused_imports))] // the app reads through `read_granted`
 pub use system::read;
+/// [`read`], the owners of the sockets read with administrator permission
+/// (by socket inode) filling in those it cannot read itself.
+pub use system::read_granted;
+/// Reads the owner of every socket on the PC with administrator permission,
+/// asked for this one read (Linux); the app itself stays unprivileged.
+pub use system::read_owners_elevated;
+/// The owning PID of each socket, by inode, read with administrator permission.
+pub type GrantedOwners = HashMap<u64, u32>;
 /// The running system's words for the Local IPC scope it cannot fill.
 pub use system::{LOCAL_IPC_NOTE, LOCAL_IPC_SUMMARY};
+/// Whether the Application column names the services of a Service Host
+/// alone (Windows) or of every process that runs one (Linux).
+pub use system::SERVICES_OF_HOSTS_ONLY;
 
 #[cfg(target_os = "linux")]
 mod linux;

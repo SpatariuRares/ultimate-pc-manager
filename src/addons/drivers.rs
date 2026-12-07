@@ -13,13 +13,16 @@
 //!   Manager, WinVerifyTrust); macOS reads the devices (hardware profile),
 //!   the kernel and system extensions, System Integrity Protection and
 //!   Gatekeeper, and answers the driver store and filter drivers as
-//!   unavailable; Linux answers every list as unavailable for now.
+//!   unavailable; Linux reads the devices and the loaded kernel modules
+//!   (`/sys`, `/proc`) and answers the other lists as unavailable for now.
 //! - Action families ([`action::Offered`]): searching for and installing
 //!   driver updates, installing a driver package, removing and backing up
 //!   store packages, the device actions, scanning for hardware changes and
 //!   unloading a driver. Windows offers them all (Windows Update, `pnputil`,
-//!   `sc`, elevated through UAC, with an optional restore point); macOS and
-//!   Linux offer none, and the page hides what is not offered.
+//!   `sc`, elevated through UAC, with an optional restore point); macOS
+//!   offers none; Linux offers unloading a module (`modprobe -r` through
+//!   pkexec, only where the owner's rule deems it safe); the page hides
+//!   what is not offered.
 //!
 //! Each action answers a typed outcome ([`action`]); the shared engine
 //! ([`engine`]) runs no program of its own. Reading the lists, searching

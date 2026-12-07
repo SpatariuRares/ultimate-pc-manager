@@ -145,6 +145,8 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
     store_inbox_note: "Inbox (Microsoft) package: not offered for removal.",
     store_strip_note: "Read without administrator rights. Microsoft inbox packages are never offered for removal.",
     shipped_with_system: Some("With Windows"),
+    driver_row: "Service",
+    no_driver: None,
     update_column: "Windows Update",
     restart_to_finish: "Restart Windows to finish installing drivers.",
     admin_prompt: "Windows asks for administrator permission",

@@ -7,6 +7,8 @@ use windows_sys::Win32::NetworkManagement::IpHelper::*;
 pub const LOCAL_IPC_NOTE: &str = "unavailable on Windows";
 /// The last sentence of the screen-reader summary, on the same gap.
 pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is unavailable on Windows.";
+/// Only a Service Host (svchost.exe) is named with the services it runs.
+pub const SERVICES_OF_HOSTS_ONLY: bool = true;
 
 const AF_INET: u32 = 2;
 const AF_INET6: u32 = 23;
@@ -19,6 +21,16 @@ type Table = Result<Vec<(Row, Option<Duration>)>, TableError>;
 pub fn read() -> Inventory {
     let (tables, ages) = tables();
     Inventory { ages, services: services_by_pid(crate::services::running_service_pids()), ..assemble(tables) }
+}
+
+/// Every owner is read here: owners granted elsewhere add nothing.
+pub fn read_granted(_: &super::GrantedOwners) -> Inventory {
+    read()
+}
+
+/// Nothing is read with administrator permission on this system.
+pub fn read_owners_elevated(_: &crate::platform::AddonContext) -> Result<super::GrantedOwners, String> {
+    Err(crate::availability::not_read_on_this_system())
 }
 
 /// TCP4, TCP6, UDP4, UDP6 (the "owner module" tables, which carry each

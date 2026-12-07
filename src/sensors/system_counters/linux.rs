@@ -1,6 +1,7 @@
 //! Linux: the system counters, read through an [`FsRoot`]. Today: kernel
 //! time per processor and in total (`/proc/stat`) and the processor pressure
-//! stall information (`/proc/pressure/{cpu,memory,io}`, when the kernel has it).
+//! stall information (`/proc/pressure/{cpu,memory,io}`, the `some` lines and
+//! the `full` lines of memory and I/O, when the kernel has them).
 //!
 //! The memory counters keep the shapes the Windows provider gives, so the
 //! sampler fills the same figures from them:
@@ -129,20 +130,38 @@ fn disk_counters(root: &FsRoot, previous: &mut Option<(Instant, Vec<(String, Tal
 }
 
 /// The share of the last 10 seconds some task waited for a processor, for
-/// memory or for disk I/O, one instance each ("cpu", "memory", "io"), as far
-/// as the kernel has pressure stall information for it; nothing otherwise.
+/// memory or for disk I/O, one instance each ("cpu", "memory", "io"), and
+/// for memory and disk I/O also the share every task waited at once
+/// ("memory_full", "io_full"), as far as the kernel has pressure stall
+/// information for it; nothing otherwise.
 fn pressure(root: &FsRoot) -> Option<CounterSet> {
-    let instances: Vec<Instance> = ["cpu", "memory", "io"]
-        .into_iter()
-        .filter_map(|what| Some(Instance::new(what, pressure_avg10(&root.read(&format!("proc/pressure/{what}"))?)?)))
-        .collect();
+    let mut instances = Vec::new();
+    for what in ["cpu", "memory", "io"] {
+        let Some(text) = root.read(&format!("proc/pressure/{what}")) else { continue };
+        if let Some(some) = pressure_avg10(&text) {
+            instances.push(Instance::new(what, some));
+        }
+        if let Some(full) = pressure_full_avg10(&text).filter(|_| what != "cpu") {
+            instances.push(Instance::new(&format!("{what}_full"), full));
+        }
+    }
     (!instances.is_empty()).then(|| CounterSet::new(counter::PRESSURE, instances))
 }
 
 /// The `some` line's 10-second average of a pressure file's text.
 fn pressure_avg10(text: &str) -> Option<f64> {
-    let some = text.lines().find(|l| l.starts_with("some "))?;
-    some.split_whitespace().find_map(|w| w.strip_prefix("avg10=")?.parse().ok())
+    line_avg10(text, "some ")
+}
+
+/// The `full` line's 10-second average of a pressure file's text; `None`
+/// when the file has no `full` line (the processor's before kernel 5.13).
+fn pressure_full_avg10(text: &str) -> Option<f64> {
+    line_avg10(text, "full ")
+}
+
+fn line_avg10(text: &str, start: &str) -> Option<f64> {
+    let line = text.lines().find(|l| l.starts_with(start))?;
+    line.split_whitespace().find_map(|w| w.strip_prefix("avg10=")?.parse().ok())
 }
 
 /// The figure `key` of a `/proc/meminfo` text, in bytes (the file counts kB).
@@ -236,6 +255,10 @@ mod tests {
         assert_eq!(p.instance("cpu").map(|i| i.value), Some(1.5));
         assert_eq!(p.instance("memory").map(|i| i.value), Some(3.25));
         assert_eq!(p.instance("io").map(|i| i.value), Some(7.5));
+        // The `full` lines of memory and I/O: every task stalled at once.
+        assert_eq!(p.instance("memory_full").map(|i| i.value), Some(0.1));
+        assert_eq!(p.instance("io_full").map(|i| i.value), Some(1.0));
+        assert!(p.instance("cpu_full").is_none(), "the processor's full line is not kept");
     }
 
     #[test]
@@ -280,6 +303,8 @@ mod tests {
     fn pressure_text_without_a_some_line_is_nothing() {
         assert_eq!(pressure_avg10("full avg10=3.00 avg60=0 avg300=0 total=1"), None);
         assert_eq!(pressure_avg10("some avg10=0.25 avg60=0 avg300=0 total=1"), Some(0.25));
+        assert_eq!(pressure_full_avg10("some avg10=0.25 avg60=0 avg300=0 total=1"), None, "a file without a full line");
+        assert_eq!(pressure_full_avg10("some avg10=0.25 avg60=0 avg300=0 total=1\nfull avg10=3.00 avg60=0 avg300=0 total=1"), Some(3.0));
     }
 
     /// The set of `key` among `sets`.

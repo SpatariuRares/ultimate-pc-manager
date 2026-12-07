@@ -258,3 +258,43 @@ Open questions:
 - **Service names** (SMB, RPC, HTTP) are from the mock.
 - The grouping by exposure is a design A choice.
 - Real numbers used in the design (15 Nov 2026, this PC): 254 rows, 128 connected, 54 listening, 23 public on 15 ports, 72 UDP, 58 processes; exposure Loopback 111, Local network 39, Internet 49, All interfaces 55.
+
+## Linux decisions (owner, 2026-12-07, #308)
+
+- Local IPC sockets on Linux use the existing Local IPC scope (a filter), not a separate section (#313).
+- Owners of other users' sockets: the user grants permission per read through pkexec; the app itself never runs as root (#311).
+
+## Linux tables (#309)
+
+- The four tables come from `/proc/net/{tcp,tcp6,udp,udp6}`; each socket's owner is the process whose open files
+  (`/proc/<pid>/fd`) hold its inode. A socket no readable process holds is shown without an owner, never dropped.
+- A dual-stack socket appears once, in the IPv6 table, with its IPv4-mapped address (`[::ffff:a.b.c.d]`); exposure
+  classifies it as the IPv4 address.
+- Kernel TCP states map onto the Windows-named ones; `NEW_SYN_RECV` reads as SYN received, `CLOSE` as Closed. A
+  table file that cannot be read fails alone (the inventory is partial).
+- With IPv6 disabled in the kernel `/proc/net/tcp6` and `udp6` do not exist; beside their IPv4 table they read as
+  empty, not as failed. Any other read error still fails the table.
+
+## Linux service units (#310)
+
+- Each owning process is linked to its systemd service unit from `/proc/<pid>/cgroup` (the cgroup v2 `0::` line, or
+  `name=systemd` on cgroup v1): the deepest `.service` in the path, for system units (`system.slice/sshd.service`)
+  and user units (`user@1000.service/app.slice/pipewire.service`) alike; a service's delegated subgroups count as
+  the service.
+- A process whose deepest unit is a scope or a slice (a login session, an app launched from the desktop, a
+  container, the user's service manager itself) has no unit and is grouped by its program.
+- The Application column names the unit after the program (e.g. "sshd (sshd.service)") for every process in a
+  service, so rows of one unit sort together; on Windows only a Service Host is named with its services.
+
+## Linux owners of other users' sockets (#311)
+
+- Without permission, a socket some process holds whose owner this user cannot read (another user's process) is
+  shown without an owner, and the page says how many there are and offers "Read every owner…".
+- Granting runs one fixed, read-only command as root for that one read: `pkexec` (by its full path,
+  `/usr/bin/pkexec` or NixOS's `/run/wrappers/bin/pkexec`) starts `find` (by its full path in a folder only root
+  writes) with fixed arguments, `/proc -mindepth 3 -maxdepth 3 -path '/proc/[0-9]*/fd/*' -lname 'socket:*'
+  -printf '%h %l\n'`, in a fixed locale. No shell, nothing the user typed and nothing written; the app itself never
+  runs as root. Only lines `/proc/<pid>/fd socket:[<inode>]` of its output are used.
+- The owners read are used by every reading until the page and the add-on's other views stop reading; new sockets of
+  other users show no owner until permission is granted again.
+- A dismissed prompt, a refusal, or a missing pkexec or find leaves the tables as they were and the page says why.

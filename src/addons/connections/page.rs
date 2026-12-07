@@ -89,11 +89,18 @@ impl AppNames {
     }
 }
 
-/// The Application column: the friendly name, followed for a Service Host
-/// (svchost.exe) by the services it runs.
+/// The Application column: the friendly name, followed by the services the
+/// process runs: on Windows for a Service Host (svchost.exe) only, on Linux
+/// for every process in a systemd service unit.
 pub fn application(friendly: &str, owner: &Owner, services: Option<&Vec<String>>) -> String {
+    application_text(friendly, owner, services, inventory::SERVICES_OF_HOSTS_ONLY)
+}
+
+/// [`application`] with the system's rule: `hosts_only` names the services
+/// of a Service Host alone, otherwise of any process that runs one.
+fn application_text(friendly: &str, owner: &Owner, services: Option<&Vec<String>>, hosts_only: bool) -> String {
     match services {
-        Some(list) if !list.is_empty() && owner.name.eq_ignore_ascii_case("svchost.exe") => {
+        Some(list) if !list.is_empty() && (!hosts_only || owner.name.eq_ignore_ascii_case("svchost.exe")) => {
             format!("{friendly} ({})", list.join(", "))
         }
         _ => friendly.to_string(),
@@ -475,10 +482,45 @@ mod tests {
     fn a_service_host_names_the_services_it_runs() {
         let svchost = Owner { name: "svchost.exe".into(), exe: r"C:\Windows\System32\svchost.exe".into(), user: UNKNOWN.into() };
         let services = vec!["RpcEptMapper".to_string(), "RpcSs".to_string()];
-        assert_eq!(application("Service Host", &svchost, Some(&services)), "Service Host (RpcEptMapper, RpcSs)");
-        assert_eq!(application("Service Host", &svchost, None), "Service Host");
+        assert_eq!(application_text("Service Host", &svchost, Some(&services), true), "Service Host (RpcEptMapper, RpcSs)");
+        assert_eq!(application_text("Service Host", &svchost, None, true), "Service Host");
         let vmms = Owner { name: "vmms.exe".into(), exe: r"C:\Windows\System32\vmms.exe".into(), user: UNKNOWN.into() };
-        assert_eq!(application("Virtual Machine Management Service", &vmms, Some(&vec!["vmms".to_string()])), "Virtual Machine Management Service");
+        assert_eq!(
+            application_text("Virtual Machine Management Service", &vmms, Some(&vec!["vmms".to_string()]), true),
+            "Virtual Machine Management Service"
+        );
+    }
+
+    #[test]
+    fn a_process_in_a_systemd_unit_is_named_with_and_grouped_by_its_unit() {
+        use super::super::groups::arrange;
+        use super::super::inventory::{Proto, Row, TcpState};
+        let sshd = Owner { name: "sshd".into(), exe: "/usr/bin/sshd".into(), user: UNKNOWN.into() };
+        let unit = vec!["sshd.service".to_string()];
+        assert_eq!(application_text("sshd", &sshd, Some(&unit), false), "sshd (sshd.service)");
+        assert_eq!(application_text("sshd", &sshd, None, false), "sshd", "outside a unit: the program alone");
+        // Rows of the unit's processes sort together under its text; a
+        // session process of the same program stands apart.
+        let row = |port: u16, pid: u32| Row {
+            proto: Proto::Tcp,
+            local: format!("0.0.0.0:{port}").parse().unwrap(),
+            remote: None,
+            state: Some(TcpState::Listening),
+            pid,
+        };
+        let rows = [row(22, 700), row(2222, 5000), row(23, 701)];
+        let services: std::collections::HashMap<u32, Vec<String>> = [(700, unit.clone()), (701, unit.clone())].into();
+        let groups = arrange(&rows, 0..3, SortColumn::Application, false, false, |r| {
+            application_text("sshd", &sshd, services.get(&r.pid), false)
+        });
+        assert_eq!(groups[0].rows, [1, 0, 2]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_every_process_is_named_with_its_unit() {
+        let sshd = Owner { name: "sshd".into(), exe: "/usr/bin/sshd".into(), user: UNKNOWN.into() };
+        assert_eq!(application("sshd", &sshd, Some(&vec!["sshd.service".to_string()])), "sshd (sshd.service)");
     }
 
     #[test]

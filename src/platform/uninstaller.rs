@@ -326,9 +326,11 @@ mod windows;
 use linux as system;
 /// Where the programs run as root are found, and the rpm database's front
 /// end among them: Installed Apps tells from it whether its rows offer
-/// actions and which front end checks for newer versions.
+/// actions and which front end checks for newer versions. The Drivers
+/// add-on finds pkexec and modprobe the same way, and words pkexec's
+/// refusals the same way.
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{programs_root, RpmFrontEnd};
+pub(crate) use linux::{no_authentication_agent, pkexec_path, programs_root, root_program, RpmFrontEnd};
 #[cfg(target_os = "macos")]
 use macos as system;
 #[cfg(windows)]
