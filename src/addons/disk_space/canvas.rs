@@ -367,7 +367,7 @@ fn draw_disc(painter: &egui::Painter, origin: Pos2, d: &Disc, piece: &Piece, lit
         Kind::Small => {
             let fill = if d.depth > 0 { frame_tone(d.depth - 1) } else { dark.canvas_bg };
             painter.circle_filled(c, r, fill);
-            dashed_circle(painter, c, r - 0.5, Stroke::new(1.0, dark.pieces.rest_line));
+            dashed_circle(painter, c, r - 0.5, Stroke::new(1.0, dark.pieces.rest_line), 0.0);
             if r >= 30.0 {
                 // A folder's own small items; the level's "this folder" and "N other items" keep their names.
                 let name = if matches!(piece.key, Key::Folder(_)) { "small items" } else { piece.label.as_str() };
@@ -448,11 +448,12 @@ fn layout(drawing: Drawing, sizes: &[u64], width: f32, height: f32) -> Vec<Shape
 
 /// The balls of `sizes` in a `width` x `height` canvas, those with a
 /// centre in `kept` (canvas coordinates) left there, the others added
-/// around them (#228).
+/// around them (#228), unless that leaves them too small to read: then
+/// laid out afresh ([`balls::settle`]).
 fn keep_balls(kept: &[Option<(f32, f32)>], sizes: &[u64], width: f32, height: f32) -> Vec<Shape> {
     let (w, h) = inside(width, height);
     let kept: Vec<_> = kept.iter().map(|c| c.map(|(x, y)| (x - PADDING, y - PADDING))).collect();
-    balls::keep(&kept, sizes, w, h).into_iter().map(placed_ball).collect()
+    balls::settle(&kept, sizes, w, h).into_iter().map(placed_ball).collect()
 }
 
 /// The area the pieces are laid out in: the canvas less [`PADDING`] all
@@ -473,6 +474,8 @@ struct Kept {
     level: (Vec<Crumb>, bool),
     key: [u32; 2],
     at: Vec<(Key, (f32, f32))>,
+    /// Each piece's bytes at that layout, to tell which still grow.
+    bytes: Vec<(Key, u64)>,
 }
 
 /// The last layout: what was laid out (the view, the pieces, the canvas
@@ -508,6 +511,9 @@ pub struct Canvas {
     pinned: Option<Kind>,
     /// Where the strip's kinds were drawn last.
     kind_rects: Vec<(Kind, Rect)>,
+    /// While a scan runs: the level's pieces that grew at the last
+    /// layout (being measured), each ball with a turning rim.
+    growing: Vec<Key>,
 }
 
 impl Canvas {
@@ -543,9 +549,15 @@ impl Canvas {
                 }
                 None => layout(drawing, &sizes, rect.width(), rect.height()),
             };
+            // The balls that grew (or came) since the last layout are being measured.
+            self.growing = match (&self.kept, scanning) {
+                (Some(k), true) => v.pieces.iter().filter(|p| k.bytes.iter().find(|(key, _)| *key == p.key).is_none_or(|e| p.bytes > e.1)).map(|p| p.key.clone()).collect(),
+                _ => Vec::new(),
+            };
             if scanning {
                 let at = v.pieces.iter().zip(&shapes).filter_map(|(p, s)| if let Shape::Ball(b) = s { Some((p.key.clone(), (b.x, b.y))) } else { None }).collect();
-                self.kept = Some(Kept { level, key, at });
+                let bytes = v.pieces.iter().map(|p| (p.key.clone(), p.bytes)).collect();
+                self.kept = Some(Kept { level, key, at, bytes });
             }
             // Block: each folder's frame shows what it holds.
             let blocks = match drawing {
@@ -579,6 +591,13 @@ impl Canvas {
             if lit.is_some_and(|k| k != d.kind) && !matches!(d.kind, Kind::Open { .. }) {
                 painter.circle_filled(area.min + vec2(d.ball.x, d.ball.y), d.ball.r + 0.5, dark.canvas_bg.gamma_multiply(0.84));
             }
+        }
+        if v.running.is_some() && !self.growing.is_empty() {
+            let turn = ui.input(|i| i.time) as f32 * 0.9;
+            for d in discs.iter().filter(|d| d.depth == 0 && self.growing.contains(&piece_at(&v.pieces, &d.at).key)) {
+                dashed_circle(&painter, area.min + vec2(d.ball.x, d.ball.y), d.ball.r + 4.0, Stroke::new(2.0, dark.link), turn);
+            }
+            ui.ctx().request_repaint();
         }
         let total: u64 = v.pieces.iter().map(|p| p.bytes).sum();
         let shown = nest::shown(discs, total);
@@ -773,7 +792,7 @@ fn draw_strip(ui: &mut Ui, of: &str, total: u64, s: nest::Shown, pinned: Option<
                     let (dot, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                     let (c, r) = (dot.center(), 6.5);
                     match k {
-                        Kind::Small => dashed_circle(ui.painter(), c, r, Stroke::new(1.0, pal.label)),
+                        Kind::Small => dashed_circle(ui.painter(), c, r, Stroke::new(1.0, pal.label), 0.0),
                         _ => {
                             ui.painter().circle_filled(c, r, swatch(k));
                         }
@@ -1389,6 +1408,19 @@ mod tests {
                 Shape::Block(_) => panic!("a block in the Balls view"),
             })
             .collect()
+    }
+
+    #[test]
+    fn while_a_scan_runs_the_balls_still_growing_turn_a_rim() {
+        let ctx = egui::Context::default();
+        let mut c = Canvas::default();
+        let growing = |c: &Canvas| c.growing.iter().map(|k| format!("{k:?}")).collect::<Vec<_>>();
+        balls_of(&ctx, &mut c, &scan_level(&[("a", 1000), ("b", 500)], "C:\\", true));
+        balls_of(&ctx, &mut c, &scan_level(&[("a", 1000), ("b", 700), ("c", 50)], "C:\\", true));
+        let folder = |n: &str| format!("{:?}", Key::Folder(PathBuf::from(n)));
+        assert_eq!(growing(&c), [folder("b"), folder("c")], "b grew, c came; a did not change");
+        balls_of(&ctx, &mut c, &scan_level(&[("a", 1000), ("b", 700), ("c", 50)], "C:\\", false));
+        assert!(c.growing.is_empty(), "the scan is over");
     }
 
     fn ball<'a>(balls: &'a [(String, Ball)], name: &str) -> &'a Ball {

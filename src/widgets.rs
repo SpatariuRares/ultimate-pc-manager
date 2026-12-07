@@ -892,10 +892,10 @@ pub fn dashed_rect(p: &egui::Painter, rect: Rect, stroke: Stroke) {
 }
 
 /// A dashed circle (the Balls view's "small items"), dashes like
-/// [`dashed_rect`]'s.
-pub fn dashed_circle(p: &egui::Painter, centre: Pos2, r: f32, stroke: Stroke) {
+/// [`dashed_rect`]'s, starting `turn` radians round (a rim that turns).
+pub fn dashed_circle(p: &egui::Painter, centre: Pos2, r: f32, stroke: Stroke, turn: f32) {
     let steps = (r * 0.8).clamp(16.0, 120.0) as usize;
-    let pts: Vec<Pos2> = (0..=steps).map(|i| i as f32 / steps as f32 * std::f32::consts::TAU).map(|a| centre + vec2(a.cos(), a.sin()) * r).collect();
+    let pts: Vec<Pos2> = (0..=steps).map(|i| turn + i as f32 / steps as f32 * std::f32::consts::TAU).map(|a| centre + vec2(a.cos(), a.sin()) * r).collect();
     p.extend(Shape::dashed_line(&pts, stroke, 5.0, 4.0));
 }
 

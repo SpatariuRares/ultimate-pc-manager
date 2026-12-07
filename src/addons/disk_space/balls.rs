@@ -177,6 +177,26 @@ pub fn keep(kept: &[Option<(f32, f32)>], sizes: &[u64], width: f32, height: f32)
     at.iter().zip(&root).map(|(&(x, y), &r)| Ball { x: x as f32, y: y as f32, r: (r * scale) as f32 }).collect()
 }
 
+/// The share of a fresh layout's area under which balls kept in place
+/// are too small to read (radii 0.4 of the fresh ones): a folder growing
+/// tenfold beside its neighbours still keeps them in place (#228), one
+/// growing ten thousandfold does not.
+pub const READABLE: f32 = 0.16;
+
+/// The balls of a running scan: kept in place ([`keep`]) while that
+/// leaves them readable, else laid out afresh ([`pack`]) — a folder that
+/// grows a thousandfold beside its first neighbours would otherwise
+/// shrink every ball to a dot.
+pub fn settle(kept: &[Option<(f32, f32)>], sizes: &[u64], width: f32, height: f32) -> Vec<Ball> {
+    let (kept, fresh) = (keep(kept, sizes, width, height), pack(sizes, width, height));
+    let area = |b: &[Ball]| b.iter().map(|b| b.r * b.r).sum::<f32>();
+    if area(&kept) < area(&fresh) * READABLE {
+        fresh
+    } else {
+        kept
+    }
+}
+
 /// The points at distance `a.2` from (a.0, a.1) and `b.2` from (b.0, b.1).
 fn touching(a: (f64, f64, f64), b: (f64, f64, f64)) -> Vec<(f64, f64)> {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -239,6 +259,26 @@ mod tests {
     #[test]
     fn the_same_sizes_give_the_same_layout() {
         assert_eq!(pack(&sizes(), W, H), pack(&sizes(), W, H));
+    }
+
+    #[test]
+    fn kept_balls_too_small_to_read_are_laid_out_afresh() {
+        let area = |b: &[Ball]| b.iter().map(|b| b.r * b.r).sum::<f32>();
+        let centres = |b: &[Ball]| b.iter().map(|b| Some((b.x, b.y))).collect::<Vec<_>>();
+        // Early in a scan a ring of tiny folders sat around a bigger one;
+        // then one of the tiny ones grew ten thousandfold, and its close
+        // neighbours forced every ball down.
+        let mut first = vec![100];
+        first.extend([1; 12]);
+        let kept = centres(&pack(&first, W, H));
+        let mut sizes = first.clone();
+        sizes[1] = 10_000;
+        let fresh = pack(&sizes, W, H);
+        assert!(area(&keep(&kept, &sizes, W, H)) < area(&fresh) * READABLE, "kept in place they shrink to dots");
+        assert_eq!(settle(&kept, &sizes, W, H), fresh);
+        // Balls still readable in place stay there.
+        let kept = centres(&pack(&[5, 4, 3], W, H));
+        assert_eq!(settle(&kept, &[6, 4, 3], W, H), keep(&kept, &[6, 4, 3], W, H));
     }
 
     #[test]
