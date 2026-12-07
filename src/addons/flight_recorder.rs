@@ -378,6 +378,12 @@ impl FlightRecorder {
     fn offer_save(&mut self, trace: Trace, actions: &mut Vec<Action>) {
         let default = self.save_path(&trace);
         let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&TRACE_FILE, &default.to_string_lossy()));
+        self.save_chosen(trace, chosen, actions);
+    }
+
+    /// Saves `trace` where the Save dialog chose; cancelled (None), the
+    /// trace stays unsaved.
+    fn save_chosen(&mut self, trace: Trace, chosen: Option<String>, actions: &mut Vec<Action>) {
         let Some(path) = chosen else {
             self.unsaved = Some(trace);
             return;
@@ -448,6 +454,13 @@ impl FlightRecorder {
         let Some(trace) = self.exportable() else { return };
         let default = self.prefs.trace_folder().join(export::file_name(trace));
         let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&crate::platform::CSV_FILE, &default.to_string_lossy()));
+        self.export_chosen(chosen, actions);
+    }
+
+    /// Writes the exportable trace as CSV where the Save dialog chose;
+    /// cancelled (None), nothing is written.
+    fn export_chosen(&self, chosen: Option<String>, actions: &mut Vec<Action>) {
+        let Some(trace) = self.exportable() else { return };
         let Some(path) = chosen else { return };
         match std::fs::write(&path, format!("\u{feff}{}", export::csv(trace))) {
             Ok(()) => actions.push(Action::Say(format!("Saved {path}"))),
@@ -1422,6 +1435,61 @@ mod tests {
         fr.offer_save(trace, &mut actions);
         assert!(fr.unsaved.is_some(), "a cancelled Save dialog keeps the trace");
         assert!(actions.is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_stop_offers_to_save_a_dated_trace_in_the_documents_folder() {
+        use crate::platform::Dialog;
+        let entries = vec![crate::addons::Entry::Addon(Box::<FlightRecorder>::default())];
+        let (mut host, runner) = crate::addons::AddonHost::for_tests_with(entries, &serde_json::json!({}));
+        let (settings, snap) = (crate::settings::Settings::default(), sample(1.0));
+        let mut page = PageContext::new(&settings, &snap);
+        assert_eq!(host.record_sensors(true, &mut page), Ok(()));
+        assert_eq!(host.record_sensors(false, &mut page), Ok(()), "Stop");
+        let dialogs = runner.dialogs();
+        let [Dialog::Save { types, default }] = dialogs.as_slice() else { panic!("Stop asks one Save dialog: {dialogs:?}") };
+        assert_eq!(types, &vec![TRACE_FILE]);
+        let default = Path::new(default);
+        // The XDG documents folder (XDG_DOCUMENTS_DIR, else ~/Documents);
+        // without one, the temporary folder.
+        let documents = crate::app_folders::documents().filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir);
+        assert_eq!(default.parent(), Some(documents.as_path()), "the default folder");
+        let name = default.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("flight-recorder_") && name.ends_with(&format!(".{TRACE_EXTENSION}")), "a dated trace name: {name}");
+    }
+
+    #[test]
+    fn a_trace_saved_where_the_dialog_chose_replays_the_recorded_figures_and_exports_to_the_chosen_csv() {
+        let dir = scratch("save-replay-export");
+        let mut fr = started();
+        fr.record(NORMAL, &sample(1.0)).unwrap();
+        fr.on_sample(&sample(40.0));
+        fr.on_sample(&sample(60.0));
+        let trace = fr.finish().unwrap();
+        let saved = dir.join("my slowdown.upmtrace");
+        let mut actions = Vec::new();
+        fr.save_chosen(trace, Some(saved.to_string_lossy().into()), &mut actions);
+        assert!(!fr.has_unsaved(), "saved");
+        assert_eq!(files_in(&dir), ["my slowdown.upmtrace"]);
+        assert!(matches!(actions.as_slice(), [Action::Say(s)] if *s == format!("Saved {}", saved.display())));
+
+        let mut replaying = started();
+        assert_eq!(replaying.replay_picked(Ok(Some(saved.to_string_lossy().into()))), None);
+        let replay = replaying.replay.as_ref().expect("replaying the saved trace");
+        let cpu = |ms| replay.cells_at(ms).into_iter().find(|(p, _)| *p == trace::Panel::PerformanceCores).unwrap().1;
+        assert_eq!(cpu(0), [("CPU 0".to_string(), 40.0), ("CPU 1".to_string(), 20.0)], "the figures recorded live");
+        assert_eq!(cpu(NORMAL), [("CPU 0".to_string(), 60.0), ("CPU 1".to_string(), 30.0)]);
+
+        let csv = dir.join("chosen.csv");
+        let mut actions = Vec::new();
+        replaying.export_chosen(Some(csv.to_string_lossy().into()), &mut actions);
+        let text = std::fs::read_to_string(&csv).expect("the CSV is written where the dialog chose");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut lines = text.trim_start_matches('\u{feff}').lines();
+        assert!(lines.next().unwrap().starts_with("Time (ms)"));
+        assert_eq!(lines.count(), 2, "one row per sample");
+        assert!(matches!(actions.as_slice(), [Action::Say(s)] if *s == format!("Saved {}", csv.display())));
     }
 
     /// `trace` saved to a temporary file, whose path comes back.
