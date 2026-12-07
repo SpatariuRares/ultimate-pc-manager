@@ -1674,6 +1674,24 @@ mod tests {
         }
 
         #[test]
+        fn a_root_only_powercap_counter_shows_the_cpu_package_row_needing_permission() {
+            use crate::sensors::provider::Provider;
+            let zone = "sys/class/powercap/intel-rapl:0";
+            let tree = crate::sensors::hwmon::fixture::Tree::empty()
+                .file("proc/cpuinfo", "processor\t: 0\nmodel name\t: CPU\n")
+                .file(&format!("{zone}/name"), "package-0")
+                .folder(&format!("{zone}/energy_uj"));
+            let now = Instant::now();
+            // The processor's clocks come from another provider, as on a real PC.
+            let clocks = vec![Reading::measure(CORE_AVERAGE, Device::cpu("CPU"), Group::Clocks, "Core Average", Unit::Hz, "test", now).with(Some(4.0e9), "")];
+            let powers = crate::sensors::rapl::Rapl::at(tree.root()).read(now);
+            let rows = tree_view(Some(&Frame::build(1, &[clocks, powers], Vec::new())), &Stats::default(), &View::default()).unwrap();
+            let package = at(&rows, "CPU Package");
+            assert_eq!((package.value.as_str(), package.unavailable), (crate::sensors::rapl::NEEDS_PERMISSION, true), "never empty, never a zero");
+            assert!(names(&rows).contains(&"Powers"), "{:?}", names(&rows));
+        }
+
+        #[test]
         fn an_unavailable_reading_shows_why_never_zero() {
             let rows = rows(&View::default());
             let spare = at(&rows, "Available Spare");
