@@ -1,12 +1,14 @@
 //! Linux: programs are run, started and followed with the standard process
 //! API, and targets are opened with the desktop's opener (`xdg-open`).
-//! Elevation and the file dialogs are not implemented yet and say so
-//! through availability.
+//! The file dialogs are the desktop's own, through xdg-desktop-portal.
+//! Elevation is not implemented yet and says so through availability.
 
 use super::*;
 use crate::availability::{unavailable_error, SystemFacility};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+mod file_chooser;
 
 /// The system facilities the platform implements on Linux: programs are
 /// run, started and opened directly; elevation is not implemented yet.
@@ -128,17 +130,30 @@ pub fn open(target: &str) -> Result<(), String> {
 pub fn restart_elevated(_: &[&str]) -> Result<(), String> {
     Err(unavailable_error(SystemFacility::Elevation))
 }
-/// No file dialog: always cancelled.
-pub fn file_dialog(_: bool, _: &[FileType], _: &str, _: &str, _: &str) -> Option<String> {
-    None
+/// The desktop's Save (`save`) or Open dialog through xdg-desktop-portal,
+/// listing the types `kinds`: the chosen path, or None when cancelled or
+/// when no portal can show it. `extension` is added to a saved name typed
+/// without one; `default_name` may be a whole path, whose folder the Save
+/// dialog opens in; otherwise the dialog opens in `folder` when given.
+pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name: &str, folder: &str) -> Option<String> {
+    let portal = file_chooser::DesktopPortal;
+    if save {
+        file_chooser::save(&portal, kinds, extension, default_name, folder)
+    } else {
+        file_chooser::open(&portal, "", kinds, folder).ok().flatten()
+    }
 }
-/// No folder dialog: always cancelled.
-pub fn folder_dialog(_: &str, _: &str) -> Option<String> {
-    None
+/// The desktop's folder dialog through xdg-desktop-portal, titled `title`,
+/// its button saying `ok`: the chosen folder, or None when cancelled or
+/// when no portal can show it.
+pub fn folder_dialog(title: &str, ok: &str) -> Option<String> {
+    file_chooser::folder(&file_chooser::DesktopPortal, title, ok)
 }
-/// No open dialog: it cannot be shown.
-pub fn open_dialog(_: &str, _: &[FileType], _: &str) -> Result<Option<String>, ()> {
-    Err(())
+/// The desktop's Open dialog through xdg-desktop-portal, titled `title`,
+/// listing files of the types `kinds`, opened in `initial_dir` when given:
+/// Ok(None) when cancelled, Err when no portal could show it.
+pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Result<Option<String>, ()> {
+    file_chooser::open(&file_chooser::DesktopPortal, title, kinds, initial_dir)
 }
 
 /// The local time's offset from UTC in seconds: UTC until this system reads its zone.
@@ -239,10 +254,9 @@ mod tests {
     }
 
     #[test]
-    fn program_launch_is_declared_and_elevation_and_dialogs_still_answer_not_available() {
+    fn program_launch_is_declared_and_elevation_still_answers_not_available() {
         assert!(FACILITIES.contains(&SystemFacility::ProgramLaunch));
         assert!(!FACILITIES.contains(&SystemFacility::Elevation));
         assert_eq!(restart_elevated(&[]), Err(unavailable_error(SystemFacility::Elevation)));
-        assert_eq!(file_dialog(true, &[], "", "", ""), None, "no file dialog yet");
     }
 }
