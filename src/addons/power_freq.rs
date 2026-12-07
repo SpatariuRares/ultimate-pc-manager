@@ -425,8 +425,13 @@ fn smart_line(frame: &Frame) -> Option<String> {
 }
 
 /// The warning shown before the user agrees to the Manual SMART Probe.
+#[cfg(not(target_os = "linux"))]
 pub const SMART_PROBE_WARNING: &str = "This manually sends read-only storage queries to physical-drive drivers and firmware. \
 Some defective storage stacks have frozen Windows during these queries.";
+/// The warning shown before the user agrees to the Manual SMART Probe.
+#[cfg(target_os = "linux")]
+pub const SMART_PROBE_WARNING: &str = "This reads each disk's health once with smartctl (from smartmontools), run as administrator: \
+the system asks for your password for each disk. It sends read-only queries to the disks' firmware.";
 
 /// The question under the warning.
 pub const SMART_PROBE_QUESTION: &str = "Probe SMART data once now?";
@@ -588,15 +593,26 @@ impl PowerFreq {
     /// "Manual SMART Probe", after the user accepted the warning: saves the
     /// consent, then reads the disks at once when elevated, or reopens
     /// this page elevated (the elevated copy finds the consent saved).
+    /// On Linux the disk provider reads the health once, through pkexec,
+    /// without restarting this app.
     pub fn manual_smart_probe(&mut self) -> Result<(), String> {
         self.prefs.smart_probe = true;
         self.share_probe_consent();
-        let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
-        if !ctx.is_admin() {
-            return self.restart_as_administrator();
+        #[cfg(target_os = "linux")]
+        {
+            crate::sensors::disk::request_probe();
+            self.refresh();
+            Ok(())
         }
-        self.refresh();
-        Ok(())
+        #[cfg(not(target_os = "linux"))]
+        {
+            let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
+            if !ctx.is_admin() {
+                return self.restart_as_administrator();
+            }
+            self.refresh();
+            Ok(())
+        }
     }
 
     /// Gives the disk provider the saved Manual SMART Probe consent.
@@ -1182,7 +1198,8 @@ impl PowerFreq {
                 }
             });
         if probe {
-            let elevated = self.context.as_ref().is_some_and(|c| c.is_admin());
+            // Linux probes in place (pkexec); elsewhere a copy restarts elevated.
+            let elevated = cfg!(target_os = "linux") || self.context.as_ref().is_some_and(|c| c.is_admin());
             match self.manual_smart_probe() {
                 Ok(()) if !elevated => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
                 Ok(()) => {}
@@ -1387,6 +1404,21 @@ mod tests {
         assert_eq!(runner.launches(), vec![crate::platform::Launch::Elevated(args)]);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_the_manual_smart_probe_asks_the_disk_provider_for_one_read_without_restarting() {
+        let (ctx, runner) = AddonContext::recording();
+        let mut p = PowerFreq::default();
+        p.start(&ctx);
+        let before = crate::sensors::disk::probe_requests();
+        assert_eq!(p.manual_smart_probe(), Ok(()));
+        assert!(crate::sensors::disk::probe_requests() > before, "one probe asked for");
+        assert!(runner.launches().is_empty(), "the app is not restarted: the disk provider runs smartctl through pkexec");
+        assert_eq!(p.settings()["smart_probe"], serde_json::Value::Bool(true), "consent saved");
+        assert!(!SMART_PROBE_WARNING.contains("Windows"), "{SMART_PROBE_WARNING}");
+    }
+
+    #[cfg(not(target_os = "linux"))]
     #[test]
     fn the_manual_smart_probe_remembers_the_consent_and_asks_for_administrator() {
         let (ctx, runner) = AddonContext::recording();
@@ -1948,7 +1980,11 @@ mod tests {
     fn on_linux_the_requirements_name_only_what_linux_loads_and_ask_no_administrator() {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (false, false, None), "the app asks for no administrator rights on Linux");
-        assert_eq!(r.programs, ["NVIDIA's management library (NVML) if installed", "gdbus, to read and switch the power profile"], "no Windows vendor library; gdbus for the power profile service");
+        assert_eq!(
+            r.programs,
+            ["NVIDIA's management library (NVML) if installed", "gdbus, to read and switch the power profile", "smartctl (smartmontools) for the disks' health, if installed"],
+            "no Windows vendor library; gdbus for the power profile service; smartctl for the disks' health"
+        );
         // Linux has no power settings panel yet (the link is hidden there);
         // its words, where a system has one, are Linux's.
         let words = side_and_band_words(Availability::everything());
