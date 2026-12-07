@@ -341,7 +341,7 @@ fn draw_disc(painter: &egui::Painter, origin: Pos2, d: &Disc, piece: &Piece, lit
             let fill = if lit { brighter(fill) } else { fill };
             shaded_ball(painter, c, r, fill, Stroke::new((r * 0.05).max(1.0), crate::theme::SHADING.ball_line));
             if d.kind == Kind::Closed && r >= nest::RING {
-                painter.circle_stroke(c, r * 0.66, Stroke::new(1.0, Color32::from_white_alpha(80)));
+                painter.circle_stroke(c, r * 0.66, Stroke::new(1.0, dark.pieces.inner_ring));
             }
             if let Some((width, big)) = Shape::Ball(d.ball).room() {
                 centred_label(painter, c, piece, width, big, dark);
@@ -514,6 +514,8 @@ pub struct Canvas {
     /// While a scan runs: the level's pieces that grew at the last
     /// layout (being measured), each ball with a turning rim.
     growing: Vec<Key>,
+    /// The height of the strip under the Balls view, last drawn.
+    strip_h: f32,
 }
 
 impl Canvas {
@@ -524,7 +526,7 @@ impl Canvas {
         let mut asked = nav_bar(ui, v);
         // The Balls view keeps room under the canvas for what it shows.
         let strip = drawing == Drawing::Balls && !v.pieces.is_empty();
-        let (rect, response) = focus_area(ui, if strip { STRIP } else { 0.0 });
+        let (rect, response) = focus_area(ui, if strip { self.strip_h.max(STRIP) } else { 0.0 });
         let lit = self.lit();
         let painter = ui.painter_at(rect);
         let dark = on_canvas();
@@ -687,7 +689,10 @@ impl Canvas {
         self.kind_rects.clear();
         if strip {
             let of = v.crumbs.last().map_or("this level", |c| c.label.as_str());
+            let top = ui.cursor().top();
             let (pointed, clicked, rects) = draw_strip(ui, of, total, shown, self.pinned);
+            // The canvas keeps room for the strip as it was last drawn.
+            self.strip_h = ui.cursor().top() - top;
             if pointed != self.pointed {
                 ui.ctx().request_repaint();
             }
@@ -735,8 +740,9 @@ fn block_of<'a>(pieces: &[Piece], blocks: &'a [Block], key: &Key) -> Option<&'a 
     blocks.iter().find(|b| !matches!(b.look, Look::Rest { .. }) && piece_at(pieces, &b.at).key == *key)
 }
 
-/// The height kept under the Balls view for [`draw_strip`].
-const STRIP: f32 = 120.0;
+/// The least height kept under the Balls view for [`draw_strip`] (its
+/// height as last drawn, when more).
+const STRIP: f32 = 96.0;
 
 /// The three kinds of ball and what each holds of a level of `total`
 /// bytes: (kind, name, "size · share", "N balls, what they are").
@@ -784,8 +790,10 @@ fn draw_strip(ui: &mut Ui, of: &str, total: u64, s: nest::Shown, pinned: Option<
         }
     }
     let (mut pointed, mut clicked, mut rects) = (None, None, Vec::new());
-    ui.horizontal_wrapped(|ui| {
-        for (i, (k, name, size, sub)) in shown_rows(s, total).into_iter().enumerate() {
+    // One column per kind, so the lines under each wrap in its own third.
+    let rows = shown_rows(s, total);
+    ui.columns(3, |cols| {
+        for (i, ((k, name, size, sub), ui)) in rows.into_iter().zip(cols.iter_mut()).enumerate() {
             let fill = if pinned == Some(k) { pal.selected } else { Color32::TRANSPARENT };
             let inner = egui::Frame::new().fill(fill).corner_radius(5).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -798,19 +806,23 @@ fn draw_strip(ui: &mut Ui, of: &str, total: u64, s: nest::Shown, pinned: Option<
                         }
                     }
                     if k == Kind::Closed {
-                        ui.painter().circle_stroke(c, 3.5, Stroke::new(1.0, Color32::from_white_alpha(120)));
+                        ui.painter().circle_stroke(c, 3.5, Stroke::new(1.0, theme::PIECES.inner_ring));
                     }
+                    ui.set_min_width(ui.available_width());
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(RichText::new(name).size(13.0));
                             ui.label(RichText::new(size).size(13.0).color(pal.soft));
                         });
-                        ui.label(RichText::new(sub).size(12.0).color(pal.label));
+                        ui.add(egui::Label::new(RichText::new(sub).size(12.0).color(pal.label)).wrap());
                     });
                 });
             });
-            let resp = ui.interact(inner.response.rect, focus_id().with(("kind", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let resp = ui
+                .interact(inner.response.rect, focus_id().with(("kind", i)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Point at a kind to light up its balls on the canvas; a click keeps it lit.");
             if resp.hovered() {
                 pointed = Some(k);
             }
@@ -820,7 +832,6 @@ fn draw_strip(ui: &mut Ui, of: &str, total: u64, s: nest::Shown, pinned: Option<
             rects.push((k, resp.rect));
         }
     });
-    ui.label(RichText::new("Point at a kind to light up its balls on the canvas; a click keeps it lit.").size(12.0).color(pal.label));
     (pointed, clicked, rects)
 }
 

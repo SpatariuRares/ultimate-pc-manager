@@ -319,6 +319,9 @@ pub struct PiecePalette {
     pub rest_line: Color32,
     /// A size under or beside a name on a filled block.
     pub size_ink: Color32,
+    /// The faint ring inside a closed folder's ball (Balls view): there
+    /// is more inside.
+    pub inner_ring: Color32,
 }
 
 pub const PIECES: PiecePalette = PiecePalette {
@@ -327,6 +330,7 @@ pub const PIECES: PiecePalette = PiecePalette {
     frame_line: hex(0x303644),
     rest_line: hex(0x3d4453),
     size_ink: hex(0xe0e2e8),
+    inner_ring: Color32::from_rgba_premultiplied(80, 80, 80, 80),
 };
 
 /// The tint that draws an image as it is (the page icons carry their own
