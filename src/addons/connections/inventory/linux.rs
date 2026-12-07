@@ -2,22 +2,26 @@
 //! (`/proc/net/{tcp,tcp6,udp,udp6}`), each socket's owner found by its
 //! inode among the processes' open files (`/proc/<pid>/fd`, a link
 //! `socket:[inode]`). A socket whose owner cannot be read (another user's
-//! process, or a socket no process holds) keeps [`UNKNOWN_PID`].
+//! process, or a socket no process holds) keeps [`UNKNOWN_PID`]. Each owner
+//! is linked to the systemd service unit it runs in, from its control group
+//! (`/proc/<pid>/cgroup`).
 //!
-//! Reading is two independent steps, so another source can stand in for
-//! either: where the rows come from ([`socket_tables`]) and who owns each
-//! socket ([`Owners`]).
+//! Reading is independent steps, so another source can stand in for any:
+//! where the rows come from ([`socket_tables`]), who owns each socket
+//! ([`Owners`]) and which unit each owner runs in ([`service_unit`]).
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use super::{assemble, Inventory, Proto, Row, TableError, TcpState, UNKNOWN_PID};
+use super::{assemble, services_by_pid, Inventory, Proto, Row, TableError, TcpState, UNKNOWN_PID};
 use crate::fs_root::FsRoot;
 
 /// Why the Local IPC scope is disabled, shown beside it.
 pub const LOCAL_IPC_NOTE: &str = "not available on this system";
 /// The last sentence of the screen-reader summary, on the same gap.
 pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is not available on this system.";
+/// Every process in a systemd service unit is named with its unit.
+pub const SERVICES_OF_HOSTS_ONLY: bool = false;
 
 /// A reading of the four tables (TCP4, TCP6, UDP4, UDP6).
 type Tables = [Result<Vec<Row>, TableError>; 4];
@@ -33,19 +37,52 @@ pub fn read() -> Inventory {
     read_at(&FsRoot::system())
 }
 
-/// Reads the four tables under `root` (`/` on this PC, a fake tree in tests).
+/// Reads the four tables under `root` (`/` on this PC, a fake tree in tests),
+/// and the systemd service unit of each owning process.
 pub fn read_at(root: &FsRoot) -> Inventory {
     let owners = socket_owners(root);
-    assemble(socket_tables(root, &owners))
+    let services = services_by_pid(owners.values().filter_map(|&pid| service_unit(root, pid).map(|unit| (pid, unit))));
+    Inventory { services, ..assemble(socket_tables(root, &owners)) }
 }
 
 /// The four tables under `root`, each row owned through `owners`. A table
-/// whose file cannot be read fails alone.
+/// whose file cannot be read fails alone; an IPv6 table that does not exist
+/// beside its IPv4 table (IPv6 disabled in the kernel) is empty.
 fn socket_tables(root: &FsRoot, owners: &Owners) -> Tables {
-    TABLES.map(|(file, proto)| {
-        let text = root.read(&format!("proc/net/{file}")).ok_or(TableError)?;
-        Ok(text.lines().skip(1).filter_map(|line| parse_line(line, proto, owners)).collect())
+    let read = TABLES.map(|(file, _)| std::fs::read_to_string(root.path(&format!("proc/net/{file}"))));
+    std::array::from_fn(|i| {
+        let (file, proto) = TABLES[i];
+        match &read[i] {
+            Ok(text) => Ok(text.lines().skip(1).filter_map(|line| parse_line(line, proto, owners)).collect()),
+            Err(e) if file.ends_with('6') && e.kind() == std::io::ErrorKind::NotFound && read[i - 1].is_ok() => Ok(Vec::new()),
+            Err(_) => Err(TableError),
+        }
     })
+}
+
+/// The systemd service unit process `pid` runs in, from its control group
+/// (`proc/<pid>/cgroup`: the unified `0::` line, or the `name=systemd`
+/// hierarchy on cgroup v1). None for a process in a scope or a slice only
+/// (a login session, an app launched from the desktop, a container) or
+/// whose control group cannot be read.
+fn service_unit(root: &FsRoot, pid: u32) -> Option<String> {
+    let text = root.read(&format!("proc/{pid}/cgroup"))?;
+    let path = text
+        .lines()
+        .find_map(|l| l.strip_prefix("0::"))
+        .or_else(|| text.lines().find_map(|l| l.split_once(":name=systemd:").map(|(_, p)| p)))?;
+    // The deepest unit wins: a scope below a service (an app the user's
+    // service manager launched) is not that service. Folders that are no
+    // unit (a service's delegated subgroups) are passed over.
+    for part in path.rsplit('/') {
+        if part.ends_with(".service") {
+            return Some(part.to_string());
+        }
+        if part.ends_with(".scope") || part.ends_with(".slice") {
+            return None;
+        }
+    }
+    None
 }
 
 /// The inode → PID map of every socket held by a process whose open files
@@ -173,6 +210,12 @@ mod tests {
             let dir = self.0.join(format!("proc/{pid}/fd"));
             std::fs::create_dir_all(&dir).unwrap();
             std::os::unix::fs::symlink(format!("socket:[{inode}]"), dir.join(fd.to_string())).unwrap();
+        }
+        /// Process `pid`'s control groups, `proc/<pid>/cgroup`.
+        fn cgroup(&self, pid: u32, text: &str) {
+            let dir = self.0.join(format!("proc/{pid}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("cgroup"), text).unwrap();
         }
     }
     impl Drop for Fake {
@@ -310,14 +353,99 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_table_leaves_the_others_and_makes_the_inventory_partial() {
+    fn an_unreadable_table_leaves_the_others_and_makes_the_inventory_partial() {
+        let fake = Fake::new("unreadable");
+        fake.table("tcp", &[("00000000:0016", "00000000:0000", "0A", 5)]);
+        // A table that is there but cannot be read as text.
+        std::fs::remove_file(fake.0.join("proc/net/udp6")).unwrap();
+        std::fs::create_dir(fake.0.join("proc/net/udp6")).unwrap();
+        let inv = read_at(&fake.root());
+        assert_eq!(inv.status, super::super::Status::Partial);
+        assert_eq!(inv.rows, [row(Proto::Tcp, "0.0.0.0:22", None, Some(TcpState::Listening), UNKNOWN_PID)]);
+    }
+
+    #[test]
+    fn a_missing_ipv4_table_makes_the_inventory_partial() {
+        let fake = Fake::new("no-tcp4");
+        fake.table("tcp6", &[("00000000000000000000000000000000:0016", "00000000000000000000000000000000:0000", "0A", 5)]);
+        std::fs::remove_file(fake.0.join("proc/net/tcp")).unwrap();
+        let inv = read_at(&fake.root());
+        assert_eq!(inv.status, super::super::Status::Partial);
+        assert_eq!(inv.rows, [row(Proto::Tcp, "[::]:22", None, Some(TcpState::Listening), UNKNOWN_PID)]);
+    }
+
+    #[test]
+    fn without_ipv6_in_the_kernel_the_ipv6_tables_are_empty_not_failed() {
         let fake = Fake::new("no-ipv6");
         fake.table("tcp", &[("00000000:0016", "00000000:0000", "0A", 5)]);
         std::fs::remove_file(fake.0.join("proc/net/tcp6")).unwrap();
         std::fs::remove_file(fake.0.join("proc/net/udp6")).unwrap();
         let inv = read_at(&fake.root());
-        assert_eq!(inv.status, super::super::Status::Partial);
+        assert_eq!(inv.status, super::super::Status::Full);
         assert_eq!(inv.rows, [row(Proto::Tcp, "0.0.0.0:22", None, Some(TcpState::Listening), UNKNOWN_PID)]);
+    }
+
+    #[test]
+    fn connections_of_a_service_are_linked_to_its_systemd_unit() {
+        let fake = Fake::new("units");
+        fake.table(
+            "tcp",
+            &[
+                ("00000000:0016", "00000000:0000", "0A", 1), // sshd listener
+                ("0501A8C0:0016", "0901A8C0:C738", "01", 2), // an sshd session child, same unit
+                ("0100007F:0277", "00000000:0000", "0A", 3), // a user service
+                ("0100007F:1F90", "00000000:0000", "0A", 4), // a delegated subgroup of a service
+            ],
+        );
+        fake.socket(700, 3, 1);
+        fake.socket(701, 3, 2);
+        fake.socket(2100, 5, 3);
+        fake.socket(900, 4, 4);
+        fake.cgroup(700, "0::/system.slice/sshd.service\n");
+        fake.cgroup(701, "0::/system.slice/sshd.service\n");
+        fake.cgroup(2100, "0::/user.slice/user-1000.slice/user@1000.service/app.slice/pipewire.service\n");
+        fake.cgroup(900, "0::/system.slice/docker.service/payload\n");
+        let inv = read_at(&fake.root());
+        let unit = |pid: u32| inv.services.get(&pid).cloned();
+        assert_eq!(unit(700), Some(vec!["sshd.service".to_string()]));
+        assert_eq!(unit(701), Some(vec!["sshd.service".to_string()]));
+        assert_eq!(unit(2100), Some(vec!["pipewire.service".to_string()]));
+        assert_eq!(unit(900), Some(vec!["docker.service".to_string()]));
+    }
+
+    #[test]
+    fn a_cgroup_v1_process_is_linked_through_the_systemd_hierarchy() {
+        let fake = Fake::new("units-v1");
+        fake.table("tcp", &[("00000000:0016", "00000000:0000", "0A", 1)]);
+        fake.socket(700, 3, 1);
+        fake.cgroup(700, "12:pids:/system.slice/sshd.service\n3:cpu,cpuacct:/\n1:name=systemd:/system.slice/sshd.service\n");
+        assert_eq!(read_at(&fake.root()).services.get(&700), Some(&vec!["sshd.service".to_string()]));
+    }
+
+    #[test]
+    fn processes_outside_a_service_unit_have_no_unit() {
+        let fake = Fake::new("no-units");
+        fake.table(
+            "tcp",
+            &[
+                ("00000000:0016", "00000000:0000", "0A", 1),
+                ("00000000:0017", "00000000:0000", "0A", 2),
+                ("00000000:0018", "00000000:0000", "0A", 3),
+                ("00000000:0019", "00000000:0000", "0A", 4),
+                ("00000000:001A", "00000000:0000", "0A", 5),
+            ],
+        );
+        for (pid, inode) in [(10, 1), (11, 2), (12, 3), (13, 4), (14, 5)] {
+            fake.socket(pid, 3, inode);
+        }
+        // A login session, an app launched from the desktop, the user's own
+        // service manager, a container scope; 14 has no readable cgroup.
+        fake.cgroup(10, "0::/user.slice/user-1000.slice/session-2.scope\n");
+        fake.cgroup(11, "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.mozilla.firefox-4242.scope\n");
+        fake.cgroup(12, "0::/user.slice/user-1000.slice/user@1000.service/init.scope\n");
+        fake.cgroup(13, "0::/machine.slice/libpod-0123abcd.scope/container\n");
+        let inv = read_at(&fake.root());
+        assert!(inv.services.is_empty(), "{:?}", inv.services);
     }
 
     #[test]

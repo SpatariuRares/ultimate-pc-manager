@@ -272,3 +272,16 @@ Open questions:
   classifies it as the IPv4 address.
 - Kernel TCP states map onto the Windows-named ones; `NEW_SYN_RECV` reads as SYN received, `CLOSE` as Closed. A
   table file that cannot be read fails alone (the inventory is partial).
+- With IPv6 disabled in the kernel `/proc/net/tcp6` and `udp6` do not exist; beside their IPv4 table they read as
+  empty, not as failed. Any other read error still fails the table.
+
+## Linux service units (#310)
+
+- Each owning process is linked to its systemd service unit from `/proc/<pid>/cgroup` (the cgroup v2 `0::` line, or
+  `name=systemd` on cgroup v1): the deepest `.service` in the path, for system units (`system.slice/sshd.service`)
+  and user units (`user@1000.service/app.slice/pipewire.service`) alike; a service's delegated subgroups count as
+  the service.
+- A process whose deepest unit is a scope or a slice (a login session, an app launched from the desktop, a
+  container, the user's service manager itself) has no unit and is grouped by its program.
+- The Application column names the unit after the program (e.g. "sshd (sshd.service)") for every process in a
+  service, so rows of one unit sort together; on Windows only a Service Host is named with its services.

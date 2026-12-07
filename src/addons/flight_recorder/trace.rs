@@ -174,8 +174,8 @@ pub struct Sample {
 }
 
 /// The figures a sample keeps beside its panels (#163): the disks'
-/// throughput, the memory pressure level (macOS) and the thermal state,
-/// in the words the app shows them.
+/// throughput, the memory pressure level (macOS), the thermal state, in
+/// the words the app shows them, and the pressure stall figures (Linux).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Figures {
@@ -190,6 +190,34 @@ pub struct Figures {
     /// The thermal state's word ("nominal", "serious", ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thermal_state: Option<String>,
+    /// Linux pressure stall information (#307), 10-second averages in
+    /// percent: the share of time some task waited for a processor, for
+    /// memory and for disk I/O ("some"), and the share every task waited at
+    /// once for memory and for disk I/O ("full").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_cpu_some: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_memory_some: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_memory_full: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_io_some: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_io_full: Option<f32>,
+}
+
+impl Figures {
+    /// The pressure figures with their names, in the order the page and
+    /// the CSV give them; `None` for each one not read.
+    pub fn pressures(&self) -> [(&'static str, Option<f32>); 5] {
+        [
+            ("CPU some", self.pressure_cpu_some),
+            ("Memory some", self.pressure_memory_some),
+            ("Memory full", self.pressure_memory_full),
+            ("I/O some", self.pressure_io_some),
+            ("I/O full", self.pressure_io_full),
+        ]
+    }
 }
 
 /// A whole trace: the header, then the samples from 00:00.

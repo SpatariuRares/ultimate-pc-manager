@@ -7,6 +7,8 @@ use windows_sys::Win32::NetworkManagement::IpHelper::*;
 pub const LOCAL_IPC_NOTE: &str = "unavailable on Windows";
 /// The last sentence of the screen-reader summary, on the same gap.
 pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is unavailable on Windows.";
+/// Only a Service Host (svchost.exe) is named with the services it runs.
+pub const SERVICES_OF_HOSTS_ONLY: bool = true;
 
 const AF_INET: u32 = 2;
 const AF_INET6: u32 = 23;

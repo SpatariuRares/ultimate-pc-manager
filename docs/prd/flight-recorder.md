@@ -146,3 +146,4 @@ Open questions:
 ## Linux decisions (owner, 2026-12-07, #306)
 
 - Linux-only figures in the trace: pressure stall information, `some` avg10 for CPU, memory and I/O plus `full` avg10 for memory and I/O. They are optional trace fields, shown in replay and exported as CSV columns; traces without them open everywhere (#307).
+  - Built (#307): each sample may carry `pressureCpuSome`, `pressureMemorySome`, `pressureMemoryFull`, `pressureIoSome` and `pressureIoFull` (percent, 0 to 100; absent when not read, so the format version stays 1). The REPLAY card shows the line "Pressure stall, last 10 s: CPU some 1.5% · ..." at the replay position; the CSV adds one "Pressure: <figure> (%)" column after "Memory used (bytes)" for each figure some sample holds.
