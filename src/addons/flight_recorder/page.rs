@@ -183,8 +183,9 @@ impl FlightRecorder {
     }
 
     /// The REPLAY card: the trace's machine and date, Close Replay, the
-    /// "Replay position" bar with the start, current and total times, the
-    /// note that nothing is live and, after Record, why it was refused.
+    /// "Replay position" bar with the start, current and total times, a
+    /// Linux trace's pressure stall figures at the position, the note that
+    /// nothing is live and, after Record, why it was refused.
     fn replay_card(&mut self, ui: &mut Ui) {
         let t = theme::of_ui(ui);
         let Some(replay) = &self.replay else { return };
@@ -209,6 +210,10 @@ impl FlightRecorder {
             c[1].vertical_centered(|ui| ui.label(RichText::new(format_elapsed(self.position_ms)).size(11.0).color(t.text)));
             c[2].with_layout(Layout::right_to_left(Align::Min), |ui| ui.label(RichText::new(format_elapsed(total)).size(11.0).color(t.faint)));
         });
+        // A Linux trace's pressure stall figures at the position.
+        if let Some(pressure) = layout::replay_pressure(replay, self.position_ms) {
+            ui.label(RichText::new(pressure).size(11.5).color(t.text));
+        }
         ui.label(RichText::new(NOTHING_LIVE).size(11.5).color(t.warm_note_text));
         if let Some(note) = self.replay_note {
             ui.label(RichText::new(note).size(11.5).color(t.red));
