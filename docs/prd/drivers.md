@@ -267,3 +267,8 @@ Modules tested: driver data module, driver page module, `DriversAddon`.
 - The installation from Windows Update has never been tested from start to finish: it is the main risk of this add-on and must be verified before declaring it finished.
 - The driver module today also provides PowerShell, `is_admin` and file dialogs to Installed Apps: the conversion must move them into a shared place.
 - Open decisions that affect this add-on (from the add-ons document): whether it is free or paid, sold alone or as a bundle.
+
+## Linux decisions (owner, 2026-12-07, #326)
+
+- Unload on Linux is offered only for modules with use count 0, no dependent modules, not built into the kernel and not in a critical class (storage, mounted filesystems, GPU in use, active network); other modules say why (#329).
+- Firmware updates from fwupd appear in the same driver-update flow as Windows Update driver search on Windows: on Linux the search uses fwupd (#330).

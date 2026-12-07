@@ -130,3 +130,9 @@ Open questions (must be answered before implementation):
 2. Flatpak slice: is "last opened" possible on Linux (desktop entry access times are unreliable), or is it hidden on Linux? (Recorded in `ideas.md`.)
 3. Native slice: should bundles carry a per-distribution package name map? (Recorded in `ideas.md`.)
 4. Native slice: PackageKit through its command-line client (process runner) or its D-Bus API (new dependency and seam)?
+
+## Linux decisions (owner, 2026-12-07, #321)
+
+- AUR is supported as its own source when an AUR helper (`paru` or `yay`) is installed: the build runs as the user, installation goes through pkexec.
+- Snap is a Package Manager source when snapd is present (#324).
+- Bundle matching between systems uses a curated table in the app that links known ids across sources (for example `Mozilla.Firefox` / `org.mozilla.firefox` / `firefox`); entries not in the table are shown as having no equivalent (#325).
