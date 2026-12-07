@@ -502,6 +502,12 @@ pub struct Canvas {
     trash_rect: Option<Rect>,
     /// The item action asked from the chip (a click, or Enter), until taken.
     acted: Option<(Verb, Key)>,
+    /// The kind of ball pointed at in the strip under the Balls view.
+    pointed: Option<Kind>,
+    /// The kind kept lit by a click in the strip.
+    pinned: Option<Kind>,
+    /// Where the strip's kinds were drawn last.
+    kind_rects: Vec<(Kind, Rect)>,
 }
 
 impl Canvas {
@@ -510,7 +516,10 @@ impl Canvas {
     /// right click on a piece selects it and opens `menu` for it (#90).
     pub fn show(&mut self, ui: &mut Ui, v: &View, drawing: Drawing, selected: Option<&Key>, menu: &mut dyn FnMut(&mut Ui, &Key)) -> Option<Move> {
         let mut asked = nav_bar(ui, v);
-        let (rect, response) = focus_area(ui);
+        // The Balls view keeps room under the canvas for what it shows.
+        let strip = drawing == Drawing::Balls && !v.pieces.is_empty();
+        let (rect, response) = focus_area(ui, if strip { STRIP } else { 0.0 });
+        let lit = self.lit();
         let painter = ui.painter_at(rect);
         let dark = on_canvas();
         painter.rect(rect, CornerRadius::same(6), dark.canvas_bg, Stroke::new(1.0, dark.canvas_line), StrokeKind::Inside);
@@ -564,9 +573,15 @@ impl Canvas {
         let deep_disc = pointer.and_then(|p| deepest_disc(discs, p.x - area.min.x, p.y - area.min.y));
         let hovered = deep.map(|b| piece_at(&v.pieces, &b.at)).or_else(|| deep_disc.map(|d| piece_at(&v.pieces, &d.at)));
         for d in discs {
-            let lit = deep_disc.is_some_and(|h| std::ptr::eq(h, d));
-            draw_disc(&painter, area.min, d, piece_at(&v.pieces, &d.at), lit, &dark);
+            let over = deep_disc.is_some_and(|h| std::ptr::eq(h, d));
+            draw_disc(&painter, area.min, d, piece_at(&v.pieces, &d.at), over, &dark);
+            // A kind lit in the strip dims the others (open folders stay: they are the structure).
+            if lit.is_some_and(|k| k != d.kind) && !matches!(d.kind, Kind::Open { .. }) {
+                painter.circle_filled(area.min + vec2(d.ball.x, d.ball.y), d.ball.r + 0.5, dark.canvas_bg.gamma_multiply(0.84));
+            }
         }
+        let total: u64 = v.pieces.iter().map(|p| p.bytes).sum();
+        let shown = nest::shown(discs, total);
         if let Some(d) = deep_disc.filter(|d| matches!(d.kind, Kind::Open { .. } | Kind::Small)) {
             painter.circle_stroke(area.min + vec2(d.ball.x, d.ball.y), d.ball.r - 0.5, Stroke::new(1.0, dark.text));
         }
@@ -650,7 +665,28 @@ impl Canvas {
         } else if pointer_click {
             asked = Some(Move::Select(None));
         }
+        self.kind_rects.clear();
+        if strip {
+            let of = v.crumbs.last().map_or("this level", |c| c.label.as_str());
+            let (pointed, clicked, rects) = draw_strip(ui, of, total, shown, self.pinned);
+            if pointed != self.pointed {
+                ui.ctx().request_repaint();
+            }
+            self.pointed = pointed;
+            if let Some(k) = clicked {
+                self.pinned = if self.pinned == Some(k) { None } else { Some(k) };
+            }
+            self.kind_rects = rects;
+        } else {
+            self.pointed = None;
+        }
         asked
+    }
+
+    /// The kind of ball lit by the strip: the one kept by a click, else
+    /// the one pointed at.
+    fn lit(&self) -> Option<Kind> {
+        self.pinned.or(self.pointed)
     }
 
     /// The item action asked from the chip since the last call: a click
@@ -678,6 +714,95 @@ fn chip_anchor<'a>(v: &'a View, laid: &[Shape], blocks: &[Block], discs: &[Disc]
 /// folder too).
 fn block_of<'a>(pieces: &[Piece], blocks: &'a [Block], key: &Key) -> Option<&'a Block> {
     blocks.iter().find(|b| !matches!(b.look, Look::Rest { .. }) && piece_at(pieces, &b.at).key == *key)
+}
+
+/// The height kept under the Balls view for [`draw_strip`].
+const STRIP: f32 = 120.0;
+
+/// The three kinds of ball and what each holds of a level of `total`
+/// bytes: (kind, name, "size · share", "N balls, what they are").
+fn shown_rows(s: nest::Shown, total: u64) -> [(Kind, String, String, String); 3] {
+    let size = |bytes: u64| {
+        let share = bytes as f64 * 100.0 / total.max(1) as f64;
+        let share = if bytes > 0 && share < 1.0 { "<1".to_string() } else { format!("{share:.0}") };
+        let size = if bytes == 0 { "0 B".to_string() } else { text::size(bytes) };
+        format!("{size} \u{00b7} {share}%")
+    };
+    let balls = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    [
+        (Kind::File, "Files".into(), size(s.files.0), format!("{}, {}", balls(s.files.1, "ball"), if s.files.1 == 1 { "one file" } else { "one per file" })),
+        (Kind::Closed, "Folders, closed".into(), size(s.closed.0), format!("{} \u{00b7} double click one to see inside", balls(s.closed.1, "ball"))),
+        (Kind::Small, "Small items, grouped".into(), size(s.small.0), format!("{} \u{00b7} loose files and items too small to draw", balls(s.small.1, "dashed ball"))),
+    ]
+}
+
+/// What the balls show of the level named `of` (`total` bytes), under the
+/// canvas: a bar and the three kinds. Gives the kind pointed at, the one
+/// clicked and where each was drawn.
+fn draw_strip(ui: &mut Ui, of: &str, total: u64, s: nest::Shown, pinned: Option<Kind>) -> (Option<Kind>, Option<Kind>, Vec<(Kind, Rect)>) {
+    let pal = theme::of_ui(ui);
+    let swatch = |k: Kind| match k {
+        Kind::File => pal.label,
+        Kind::Closed => pal.faint,
+        _ => pal.control_line,
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(format!("What the balls show of {of}")).size(13.0).strong());
+        ui.label(RichText::new(format!("{} \u{00b7} every byte is in one of these three", text::size(total))).size(12.0).color(pal.label));
+    });
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
+    let mut x = bar.left();
+    for (k, bytes) in [(Kind::File, s.files.0), (Kind::Closed, s.closed.0), (Kind::Small, s.small.0)] {
+        let w = (bar.width() - 4.0).max(0.0) * bytes as f32 / total.max(1) as f32;
+        if w >= 0.5 {
+            let part = Rect::from_min_size(Pos2::new(x, bar.top()), vec2(w, bar.height()));
+            if k == Kind::Small {
+                dashed_rect(ui.painter(), part.shrink(0.5), Stroke::new(1.0, swatch(k)));
+            } else {
+                ui.painter().rect_filled(part, CornerRadius::same(2), swatch(k));
+            }
+            x += w + 2.0;
+        }
+    }
+    let (mut pointed, mut clicked, mut rects) = (None, None, Vec::new());
+    ui.horizontal_wrapped(|ui| {
+        for (i, (k, name, size, sub)) in shown_rows(s, total).into_iter().enumerate() {
+            let fill = if pinned == Some(k) { pal.selected } else { Color32::TRANSPARENT };
+            let inner = egui::Frame::new().fill(fill).corner_radius(5).inner_margin(egui::Margin::symmetric(8, 4)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                    let (c, r) = (dot.center(), 6.5);
+                    match k {
+                        Kind::Small => dashed_circle(ui.painter(), c, r, Stroke::new(1.0, pal.label)),
+                        _ => {
+                            ui.painter().circle_filled(c, r, swatch(k));
+                        }
+                    }
+                    if k == Kind::Closed {
+                        ui.painter().circle_stroke(c, 3.5, Stroke::new(1.0, Color32::from_white_alpha(120)));
+                    }
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(name).size(13.0));
+                            ui.label(RichText::new(size).size(13.0).color(pal.soft));
+                        });
+                        ui.label(RichText::new(sub).size(12.0).color(pal.label));
+                    });
+                });
+            });
+            let resp = ui.interact(inner.response.rect, focus_id().with(("kind", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if resp.hovered() {
+                pointed = Some(k);
+            }
+            if resp.clicked() {
+                clicked = Some(k);
+            }
+            rects.push((k, resp.rect));
+        }
+    });
+    ui.label(RichText::new("Point at a kind to light up its balls on the canvas; a click keeps it lit.").size(12.0).color(pal.label));
+    (pointed, clicked, rects)
 }
 
 /// The gap between the anchor and the chip, so the anchor (where a
@@ -747,7 +872,7 @@ pub fn focus_id() -> egui::Id {
 /// The veil over the empty canvas before the first scan, inviting to
 /// "Measure C:\"; true when clicked, or Enter/Space while it has the focus.
 pub fn veil(ui: &mut Ui, invite: &str) -> bool {
-    let (rect, response) = focus_area(ui);
+    let (rect, response) = focus_area(ui, 0.0);
     let painter = ui.painter_at(rect);
     let dark = on_canvas();
     painter.rect(rect, CornerRadius::same(6), dark.canvas_bg, Stroke::new(1.0, dark.canvas_line), StrokeKind::Inside);
@@ -770,14 +895,14 @@ pub fn veil(ui: &mut Ui, invite: &str) -> bool {
     response.clicked()
 }
 
-/// The canvas rectangle, as one widget Tab can reach; a click gives it
-/// the focus too.
-fn focus_area(ui: &mut Ui) -> (egui::Rect, egui::Response) {
+/// The canvas rectangle, as one widget Tab can reach, leaving `reserve`
+/// points under it on screen; a click gives it the focus too.
+fn focus_area(ui: &mut Ui, reserve: f32) -> (egui::Rect, egui::Response) {
     let width = ui.available_width();
     // The room under the canvas's top in the visible part of the column,
     // measured from the column's top so scrolling does not change it.
     let below_top = ui.cursor().top() - ui.min_rect().top();
-    let room = ui.clip_rect().height() - below_top - 6.0;
+    let room = ui.clip_rect().height() - below_top - 6.0 - reserve;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height(width, room)), Sense::hover());
     let response = ui.interact(rect, focus_id(), Sense::click());
     if response.clicked() {
@@ -1434,6 +1559,53 @@ mod tests {
         let v = View { chip: Some(chip_of(&docs, None)), ..v };
         frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Balls, Some(&docs), &mut |_, _| {}));
         assert!(c.chip_rect.is_some(), "the chip of Docs");
+    }
+
+    #[test]
+    fn the_strip_says_how_much_each_kind_of_ball_holds() {
+        let s = nest::Shown { files: (900, 16), closed: (4000, 1), small: (100, 4) };
+        assert_eq!(
+            shown_rows(s, 5000),
+            [
+                (Kind::File, "Files".to_string(), format!("{} \u{00b7} 18%", text::size(900)), "16 balls, one per file".to_string()),
+                (Kind::Closed, "Folders, closed".to_string(), format!("{} \u{00b7} 80%", text::size(4000)), "1 ball \u{00b7} double click one to see inside".to_string()),
+                (Kind::Small, "Small items, grouped".to_string(), format!("{} \u{00b7} 2%", text::size(100)), "4 dashed balls \u{00b7} loose files and items too small to draw".to_string()),
+            ]
+        );
+        // Under 1 % but not nothing says so; nothing says 0 B.
+        let rows = shown_rows(nest::Shown { files: (1, 1), closed: (0, 0), small: (999, 1) }, 1000);
+        assert_eq!((rows[0].2.as_str(), rows[1].2.as_str()), (format!("{} \u{00b7} <1%", text::size(1)).as_str(), "0 B \u{00b7} 0%"));
+        assert_eq!((rows[0].3.as_str(), rows[2].3.as_str()), ("1 ball, one file", "1 dashed ball \u{00b7} loose files and items too small to draw"));
+    }
+
+    #[test]
+    fn pointing_at_a_kind_lights_its_balls_and_a_click_keeps_it_lit() {
+        let ctx = egui::Context::default();
+        let v = View { pieces: users(), ..Default::default() };
+        let mut c = Canvas::default();
+        let draw = |c: &mut Canvas, events| frame(&ctx, events, |ui| c.show(ui, &v, Drawing::Balls, None, &mut |_, _| {}));
+        draw(&mut c, vec![]);
+        let row = c.kind_rects.iter().find(|r| r.0 == Kind::File).expect("the Files row").1;
+        assert!(c.kind_rects.iter().all(|r| r.1.min.y >= ctx.read_response(focus_id()).unwrap().rect.max.y), "under the canvas");
+        draw(&mut c, vec![egui::Event::PointerMoved(row.center())]);
+        draw(&mut c, vec![]);
+        assert_eq!(c.lit(), Some(Kind::File));
+        let press = |pressed| egui::Event::PointerButton { pos: row.center(), button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        draw(&mut c, vec![press(true)]);
+        draw(&mut c, vec![press(false)]);
+        let away = ctx.read_response(focus_id()).unwrap().rect.center();
+        draw(&mut c, vec![egui::Event::PointerMoved(away)]);
+        draw(&mut c, vec![]);
+        assert_eq!(c.lit(), Some(Kind::File), "kept after the pointer leaves");
+        draw(&mut c, vec![egui::Event::PointerMoved(row.center())]);
+        draw(&mut c, vec![press(true)]);
+        draw(&mut c, vec![press(false)]);
+        draw(&mut c, vec![egui::Event::PointerMoved(away)]);
+        draw(&mut c, vec![]);
+        assert_eq!(c.lit(), None, "a second click lets it go");
+        // The Block view has no strip.
+        frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Block, None, &mut |_, _| {}));
+        assert!(c.kind_rects.is_empty());
     }
 
     #[test]
