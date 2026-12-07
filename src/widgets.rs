@@ -891,6 +891,14 @@ pub fn dashed_rect(p: &egui::Painter, rect: Rect, stroke: Stroke) {
     p.extend(Shape::dashed_line(&pts, stroke, 6.0, 4.0));
 }
 
+/// A dashed circle (the Balls view's "small items"), dashes like
+/// [`dashed_rect`]'s.
+pub fn dashed_circle(p: &egui::Painter, centre: Pos2, r: f32, stroke: Stroke) {
+    let steps = (r * 0.8).clamp(16.0, 120.0) as usize;
+    let pts: Vec<Pos2> = (0..=steps).map(|i| i as f32 / steps as f32 * std::f32::consts::TAU).map(|a| centre + vec2(a.cos(), a.sin()) * r).collect();
+    p.extend(Shape::dashed_line(&pts, stroke, 5.0, 4.0));
+}
+
 /// A path cut in the middle to at most `max` characters, keeping the
 /// drive and first folder and as many of the last parts as fit:
 /// `C:\Users\…\Desktop\progetti`. A path too short to cut is cut at the end.

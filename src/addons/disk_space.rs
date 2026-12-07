@@ -26,6 +26,8 @@ pub mod keys;
 pub mod kind;
 /// Where the user is in the measured tree; the pieces of a level.
 pub mod nav;
+/// The nested Balls layout and what it shows of a level.
+pub mod nest;
 /// The page as drawn: toolbar, strip, side panel, main column.
 mod page;
 /// The scan's phases (running, paused, stopped...) and their words.

@@ -20,13 +20,53 @@ pub fn pack(sizes: &[u64], width: f32, height: f32) -> Vec<Ball> {
     if sizes.is_empty() {
         return Vec::new();
     }
-    // Radii in "unit" space (area = size), placed largest first, each where
-    // it touches two placed balls (or one) closest to the middle. The
-    // distance is stretched to the area's shape so a wide area fills wide.
+    let (at, radius) = unit(sizes, (width.max(1.0) / height.max(1.0)) as f64);
+    // Scale and centre the whole group into the area.
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (&(x, y), &r) in at.iter().zip(&radius) {
+        x0 = x0.min(x - r);
+        y0 = y0.min(y - r);
+        x1 = x1.max(x + r);
+        y1 = y1.max(y + r);
+    }
+    let (w, h) = ((x1 - x0).max(1e-9), (y1 - y0).max(1e-9));
+    let scale = (width as f64 / w).min(height as f64 / h);
+    let (ox, oy) = ((width as f64 - w * scale) / 2.0, (height as f64 - h * scale) / 2.0);
+    at.iter()
+        .zip(&radius)
+        .map(|(&(x, y), &r)| Ball { x: ((x - x0) * scale + ox) as f32, y: ((y - y0) * scale + oy) as f32, r: (r * scale) as f32 })
+        .collect()
+}
+
+/// One circle per entry of `sizes` (same order), packed inside a circle of
+/// radius `r` centred on (0, 0) (what a folder's ball holds, Balls view):
+/// the group is centred on its box and scaled until it touches the edge.
+pub fn inside(sizes: &[u64], r: f32) -> Vec<Ball> {
+    if sizes.is_empty() {
+        return Vec::new();
+    }
+    let (at, radius) = unit(sizes, 1.0);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (&(x, y), &q) in at.iter().zip(&radius) {
+        x0 = x0.min(x - q);
+        y0 = y0.min(y - q);
+        x1 = x1.max(x + q);
+        y1 = y1.max(y + q);
+    }
+    let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let around = at.iter().zip(&radius).map(|(&(x, y), &q)| ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() + q).fold(0.0, f64::max).max(1e-9);
+    let scale = r as f64 / around;
+    at.iter().zip(&radius).map(|(&(x, y), &q)| Ball { x: ((x - cx) * scale) as f32, y: ((y - cy) * scale) as f32, r: (q * scale) as f32 }).collect()
+}
+
+/// The centres and radii of `sizes` in "unit" space (area = size): placed
+/// largest first, each where it touches two placed balls (or one) closest
+/// to the middle, the distance stretched by `aspect` so a wide area fills
+/// wide.
+fn unit(sizes: &[u64], aspect: f64) -> (Vec<(f64, f64)>, Vec<f64>) {
     let radius: Vec<f64> = sizes.iter().map(|&s| (s as f64).sqrt()).collect();
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by(|&a, &b| sizes[b].cmp(&sizes[a]).then(a.cmp(&b)));
-    let aspect = (width.max(1.0) / height.max(1.0)) as f64;
     let far = |(x, y): (f64, f64)| (x / aspect).powi(2) + y * y;
     let mut placed: Vec<(f64, f64, f64)> = Vec::with_capacity(sizes.len());
     let mut at = vec![(0.0, 0.0); sizes.len()];
@@ -55,21 +95,7 @@ pub fn pack(sizes: &[u64], width: f32, height: f32) -> Vec<Ball> {
         at[i] = p;
         placed.push((p.0, p.1, r));
     }
-    // Scale and centre the whole group into the area.
-    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for (&(x, y), &r) in at.iter().zip(&radius) {
-        x0 = x0.min(x - r);
-        y0 = y0.min(y - r);
-        x1 = x1.max(x + r);
-        y1 = y1.max(y + r);
-    }
-    let (w, h) = ((x1 - x0).max(1e-9), (y1 - y0).max(1e-9));
-    let scale = (width as f64 / w).min(height as f64 / h);
-    let (ox, oy) = ((width as f64 - w * scale) / 2.0, (height as f64 - h * scale) / 2.0);
-    at.iter()
-        .zip(&radius)
-        .map(|(&(x, y), &r)| Ball { x: ((x - x0) * scale + ox) as f32, y: ((y - y0) * scale + oy) as f32, r: (r * scale) as f32 })
-        .collect()
+    (at, radius)
 }
 
 /// One circle per entry of `sizes` in a `width` x `height` area, the
@@ -213,6 +239,32 @@ mod tests {
     #[test]
     fn the_same_sizes_give_the_same_layout() {
         assert_eq!(pack(&sizes(), W, H), pack(&sizes(), W, H));
+    }
+
+    #[test]
+    fn balls_inside_a_circle_stay_in_it_apart_and_in_proportion() {
+        const R: f32 = 120.0;
+        for n in [1, 2, 3, 7, sizes().len()] {
+            let s = &sizes()[..n];
+            let balls = inside(s, R);
+            assert_eq!(balls.len(), n);
+            for (i, a) in balls.iter().enumerate() {
+                assert!((a.x * a.x + a.y * a.y).sqrt() + a.r <= R + 0.01, "ball {i} of {n} leaves the circle: {a:?}");
+                for b in &balls[i + 1..] {
+                    let d = ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt();
+                    assert!(d >= a.r + b.r - 0.01, "overlap: {a:?} {b:?}");
+                }
+            }
+            let per_byte = balls[0].r * balls[0].r / s[0] as f32;
+            for (b, &size) in balls.iter().zip(s) {
+                assert!((b.r * b.r / size as f32 / per_byte - 1.0).abs() < 0.01, "size {size}");
+            }
+        }
+        // One ball fills the circle; the group touches the circle's edge.
+        assert_eq!(inside(&[7], R), vec![Ball { x: 0.0, y: 0.0, r: R }]);
+        let far = inside(&sizes(), R).iter().map(|b| (b.x * b.x + b.y * b.y).sqrt() + b.r).fold(0.0, f32::max);
+        assert!(far > R - 0.5, "{far}");
+        assert!(inside(&[], R).is_empty());
     }
 
     #[test]

@@ -8,11 +8,12 @@ use egui::{vec2, Align, Align2, Color32, CornerRadius, FontId, Layout, Modifiers
 use super::balls::{self, Ball};
 use super::block::{self, Tile};
 use super::keys::{self, Press};
-use super::nav::{Crumb, Key, Move, Piece};
+use super::nav::{chain, Crumb, Key, Move, Piece};
+use super::nest::{self, Disc, Kind};
 use super::actions::Verb;
 use super::{text, Chip, Drawing, View};
 use crate::theme::{self, Mode, Theme};
-use crate::widgets::{dashed_rect, fit_path, icon_button, shaded_ball, Glyph};
+use crate::widgets::{dashed_circle, dashed_rect, fit_path, icon_button, shaded_ball, Glyph};
 
 /// The canvas is dark in both themes (spec #123, US36): its fill and
 /// border are the theme's always-dark tokens, and what is drawn on it
@@ -132,22 +133,6 @@ fn laid_blocks(pieces: &[Piece], tiles: &[Tile]) -> Vec<Block> {
 /// Whether a folder's frame has room for its name on top.
 fn has_header(t: Tile) -> bool {
     t.w >= 60.0 && t.h >= 40.0
-}
-
-/// The last folder of the chain that starts at `p` (each the only thing
-/// the previous one shows, holding at least 90 % of it), the way to it
-/// from `at`, and the chain's names.
-fn chain<'a>(p: &'a Piece, at: &[usize]) -> (&'a Piece, Vec<usize>, Vec<&'a str>) {
-    let (mut last, mut way, mut names) = (p, at.to_vec(), vec![p.label.as_str()]);
-    while let [only] = last.inside.as_slice() {
-        if !matches!(only.key, Key::Folder(_)) || (only.bytes as u128) * 10 < (last.bytes as u128) * 9 {
-            break;
-        }
-        last = only;
-        way.push(0);
-        names.push(&only.label);
-    }
-    (last, way, names)
 }
 
 /// Adds the block of `p` in its room `r` (before the gap), then what it
@@ -292,10 +277,7 @@ fn draw_block(painter: &egui::Painter, origin: Pos2, b: &Block, piece: &Piece, d
                 painter.rect_filled(band, CornerRadius { nw: round, ne: round, sw: 0, se: 0 }, dark.pieces.frame_line);
                 let size = text::size(piece.bytes);
                 let room = t.w - 12.0 - size.chars().count() as f32 * LABEL_CHAR - 6.0;
-                // Semibold where the face is loaded (a bare context, as in tests, has only the body face).
-                let bold = FontId::new(LABEL_SIZE, theme::semibold());
-                let bold = if painter.ctx().fonts(|f| f.definitions().families.contains_key(&bold.family)) { bold } else { font.clone() };
-                let name = painter.layout_no_wrap(cut(names, room), bold, dark.text);
+                let name = painter.layout_no_wrap(cut(names, room), bold_font(painter), dark.text);
                 let at = rect.min + vec2(6.0, (HEADER - name.size().y) / 2.0);
                 let after = at.x + name.size().x + if name.size().x > 0.0 { 6.0 } else { 0.0 };
                 painter.galley(at, name, dark.text);
@@ -311,6 +293,96 @@ fn draw_block(painter: &egui::Painter, origin: Pos2, b: &Block, piece: &Piece, d
             }
         }
     }
+}
+
+/// The labels' semibold face where it is loaded (a bare context, as in
+/// tests, has only the body face).
+fn bold_font(painter: &egui::Painter) -> FontId {
+    let bold = FontId::new(LABEL_SIZE, theme::semibold());
+    if painter.ctx().fonts(|f| f.definitions().families.contains_key(&bold.family)) {
+        bold
+    } else {
+        FontId::proportional(LABEL_SIZE)
+    }
+}
+
+/// The deepest ball at (`x`, `y`), canvas coordinates.
+fn deepest_disc(discs: &[Disc], x: f32, y: f32) -> Option<&Disc> {
+    // What a ball holds comes after it and lies inside it.
+    discs.iter().rev().find(|d| (x - d.ball.x).powi(2) + (y - d.ball.y).powi(2) <= d.ball.r * d.ball.r)
+}
+
+/// The ball of the piece `key` (not a folder's "small items", which
+/// stands for the folder too).
+fn disc_of<'a>(pieces: &[Piece], discs: &'a [Disc], key: &Key) -> Option<&'a Disc> {
+    discs.iter().find(|d| {
+        let p = piece_at(pieces, &d.at);
+        p.key == *key && !(d.kind == Kind::Small && matches!(p.key, Key::Folder(_)))
+    })
+}
+
+/// What hovering a folder's "small items" says.
+fn small_text(bytes: u64, of: &str) -> String {
+    format!("small items \u{00b7} {} \u{00b7} loose files of {of} and items too small to draw. Double click to look closer.", text::size(bytes))
+}
+
+/// Draws `d` (whose piece is `piece`; `lit` under the pointer) on the
+/// canvas whose top left is `origin`: a filled ball (a closed folder with
+/// its inner ring), an open folder's frame with its name on a band, or
+/// "small items" in a dashed circle.
+fn draw_disc(painter: &egui::Painter, origin: Pos2, d: &Disc, piece: &Piece, lit: bool, dark: &Theme) {
+    let (c, r) = (origin + vec2(d.ball.x, d.ball.y), d.ball.r);
+    let font = FontId::proportional(LABEL_SIZE);
+    match d.kind {
+        Kind::File | Kind::Closed => {
+            let (cr, cg, cb) = piece.category.colour();
+            let fill = Color32::from_rgb(cr, cg, cb);
+            // The piece under the pointer lights up.
+            let fill = if lit { brighter(fill) } else { fill };
+            shaded_ball(painter, c, r, fill, Stroke::new((r * 0.05).max(1.0), crate::theme::SHADING.ball_line));
+            if d.kind == Kind::Closed && r >= nest::RING {
+                painter.circle_stroke(c, r * 0.66, Stroke::new(1.0, Color32::from_white_alpha(80)));
+            }
+            if let Some((width, big)) = Shape::Ball(d.ball).room() {
+                centred_label(painter, c, piece, width, big, dark);
+            }
+        }
+        Kind::Open { header } => {
+            painter.circle(c, r, frame_tone(d.depth), Stroke::new(1.0, dark.pieces.frame_line));
+            if header {
+                // "name size" ("a / b" for a merged chain) on a band at the top, as wide as the ball allows there.
+                let size = painter.layout_no_wrap(text::size(piece.bytes), font, dark.soft);
+                let room = r * 1.44 - 14.0 - size.size().x - 6.0;
+                let names = chain(piece, &d.at).2.join(" / ");
+                let name = painter.layout_no_wrap(cut(&names, room), bold_font(painter), dark.text);
+                let gap = if name.size().x > 0.0 { 6.0 } else { 0.0 };
+                let w = name.size().x + gap + size.size().x + 14.0;
+                let band = Rect::from_min_size(Pos2::new(c.x - w / 2.0, c.y - r + 4.0), vec2(w, HEADER));
+                painter.rect_filled(band, CornerRadius::same(8), dark.pieces.frame_line);
+                let (nw, nh, sh) = (name.size().x, name.size().y, size.size().y);
+                painter.galley(Pos2::new(band.left() + 7.0, band.center().y - nh / 2.0), name, dark.text);
+                painter.galley(Pos2::new(band.left() + 7.0 + nw + gap, band.center().y - sh / 2.0), size, dark.soft);
+            }
+        }
+        Kind::Small => {
+            let fill = if d.depth > 0 { frame_tone(d.depth - 1) } else { dark.canvas_bg };
+            painter.circle_filled(c, r, fill);
+            dashed_circle(painter, c, r - 0.5, Stroke::new(1.0, dark.pieces.rest_line));
+            if r >= 30.0 {
+                // A folder's own small items; the level's "this folder" and "N other items" keep their names.
+                let name = if matches!(piece.key, Key::Folder(_)) { "small items" } else { piece.label.as_str() };
+                draw_label(painter, Rect::from_center_size(c, vec2(r * 1.6, 36.0)), Label::Two(cut(name, r * 1.6 - 8.0), text::size(d.bytes)), dark.label, dark.label);
+            }
+        }
+    }
+}
+
+/// Outlines the selected ball (centre `c`, radius `r`), over what it
+/// holds: 2 points of mint between 1-point dark rings.
+fn outline_ball_selection(painter: &egui::Painter, c: Pos2, r: f32, dark: &Theme) {
+    painter.circle_stroke(c, r + 0.5, Stroke::new(1.0, dark.canvas_bg));
+    painter.circle_stroke(c, r - 1.0, Stroke::new(2.0, dark.link));
+    painter.circle_stroke(c, r - 2.5, Stroke::new(1.0, dark.canvas_bg));
 }
 
 /// A block's label in the middle of `rect`: the name in `ink`, the size
@@ -412,6 +484,8 @@ struct Laid {
     shapes: Vec<Shape>,
     /// The blocks of the Block view, what the folders hold included.
     blocks: Vec<Block>,
+    /// The balls of the Balls view, what the folders hold included.
+    discs: Vec<Disc>,
 }
 
 /// The canvas and its last layout: the same pieces in the same size and
@@ -469,31 +543,35 @@ impl Canvas {
                 Drawing::Block => laid_blocks(&v.pieces, &shapes.iter().map(|s| if let Shape::Block(t) = s { *t } else { Tile { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }).collect::<Vec<_>>()),
                 Drawing::Balls => Vec::new(),
             };
-            self.last = Some(Laid { drawing, pieces: v.pieces.clone(), key, shapes, blocks });
+            // Balls: the folders big enough open, but not while a scan runs.
+            let discs = match drawing {
+                Drawing::Balls => {
+                    let top: Vec<Ball> = shapes.iter().map(|s| if let Shape::Ball(b) = s { *b } else { Ball { x: 0.0, y: 0.0, r: 0.0 } }).collect();
+                    nest::laid(&v.pieces, &top, if scanning { 0 } else { nest::DEPTHS })
+                }
+                Drawing::Block => Vec::new(),
+            };
+            self.last = Some(Laid { drawing, pieces: v.pieces.clone(), key, shapes, blocks, discs });
         }
         let laid = self.last.as_ref().map(|l| l.shapes.as_slice()).unwrap_or_default();
         let blocks = self.last.as_ref().map(|l| l.blocks.as_slice()).unwrap_or_default();
+        let discs = self.last.as_ref().map(|l| l.discs.as_slice()).unwrap_or_default();
         let pointer = response.hover_pos();
-        // Block: the deepest block under the pointer is the piece hovered,
-        // clicked and outlined ("files here" stands for its folder).
+        // The deepest block or ball under the pointer is the piece hovered,
+        // clicked and outlined ("files here" and "small items" stand for
+        // their folder).
         let deep = pointer.and_then(|p| deepest(blocks, p.x - area.min.x, p.y - area.min.y));
-        let mut hovered = deep.map(|b| piece_at(&v.pieces, &b.at));
-        for (piece, shape) in v.pieces.iter().zip(laid) {
-            let Shape::Ball(b) = shape else { continue };
-            let over = pointer.is_some_and(|p| shape.contains(area.min, p));
-            if over && hovered.is_none() {
-                hovered = Some(piece);
-            }
-            let (r, g, bl) = piece.category.colour();
-            let fill = Color32::from_rgb(r, g, bl);
-            // The piece under the pointer lights up.
-            let fill = if over { brighter(fill) } else { fill };
-            let centre = area.min + vec2(b.x, b.y);
-            let rim = if selected == Some(&piece.key) { Stroke::new(3.0, dark.link) } else { Stroke::new((b.r * 0.05).max(1.0), crate::theme::SHADING.ball_line) };
-            shaded_ball(&painter, centre, b.r, fill, rim);
-            if let Some((width, big)) = shape.room() {
-                centred_label(&painter, shape.centre(area.min), piece, width, big, &dark);
-            }
+        let deep_disc = pointer.and_then(|p| deepest_disc(discs, p.x - area.min.x, p.y - area.min.y));
+        let hovered = deep.map(|b| piece_at(&v.pieces, &b.at)).or_else(|| deep_disc.map(|d| piece_at(&v.pieces, &d.at)));
+        for d in discs {
+            let lit = deep_disc.is_some_and(|h| std::ptr::eq(h, d));
+            draw_disc(&painter, area.min, d, piece_at(&v.pieces, &d.at), lit, &dark);
+        }
+        if let Some(d) = deep_disc.filter(|d| matches!(d.kind, Kind::Open { .. } | Kind::Small)) {
+            painter.circle_stroke(area.min + vec2(d.ball.x, d.ball.y), d.ball.r - 0.5, Stroke::new(1.0, dark.text));
+        }
+        if let Some(d) = selected.and_then(|key| disc_of(&v.pieces, discs, key)) {
+            outline_ball_selection(&painter, area.min + vec2(d.ball.x, d.ball.y), d.ball.r, &dark);
         }
         for b in blocks {
             draw_block(&painter, area.min, b, piece_at(&v.pieces, &b.at), &dark);
@@ -517,7 +595,7 @@ impl Canvas {
         };
         self.chip_rect = None;
         self.trash_rect = None;
-        if let Some((chip, anchor)) = chip_anchor(v, laid, blocks, area.min) {
+        if let Some((chip, anchor)) = chip_anchor(v, laid, blocks, discs, area.min) {
             let (r, trash) = draw_chip(ui, &painter, rect, anchor, chip);
             self.chip_rect = Some(r);
             self.trash_rect = trash;
@@ -555,8 +633,10 @@ impl Canvas {
         // Not `clicked()`: egui also counts Enter on the focused canvas as a click.
         let pointer_click = response.clicked_by(egui::PointerButton::Primary);
         if let Some(p) = hovered {
-            let tip = match deep.map(|b| &b.look) {
-                Some(Look::Rest { bytes, of }) => rest_text(*bytes, of),
+            let tip = match (deep.map(|b| &b.look), deep_disc) {
+                (Some(Look::Rest { bytes, of }), _) => rest_text(*bytes, of),
+                (_, Some(d)) if d.kind == Kind::Small && matches!(p.key, Key::Folder(_)) => small_text(d.bytes, &p.label),
+                (_, Some(d)) if d.kind == Kind::Closed => format!("{}\nclosed: double click to see inside", hover_text(p)),
                 _ => hover_text(p),
             };
             // A click opens the piece's chip where it was clicked; a
@@ -583,11 +663,13 @@ impl Canvas {
 /// The chip of `v` and where it is anchored on the canvas whose top left
 /// is `origin`: the click point while it is still on its piece (the balls
 /// keep their place during a scan, #228), else the piece's centre.
-fn chip_anchor<'a>(v: &'a View, laid: &[Shape], blocks: &[Block], origin: Pos2) -> Option<(&'a Chip, Pos2)> {
+fn chip_anchor<'a>(v: &'a View, laid: &[Shape], blocks: &[Block], discs: &[Disc], origin: Pos2) -> Option<(&'a Chip, Pos2)> {
     let chip = v.chip.as_ref()?;
     let top = v.pieces.iter().position(|p| p.key == chip.key).and_then(|i| laid.get(i)).copied();
-    // A piece inside a folder's frame (Block view).
-    let shape = top.or_else(|| block_of(&v.pieces, blocks, &chip.key).map(|b| Shape::Block(b.tile)))?;
+    // A piece inside a folder's frame (Block view) or ball (Balls view).
+    let shape = top
+        .or_else(|| block_of(&v.pieces, blocks, &chip.key).map(|b| Shape::Block(b.tile)))
+        .or_else(|| disc_of(&v.pieces, discs, &chip.key).map(|d| Shape::Ball(d.ball)))?;
     let click = chip.at.map(|[x, y]| origin + vec2(x, y)).filter(|p| shape.contains(origin, *p));
     Some((chip, click.unwrap_or_else(|| shape.centre(origin))))
 }
@@ -1325,6 +1407,43 @@ mod tests {
         let others = View { chip: Some(Chip { path: None, ..chip_of(&a, Some([at.x, at.y])) }), ..big_ball() };
         frame(&ctx, vec![], |ui| c.show(ui, &others, Drawing::Balls, Some(&a), &mut |_, _| {}));
         assert_eq!(c.trash_rect, None);
+    }
+
+    #[test]
+    fn the_balls_view_opens_big_folders_and_acts_on_what_they_hold() {
+        let ctx = egui::Context::default();
+        let v = View { pieces: users(), ..Default::default() };
+        let (u, docs) = (Key::Folder(PathBuf::from("C:/U")), Key::Folder(PathBuf::from("C:/U/Docs")));
+        let mut c = Canvas::default();
+        frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Balls, None, &mut |_, _| {}));
+        let discs = c.last.as_ref().expect("laid out").discs.clone();
+        let kinds: Vec<(Vec<usize>, Kind)> = discs.iter().map(|d| (d.at.clone(), d.kind)).collect();
+        let open = Kind::Open { header: true };
+        assert_eq!(kinds, [(vec![0], open), (vec![0, 0], Kind::File), (vec![0, 1], open), (vec![0, 1, 0], Kind::File), (vec![0], Kind::Small)]);
+        let origin = ctx.read_response(focus_id()).expect("the canvas").rect.min;
+        let at = |d: &Disc, dx: f32| origin + vec2(d.ball.x + dx, d.ball.y);
+        // Docs' rim, off a.pdf: a double click enters Docs.
+        let rim = at(&discs[2], discs[2].ball.r - 3.0);
+        click(&ctx, &mut c, &v, rim, egui::PointerButton::Primary);
+        assert_eq!(click(&ctx, &mut c, &v, rim, egui::PointerButton::Primary), [Move::Activate(docs.clone())]);
+        // The small items stand for their folder.
+        let small = at(&discs[4], 0.0);
+        let picked = click(&ctx, &mut c, &v, small, egui::PointerButton::Primary);
+        assert_eq!(picked, [Move::Pick(u.clone(), [small.x - origin.x, small.y - origin.y])]);
+        // The chip of a piece inside a ball sits on that ball.
+        let v = View { chip: Some(chip_of(&docs, None)), ..v };
+        frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Balls, Some(&docs), &mut |_, _| {}));
+        assert!(c.chip_rect.is_some(), "the chip of Docs");
+    }
+
+    #[test]
+    fn while_a_scan_runs_no_ball_opens() {
+        let ctx = egui::Context::default();
+        let v = View { pieces: users(), running: Some("C:/U".into()), ..Default::default() };
+        let mut c = Canvas::default();
+        frame(&ctx, vec![], |ui| c.show(ui, &v, Drawing::Balls, None, &mut |_, _| {}));
+        let kinds: Vec<Kind> = c.last.as_ref().expect("laid out").discs.iter().map(|d| d.kind).collect();
+        assert_eq!(kinds, [Kind::Closed]);
     }
 
     #[test]
