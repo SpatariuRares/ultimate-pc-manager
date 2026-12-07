@@ -3,7 +3,8 @@
 
 use super::trace::{Panel, Sample, Trace};
 
-/// A trace recorded on another platform.
+/// A trace recorded on a system the app does not run on (a trace from
+/// any supported system opens on all of them).
 pub const OTHER_PLATFORM: &str = "That trace was recorded on a different platform.";
 
 /// A trace written by a newer version of the format.
@@ -76,7 +77,7 @@ pub fn open_trace_file_within(path: &std::path::Path, max_bytes: u64) -> Result<
 pub fn open_trace(text: &str) -> Result<Trace, String> {
     let json: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("{NOT_A_TRACE} {e}"))?;
     let header = &json["header"];
-    if header["platform"].as_str().is_some_and(|p| p != super::trace::PLATFORM) {
+    if header["platform"].as_str().is_some_and(|p| super::trace::System::named(p).is_none()) {
         return Err(OTHER_PLATFORM.into());
     }
     if header["formatVersion"].as_u64().is_some_and(|v| v > u64::from(super::trace::FORMAT_VERSION)) {
@@ -207,7 +208,7 @@ impl Replay {
 
 #[cfg(test)]
 mod tests {
-    use super::super::trace::{Header, PanelHeader, PanelSample, FORMAT_VERSION};
+    use super::super::trace::{Header, PanelHeader, PanelSample, System, FORMAT_VERSION};
     use super::*;
 
     /// A two-core trace: three samples half a second apart.
@@ -229,10 +230,40 @@ mod tests {
     }
 
     #[test]
-    fn a_trace_from_another_platform_is_refused() {
+    fn a_trace_from_a_system_this_app_does_not_run_on_is_refused() {
         let mut t = good();
-        t.header.platform = "macos".into();
+        t.header.platform = "freebsd".into();
         assert_eq!(rejected(&t), OTHER_PLATFORM);
+    }
+
+    /// Runs on every CI system: a trace written by each system's code path
+    /// opens on whichever system runs the test.
+    #[test]
+    fn a_trace_written_on_any_supported_system_opens_on_this_one() {
+        for system in System::ALL {
+            let mut t = good();
+            t.header = t.header.on(system);
+            let opened = open_trace(&t.to_json()).unwrap_or_else(|e| panic!("a {} trace was refused: {e}", system.name()));
+            assert_eq!(opened, t);
+        }
+        let names: Vec<&str> = System::ALL.iter().map(|s| s.name()).collect();
+        assert_eq!(names, ["windows", "linux", "macos"]);
+    }
+
+    #[test]
+    fn an_existing_windows_trace_still_opens() {
+        let older = r#"{"header":{"formatVersion":1,"platform":"windows","machine":"PC","recorded":"2026-11-15T21:04:30","intervalMs":1000,"memoryTotalBytes":10,"panels":[{"panel":"performance-cores","cells":["CPU 0"]}]},"samples":[{"tMs":0,"panels":[{"panel":"performance-cores","series":[[5.0]]}],"memoryUsedBytes":1}]}"#;
+        let trace = open_trace(older).unwrap();
+        assert_eq!(trace.header.platform, "windows");
+        assert_eq!(trace.header.machine, "PC");
+    }
+
+    #[test]
+    fn a_newer_trace_from_another_system_is_still_named_newer() {
+        let mut json: serde_json::Value = serde_json::from_str(&good().to_json()).unwrap();
+        json["header"]["platform"] = "linux".into();
+        json["header"]["formatVersion"] = (FORMAT_VERSION + 1).into();
+        assert_eq!(open_trace(&json.to_string()).unwrap_err(), NEWER_VERSION);
     }
 
     #[test]

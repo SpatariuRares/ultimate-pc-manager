@@ -52,6 +52,10 @@ pub mod proc_stat;
 pub mod disk_tally;
 /// Power source, battery, thermal state and ACPI thermal zones.
 pub mod power;
+/// The kernel's hardware-monitoring chips (temperatures, fans, voltages;
+/// read on Linux, compiled and tested everywhere).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod hwmon;
 /// Video cards (pure): readings, heading line, card matching.
 pub mod gpu;
 /// NVIDIA cards (NVML, `nvml.dll` loaded only while the service runs).

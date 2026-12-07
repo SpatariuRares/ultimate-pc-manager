@@ -8,8 +8,42 @@ use crate::cpu_topology::CoreTopology;
 /// The version of the trace format this build writes.
 pub const FORMAT_VERSION: u32 = 1;
 
-/// The platform written in (and later checked from) a trace's header.
-pub const PLATFORM: &str = "windows";
+/// A system the app runs on, as a trace's header names it ("platform").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum System {
+    Windows,
+    Linux,
+    Macos,
+}
+
+impl System {
+    /// Every system the app runs on; a trace from any of them opens on all.
+    pub const ALL: [System; 3] = [System::Windows, System::Linux, System::Macos];
+
+    /// The system this build runs on.
+    pub const THIS: System = if cfg!(target_os = "linux") {
+        System::Linux
+    } else if cfg!(target_os = "macos") {
+        System::Macos
+    } else {
+        System::Windows
+    };
+
+    /// The name written in a trace's header.
+    pub fn name(self) -> &'static str {
+        match self {
+            System::Windows => "windows",
+            System::Linux => "linux",
+            System::Macos => "macos",
+        }
+    }
+
+    /// The system a trace's header names; `None` for one the app does not
+    /// run on.
+    pub fn named(name: &str) -> Option<System> {
+        System::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
 
 /// A telemetry panel of the page. This slice records the cores (all as
 /// performance cores) and memory (in the header and every sample); the
@@ -58,11 +92,12 @@ pub struct Header {
 
 impl Header {
     /// The header of a recording started at `local_secs` on a machine
-    /// with `cores` logical processors ("CPU 0", "CPU 1", ...).
+    /// with `cores` logical processors ("CPU 0", "CPU 1", ...), naming the
+    /// system this build runs on.
     pub fn new(machine: &str, local_secs: i64, interval_ms: u64, memory_total_bytes: u64, cores: usize) -> Self {
         Header {
             format_version: FORMAT_VERSION,
-            platform: PLATFORM.into(),
+            platform: String::new(),
             machine: machine.into(),
             recorded: iso_local(local_secs),
             interval_ms,
@@ -71,6 +106,13 @@ impl Header {
             gpu: String::new(),
             sensor_keys: Vec::new(),
         }
+        .on(System::THIS)
+    }
+
+    /// The header as written on `system`.
+    pub fn on(mut self, system: System) -> Self {
+        self.platform = system.name().into();
+        self
     }
 
     /// The header with its cores divided by `topology`: the efficiency
@@ -260,6 +302,26 @@ mod tests {
         assert_eq!(format_elapsed(100 * 3_600_000), "100:00:00");
     }
 
+    /// The system the test runs on, as a trace names it.
+    fn this_system_name() -> &'static str {
+        if cfg!(target_os = "linux") {
+            "linux"
+        } else if cfg!(target_os = "macos") {
+            "macos"
+        } else {
+            "windows"
+        }
+    }
+
+    #[test]
+    fn a_trace_names_the_system_that_recorded_it() {
+        let json: serde_json::Value = serde_json::from_str(&small_trace().to_json()).unwrap();
+        assert_eq!(json["header"]["platform"], this_system_name());
+        for (system, name) in [(System::Windows, "windows"), (System::Linux, "linux"), (System::Macos, "macos")] {
+            assert_eq!(Header::new("PC", 0, 1000, 1, 1).on(system).platform, name);
+        }
+    }
+
     /// A two-core machine, two samples half a second apart.
     fn small_trace() -> Trace {
         let header = Header::new("DESK-01", NOV_15_2104, 500, 16 * 1024 * 1024 * 1024, 2);
@@ -292,7 +354,7 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&small_trace().to_json()).unwrap();
         let h = &json["header"];
         assert_eq!(h["formatVersion"], 1);
-        assert_eq!(h["platform"], "windows");
+        assert_eq!(h["platform"], this_system_name());
         assert_eq!(h["machine"], "DESK-01");
         assert_eq!(h["recorded"], "2026-11-15T21:04:30");
         assert_eq!(h["intervalMs"], 500);
