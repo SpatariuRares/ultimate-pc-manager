@@ -1,5 +1,7 @@
-//! Linux: the four tables from the kernel's socket tables
-//! (`/proc/net/{tcp,tcp6,udp,udp6}`), each socket's owner found by its
+//! Linux: the four tables from the kernel's socket-diagnostics interface
+//! (a `NETLINK_SOCK_DIAG` socket, one dump per table), or, for a table it
+//! does not answer, from the kernel's socket tables as text
+//! (`/proc/net/{tcp,tcp6,udp,udp6}`); both give the same rows. Each socket's owner found by its
 //! inode among the processes' open files (`/proc/<pid>/fd`, a link
 //! `socket:[inode]`). A socket whose owner cannot be read (another user's
 //! process, or a socket no process holds) keeps [`UNKNOWN_PID`]. Each owner
@@ -7,7 +9,8 @@
 //! (`/proc/<pid>/cgroup`).
 //!
 //! Reading is independent steps, so another source can stand in for any:
-//! where the rows come from ([`socket_tables`]), who owns each socket
+//! where the rows come from ([`socket_tables`], through [`ask_sock_diag`]
+//! or the text tables), who owns each socket
 //! ([`Owners`]) and which unit each owner runs in ([`service_unit`]).
 //!
 //! The owners of other users' sockets are read only when the user grants
@@ -39,8 +42,24 @@ type Tables = [Result<Vec<Row>, TableError>; 4];
 /// The owning PID of each socket, by inode.
 type Owners = HashMap<u64, u32>;
 
-/// The kernel's socket tables, in table order: (file under `proc/net`, transport).
-const TABLES: [(&str, Proto); 4] = [("tcp", Proto::Tcp), ("tcp6", Proto::Tcp), ("udp", Proto::Udp), ("udp6", Proto::Udp)];
+/// The kernel's socket tables, in table order: (file under `proc/net`,
+/// transport, address family and protocol as the socket-diagnostics
+/// interface asks for them).
+const TABLES: [(&str, Proto, u8, u8); 4] = [
+    ("tcp", Proto::Tcp, libc::AF_INET as u8, libc::IPPROTO_TCP as u8),
+    ("tcp6", Proto::Tcp, libc::AF_INET6 as u8, libc::IPPROTO_TCP as u8),
+    ("udp", Proto::Udp, libc::AF_INET as u8, libc::IPPROTO_UDP as u8),
+    ("udp6", Proto::Udp, libc::AF_INET6 as u8, libc::IPPROTO_UDP as u8),
+];
+
+/// What the socket-diagnostics interface answered for one table: the
+/// datagrams read, in order; None when the socket could not be opened, or
+/// the request sent or the answer read.
+type DiagReply = Option<Vec<Vec<u8>>>;
+
+/// Asks the socket-diagnostics interface for one table, by (address
+/// family, protocol): [`ask_sock_diag`] on this PC, prepared replies in tests.
+type AskDiag<'a> = &'a mut dyn FnMut(u8, u8) -> DiagReply;
 
 /// Where pkexec is looked for, by its full path: never one the user's PATH
 /// finds first (as Installed Apps does). NixOS keeps the setuid pkexec among
@@ -60,33 +79,34 @@ const FIND_ARGS: &str = r"/proc -mindepth 3 -maxdepth 3 -path '/proc/[0-9]*/fd/*
 /// Reads the four tables of this PC.
 #[cfg_attr(not(test), allow(dead_code))] // the app reads through `read_granted`
 pub fn read() -> Inventory {
-    read_at(&FsRoot::system())
+    read_granted(&Owners::new())
 }
 
 /// Reads the four tables of this PC, the owners in `granted` filling in
 /// those this user cannot read.
 pub fn read_granted(granted: &Owners) -> Inventory {
-    read_at_granted(&FsRoot::system(), granted)
+    read_with(&FsRoot::system(), granted, &mut ask_sock_diag)
 }
 
-/// Reads the four tables under `root` (`/` on this PC, a fake tree in tests),
-/// and the systemd service unit of each owning process.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn read_at(root: &FsRoot) -> Inventory {
-    read_at_granted(root, &Owners::new())
+/// Reads the four tables as text under `root` (`/` on this PC, a fake tree
+/// in tests), and the systemd service unit of each owning process.
+#[cfg(test)]
+fn read_at(root: &FsRoot) -> Inventory {
+    read_with(root, &Owners::new(), &mut |_, _| None)
 }
 
-/// [`read_at`], with the owners read with administrator permission
-/// (`granted`) beside the ones this user can read; a socket held by several
-/// processes still goes to the lowest PID.
-pub fn read_at_granted(root: &FsRoot, granted: &Owners) -> Inventory {
+/// Reads the four tables, each through `diag` or, when it does not answer,
+/// as text under `root`, with the owners read with administrator
+/// permission (`granted`) beside the ones this user can read; a socket held
+/// by several processes still goes to the lowest PID.
+fn read_with(root: &FsRoot, granted: &Owners, diag: AskDiag) -> Inventory {
     let mut owners = socket_owners(root);
     for (&inode, &pid) in granted {
         owners.entry(inode).and_modify(|p| *p = (*p).min(pid)).or_insert(pid);
     }
     let services = services_by_pid(owners.values().filter_map(|&pid| service_unit(root, pid).map(|unit| (pid, unit))));
     let mut unowned = 0;
-    let tables = socket_tables(root, &owners, &mut unowned);
+    let tables = socket_tables(root, &owners, &mut unowned, diag);
     Inventory { services, unowned, ..assemble(tables) }
 }
 
@@ -135,31 +155,189 @@ fn owner_line(line: &str) -> Option<(u64, u32)> {
     Some((inode.parse().ok()?, pid.parse().ok()?))
 }
 
-/// The four tables under `root`, each row owned through `owners`; the rows
-/// of a socket some process holds whose owner is not among them are
-/// counted in `unowned`. A table whose file cannot be read fails alone; an
-/// IPv6 table that does not exist beside its IPv4 table (IPv6 disabled in
-/// the kernel) is empty.
-fn socket_tables(root: &FsRoot, owners: &Owners, unowned: &mut usize) -> Tables {
-    let read = TABLES.map(|(file, _)| std::fs::read_to_string(root.path(&format!("proc/net/{file}"))));
+/// The four tables, each row owned through `owners`: from the
+/// socket-diagnostics interface (`diag`), or, for a table it does not
+/// answer in full, as text under `root`. The rows of a socket some process
+/// holds whose owner is not among them are counted in `unowned`. A text
+/// table whose file cannot be read fails alone; an IPv6 table that does not
+/// exist beside its IPv4 table (IPv6 disabled in the kernel) is empty.
+fn socket_tables(root: &FsRoot, owners: &Owners, unowned: &mut usize, diag: AskDiag) -> Tables {
+    let from_diag = TABLES.map(|(_, proto, family, protocol)| diag(family, protocol).and_then(|reply| diag_rows(&reply, proto, owners)));
+    let read = TABLES.map(|(file, ..)| std::fs::read_to_string(root.path(&format!("proc/net/{file}"))));
+    let mut count = |rows: Vec<(Row, u64)>| -> Vec<Row> {
+        rows.into_iter()
+            .map(|(row, inode)| {
+                if row.pid == UNKNOWN_PID && inode != 0 {
+                    *unowned += 1;
+                }
+                row
+            })
+            .collect()
+    };
+    let mut from_diag = from_diag.into_iter();
     std::array::from_fn(|i| {
-        let (file, proto) = TABLES[i];
+        let (file, proto, ..) = TABLES[i];
+        if let Some(rows) = from_diag.next().flatten() {
+            return Ok(count(rows));
+        }
         match &read[i] {
-            Ok(text) => Ok(text
-                .lines()
-                .skip(1)
-                .filter_map(|line| parse_line(line, proto, owners))
-                .map(|(row, inode)| {
-                    if row.pid == UNKNOWN_PID && inode != 0 {
-                        *unowned += 1;
-                    }
-                    row
-                })
-                .collect()),
+            Ok(text) => Ok(count(text.lines().skip(1).filter_map(|line| parse_line(line, proto, owners)).collect())),
             Err(e) if file.ends_with('6') && e.kind() == std::io::ErrorKind::NotFound && read[i - 1].is_ok() => Ok(Vec::new()),
             Err(_) => Err(TableError),
         }
     })
+}
+
+/// `SOCK_DIAG_BY_FAMILY`, the request (and each socket of its answer).
+const SOCK_DIAG_BY_FAMILY: u16 = 20;
+/// The size of a netlink message header (`struct nlmsghdr`).
+const NLMSG_HDRLEN: usize = 16;
+/// The size of one socket of the answer (`struct inet_diag_msg`).
+const INET_DIAG_MSG_LEN: usize = 72;
+/// The most datagrams read for one table: far more than any PC's sockets
+/// fill, so a kernel that never ends its dump cannot keep the read going.
+const MAX_DATAGRAMS: usize = 100_000;
+
+/// The request for every socket of one table (`struct nlmsghdr` then
+/// `struct inet_diag_req_v2`): a dump of `family`'s `protocol` sockets in
+/// every state, with no filter.
+fn diag_request(family: u8, protocol: u8) -> [u8; NLMSG_HDRLEN + 56] {
+    let mut req = [0u8; NLMSG_HDRLEN + 56];
+    req[0..4].copy_from_slice(&((NLMSG_HDRLEN + 56) as u32).to_ne_bytes());
+    req[4..6].copy_from_slice(&SOCK_DIAG_BY_FAMILY.to_ne_bytes());
+    req[6..8].copy_from_slice(&((libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16).to_ne_bytes());
+    req[8..12].copy_from_slice(&1u32.to_ne_bytes()); // sequence
+    req[16] = family;
+    req[17] = protocol;
+    req[20..24].copy_from_slice(&u32::MAX.to_ne_bytes()); // every state
+    req
+}
+
+/// The messages of one datagram as (type, payload), each header's length
+/// checked against the datagram; None when a header is cut short or its
+/// length does not fit. Every message moves on by at least its header, so
+/// the walk always ends.
+fn diag_messages(datagram: &[u8]) -> Option<Vec<(u16, &[u8])>> {
+    let mut messages = Vec::new();
+    let mut at = 0;
+    while at < datagram.len() {
+        let head = datagram.get(at..at.checked_add(NLMSG_HDRLEN)?)?;
+        let len = u32::from_ne_bytes(head[0..4].try_into().ok()?) as usize;
+        let kind = u16::from_ne_bytes(head[4..6].try_into().ok()?);
+        if len < NLMSG_HDRLEN {
+            return None;
+        }
+        messages.push((kind, datagram.get(at + NLMSG_HDRLEN..at.checked_add(len)?)?));
+        // Messages start on four-byte boundaries.
+        at = at.checked_add(len.checked_add(3)? & !3)?;
+    }
+    Some(messages)
+}
+
+/// The rows of one table from the interface's datagrams, each with its
+/// inode; None unless the dump ended (`NLMSG_DONE`) with every message
+/// whole: an error answer (`NLMSG_ERROR`), a cut or malformed message or a
+/// missing end leave the table to its text form.
+fn diag_rows(datagrams: &[Vec<u8>], proto: Proto, owners: &Owners) -> Option<Vec<(Row, u64)>> {
+    let mut rows = Vec::new();
+    for datagram in datagrams {
+        for (kind, payload) in diag_messages(datagram)? {
+            match i32::from(kind) {
+                libc::NLMSG_DONE => return Some(rows),
+                libc::NLMSG_ERROR => return None,
+                _ if kind == SOCK_DIAG_BY_FAMILY => rows.extend(diag_row(payload, proto, owners)?),
+                // Anything else (a no-op, a later kind) is passed over.
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+/// One socket of the answer (`struct inet_diag_msg`): family, state, then
+/// the ports and addresses in network order, the inode in this machine's.
+/// None when the message is too short or of another family; Some(None) for
+/// a TCP state outside the inventory's, dropped as the text tables drop it.
+fn diag_row(msg: &[u8], proto: Proto, owners: &Owners) -> Option<Option<(Row, u64)>> {
+    let msg = msg.get(..INET_DIAG_MSG_LEN)?;
+    let addr = |at: usize, port: usize| -> Option<SocketAddr> {
+        let port = u16::from_be_bytes([msg[port], msg[port + 1]]);
+        let ip = match i32::from(msg[0]) {
+            libc::AF_INET => IpAddr::V4(Ipv4Addr::from(<[u8; 4]>::try_from(&msg[at..at + 4]).ok()?)),
+            libc::AF_INET6 => IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(&msg[at..at + 16]).ok()?)),
+            _ => return None,
+        };
+        Some(SocketAddr::new(ip, port))
+    };
+    let (local, remote) = (addr(8, 4)?, addr(24, 6)?);
+    let inode = u32::from_ne_bytes([msg[68], msg[69], msg[70], msg[71]]);
+    Some(table_row(proto, local, remote, msg[1], u64::from(inode), owners))
+}
+
+/// Asks this PC's socket-diagnostics interface for one table and reads the
+/// whole answer: a netlink socket of its own, one request, then every
+/// datagram until the dump ends or fails. Each wait is bounded, so a kernel
+/// that stops answering ends the read.
+fn ask_sock_diag(family: u8, protocol: u8) -> DiagReply {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: a plain socket call; the descriptor is owned (and closed) below.
+    let fd = unsafe { libc::socket(libc::AF_NETLINK, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, libc::NETLINK_SOCK_DIAG) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: `fd` was just opened and nothing else owns it.
+    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
+    let wait = libc::timeval { tv_sec: 2, tv_usec: 0 };
+    // SAFETY: `wait` is a timeval of the size given.
+    let set = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVTIMEO,
+            (&wait as *const libc::timeval).cast(),
+            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+        )
+    };
+    if set != 0 {
+        return None;
+    }
+    // SAFETY: an all-zero sockaddr_nl is valid; the kernel is port 0.
+    let mut kernel: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
+    kernel.nl_family = libc::AF_NETLINK as libc::sa_family_t;
+    let request = diag_request(family, protocol);
+    // SAFETY: `request` and `kernel` are valid for the lengths given.
+    let sent = unsafe {
+        libc::sendto(
+            socket.as_raw_fd(),
+            request.as_ptr().cast(),
+            request.len(),
+            0,
+            (&kernel as *const libc::sockaddr_nl).cast(),
+            std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
+        )
+    };
+    if usize::try_from(sent).ok() != Some(request.len()) {
+        return None;
+    }
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut datagrams = Vec::new();
+    for _ in 0..MAX_DATAGRAMS {
+        // MSG_TRUNC: the datagram's whole length even when it did not fit.
+        // SAFETY: `buffer` is valid for its length.
+        let got = unsafe { libc::recv(socket.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len(), libc::MSG_TRUNC) };
+        let Ok(got) = usize::try_from(got) else { return None };
+        if got == 0 || got > buffer.len() {
+            return None;
+        }
+        let datagram = buffer[..got].to_vec();
+        let ended = diag_messages(&datagram)
+            .is_none_or(|messages| messages.iter().any(|&(kind, _)| matches!(i32::from(kind), libc::NLMSG_DONE | libc::NLMSG_ERROR)));
+        datagrams.push(datagram);
+        if ended {
+            return Some(datagrams);
+        }
+    }
+    None
 }
 
 /// The systemd service unit process `pid` runs in, from its control group
@@ -219,6 +397,14 @@ fn parse_line(line: &str, proto: Proto, owners: &Owners) -> Option<(Row, u64)> {
     let remote = endpoint(fields.get(2)?)?;
     let st = u8::from_str_radix(fields.get(3)?, 16).ok()?;
     let inode: u64 = fields.get(9)?.parse().ok()?;
+    table_row(proto, local, remote, st, inode, owners)
+}
+
+/// One socket as a row of its table, whichever form it was read from, and
+/// its inode: owned through `owners`, a TCP socket with its state (its
+/// remote end unless listening), a UDP socket with neither. None for a TCP
+/// state outside the inventory's.
+fn table_row(proto: Proto, local: SocketAddr, remote: SocketAddr, st: u8, inode: u64, owners: &Owners) -> Option<(Row, u64)> {
     let pid = owners.get(&inode).copied().filter(|_| inode != 0).unwrap_or(UNKNOWN_PID);
     let (remote, state) = match proto {
         Proto::Udp => (None, None),
@@ -633,7 +819,7 @@ mod tests {
         let owners = read_owners_elevated(&ctx).unwrap();
         assert_eq!(elevated_launch(&runner), [("/usr/bin/pkexec".to_string(), ELEVATED.map(String::from).to_vec(), true)]);
         assert_eq!(owners, Owners::from([(900, 1), (901, 55)]));
-        let inv = read_at_granted(&fake.root(), &owners);
+        let inv = read_with(&fake.root(), &owners, &mut |_, _| None);
         assert_eq!(inv.rows.iter().map(|r| r.pid).collect::<Vec<_>>(), [1, 55]);
         assert_eq!(inv.unowned, 0);
     }
@@ -679,6 +865,202 @@ mod tests {
         assert_eq!(read_owners_elevated(&ctx), Ok(Owners::from([(7, 3)])));
         let (program, args, _) = &elevated_launch(&runner)[0];
         assert_eq!((program.as_str(), args[0].as_str()), ("/run/wrappers/bin/pkexec", "/run/current-system/sw/bin/find"));
+    }
+
+    /// A netlink message: its header (length, type, flags, sequence, port)
+    /// and `payload`, padded to four bytes.
+    fn nlmsg(kind: u16, payload: &[u8]) -> Vec<u8> {
+        let mut m = Vec::new();
+        m.extend_from_slice(&(16 + payload.len() as u32).to_ne_bytes());
+        m.extend_from_slice(&kind.to_ne_bytes());
+        m.extend_from_slice(&2u16.to_ne_bytes()); // NLM_F_MULTI
+        m.extend_from_slice(&7u32.to_ne_bytes());
+        m.extend_from_slice(&0u32.to_ne_bytes());
+        m.extend_from_slice(payload);
+        while m.len() % 4 != 0 {
+            m.push(0);
+        }
+        m
+    }
+
+    /// One socket as the socket-diagnostics interface describes it
+    /// (`struct inet_diag_msg`, 72 bytes): ports and addresses in network
+    /// order, the inode in this machine's.
+    fn diag_socket(state: u8, local: &str, remote: &str, inode: u32) -> Vec<u8> {
+        let (local, remote): (SocketAddr, SocketAddr) = (local.parse().unwrap(), remote.parse().unwrap());
+        let octets = |a: &SocketAddr| match a.ip() {
+            IpAddr::V4(ip) => {
+                let mut b = [0u8; 16];
+                b[..4].copy_from_slice(&ip.octets());
+                b
+            }
+            IpAddr::V6(ip) => ip.octets(),
+        };
+        let family = if local.is_ipv4() { 2u8 } else { 10 };
+        let mut m = vec![family, state, 0, 0];
+        m.extend_from_slice(&local.port().to_be_bytes());
+        m.extend_from_slice(&remote.port().to_be_bytes());
+        m.extend_from_slice(&octets(&local));
+        m.extend_from_slice(&octets(&remote));
+        m.extend_from_slice(&[0; 12]); // interface, cookie
+        m.extend_from_slice(&[0; 16]); // expires, rqueue, wqueue, uid
+        m.extend_from_slice(&inode.to_ne_bytes());
+        nlmsg(20, &m)
+    }
+
+    /// The end of a dump.
+    fn done() -> Vec<u8> {
+        nlmsg(3, &0i32.to_ne_bytes())
+    }
+
+    /// The same sockets in both forms: text tables under `fake`, and the
+    /// socket-diagnostics replies, one list of datagrams per table.
+    fn same_sockets(fake: &Fake) -> [Vec<Vec<u8>>; 4] {
+        fake.table("tcp", &[("0501A8C0:C3CB", "0A684FA0:01BB", "01", 100), ("0200000A:C738", "0300000A:0016", "06", 0), ("0100007F:1F90", "0100007F:C000", "0D", 7)]);
+        fake.table("tcp6", &[("0000000000000000FFFF00000501A8C0:0016", "0000000000000000FFFF00000901A8C0:C738", "01", 200)]);
+        fake.table("udp", &[("00000000:14E9", "00000000:0000", "07", 300)]);
+        fake.table(
+            "udp6",
+            &[
+                ("00000000000000000000000001000000:0143", "00000000000000000000000000000000:0000", "07", 400),
+                ("000080FE000000000000000001000000:1F90", "00000000000000000000000000000000:0000", "07", 401),
+            ],
+        );
+        fake.socket(1500, 31, 100);
+        fake.socket(1, 12, 200);
+        fake.socket(640, 9, 300);
+        fake.socket(641, 4, 401);
+        fake.cgroup(1500, "0::/system.slice/sshd.service\n");
+        [
+            // Two datagrams, with a message the reader does not know between
+            // and a TCP state outside the inventory's (0x0D, dropped).
+            vec![
+                [diag_socket(1, "192.168.1.5:50123", "160.79.104.10:443", 100), nlmsg(99, &[1, 2, 3])].concat(),
+                [diag_socket(6, "10.0.0.2:51000", "10.0.0.3:22", 0), diag_socket(0x0D, "127.0.0.1:8080", "127.0.0.1:49152", 7), done()].concat(),
+            ],
+            vec![[diag_socket(1, "[::ffff:192.168.1.5]:22", "[::ffff:192.168.1.9]:51000", 200), done()].concat()],
+            vec![[diag_socket(7, "0.0.0.0:5353", "0.0.0.0:0", 300), done()].concat()],
+            vec![[diag_socket(7, "[::1]:323", "[::]:0", 400), diag_socket(7, "[fe80::1]:8080", "[::]:0", 401), done()].concat()],
+        ]
+    }
+
+    /// The table a socket-diagnostics request is for, by (family, protocol).
+    fn table_of(family: u8, protocol: u8) -> usize {
+        match (family, protocol) {
+            (2, 6) => 0,
+            (10, 6) => 1,
+            (2, 17) => 2,
+            (10, 17) => 3,
+            other => panic!("no such table: {other:?}"),
+        }
+    }
+
+    /// Empties the text tables, so rows can only come from the interface.
+    fn empty_tables(fake: &Fake) {
+        for t in ["tcp", "tcp6", "udp", "udp6"] {
+            fake.table(t, &[]);
+        }
+    }
+
+    #[test]
+    fn the_socket_diagnostics_interface_reads_the_same_rows_as_the_text_tables() {
+        let fake = Fake::new("diag-same");
+        let replies = same_sockets(&fake);
+        let from_text = read_at(&fake.root());
+        assert_eq!(from_text.rows.len(), 6, "the fixture's text rows: {:?}", from_text.rows);
+        empty_tables(&fake);
+        let mut asked = Vec::new();
+        let from_diag = read_with(&fake.root(), &Owners::new(), &mut |family, protocol| {
+            asked.push((family, protocol));
+            Some(replies[table_of(family, protocol)].clone())
+        });
+        assert_eq!(asked, [(2, 6), (10, 6), (2, 17), (10, 17)]);
+        assert_eq!(from_diag.rows, from_text.rows);
+        assert_eq!(
+            (from_diag.status, from_diag.unowned, &from_diag.services),
+            (from_text.status, from_text.unowned, &from_text.services)
+        );
+    }
+
+    #[test]
+    fn a_missing_refused_or_broken_interface_falls_back_to_the_text_tables() {
+        let fake = Fake::new("diag-fallback");
+        let replies = same_sockets(&fake);
+        let from_text = read_at(&fake.root());
+        // ENOENT, then the request it answers.
+        let error = nlmsg(2, &[(-2i32).to_ne_bytes().as_slice(), &[0; 16]].concat());
+        let mut short_length = done();
+        short_length[..4].copy_from_slice(&8u32.to_ne_bytes());
+        let mut long_length = done();
+        long_length[..4].copy_from_slice(&200u32.to_ne_bytes());
+        let broken: [(&str, Option<Vec<Vec<u8>>>); 8] = [
+            ("socket not opened", None),
+            ("no datagram", Some(vec![])),
+            ("an error answer", Some(vec![error])),
+            ("no end of the dump", Some(vec![diag_socket(7, "0.0.0.0:5353", "0.0.0.0:0", 300)])),
+            ("a header cut short", Some(vec![done()[..10].to_vec()])),
+            ("a length shorter than its header", Some(vec![short_length])),
+            ("a length past the datagram", Some(vec![long_length])),
+            ("a socket cut short", Some(vec![[nlmsg(20, &[2, 7, 0, 0]), done()].concat()])),
+        ];
+        for (why, reply) in broken {
+            let inv = read_with(&fake.root(), &Owners::new(), &mut |_, _| reply.clone());
+            assert_eq!((inv.status, &inv.rows, inv.unowned), (from_text.status, &from_text.rows, from_text.unowned), "{why}");
+        }
+        // One table refused: only that one is read as text (here empty).
+        empty_tables(&fake);
+        let inv = read_with(&fake.root(), &Owners::new(), &mut |family, protocol| {
+            let table = table_of(family, protocol);
+            (table != 2).then(|| replies[table].clone())
+        });
+        assert_eq!(inv.status, super::super::Status::Full);
+        let without_udp4: Vec<Row> = from_text.rows.iter().filter(|r| r.local.port() != 5353).cloned().collect();
+        assert_eq!(inv.rows, without_udp4);
+    }
+
+    #[test]
+    fn any_cut_of_a_reply_reads_without_panicking_and_falls_back() {
+        let fake = Fake::new("diag-cuts");
+        let replies = same_sockets(&fake);
+        let from_text = read_at(&fake.root());
+        let whole = replies[0].concat();
+        for cut in 0..=whole.len() {
+            let inv = read_with(&fake.root(), &Owners::new(), &mut |family, protocol| {
+                let table = table_of(family, protocol);
+                Some(if table == 0 { vec![whole[..cut].to_vec()] } else { replies[table].clone() })
+            });
+            assert_eq!(inv.rows, from_text.rows, "cut at {cut}");
+        }
+    }
+
+    #[test]
+    fn the_request_asks_for_every_socket_of_one_table() {
+        let req = diag_request(10, 17);
+        assert_eq!(req.len(), 72);
+        assert_eq!(u32::from_ne_bytes(req[0..4].try_into().unwrap()), 72, "length");
+        assert_eq!(u16::from_ne_bytes(req[4..6].try_into().unwrap()), 20, "SOCK_DIAG_BY_FAMILY");
+        assert_eq!(u16::from_ne_bytes(req[6..8].try_into().unwrap()), 0x301, "NLM_F_REQUEST | NLM_F_DUMP");
+        assert_eq!(&req[16..20], &[10, 17, 0, 0], "family, protocol");
+        assert_eq!(&req[20..24], &[0xFF; 4], "every state");
+        assert!(req[24..].iter().all(|&b| b == 0), "no socket filter");
+    }
+
+    /// On this PC: the interface and the text tables list about as many
+    /// sockets (sockets open and close between the two reads).
+    #[test]
+    #[ignore = "reads this PC's sockets twice; run by hand"]
+    fn on_this_pc_the_interface_reads_about_the_rows_of_the_text_tables() {
+        let root = FsRoot::system();
+        let text = read_at(&root);
+        let mut answered = 0;
+        let diag = read_with(&root, &Owners::new(), &mut |family, protocol| {
+            let reply = ask_sock_diag(family, protocol);
+            answered += usize::from(reply.is_some());
+            reply
+        });
+        eprintln!("interface answered {answered} of 4 tables; rows: interface {}, text {}", diag.rows.len(), text.rows.len());
+        assert_eq!(answered, 4, "the interface answers every table on this kernel");
+        assert!(diag.rows.len().abs_diff(text.rows.len()) <= 5, "interface {} vs text {}", diag.rows.len(), text.rows.len());
     }
 
     #[test]

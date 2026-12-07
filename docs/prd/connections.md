@@ -298,3 +298,15 @@ Open questions:
 - The owners read are used by every reading until the page and the add-on's other views stop reading; new sockets of
   other users show no owner until permission is granted again.
 - A dismissed prompt, a refusal, or a missing pkexec or find leaves the tables as they were and the page says why.
+- An answer that comes after the page and the add-on's other views stopped reading (the prompt was still open) is
+  dropped: its owners are not used when the page opens again (#312).
+
+## Linux socket-diagnostics interface (#312)
+
+- Where the kernel offers it, the four tables are read through the socket-diagnostics interface (a
+  `NETLINK_SOCK_DIAG` socket, one dump per table, every state); the rows, owners, units and counts are the same as
+  from the text tables for the same sockets.
+- A table the interface does not answer in full (the socket cannot be opened, an error answer, a cut or malformed
+  message, no end of the dump, no answer within 2 seconds) is read from its text table instead, alone; the page shows
+  no difference. Replies are parsed defensively: every length is checked and the read stops after a bounded number of
+  datagrams.
