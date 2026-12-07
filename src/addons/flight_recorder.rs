@@ -166,15 +166,22 @@ fn engines_now(s: &Snapshot) -> Option<layout::Engines> {
 }
 
 /// What a sample keeps beside its panels: the disks' throughput of `s`,
-/// its memory pressure level and the thermal state `frame` reads (each
-/// absent where it was not read).
+/// its memory pressure level, and the thermal state and the pressure stall
+/// figures (Linux) `frame` reads (each absent where it was not read).
 fn figures_of(s: &Snapshot, frame: Option<&crate::sensors::Frame>) -> trace::Figures {
     let thermal_state = frame.and_then(|f| f.reading("system.thermal_state")).filter(|r| r.value.is_some()).map(|r| r.text());
+    let counted = frame.and_then(|f| f.counter(crate::perfdata::counter::PRESSURE)).filter(|c| c.answered());
+    let pressure = |what: &str| counted.and_then(|c| c.instance(what)).map(|i| i.value as f32);
     trace::Figures {
         disk_read_bps: Some(s.disk_read_bps),
         disk_write_bps: Some(s.disk_write_bps),
         memory_pressure: s.perf.memory_pressure_level.map(|l| l.label().to_owned()),
         thermal_state,
+        pressure_cpu_some: pressure("cpu"),
+        pressure_memory_some: pressure("memory"),
+        pressure_memory_full: pressure("memory_full"),
+        pressure_io_some: pressure("io"),
+        pressure_io_full: pressure("io_full"),
     }
 }
 
@@ -850,6 +857,33 @@ mod tests {
     }
 
     #[test]
+    fn a_linux_recording_holds_its_pressure_figures() {
+        use crate::perfdata::counter;
+        use crate::sensors::model::{CounterSet, Instance};
+        // The pressure stall information a Linux PC counts: `some` for the
+        // processor, memory and I/O, `full` for memory and I/O.
+        let mut frame = crate::sensors::Frame::build(1, &[], Vec::new());
+        frame.counters = vec![CounterSet::new(
+            counter::PRESSURE,
+            vec![Instance::new("cpu", 1.5), Instance::new("memory", 3.25), Instance::new("memory_full", 0.1), Instance::new("io", 7.5), Instance::new("io_full", 1.0)],
+        )];
+        let mut fr = started();
+        fr.page_shown(&sample(1.0));
+        fr.page_frame = Some(Arc::new(frame));
+        fr.record(NORMAL, &sample(1.0)).unwrap();
+        fr.on_sample(&sample(5.0));
+        let json = fr.finish().expect("a trace").to_json();
+        assert!(json.contains("\"pressureCpuSome\""), "named in the file: {json}");
+        let trace = Trace::from_json(&json).expect("saved and read back");
+        let f = &trace.samples[0].figures;
+        assert_eq!(
+            (f.pressure_cpu_some, f.pressure_memory_some, f.pressure_memory_full, f.pressure_io_some, f.pressure_io_full),
+            (Some(1.5), Some(3.25), Some(0.1), Some(7.5), Some(1.0))
+        );
+        assert_eq!(replay::check(&trace), Ok(()));
+    }
+
+    #[test]
     fn a_trace_without_the_new_figures_still_reads_and_records_none_of_them() {
         let mut fr = started();
         fr.record(NORMAL, &sample(1.0)).unwrap();
@@ -859,6 +893,7 @@ mod tests {
         assert_eq!((s.figures.memory_pressure.as_deref(), s.figures.thermal_state.as_deref()), (None, None), "none read: none recorded");
         let json = trace.to_json();
         assert!(!json.contains("memoryPressure") && !json.contains("thermalState"), "absent, not null");
+        assert!(!json.contains("pressureCpuSome") && !json.contains("pressureIoFull"), "no pressure read (Windows, macOS): none written");
         let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
         for sample in old["samples"].as_array_mut().unwrap() {
             let fields = sample.as_object_mut().unwrap();
