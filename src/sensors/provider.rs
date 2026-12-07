@@ -122,6 +122,8 @@ fn built(availability: Availability) -> Vec<Listed> {
     add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::igcl::provider()))));
     add(Some(SystemFacility::GraphicsAdapters), Hardware, super::dxcore::factory());
     add(None, Hardware, Some(Arc::new(|| Box::new(super::board::FirmwareTables::new()))));
+    // Linux: the kernel's hardware-monitoring chips (temperatures, fans, voltages).
+    add(None, Hardware, super::hwmon::factory());
     #[cfg(windows)]
     add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::intel_dtt::IntelDtt::new()))));
     // A new provider: one line here (its module under `sensors/`), in the
@@ -231,6 +233,11 @@ mod tests {
     #[test]
     fn the_disk_counters_are_listed_only_where_this_system_reads_them() {
         assert_eq!(names(Availability::this_system()).contains(&disk::SOURCE), cfg!(windows), "only the Windows reader reads disk counters");
+    }
+
+    #[test]
+    fn the_hardware_monitoring_chips_are_listed_only_on_linux() {
+        assert_eq!(names(Availability::everything()).contains(&crate::sensors::hwmon::SOURCE), cfg!(target_os = "linux"));
     }
 
     #[test]
