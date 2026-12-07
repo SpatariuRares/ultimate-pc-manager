@@ -285,3 +285,16 @@ Open questions:
   container, the user's service manager itself) has no unit and is grouped by its program.
 - The Application column names the unit after the program (e.g. "sshd (sshd.service)") for every process in a
   service, so rows of one unit sort together; on Windows only a Service Host is named with its services.
+
+## Linux owners of other users' sockets (#311)
+
+- Without permission, a socket some process holds whose owner this user cannot read (another user's process) is
+  shown without an owner, and the page says how many there are and offers "Read every owner…".
+- Granting runs one fixed, read-only command as root for that one read: `pkexec` (by its full path,
+  `/usr/bin/pkexec` or NixOS's `/run/wrappers/bin/pkexec`) starts `find` (by its full path in a folder only root
+  writes) with fixed arguments, `/proc -mindepth 3 -maxdepth 3 -path '/proc/[0-9]*/fd/*' -lname 'socket:*'
+  -printf '%h %l\n'`, in a fixed locale. No shell, nothing the user typed and nothing written; the app itself never
+  runs as root. Only lines `/proc/<pid>/fd socket:[<inode>]` of its output are used.
+- The owners read are used by every reading until the page and the add-on's other views stop reading; new sockets of
+  other users show no owner until permission is granted again.
+- A dismissed prompt, a refusal, or a missing pkexec or find leaves the tables as they were and the page says why.
