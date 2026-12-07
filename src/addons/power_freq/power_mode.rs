@@ -11,12 +11,15 @@ use crate::sensors::power_plan::Service;
 /// Where a confirmed answer of the service goes (the power plan reader's
 /// last answer, so the row and the tile show it at once).
 type Remember = fn(Option<Service>);
+/// Where the service's last answer is read (the power plan reader's).
+type Current = fn() -> Option<Service>;
 
 /// Runs switches of the power profile, one at a time.
 #[derive(Clone)]
 pub struct Switcher {
     state: Arc<Mutex<State>>,
     remember: Remember,
+    current: Current,
 }
 
 #[derive(Default)]
@@ -28,14 +31,20 @@ struct State {
 
 impl Default for Switcher {
     fn default() -> Self {
-        Switcher::new(crate::sensors::power_plan::remember)
+        Switcher::new(crate::sensors::power_plan::remember, crate::sensors::power_plan::current)
     }
 }
 
 impl Switcher {
-    /// A switcher that hands each answer of the service to `remember`.
-    pub fn new(remember: Remember) -> Self {
-        Switcher { state: Default::default(), remember }
+    /// A switcher that hands each answer of the service to `remember` and
+    /// reads its last answer with `current`.
+    pub fn new(remember: Remember, current: Current) -> Self {
+        Switcher { state: Default::default(), remember, current }
+    }
+
+    /// The service's last answer (no program is started).
+    pub fn service(&self) -> Option<Service> {
+        (self.current)()
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -81,17 +90,17 @@ impl Switcher {
 
 /// "Power mode" and a choice of the profiles the service lists (the
 /// active one selected), on the page and on the Summary tile; nothing
-/// without the service (ADR 0001). Choosing another profile starts a
-/// switch through `runner`; while it runs the choice is off. `None` for
-/// `runner` (the add-on is off) offers no switch.
-pub fn control(ui: &mut egui::Ui, id: &str, switcher: &Switcher, runner: Option<Arc<dyn ProcessRunner>>) {
-    use crate::sensors::power_plan::{current, profile_words};
-    let Some(service) = current() else { return };
+/// without the service (ADR 0001). Returns the other profile the user
+/// picked, which the caller switches to; while a switch runs, or when
+/// `enabled` is false (the add-on is off), the choice is off.
+pub fn control(ui: &mut egui::Ui, id: &str, switcher: &Switcher, enabled: bool) -> Option<String> {
+    use crate::sensors::power_plan::profile_words;
+    let service = switcher.service()?;
     let running = switcher.running();
     let mut chosen = None;
     ui.horizontal(|ui| {
         ui.label("Power mode");
-        ui.add_enabled_ui(!running && runner.is_some(), |ui| {
+        ui.add_enabled_ui(!running && enabled, |ui| {
             egui::ComboBox::from_id_salt(("power_mode", id)).selected_text(profile_words(&service.profiles.active)).show_ui(ui, |ui| {
                 for name in &service.profiles.offered {
                     if ui.selectable_label(*name == service.profiles.active, profile_words(name)).clicked() && *name != service.profiles.active {
@@ -107,9 +116,7 @@ pub fn control(ui: &mut egui::Ui, id: &str, switcher: &Switcher, runner: Option<
             ui.label(egui::RichText::new(error).size(12.0).color(crate::theme::of_ui(ui).red));
         }
     });
-    if let (Some(name), Some(runner)) = (chosen, runner) {
-        switcher.switch(runner, &service, &name);
-    }
+    chosen
 }
 
 #[cfg(test)]
@@ -139,7 +146,7 @@ mod tests {
         runner.prepare(When::Nth(0), 0, "()\n");
         runner.prepare(When::Nth(1), 0, &answer("power-saver"));
         runner.hold();
-        let s = Switcher::new(note);
+        let s = Switcher::new(note, || None);
         assert!(s.switch(runner.clone(), &service("balanced"), "power-saver"), "started");
         runner.wait_for(1);
         assert!(s.running());
@@ -159,7 +166,7 @@ mod tests {
         }
         let runner = Arc::new(RecordingRunner::default());
         runner.prepare(When::Nth(0), 1, "Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: Not authorized\n");
-        let s = Switcher::new(count);
+        let s = Switcher::new(count, || None);
         assert!(s.switch(runner, &service("balanced"), "performance"));
         wait(&s);
         assert_eq!(s.error().as_deref(), Some("The system did not allow changing the power mode. Nothing was changed."));
@@ -174,7 +181,7 @@ mod tests {
         }
         let runner = Arc::new(RecordingRunner::default());
         runner.prepare(When::Nth(0), 1, "Error: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable\n");
-        let s = Switcher::new(gone);
+        let s = Switcher::new(gone, || None);
         assert!(s.switch(runner, &service("balanced"), "performance"));
         wait(&s);
         assert_eq!(s.error().as_deref(), Some("This system has no power profile service."));

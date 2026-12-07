@@ -648,9 +648,18 @@ impl PowerFreq {
     /// profile service answers (`at` tells the page's from the tile's).
     #[cfg(target_os = "linux")]
     fn power_mode_control(&self, ui: &mut Ui, at: &str) {
-        // The system's runner, like the power plan reader's own reads.
-        let runner = (self.on && self.context.is_some()).then(|| -> std::sync::Arc<dyn crate::platform::ProcessRunner> { std::sync::Arc::new(crate::platform::SystemRunner) });
-        power_mode::control(ui, at, &self.power_mode, runner);
+        if let Some(profile) = power_mode::control(ui, at, &self.power_mode, self.on && self.context.is_some()) {
+            self.choose_power_mode(&profile);
+        }
+    }
+
+    /// Linux: switches the power profile to `profile` through its context's
+    /// runner (what picking it in the control does); `false` when nothing
+    /// started (off, no service, or a switch already running).
+    #[cfg(target_os = "linux")]
+    fn choose_power_mode(&self, profile: &str) -> bool {
+        let (Some(ctx), Some(service)) = (self.context.as_ref().filter(|_| self.on), self.power_mode.service()) else { return false };
+        self.power_mode.switch(ctx.runner(), &service, profile)
     }
 
     /// The latest frame (with the service's statistics) through what the
@@ -2084,6 +2093,72 @@ mod tests {
             Vec::new(),
         );
         assert_eq!(tile_lines(&two, true), vec!["Core Average: 5.11 GHz", "RTX 4080: 285.3 W, 147.2 °F", "Radeon 780M: 123.8 °F"], "a card with nothing read has no line");
+    }
+
+    /// Linux: Power & Freq on the test context (recording runner) whose power
+    /// profile service last answered `store` (the test's own, as the reader's
+    /// last answer is in the app).
+    #[cfg(target_os = "linux")]
+    fn power_mode_page(remember: fn(Option<crate::sensors::power_plan::Service>), current: fn() -> Option<crate::sensors::power_plan::Service>) -> (PowerFreq, std::sync::Arc<crate::platform::RecordingRunner>) {
+        let (ctx, runner) = AddonContext::recording();
+        let mut p = PowerFreq { power_mode: power_mode::Switcher::new(remember, current), ..PowerFreq::default() };
+        p.start(&ctx);
+        (p, runner)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn choosing_a_power_mode_on_the_page_sets_it_and_shows_what_the_service_then_reports() {
+        use crate::platform::{Launch, When};
+        use crate::sensors::power_plan::linux_tests::{answer, service};
+        use std::sync::Mutex;
+        static LAST: Mutex<Option<crate::sensors::power_plan::Service>> = Mutex::new(None);
+        fn remember(s: Option<crate::sensors::power_plan::Service>) {
+            *LAST.lock().unwrap() = s;
+        }
+        fn current() -> Option<crate::sensors::power_plan::Service> {
+            LAST.lock().unwrap().clone()
+        }
+        remember(Some(service("balanced")));
+        let (mut p, runner) = power_mode_page(remember, current);
+        assert!(crate::test_ui::page_text(|ui, page| p.ui(ui, page)).contains("Balanced"), "the active mode next to Power mode");
+        runner.prepare(When::Nth(0), 0, "()\n");
+        runner.prepare(When::Nth(1), 0, &answer("power-saver"));
+        assert!(p.choose_power_mode("power-saver"), "as the control does when Power saving is picked");
+        until("the switch ends", || !p.power_mode.running());
+        let set: Vec<String> = [
+            "call", "--system", "--dest", "org.freedesktop.UPower.PowerProfiles", "--object-path", "/org/freedesktop/UPower/PowerProfiles",
+            "--method", "org.freedesktop.DBus.Properties.Set", "org.freedesktop.UPower.PowerProfiles", "ActiveProfile", "<'power-saver'>",
+        ]
+        .map(String::from)
+        .to_vec();
+        let first = runner.launches().into_iter().next();
+        assert!(matches!(&first, Some(Launch::Run { program, args, .. }) if program == "gdbus" && *args == set), "{first:?}");
+        let text = crate::test_ui::page_text(|ui, page| p.ui(ui, page));
+        assert!(text.contains("Power mode\nPower saving"), "the re-read mode: {text}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_refused_power_mode_on_the_page_says_nothing_was_changed() {
+        use crate::platform::When;
+        use crate::sensors::power_plan::linux_tests::service;
+        use std::sync::Mutex;
+        static LAST: Mutex<Option<crate::sensors::power_plan::Service>> = Mutex::new(None);
+        fn remember(s: Option<crate::sensors::power_plan::Service>) {
+            *LAST.lock().unwrap() = s;
+        }
+        fn current() -> Option<crate::sensors::power_plan::Service> {
+            LAST.lock().unwrap().clone()
+        }
+        remember(Some(service("balanced")));
+        let (mut p, runner) = power_mode_page(remember, current);
+        runner.prepare(When::Nth(0), 1, "Error: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: Not authorized to perform operation\n");
+        assert!(p.choose_power_mode("performance"));
+        until("the switch ends", || !p.power_mode.running());
+        let text = crate::test_ui::page_text(|ui, page| p.ui(ui, page));
+        assert!(text.contains("Power mode\nBalanced"), "the mode stays: {text}");
+        assert!(text.contains("The system did not allow changing the power mode. Nothing was changed."), "{text}");
     }
 
     #[cfg(target_os = "linux")]
