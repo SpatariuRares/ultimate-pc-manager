@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 use super::action::{Offered, Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
 use crate::addons::package_manager::readiness::{run_reading, Locale};
+use crate::platform::uninstaller;
 use crate::platform::Ran as RunEnd;
 use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
@@ -155,21 +156,34 @@ fn active(root: &FsRoot, dir: &str) -> bool {
 /// which no device of a bus links to: `modprobe -r` would delete them. An
 /// interface is the module's when its type (`DEVTYPE` in its uevent) or its
 /// device's driver names the module. The loopback interface names none.
+/// Where nothing names an interface's module (a veth end, a macvlan…),
+/// every virtual-link module counts as owning it.
 fn owns_active_interface(root: &FsRoot, name: &str) -> bool {
+    let virtual_link = VIRTUAL_LINK_MODULES.contains(&name);
     root.list_dir("sys/class/net").iter().any(|interface| {
         let dir = format!("sys/class/net/{interface}");
-        let devtype = uevent(root, &dir, "DEVTYPE");
+        if !active(root, &dir) || root.read(&format!("{dir}/type")).as_deref() == Some("772") {
+            return false;
+        }
         // Interface types whose module has another name.
-        let by_type = devtype.as_deref().map(|t| match t {
-            "bond" => "bonding",
-            "vlan" => "8021q",
-            other => other,
+        let by_type = uevent(root, &dir, "DEVTYPE").map(|t| match t.as_str() {
+            "bond" => "bonding".to_string(),
+            "vlan" => "8021q".to_string(),
+            _ => t,
         });
-        let tun = root.probe(&format!("{dir}/tun_flags")).then_some("tun");
+        let tun = root.probe(&format!("{dir}/tun_flags")).then(|| "tun".to_string());
         let by_driver = std::fs::read_link(root.path(&format!("{dir}/device/driver/module"))).ok().and_then(|t| t.file_name().map(|n| n.to_string_lossy().into_owned()));
-        (by_type == Some(name) || tun == Some(name) || by_driver.as_deref() == Some(name)) && active(root, &dir)
+        let owner = by_type.or(tun).or(by_driver);
+        match owner {
+            Some(owner) => owner == name,
+            None => virtual_link && !root.probe(&format!("{dir}/device")),
+        }
     })
 }
+
+/// The modules that make virtual links whose interfaces name no module
+/// (no DEVTYPE, no device): one of them may own any such interface.
+const VIRTUAL_LINK_MODULES: &[&str] = &["veth", "macvlan", "macvtap", "ipvlan", "vxlan", "geneve", "dummy", "ifb", "nlmon", "vcan", "vrf"];
 
 /// The file system types mounted now (the third word of each `/proc/mounts` line).
 fn mounted_types(root: &FsRoot) -> Vec<String> {
@@ -394,24 +408,26 @@ impl DriversAdapter for SystemAdapter {
         if let Some(Err(why)) = module.unload_verdict {
             return not(&format!(". {why}"));
         }
-        let Some(pkexec) = PKEXEC_PATHS.iter().find(|p| self.programs.path(p).is_file()) else {
+        // Both by their full path in folders only root writes, as Installed
+        // Apps finds them: never ones the user's PATH finds first.
+        let Some(pkexec) = uninstaller::pkexec_path(&self.programs) else {
             return not(&format!(". {}", crate::action_elevation::PKEXEC_MISSING));
         };
-        let Some(modprobe) = ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/modprobe")).find(|p| self.programs.path(p).is_file()) else {
-            return not(&format!(": modprobe was not found in {}.", ROOT_BIN_DIRS.join(", ")));
+        let Some(modprobe) = uninstaller::root_program(&self.programs, "modprobe") else {
+            return not(": modprobe was not found in the system's program folders.");
         };
-        let (pkexec, modprobe) = (path_text(&self.programs, pkexec), path_text(&self.programs, &modprobe));
         // pkexec runs modprobe; each word is one argument (no shell), and
         // "--" ends modprobe's options before the module's name.
         let args = [modprobe.as_str(), "-r", "--", service];
-        let (ran, said) = run_reading(&self.ctx, &pkexec, &args, &AtomicBool::new(false), Locale::Fixed);
+        let (ran, said) = run_reading(&self.ctx, pkexec, &args, &AtomicBool::new(false), Locale::Fixed);
         let told = |message: String, error: bool| Outcome::Ran(Ran { restore_note: None, restart: false, value: Told { message, error, output: said.clone() } });
         match ran {
             RunEnd::Exited(0) => told(format!("\"{service}\" was unloaded."), false),
             // pkexec's own codes: the prompt was dismissed; permission was
             // not granted (or no authentication agent could ask).
             RunEnd::Exited(126) => Outcome::Cancelled("The password prompt was closed: nothing was changed.".into()),
-            RunEnd::Exited(127) => not(": permission was not granted, or no authentication agent could ask for the password."),
+            RunEnd::Exited(127) if uninstaller::no_authentication_agent(&said) => not(": no authentication agent could ask for the password."),
+            RunEnd::Exited(127) => not(": permission was not granted."),
             RunEnd::Exited(code) => {
                 let last = said.lines().map(str::trim).rev().find(|l| !l.is_empty()).map(|l| l.trim_start_matches("modprobe:").trim().trim_start_matches("FATAL:").trim().trim_end_matches('.').to_string());
                 match last {
@@ -423,21 +439,6 @@ impl DriversAdapter for SystemAdapter {
             RunEnd::Stopped => not(": it was stopped."),
         }
     }
-}
-
-/// Where pkexec is looked for, by its full path, as Installed Apps does:
-/// never one the user's PATH finds first (NixOS keeps the setuid one among
-/// its wrappers).
-const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec"];
-
-/// The folders only root writes, where modprobe is looked for (never the
-/// user's PATH); the last is NixOS's system profile.
-const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
-
-/// The full path of the program at `rel` under the programs' root (the
-/// system's `/` outside tests).
-fn path_text(programs: &FsRoot, rel: &str) -> String {
-    programs.path(rel).to_string_lossy().into_owned()
 }
 
 // What the add-on says on Linux. The devices and the loaded kernel modules are read, so
@@ -655,17 +656,13 @@ mod tests {
             .collect()
     }
 
-    fn root_path(tree: &Tree, rel: &str) -> String {
-        tree.0.join(rel).to_string_lossy().into_owned()
-    }
-
     #[test]
     fn unloading_a_free_module_runs_modprobe_through_pkexec_and_tells_it_was_unloaded() {
         let tree = modules();
         let (adapter, runner) = unloading(&tree);
         runner.prepare(crate::platform::When::Nth(0), 0, "");
         let outcome = adapter.unload("vboxdrv");
-        assert_eq!(commands(&runner), [vec![root_path(&tree, "usr/bin/pkexec"), root_path(&tree, "usr/bin/modprobe"), "-r".into(), "--".into(), "vboxdrv".into()]]);
+        assert_eq!(commands(&runner), [["/usr/bin/pkexec", "/usr/bin/modprobe", "-r", "--", "vboxdrv"].map(String::from).to_vec()]);
         let Outcome::Ran(ran) = outcome else { panic!("it ran: {outcome:?}") };
         assert_eq!((ran.value.message.as_str(), ran.value.error, ran.restart), ("\"vboxdrv\" was unloaded.", false, false));
     }
@@ -699,7 +696,9 @@ mod tests {
         runner.prepare(crate::platform::When::Nth(0), 126, "");
         assert_eq!(adapter.unload("vboxdrv"), Outcome::Cancelled("The password prompt was closed: nothing was changed.".into()));
         runner.prepare(crate::platform::When::Nth(1), 127, "");
-        assert_eq!(adapter.unload("vboxdrv"), Outcome::Failed("\"vboxdrv\" was not unloaded: permission was not granted, or no authentication agent could ask for the password.".into()));
+        assert_eq!(adapter.unload("vboxdrv"), Outcome::Failed("\"vboxdrv\" was not unloaded: permission was not granted.".into()));
+        runner.prepare(crate::platform::When::Nth(2), 127, "Error executing command as another user: No authentication agent found.\n");
+        assert_eq!(adapter.unload("vboxdrv"), Outcome::Failed("\"vboxdrv\" was not unloaded: no authentication agent could ask for the password.".into()));
     }
 
     #[test]
@@ -884,7 +883,8 @@ mod tests {
              amdgpu 14741504 0 - Live 0x0\n\
              e1000e 356352 0 - Live 0x0\n\
              iwlwifi 598016 0 - Live 0x0\n\
-             wireguard 118784 0 - Live 0x0\n",
+             wireguard 118784 0 - Live 0x0\n\
+             veth 45056 0 - Live 0x0\n",
         );
         t.file("proc/mounts", "/dev/nvme0n1p2 / btrfs rw,relatime 0 0\nproc /proc proc rw 0 0\n");
         for (module, driver, device, class) in [("nvme", "pci:nvme", "0000:02:00.0", "0x010802"), ("amdgpu", "pci:amdgpu", "0000:03:00.0", "0x030000"), ("e1000e", "pci:e1000e", "0000:00:1f.6", "0x020000"), ("iwlwifi", "pci:iwlwifi", "0000:04:00.0", "0x028000")] {
@@ -896,8 +896,26 @@ mod tests {
         // A virtual interface: no device of a bus, its type names the module,
         // and a tunnel reports its state as unknown while it carries traffic.
         t.file("sys/class/net/wg0/uevent", "DEVTYPE=wireguard\nINTERFACE=wg0\nIFINDEX=5\n").file("sys/class/net/wg0/operstate", "unknown\n");
+        // The loopback interface (type 772), always there and in state unknown.
+        t.file("sys/class/net/lo/uevent", "INTERFACE=lo\nIFINDEX=1\n").file("sys/class/net/lo/operstate", "unknown\n").file("sys/class/net/lo/type", "772\n");
         t.file("usr/bin/pkexec", "").file("usr/bin/modprobe", "");
         t
+    }
+
+    /// A virtual interface nothing names the module of (a veth end: no
+    /// DEVTYPE, no device), up.
+    fn with_veth(t: &Tree) {
+        t.file("sys/class/net/veth0/uevent", "INTERFACE=veth0\nIFINDEX=7\n").file("sys/class/net/veth0/operstate", "up\n").file("sys/class/net/veth0/type", "1\n");
+    }
+
+    #[test]
+    fn a_virtual_link_module_is_not_offered_while_an_interface_nothing_names_is_in_use() {
+        let tree = modules();
+        let note = |tree: &Tree| module(&SystemAdapter::at(tree.root()).kernel().expect("read"), "veth").unload_note(false);
+        assert_eq!(note(&tree), (true, "Needs administrator rights (the system will ask)."), "the loopback and named interfaces do not count");
+        with_veth(&tree);
+        assert_eq!(note(&tree), (false, "Not offered: it drives a network connection in use."));
+        assert!(module(&SystemAdapter::at(tree.root()).kernel().expect("read"), "vboxdrv").unload_note(false).0, "other modules are not held back");
     }
 
     #[test]
@@ -919,9 +937,11 @@ mod tests {
                 ("e1000e", (false, "Not offered: it drives a network connection in use.")),
                 ("iwlwifi", (true, "Needs administrator rights (the system will ask).")),
                 ("wireguard", (false, "Not offered: it drives a network connection in use.")),
+                ("veth", (true, "Needs administrator rights (the system will ask).")),
             ]
         );
-        assert_eq!(module(&list, "vboxdrv").unload_note(true), (true, "Offered."), "run as administrator");    }
+        assert_eq!(module(&list, "vboxdrv").unload_note(true), (true, "Offered."), "run as administrator");
+    }
 
     #[test]
     fn the_windows_only_families_stay_hidden() {

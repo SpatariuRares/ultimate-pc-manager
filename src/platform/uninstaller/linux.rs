@@ -119,7 +119,7 @@ const PKEXEC_MISSING: &str = "pkexec is not installed. It comes with polkit: the
 /// to ask for the password (none in the session, and no terminal for its
 /// own text agent) rather than from a refusal. pkexec prints these lines
 /// untranslated (polkit's src/programs/pkexec.c).
-fn no_authentication_agent(said: &str) -> bool {
+pub(crate) fn no_authentication_agent(said: &str) -> bool {
     const NO_AGENT: [&str; 3] = [
         "Error executing command as another user: No authentication agent found.",
         "Error creating textual authentication agent:",
@@ -147,11 +147,17 @@ pub(crate) fn root_program(root: &FsRoot, program: &str) -> Option<String> {
     ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/{program}")).find(|path| root.path(path).is_file())
 }
 
+/// pkexec's full path, the first of [`PKEXEC_PATHS`] under `root` that
+/// holds it (as `root` names it: `/usr/bin/pkexec` on the system).
+pub(crate) fn pkexec_path(root: &FsRoot) -> Option<&'static str> {
+    PKEXEC_PATHS.into_iter().find(|path| root.path(path).is_file())
+}
+
 /// Makes `command` run as root: its program by its full path in
 /// [`ROOT_BIN_DIRS`] under `root`, behind pkexec by its own full path in
 /// [`PKEXEC_PATHS`]. Nothing runs when either is not there.
 fn elevate(root: &FsRoot, command: &mut Vec<String>, name: &str, done: &str) -> Result<(), String> {
-    let Some(pkexec) = PKEXEC_PATHS.iter().find(|path| root.path(path).is_file()) else {
+    let Some(pkexec) = pkexec_path(root) else {
         return Err(format!("{name} was not {done}: {PKEXEC_MISSING}."));
     };
     let Some(program) = root_program(root, &command[0]) else {
