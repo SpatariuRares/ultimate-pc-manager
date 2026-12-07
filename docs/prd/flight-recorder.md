@@ -142,3 +142,7 @@ Open questions:
 - What the three series of each panel are (proposal: load, effective clock / GPU clock, temperature or power).
 - How GPU engines are counted (all engines or excluding the video ones): the canvas shows 14 on the RTX 4080.
 - To be confirmed with the owner: Replay of saved traces after the trial expires; the file extension tied to the final app name.
+
+## Linux decisions (owner, 2026-12-07, #306)
+
+- Linux-only figures in the trace: pressure stall information, `some` avg10 for CPU, memory and I/O plus `full` avg10 for memory and I/O. They are optional trace fields, shown in replay and exported as CSV columns; traces without them open everywhere (#307).

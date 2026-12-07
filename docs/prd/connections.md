@@ -258,3 +258,8 @@ Open questions:
 - **Service names** (SMB, RPC, HTTP) are from the mock.
 - The grouping by exposure is a design A choice.
 - Real numbers used in the design (15 Nov 2026, this PC): 254 rows, 128 connected, 54 listening, 23 public on 15 ports, 72 UDP, 58 processes; exposure Loopback 111, Local network 39, Internet 49, All interfaces 55.
+
+## Linux decisions (owner, 2026-12-07, #308)
+
+- Local IPC sockets on Linux use the existing Local IPC scope (a filter), not a separate section (#313).
+- Owners of other users' sockets: the user grants permission per read through pkexec; the app itself never runs as root (#311).
