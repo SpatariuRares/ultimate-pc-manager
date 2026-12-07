@@ -27,6 +27,16 @@ pub fn read() -> Inventory {
     read_with(&crate::platform::SystemRunner, &socket_tables)
 }
 
+/// Every owner is read here: owners granted elsewhere add nothing.
+pub fn read_granted(_: &super::GrantedOwners) -> Inventory {
+    read()
+}
+
+/// Nothing is read with administrator permission on this system.
+pub fn read_owners_elevated(_: &crate::platform::AddonContext) -> Result<super::GrantedOwners, String> {
+    Err(crate::availability::not_read_on_this_system())
+}
+
 /// Reads the four tables through `runner`; a table netstat does not give
 /// is taken from `fallback`, read at most once.
 pub fn read_with(runner: &dyn ProcessRunner, fallback: &dyn Fn() -> Tables) -> Inventory {

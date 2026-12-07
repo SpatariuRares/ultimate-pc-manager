@@ -29,15 +29,15 @@ pub mod a11y;
 pub mod actions;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use egui::{RichText, Ui};
 
 use crate::addons::{is_default, is_true, plural, read_settings, write_settings, Addon, Consumption, Asked, Capability, ProcessColumn, ProcessColumnProvider, Requirements};
-use crate::platform::{Action, PageContext};
+use crate::platform::{lock_state, Action, AddonContext, PageContext};
 use crate::widgets::parts;
 
-use inventory::{Inventory, Row, Status};
+use inventory::{GrantedOwners, Inventory, Row, Status};
 use worker::{Reader, Worker};
 
 /// The add-on's id, and its page's.
@@ -179,6 +179,35 @@ pub fn summary_lines_of(inventory: Option<&Inventory>) -> Vec<String> {
     }
 }
 
+/// The button that asks for permission to read every socket's owner.
+pub const OFFER_BUTTON: &str = "Read every owner\u{2026}";
+
+/// Where asking for permission to read other users' socket owners stands.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Grant {
+    /// Nothing asked, or the last answer was used.
+    #[default]
+    Idle,
+    /// The system's prompt is open (or the read is running).
+    Asking,
+    /// The owners were read: the next reading uses them.
+    Granted,
+    /// Nothing was read; why.
+    Failed(String),
+}
+
+/// What the page says of the sockets whose owner was not read (`unowned`)
+/// and of asking for permission; None when there is nothing to say.
+pub fn grant_text(unowned: usize, grant: &Grant) -> Option<String> {
+    match grant {
+        Grant::Asking => Some("Asking for administrator permission to read every owner\u{2026}".into()),
+        Grant::Failed(why) => Some(format!("Owners were not read: {why}. The tables are unchanged.")),
+        _ if unowned == 1 => Some("1 connection belongs to another user's process: its owner can be read with administrator permission, for one read.".into()),
+        _ if unowned > 1 => Some(format!("{unowned} connections belong to other users' processes: their owners can be read with administrator permission, for one read.")),
+        _ => None,
+    }
+}
+
 /// The add-on: the connection inventory, read by its worker at the app's
 /// update speed while its page is open or its Summary tile is shown.
 pub struct Connections {
@@ -205,20 +234,42 @@ pub struct Connections {
     observed: observed::Observed,
     /// Its settings.
     prefs: Prefs,
+    /// The context it was started with: the elevated read runs through it.
+    context: Option<AddonContext>,
+    /// The owners read with administrator permission, used by every
+    /// reading until the inventory is dropped.
+    granted: Arc<Mutex<GrantedOwners>>,
+    /// Where asking for that permission stands.
+    grant: Arc<Mutex<Grant>>,
 }
 
 impl Default for Connections {
     /// Reads the system's tables.
     fn default() -> Self {
-        Self::with_reader(inventory::read)
+        Self::reading(inventory::read_granted)
     }
 }
 
 impl Connections {
     /// Connections reading its inventory through `reader` (on its worker).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn with_reader(reader: impl Fn() -> Inventory + Send + Sync + 'static) -> Self {
+        Self::reading(move |_| reader())
+    }
+
+    /// Connections reading its inventory through `reader`, given the owners
+    /// read with administrator permission so far.
+    pub fn reading(reader: impl Fn(&GrantedOwners) -> Inventory + Send + Sync + 'static) -> Self {
+        let granted = Arc::new(Mutex::new(GrantedOwners::new()));
+        let shared = granted.clone();
         Connections {
-            reader: Arc::new(reader),
+            reader: Arc::new(move || {
+                let owners = lock_state(&shared).clone();
+                reader(&owners)
+            }),
+            context: None,
+            granted,
+            grant: Arc::default(),
             worker: None,
             inventory: None,
             page_shown: false,
@@ -238,9 +289,47 @@ impl Connections {
         &self.prefs
     }
 
+    /// Asks for administrator permission and reads every socket's owner
+    /// with it, off the drawing thread (the system's prompt waits for the
+    /// user). Once read, the next reading shows them; a dismissed or failed
+    /// prompt changes nothing and the page says why.
+    fn grant_permission(&mut self) {
+        let Some(ctx) = self.context.clone() else { return };
+        if *lock_state(&self.grant) == Grant::Asking {
+            return;
+        }
+        *lock_state(&self.grant) = Grant::Asking;
+        let (granted, grant) = (self.granted.clone(), self.grant.clone());
+        let asked = std::thread::Builder::new().name("connection owners".into()).spawn(move || {
+            let answer = match inventory::read_owners_elevated(&ctx) {
+                Ok(owners) => {
+                    *lock_state(&granted) = owners;
+                    Grant::Granted
+                }
+                Err(why) => Grant::Failed(why),
+            };
+            *lock_state(&grant) = answer;
+        });
+        if let Err(e) = asked {
+            *lock_state(&self.grant) = Grant::Failed(e.to_string());
+        }
+    }
+
     /// The last inventory, after starting the worker if needed and making
     /// it follow the app's update speed `interval_ms`. Never reads here.
     fn current(&mut self, interval_ms: u64) -> Option<Arc<Inventory>> {
+        let granted_now = {
+            let mut grant = lock_state(&self.grant);
+            let now = *grant == Grant::Granted;
+            if now {
+                *grant = Grant::Idle;
+            }
+            now
+        };
+        if let (true, Some(w)) = (granted_now, &self.worker) {
+            // Read again with the owners just granted.
+            w.refresh();
+        }
         match &self.worker {
             Some(w) => w.set_interval(interval_ms),
             None => self.worker = Some(Worker::start(self.reader.clone(), interval_ms, true)),
@@ -262,6 +351,11 @@ impl Connections {
         self.inventory = None;
         self.counts = None;
         self.table = page::TableState::default();
+        lock_state(&self.granted).clear();
+        let mut grant = lock_state(&self.grant);
+        if *grant != Grant::Asking {
+            *grant = Grant::Idle;
+        }
     }
 
     /// Nothing shows the inventory any more: stop reading it.
@@ -320,6 +414,10 @@ impl Addon for Connections {
     }
     fn requirements(&self) -> Requirements {
         Requirements::default()
+    }
+    /// Keeps the context: reading other users' socket owners runs through it.
+    fn start(&mut self, context: &AddonContext) {
+        self.context = Some(context.clone());
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "Low", network: "None", disk: "None", when: "Only while the page, its Summary tile or its Processes column is shown" }
@@ -436,6 +534,16 @@ impl Addon for Connections {
             if let Some(inv) = inventory.as_deref() {
                 page::draw_scopes(ui, &inv.rows, &mut self.prefs.scope, &mut self.find);
                 ui.add_space(4.0);
+                let grant = lock_state(&self.grant).clone();
+                if let Some(text) = grant_text(inv.unowned, &grant) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(text).color(crate::theme::of_ui(ui).label));
+                        if inv.unowned > 0 && grant != Grant::Asking && parts::admin_button(ui, OFFER_BUTTON, false, self.context.is_some()).clicked() {
+                            self.grant_permission();
+                        }
+                    });
+                    ui.add_space(4.0);
+                }
             }
         });
         let selected = inventory.as_deref().zip(self.table.selected.as_ref()).and_then(|(inv, key)| groups::find(&inv.rows, key));
@@ -881,5 +989,68 @@ mod tests {
         host.set_enabled("connections", false);
         assert!(!host.reveal_process("connections", 9000), "nothing while it is off");
     }
-}
 
+    /// The page's texts for one frame of `conns`.
+    #[cfg(target_os = "linux")]
+    fn page_texts(conns: &mut Connections) -> Vec<String> {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let (settings, sample) = (Settings::default(), Snapshot::default());
+        // The panels take their size on the first frame.
+        let mut out = None;
+        for _ in 0..2 {
+            out = Some(crate::test_ui::run(&ctx, (1600.0, 900.0), vec![], |ui| conns.ui(ui, &mut PageContext::new(&settings, &sample))));
+        }
+        crate::test_ui::texts(&out.expect("two frames"))
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn other_users_owners_are_read_once_permission_is_granted_and_a_dismissed_prompt_changes_nothing() {
+        use crate::platform::{AddonContext, Launch, When};
+        use inventory::UNKNOWN_PID;
+        // Another user's listener (socket 900): no owner until granted.
+        let mut conns = Connections::reading(|granted| {
+            let pid = granted.get(&900).copied().unwrap_or(UNKNOWN_PID);
+            Inventory { unowned: usize::from(pid == UNKNOWN_PID), ..full(vec![Row { pid, ..row(Proto::Tcp, "0.0.0.0:22", None, Some(TcpState::Listening)) }]) }
+        });
+        let dir = std::env::temp_dir().join(format!("upcm-conn-grant-{}", std::process::id()));
+        for f in ["usr/bin/pkexec", "usr/bin/find"] {
+            std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(f), "").unwrap();
+        }
+        let (ctx, runner) = AddonContext::recording();
+        conns.start(&ctx.with_programs(crate::fs_root::FsRoot::at(&dir)));
+        let pids = |conns: &mut Connections| conns.current(0).map(|inv| inv.rows.iter().map(|r| r.pid).collect::<Vec<_>>());
+        until("the first reading", || pids(&mut conns).is_some());
+        let texts = page_texts(&mut conns);
+        assert!(texts.iter().any(|t| t.trim() == OFFER_BUTTON), "the page offers to grant permission: {texts:?}");
+        assert!(texts.iter().any(|t| t.contains("1 connection belongs to another user")), "{texts:?}");
+
+        // Dismissed: the tables stay as they were and the page says why.
+        runner.prepare(When::Nth(0), 126, "");
+        conns.grant_permission();
+        let mut texts = Vec::new();
+        until("the refusal", || {
+            texts = page_texts(&mut conns);
+            texts.iter().any(|t| t.contains("Owners were not read: the password prompt was closed. The tables are unchanged."))
+        });
+        assert_eq!(pids(&mut conns), Some(vec![UNKNOWN_PID]));
+
+        // Granted: the elevated read runs and fills in the owner.
+        runner.prepare(When::Nth(1), 0, "/proc/700/fd socket:[900]\n");
+        conns.grant_permission();
+        until("the owner", || pids(&mut conns) == Some(vec![700]));
+        let runs: Vec<(String, String)> = runner
+            .launches()
+            .into_iter()
+            .map(|l| match l {
+                Launch::Run { program, args, untranslated: true, .. } => (program, args[0].clone()),
+                other => panic!("only untranslated runs: {other:?}"),
+            })
+            .collect();
+        assert_eq!(runs, vec![("/usr/bin/pkexec".to_string(), "/usr/bin/find".to_string()); 2]);
+        assert!(!page_texts(&mut conns).iter().any(|t| t.trim() == OFFER_BUTTON), "every owner is read: no offer");
+        conns.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
