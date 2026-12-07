@@ -1446,6 +1446,32 @@ mod tests {
     }
 
     #[test]
+    fn the_page_shows_the_hardware_monitoring_chips_temperatures_fans_and_voltages_with_their_labels() {
+        use crate::sensors::hwmon::{fixture::Tree, Hwmon};
+        let tree_on_disk = Tree::desktop();
+        let root = tree_on_disk.root();
+        let service = crate::sensors::SensorService::new(vec![std::sync::Arc::new(move || Box::new(Hwmon::at(root.clone(), "Test CPU")))]);
+        let interest = service.interest();
+        until("a frame", || interest.latest().is_some());
+        let frame = interest.latest().unwrap();
+        let rows = tree(Some(&frame), &Stats::default()).unwrap();
+        let shown: Vec<(u8, &str, &str)> = rows.iter().map(|r| (r.depth, r.sensor.as_str(), r.value.as_str())).collect();
+        for row in [
+            (1, "Test CPU", ""),
+            (3, "CPU Package", "45.2 °C"),
+            (3, "Tccd1", "38.0 °C"),
+            (1, "nct6798", ""),
+            (3, "SYSTIN", "32.0 °C"),
+            (3, "nct6798 Temperature 2", "40.5 °C"),
+            (3, "Vcore", "1.032 V"),
+            (3, "nct6798 Fan 1", "1,200 RPM"),
+            (3, "CPU Fan", "850 RPM"),
+        ] {
+            assert!(shown.iter().any(|s| s.0 == row.0 && s.1 == row.1 && (row.2.is_empty() || s.2 == row.2)), "no row {row:?} in {shown:?}");
+        }
+    }
+
+    #[test]
     fn the_tree_shows_this_pc_the_cpu_its_groups_and_min_max() {
         let (ctx, _) = AddonContext::recording();
         let interest = ctx.sensors().interest();

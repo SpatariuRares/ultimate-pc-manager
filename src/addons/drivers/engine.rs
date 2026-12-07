@@ -107,6 +107,8 @@ pub struct KernelDriver {
     pub depends_services: Vec<String>,
     /// Load order groups this driver depends on.
     pub depends_groups: Vec<String>,
+    /// The modules that use this one (Linux: the users the kernel lists).
+    pub used_by: Vec<String>,
     /// Not shipped with the running system, as the Drivers adapter says
     /// (not Microsoft's on Windows, not Apple's on a Mac).
     pub third_party: bool,

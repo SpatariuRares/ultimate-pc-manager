@@ -263,3 +263,12 @@ Open questions:
 
 - Local IPC sockets on Linux use the existing Local IPC scope (a filter), not a separate section (#313).
 - Owners of other users' sockets: the user grants permission per read through pkexec; the app itself never runs as root (#311).
+
+## Linux tables (#309)
+
+- The four tables come from `/proc/net/{tcp,tcp6,udp,udp6}`; each socket's owner is the process whose open files
+  (`/proc/<pid>/fd`) hold its inode. A socket no readable process holds is shown without an owner, never dropped.
+- A dual-stack socket appears once, in the IPv6 table, with its IPv4-mapped address (`[::ffff:a.b.c.d]`); exposure
+  classifies it as the IPv4 address.
+- Kernel TCP states map onto the Windows-named ones; `NEW_SYN_RECV` reads as SYN received, `CLOSE` as Closed. A
+  table file that cannot be read fails alone (the inventory is partial).
