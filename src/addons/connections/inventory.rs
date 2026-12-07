@@ -401,7 +401,7 @@ pub fn udp_row(local: IpAddr, local_port: u32, pid: u32) -> Row {
 
 /// (PID, service) pairs grouped by PID, names sorted; PID 0 (a service
 /// that is not running) is left out.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn services_by_pid(pairs: impl IntoIterator<Item = (u32, String)>) -> HashMap<u32, Vec<String>> {
     let mut map: HashMap<u32, Vec<String>> = HashMap::new();
     for (pid, name) in pairs.into_iter().filter(|(pid, _)| *pid != 0) {
@@ -417,6 +417,9 @@ pub fn services_by_pid(pairs: impl IntoIterator<Item = (u32, String)>) -> HashMa
 pub use system::read;
 /// The running system's words for the Local IPC scope it cannot fill.
 pub use system::{LOCAL_IPC_NOTE, LOCAL_IPC_SUMMARY};
+/// Whether the Application column names the services of a Service Host
+/// alone (Windows) or of every process that runs one (Linux).
+pub use system::SERVICES_OF_HOSTS_ONLY;
 
 #[cfg(target_os = "linux")]
 mod linux;
