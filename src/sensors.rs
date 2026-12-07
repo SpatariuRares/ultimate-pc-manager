@@ -56,6 +56,10 @@ pub mod power;
 /// read on Linux, compiled and tested everywhere).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod hwmon;
+/// AMD and Intel cards' clocks, power and temperature from their kernel
+/// drivers (read on Linux, compiled and tested everywhere).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod drm_gpu;
 /// Video cards (pure): readings, heading line, card matching.
 pub mod gpu;
 /// NVIDIA cards (NVML, `nvml.dll` loaded only while the service runs).

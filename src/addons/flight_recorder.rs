@@ -166,15 +166,22 @@ fn engines_now(s: &Snapshot) -> Option<layout::Engines> {
 }
 
 /// What a sample keeps beside its panels: the disks' throughput of `s`,
-/// its memory pressure level and the thermal state `frame` reads (each
-/// absent where it was not read).
+/// its memory pressure level, and the thermal state and the pressure stall
+/// figures (Linux) `frame` reads (each absent where it was not read).
 fn figures_of(s: &Snapshot, frame: Option<&crate::sensors::Frame>) -> trace::Figures {
     let thermal_state = frame.and_then(|f| f.reading("system.thermal_state")).filter(|r| r.value.is_some()).map(|r| r.text());
+    let counted = frame.and_then(|f| f.counter(crate::perfdata::counter::PRESSURE)).filter(|c| c.answered());
+    let pressure = |what: &str| counted.and_then(|c| c.instance(what)).map(|i| i.value as f32);
     trace::Figures {
         disk_read_bps: Some(s.disk_read_bps),
         disk_write_bps: Some(s.disk_write_bps),
         memory_pressure: s.perf.memory_pressure_level.map(|l| l.label().to_owned()),
         thermal_state,
+        pressure_cpu_some: pressure("cpu"),
+        pressure_memory_some: pressure("memory"),
+        pressure_memory_full: pressure("memory_full"),
+        pressure_io_some: pressure("io"),
+        pressure_io_full: pressure("io_full"),
     }
 }
 
@@ -371,6 +378,12 @@ impl FlightRecorder {
     fn offer_save(&mut self, trace: Trace, actions: &mut Vec<Action>) {
         let default = self.save_path(&trace);
         let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&TRACE_FILE, &default.to_string_lossy()));
+        self.save_chosen(trace, chosen, actions);
+    }
+
+    /// Saves `trace` where the Save dialog chose; cancelled (None), the
+    /// trace stays unsaved.
+    fn save_chosen(&mut self, trace: Trace, chosen: Option<String>, actions: &mut Vec<Action>) {
         let Some(path) = chosen else {
             self.unsaved = Some(trace);
             return;
@@ -441,6 +454,13 @@ impl FlightRecorder {
         let Some(trace) = self.exportable() else { return };
         let default = self.prefs.trace_folder().join(export::file_name(trace));
         let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&crate::platform::CSV_FILE, &default.to_string_lossy()));
+        self.export_chosen(chosen, actions);
+    }
+
+    /// Writes the exportable trace as CSV where the Save dialog chose;
+    /// cancelled (None), nothing is written.
+    fn export_chosen(&self, chosen: Option<String>, actions: &mut Vec<Action>) {
+        let Some(trace) = self.exportable() else { return };
         let Some(path) = chosen else { return };
         match std::fs::write(&path, format!("\u{feff}{}", export::csv(trace))) {
             Ok(()) => actions.push(Action::Say(format!("Saved {path}"))),
@@ -850,6 +870,33 @@ mod tests {
     }
 
     #[test]
+    fn a_linux_recording_holds_its_pressure_figures() {
+        use crate::perfdata::counter;
+        use crate::sensors::model::{CounterSet, Instance};
+        // The pressure stall information a Linux PC counts: `some` for the
+        // processor, memory and I/O, `full` for memory and I/O.
+        let mut frame = crate::sensors::Frame::build(1, &[], Vec::new());
+        frame.counters = vec![CounterSet::new(
+            counter::PRESSURE,
+            vec![Instance::new("cpu", 1.5), Instance::new("memory", 3.25), Instance::new("memory_full", 0.1), Instance::new("io", 7.5), Instance::new("io_full", 1.0)],
+        )];
+        let mut fr = started();
+        fr.page_shown(&sample(1.0));
+        fr.page_frame = Some(Arc::new(frame));
+        fr.record(NORMAL, &sample(1.0)).unwrap();
+        fr.on_sample(&sample(5.0));
+        let json = fr.finish().expect("a trace").to_json();
+        assert!(json.contains("\"pressureCpuSome\""), "named in the file: {json}");
+        let trace = Trace::from_json(&json).expect("saved and read back");
+        let f = &trace.samples[0].figures;
+        assert_eq!(
+            (f.pressure_cpu_some, f.pressure_memory_some, f.pressure_memory_full, f.pressure_io_some, f.pressure_io_full),
+            (Some(1.5), Some(3.25), Some(0.1), Some(7.5), Some(1.0))
+        );
+        assert_eq!(replay::check(&trace), Ok(()));
+    }
+
+    #[test]
     fn a_trace_without_the_new_figures_still_reads_and_records_none_of_them() {
         let mut fr = started();
         fr.record(NORMAL, &sample(1.0)).unwrap();
@@ -859,6 +906,7 @@ mod tests {
         assert_eq!((s.figures.memory_pressure.as_deref(), s.figures.thermal_state.as_deref()), (None, None), "none read: none recorded");
         let json = trace.to_json();
         assert!(!json.contains("memoryPressure") && !json.contains("thermalState"), "absent, not null");
+        assert!(!json.contains("pressureCpuSome") && !json.contains("pressureIoFull"), "no pressure read (Windows, macOS): none written");
         let mut old: serde_json::Value = serde_json::from_str(&json).unwrap();
         for sample in old["samples"].as_array_mut().unwrap() {
             let fields = sample.as_object_mut().unwrap();
@@ -1387,6 +1435,61 @@ mod tests {
         fr.offer_save(trace, &mut actions);
         assert!(fr.unsaved.is_some(), "a cancelled Save dialog keeps the trace");
         assert!(actions.is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_stop_offers_to_save_a_dated_trace_in_the_documents_folder() {
+        use crate::platform::Dialog;
+        let entries = vec![crate::addons::Entry::Addon(Box::<FlightRecorder>::default())];
+        let (mut host, runner) = crate::addons::AddonHost::for_tests_with(entries, &serde_json::json!({}));
+        let (settings, snap) = (crate::settings::Settings::default(), sample(1.0));
+        let mut page = PageContext::new(&settings, &snap);
+        assert_eq!(host.record_sensors(true, &mut page), Ok(()));
+        assert_eq!(host.record_sensors(false, &mut page), Ok(()), "Stop");
+        let dialogs = runner.dialogs();
+        let [Dialog::Save { types, default }] = dialogs.as_slice() else { panic!("Stop asks one Save dialog: {dialogs:?}") };
+        assert_eq!(types, &vec![TRACE_FILE]);
+        let default = Path::new(default);
+        // The XDG documents folder (XDG_DOCUMENTS_DIR, else ~/Documents);
+        // without one, the temporary folder.
+        let documents = crate::app_folders::documents().filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir);
+        assert_eq!(default.parent(), Some(documents.as_path()), "the default folder");
+        let name = default.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("flight-recorder_") && name.ends_with(&format!(".{TRACE_EXTENSION}")), "a dated trace name: {name}");
+    }
+
+    #[test]
+    fn a_trace_saved_where_the_dialog_chose_replays_the_recorded_figures_and_exports_to_the_chosen_csv() {
+        let dir = scratch("save-replay-export");
+        let mut fr = started();
+        fr.record(NORMAL, &sample(1.0)).unwrap();
+        fr.on_sample(&sample(40.0));
+        fr.on_sample(&sample(60.0));
+        let trace = fr.finish().unwrap();
+        let saved = dir.join("my slowdown.upmtrace");
+        let mut actions = Vec::new();
+        fr.save_chosen(trace, Some(saved.to_string_lossy().into()), &mut actions);
+        assert!(!fr.has_unsaved(), "saved");
+        assert_eq!(files_in(&dir), ["my slowdown.upmtrace"]);
+        assert!(matches!(actions.as_slice(), [Action::Say(s)] if *s == format!("Saved {}", saved.display())));
+
+        let mut replaying = started();
+        assert_eq!(replaying.replay_picked(Ok(Some(saved.to_string_lossy().into()))), None);
+        let replay = replaying.replay.as_ref().expect("replaying the saved trace");
+        let cpu = |ms| replay.cells_at(ms).into_iter().find(|(p, _)| *p == trace::Panel::PerformanceCores).unwrap().1;
+        assert_eq!(cpu(0), [("CPU 0".to_string(), 40.0), ("CPU 1".to_string(), 20.0)], "the figures recorded live");
+        assert_eq!(cpu(NORMAL), [("CPU 0".to_string(), 60.0), ("CPU 1".to_string(), 30.0)]);
+
+        let csv = dir.join("chosen.csv");
+        let mut actions = Vec::new();
+        replaying.export_chosen(Some(csv.to_string_lossy().into()), &mut actions);
+        let text = std::fs::read_to_string(&csv).expect("the CSV is written where the dialog chose");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut lines = text.trim_start_matches('\u{feff}').lines();
+        assert!(lines.next().unwrap().starts_with("Time (ms)"));
+        assert_eq!(lines.count(), 2, "one row per sample");
+        assert!(matches!(actions.as_slice(), [Action::Say(s)] if *s == format!("Saved {}", csv.display())));
     }
 
     /// `trace` saved to a temporary file, whose path comes back.

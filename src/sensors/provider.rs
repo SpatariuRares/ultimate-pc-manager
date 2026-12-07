@@ -116,6 +116,9 @@ fn built(availability: Availability) -> Vec<Listed> {
     // Vendor GPU providers before DXCore: their values and reasons win
     // over DXCore's grey rows for the same card.
     add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::nvml::Nvml::new()))));
+    // Linux: AMD and Intel cards' clocks, power and temperature from their
+    // kernel drivers (NVIDIA's stay with NVML).
+    add(None, Hardware, super::drm_gpu::factory());
     #[cfg(windows)]
     add(Some(SystemFacility::VendorLibraries), Hardware, Some(Arc::new(|| Box::new(super::adlx::provider()))));
     #[cfg(windows)]
@@ -238,6 +241,11 @@ mod tests {
     #[test]
     fn the_hardware_monitoring_chips_are_listed_only_on_linux() {
         assert_eq!(names(Availability::everything()).contains(&crate::sensors::hwmon::SOURCE), cfg!(target_os = "linux"));
+    }
+
+    #[test]
+    fn the_amd_and_intel_graphics_drivers_are_listed_only_on_linux() {
+        assert_eq!(names(Availability::everything()).contains(&crate::sensors::drm_gpu::SOURCE), cfg!(target_os = "linux"));
     }
 
     #[test]
