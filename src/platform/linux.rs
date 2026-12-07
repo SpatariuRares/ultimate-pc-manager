@@ -156,9 +156,19 @@ pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Result
     file_chooser::open(&file_chooser::DesktopPortal, title, kinds, initial_dir)
 }
 
-/// The local time's offset from UTC in seconds: UTC until this system reads its zone.
+/// The local time's offset from UTC in seconds, from the C library's
+/// local-time conversion of now (daylight saving included); UTC if it fails.
 pub fn local_offset_secs() -> i64 {
-    0
+    // SAFETY: time accepts a null pointer; localtime_r only fills the
+    // plain-data struct it is given.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff
+    }
 }
 
 /// Whether this process runs with administrator rights: not known on this system yet.
@@ -251,6 +261,17 @@ mod tests {
         let (empty, launches) = crate::run_open::recorded::launches(|| SystemRunner.open("  "));
         assert_eq!(empty, Err("Linux was given nothing to open.".to_string()));
         assert!(launches.is_empty());
+    }
+
+    #[test]
+    fn the_local_offset_is_the_one_the_system_clock_uses() {
+        // `date +%z` reads the same zone: "+0100" is one hour east of UTC.
+        let out = std::process::Command::new("date").arg("+%z").output().expect("date runs");
+        let z = String::from_utf8(out.stdout).unwrap();
+        let z = z.trim();
+        let sign = if z.starts_with('-') { -1 } else { 1 };
+        let (h, m): (i64, i64) = (z[1..3].parse().unwrap(), z[3..5].parse().unwrap());
+        assert_eq!(local_offset_secs(), sign * (h * 3600 + m * 60), "date says {z}");
     }
 
     #[test]
