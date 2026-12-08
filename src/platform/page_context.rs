@@ -23,6 +23,17 @@ pub struct Owner {
 /// Asks the add-ons that are on who owns a path.
 pub type Owners<'a> = &'a std::cell::RefCell<dyn FnMut(&std::path::Path) -> Option<Owner> + 'a>;
 
+/// The other add-ons' report sections: the ones that are on gave theirs,
+/// the ones that are off and offer one are not available.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReportParts {
+    pub sections: Vec<crate::addons::report::Section>,
+    pub unavailable: Vec<crate::addons::report::Unavailable>,
+}
+
+/// Asks the other add-ons for their report sections.
+pub type Reports<'a> = &'a std::cell::RefCell<dyn FnMut() -> ReportParts + 'a>;
+
 /// What an add-on gets while it draws (its page, Summary tile or settings
 /// section): the latest performance sample, the global settings (theme,
 /// units, speed) and the queue of shared [`Action`]s.
@@ -34,6 +45,9 @@ pub struct PageContext<'a> {
     /// The other add-ons that are on, asked by [`PageContext::owner_of`]
     /// (set by the host while it draws an add-on's page).
     pub owners: Option<Owners<'a>>,
+    /// The other add-ons, asked by [`PageContext::report_parts`] (set by
+    /// the host while it draws an add-on's page).
+    pub reports: Option<Reports<'a>>,
     /// Where the host keeps the sensor interest of the surface being drawn
     /// (set by the host; see [`PageContext::sensors`]).
     pub lease: Option<Lease>,
@@ -45,13 +59,18 @@ pub struct PageContext<'a> {
 impl<'a> PageContext<'a> {
     /// A context with these settings and sample and no action queued.
     pub fn new(settings: &'a Settings, sample: &'a Snapshot) -> Self {
-        PageContext { settings, sample, actions: Vec::new(), owners: None, lease: None, recording: Default::default() }
+        PageContext { settings, sample, actions: Vec::new(), owners: None, reports: None, lease: None, recording: Default::default() }
     }
 
     /// The row of another add-on that is on which owns `path` (None when
     /// no add-on that is on claims it).
     pub fn owner_of(&self, path: &std::path::Path) -> Option<Owner> {
         self.owners.and_then(|ask| (ask.borrow_mut())(path))
+    }
+
+    /// The other add-ons' report sections (none outside a host).
+    pub fn report_parts(&self) -> ReportParts {
+        self.reports.map(|ask| (ask.borrow_mut())()).unwrap_or_default()
     }
 
     /// The shared sensor service, for what is drawn now: the latest frame,

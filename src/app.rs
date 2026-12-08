@@ -1354,6 +1354,10 @@ impl TaskApp {
                     self.page = Page::of(addon);
                 }
             }
+            Action::ManageAddon(addon) => {
+                self.page = Page::Core(Core::Settings);
+                self.pages.settings.open_addons(Some(addon));
+            }
             Action::RecordSensors(on) => {
                 // Another add-on's page asked; the host reaches the add-on
                 // that records sensors, whose own Stop may queue actions.
@@ -2291,7 +2295,7 @@ mod tests {
             names,
             [
                 "Summary", "Performance", "Processes", "System Info", "App history", "Startup apps", "Users", "Services",
-                "Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Disk Space", "Benchmarks", "Package Manager"
+                "Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Disk Space", "Benchmarks", "Package Manager", "System report"
             ]
         );
         let headed: Vec<&str> = nav.iter().filter(|n| n.heading).map(|n| n.name).collect();
