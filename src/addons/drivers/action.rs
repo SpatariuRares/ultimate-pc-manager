@@ -73,7 +73,7 @@ impl Offered {
 // Answers by system. Each system's adapter builds only the answers it gives,
 // so outside tests some are never built on a given system: macOS answers
 // every action `Unsupported` and offers `Offered::NONE`, Linux answers every
-// action but Unload `Unsupported`, so most other answers and `Offered::ALL`
+// action but Unload and the update search and install `Unsupported`, so most other answers and `Offered::ALL`
 // are Windows-only today; the Windows adapter
 // offers every action, so `Unsupported` and `Offered::NONE` are never built
 // there. The allows below are tied to those systems, so a Windows build
