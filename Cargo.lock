@@ -3401,6 +3401,7 @@ dependencies = [
  "winit",
  "winreg",
  "winresource",
+ "zbus",
 ]
 
 [[package]]

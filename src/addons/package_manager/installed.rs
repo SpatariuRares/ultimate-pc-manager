@@ -503,9 +503,9 @@ mod tests {
         let linux = catalog::Sources::on(crate::system::System::Linux);
         let (ctx, runner) = AddonContext::recording();
         runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
-        runner.prepare(When::Arg("get-packages".into()), 0, "Installed   \thtop-3.3.0-4.fc41.x86_64 (installed:updates)\tInteractive process viewer\n");
+        runner.prepare(When::Arg("GetPackages".into()), 0, "Package\t1\thtop;3.3.0-4.fc41;x86_64;installed:updates\tInteractive process viewer\n");
         let Some(Listing::Read { packages, note }) = read_list(linux, &ctx, true, &AtomicBool::new(false)) else { panic!("expected a listing") };
-        assert_eq!(packages.iter().map(|p| (p.id.as_str(), p.catalog.as_str())).collect::<Vec<_>>(), [("htop", "packagekit")]);
+        assert_eq!(packages.iter().map(|p| (p.name.as_str(), p.catalog.as_str())).collect::<Vec<_>>(), [("htop", "packagekit")]);
         assert_eq!(note.as_deref(), Some("Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom"));
         // Without PackageKit, Flatpak's apps alone, and no note.
         let (ctx, runner) = AddonContext::recording();
@@ -516,11 +516,11 @@ mod tests {
         // Every source failing: the listing failed.
         let (ctx, runner) = AddonContext::recording();
         runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
-        runner.prepare(When::Arg("get-packages".into()), 6, "Failed to contact PackageKit\n");
+        runner.prepare(When::Arg("GetPackages".into()), 1, "org.freedesktop.DBus.Error.NoReply: PackageKit did not answer");
         assert_eq!(
             read_list(linux, &ctx, true, &AtomicBool::new(false)),
             Some(Listing::Failed(
-                "Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom\nPackageKit: PackageKit's list of installed packages failed (exit code 6). Failed to contact PackageKit".into()
+                "Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom\nPackageKit: PackageKit could not list the installed packages: org.freedesktop.DBus.Error.NoReply: PackageKit did not answer".into()
             ))
         );
     }

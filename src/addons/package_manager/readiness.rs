@@ -60,7 +60,7 @@ pub enum Readiness {
     FlatpakMissing,
     /// Flatpak works; its version.
     FlatpakReady(String),
-    /// PackageKit's `pkcon` does not start on this PC.
+    /// PackageKit does not answer on the system D-Bus of this PC.
     PackageKitMissing,
     /// PackageKit works; its client's version.
     PackageKitReady(String),

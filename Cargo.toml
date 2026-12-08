@@ -75,6 +75,10 @@ wgpu = { version = "27", default-features = false, features = ["std", "parking_l
 ashpd = { version = "0.13.13", default-features = false, features = ["async-io", "file_chooser"] }
 # Waits for the portal's answer on the calling thread, as a modal dialog waits.
 futures-lite = "2"
+# Package Manager: PackageKit's transactions over the system D-Bus, with the
+# zbus already in the lock file (async-io) and its blocking API, called from
+# the add-on's background threads.
+zbus = { version = "5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # C library bindings: local time and the system readers built on it.

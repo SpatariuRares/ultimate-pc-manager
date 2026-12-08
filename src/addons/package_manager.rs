@@ -1379,14 +1379,14 @@ mod tests {
         open_page(&mut host);
         until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
         runner.prepare(When::Arg("--columns=name,application,version,remotes".into()), 1, "error: No remote refs found\n");
-        runner.prepare(When::Arg("name".into()), 0, "Available   \thtop-3.3.0-4.fc41.x86_64 (updates)\tInteractive process viewer\n");
+        runner.prepare(When::Arg("SearchNames".into()), 0, "Package\t2\thtop;3.3.0-4.fc41;x86_64;updates\tInteractive process viewer\n");
         runner.prepare(When::Arg("--app".into()), 0, "");
-        runner.prepare(When::Arg("get-packages".into()), 0, "");
+        runner.prepare(When::Arg("GetPackages".into()), 0, "");
         act(&mut host, &commands, Command::Search("htop".into()));
         until("found", || found_of(&view).is_some());
         let found = found_of(&view).unwrap();
-        let rows: Vec<(&str, &str, &str)> = found.iter().map(|f| (f.id.as_str(), f.catalog.as_str(), f.remote.as_str())).collect();
-        assert_eq!(rows, [("htop", "packagekit", "updates")]);
+        let rows: Vec<(&str, &str, &str, &str)> = found.iter().map(|f| (f.name.as_str(), f.id.as_str(), f.catalog.as_str(), f.remote.as_str())).collect();
+        assert_eq!(rows, [("htop", "htop;3.3.0-4.fc41;x86_64;updates", "packagekit", "updates")]);
         let Search::Found { note, .. } = lock_state(&view).search.clone() else { unreachable!() };
         assert_eq!(note.as_deref(), Some("Flatpak: The search failed (exit code 1). error: No remote refs found"));
         let text = page_text(|ui, pc| host.ui(ID, ui, pc));
@@ -1394,11 +1394,11 @@ mod tests {
 
         // Both fail: the search failed, saying why for each.
         runner.prepare(When::Nth(runner.launches().len()), 1, "error: boom\n");
-        runner.prepare(When::Nth(runner.launches().len() + 1), 6, "Failed to contact PackageKit\n");
+        runner.prepare(When::Nth(runner.launches().len() + 1), 0, "ErrorCode\t18\tThe package cache is not present\nFinished\t2\n");
         act(&mut host, &commands, Command::Search("jq".into()));
         until("failed", || matches!(lock_state(&view).search, Search::Failed(_)));
         let Search::Failed(why) = lock_state(&view).search.clone() else { unreachable!() };
-        assert_eq!(why, "Flatpak: The search failed (exit code 1). error: boom\nPackageKit: The search failed (exit code 6). Failed to contact PackageKit");
+        assert_eq!(why, "Flatpak: The search failed (exit code 1). error: boom\nPackageKit: The search failed: The package cache is not present");
     }
 
     #[test]
