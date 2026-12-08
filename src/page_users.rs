@@ -60,7 +60,7 @@ impl CorePage for UsersPage {
         let n: usize = accounts.iter().map(|a| a.procs.len()).sum();
         let cpu: f32 = accounts.iter().map(|a| a.cpu).sum();
         let mem: u64 = accounts.iter().map(|a| a.mem).sum();
-        let sub = format!("{n} processes \u{b7} CPU {cpu:.1}% \u{b7} {} memory", fmt_bytes(mem));
+        let sub = format!("{} \u{b7} CPU {cpu:.1}% \u{b7} {} memory", count(n, "process", "processes"), fmt_bytes(mem));
         StatusBand::new(Mark::None, &users_headline(&accounts)).sub(&sub).show(ui, |_, _| {});
         ui.add_space(14.0);
 
@@ -160,7 +160,10 @@ fn user_head(ui: &mut Ui, t: &Theme, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width - 12.0, 24.0), Sense::hover());
     let p = ui.painter();
     let y = rect.center().y;
-    p.text(egui::pos2(rect.left() + 12.0, y), egui::Align2::LEFT_CENTER, "User", t.fonts.label.clone(), t.label);
+    // The list is A to Z by account: "User" is the sorted column, in
+    // semibold ink-text with its mark, as `parts::sort_heading` draws it.
+    let user = p.text(egui::pos2(rect.left() + 12.0, y), egui::Align2::LEFT_CENTER, "User", egui::FontId::new(12.0, theme::semibold()), t.text);
+    parts::sort_mark(p, egui::pos2(user.right() + 9.0, y), false);
     for (label, x) in ["CPU", "Memory", "Processes"].iter().zip(USER_COLUMNS) {
         p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, *label, t.fonts.label.clone(), t.label);
     }
@@ -179,20 +182,18 @@ fn account_row(ui: &mut Ui, t: &Theme, width: f32, a: &Account, selected: bool, 
     // The chevron: down while the account's processes show, right otherwise.
     let c = egui::pos2(rect.left() + 17.0, y);
     crate::widgets::disclosure(p, c, open);
-    p.text(egui::pos2(rect.left() + 30.0, rect.top() + 13.0), egui::Align2::LEFT_CENTER, &a.name, egui::FontId::new(13.0, theme::semibold()), ink);
-    let count = match a.procs.len() {
-        1 => "1 process".to_string(),
-        n => format!("{n} processes"),
-    };
-    let count = match a.sessions.len() {
-        0 => count,
-        1 => format!("{count} \u{b7} 1 session"),
-        n => format!("{count} \u{b7} {n} sessions"),
-    };
-    p.text(egui::pos2(rect.left() + 30.0, rect.top() + 30.0), egui::Align2::LEFT_CENTER, &count, egui::FontId::proportional(11.5), sub);
-    let figures = [format!("{:.1}%", a.cpu), fmt_bytes(a.mem), a.procs.len().to_string()];
-    for (f, x) in figures.iter().zip(USER_COLUMNS) {
-        p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, f, t.fonts.row.clone(), ink);
+    p.text(egui::pos2(rect.left() + 30.0, rect.top() + 13.0), egui::Align2::LEFT_CENTER, &a.name, t.fonts.panel_heading.clone(), ink);
+    let procs = (!a.procs.is_empty()).then(|| count(a.procs.len(), "process", "processes"));
+    let sessions = (!a.sessions.is_empty()).then(|| count(a.sessions.len(), "session", "sessions"));
+    let line = [procs, sessions].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+    p.text(egui::pos2(rect.left() + 30.0, rect.top() + 30.0), egui::Align2::LEFT_CENTER, &line, t.fonts.label.clone(), sub);
+    // An account that runs nothing we list has no figures to show.
+    if !a.procs.is_empty() {
+        let part = |c| if selected { ink } else { c };
+        let figures = [(format!("{:.1}%", a.cpu), part(t.cpu_ink)), (fmt_bytes(a.mem), part(t.memory_ink)), (a.procs.len().to_string(), ink)];
+        for ((f, c), x) in figures.iter().zip(USER_COLUMNS) {
+            p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, f, t.fonts.row.clone(), *c);
+        }
     }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &a.name));
     resp
@@ -205,21 +206,22 @@ fn member_row(ui: &mut Ui, t: &Theme, width: f32, proc: &ProcRow) {
     parts::row_fill(p, rect, false, resp.hovered());
     let y = rect.center().y;
     let name = p.text(egui::pos2(rect.left() + 40.0, y), egui::Align2::LEFT_CENTER, &proc.name, t.fonts.row.clone(), t.text);
-    p.text(egui::pos2(name.right() + 8.0, y), egui::Align2::LEFT_CENTER, format!("PID {}", proc.pid), egui::FontId::proportional(11.5), t.faint);
-    let figures = [format!("{:.1}%", proc.cpu), fmt_mb(proc.mem)];
-    for (f, x) in figures.iter().zip(USER_COLUMNS) {
-        p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, f, t.fonts.row.clone(), t.soft);
+    p.text(egui::pos2(name.right() + 8.0, y), egui::Align2::LEFT_CENTER, format!("PID {}", proc.pid), t.fonts.label.clone(), t.faint);
+    let figures = [(format!("{:.1}%", proc.cpu), t.cpu_ink), (fmt_mb(proc.mem), t.memory_ink)];
+    for ((f, c), x) in figures.iter().zip(USER_COLUMNS) {
+        p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, f, t.fonts.row.clone(), *c);
     }
 }
 
 /// The chosen account beside the Users list: its name and its figures.
 fn account_detail(ui: &mut Ui, t: &Theme, a: &Account) {
-    ui.label(RichText::new(&a.name).font(t.fonts.figure.clone()).color(t.text));
-    ui.add_space(8.0);
-    ui.columns(3, |cols| {
+    crate::list_pages::panel_title(ui, &a.name);
+    ui.add_space(4.0);
+    if !a.procs.is_empty() {
+        ui.columns(3, |cols| {
         let figures = [
-            ("CPU", format!("{:.1}%", a.cpu), t.graphs.cpu),
-            ("Memory", fmt_bytes(a.mem), t.graphs.memory),
+            ("CPU", format!("{:.1}%", a.cpu), t.cpu_ink),
+            ("Memory", fmt_bytes(a.mem), t.memory_ink),
             ("Processes", a.procs.len().to_string(), t.text),
         ];
         for (ui, (label, value, ink)) in cols.iter_mut().zip(figures) {
@@ -227,7 +229,8 @@ fn account_detail(ui: &mut Ui, t: &Theme, a: &Account) {
             ui.label(RichText::new(label).font(t.fonts.label.clone()).color(t.label));
             ui.label(RichText::new(value).font(t.fonts.figure_small.clone()).color(ink));
         }
-    });
+        });
+    }
     if !a.sessions.is_empty() {
         ui.add_space(12.0);
         ui.label(RichText::new("Logged in").font(t.fonts.label.clone()).color(t.label));
@@ -348,6 +351,49 @@ mod tests {
             proc(16244, "Code.exe", "spata", 8.0, 4_300_000_000),
             proc(8944, "explorer.exe", "spata", 0.0, 470_000_000),
         ]
+    }
+
+    /// The colours every text `s` was drawn in, in a frame of the Users
+    /// page in `mode` with the account `chosen`.
+    fn colours_in(mode: crate::theme::Mode, chosen: Option<&str>, s: &str) -> Vec<egui::Color32> {
+        let ctx = crate::test_ui::context(mode);
+        ctx.data_mut(|d| d.insert_persisted(egui::Id::new("users-chosen"), chosen.map(str::to_string)));
+        let mut settings = Settings::default();
+        settings.dark = mode == crate::theme::Mode::Dark;
+        let snap = Snapshot { procs: sample(), ..Default::default() };
+        let lent = crate::core_page::testing::Lent::default();
+        let page_ctx = lent.ctx(&settings, &snap);
+        let mut page = UsersPage::with_reader(Vec::new);
+        let out = crate::test_ui::run(&ctx, (1400.0, 900.0), vec![], |ui| page.draw(ui, &page_ctx, &mut Vec::new()));
+        crate::test_ui::flat_shapes(&out)
+            .iter()
+            .filter_map(|shape| match shape {
+                egui::Shape::Text(g) if g.galley.text() == s => g.galley.job.sections.first().map(|sec| sec.format.color),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cpu_and_memory_figures_wear_their_part_ink_in_both_modes() {
+        for mode in [crate::theme::Mode::Dark, crate::theme::Mode::Light] {
+            let t = crate::theme::Theme::of(mode);
+            assert_eq!(colours_in(mode, None, "8.2%"), [t.cpu_ink], "{mode:?}: the row");
+            assert_eq!(colours_in(mode, None, "10.0 GB"), [t.memory_ink], "{mode:?}: the row");
+            // Chosen, the row's words are the selection's; the panel's figures keep the part ink.
+            assert_eq!(colours_in(mode, Some("spata"), "8.2%"), [t.on_selected, t.cpu_ink], "{mode:?}: row and panel");
+            assert_eq!(colours_in(mode, Some("spata"), "10.0 GB"), [t.on_selected, t.memory_ink], "{mode:?}: row and panel");
+        }
+    }
+
+    #[test]
+    fn an_account_without_processes_shows_no_zero_figures() {
+        let snap = snapshot(&[("sshd", "root", 0.1, 1)]);
+        let drawn = draw(&mut UsersPage::with_reader(fixture_sessions), &Settings::default(), &snap);
+        assert!(drawn.texts.iter().any(|t| t == "spata"), "{:?}", drawn.texts);
+        for zero in ["0.0%", "0 B", "0"] {
+            assert!(!drawn.texts.iter().any(|t| t == zero), "{zero} drawn: {:?}", drawn.texts);
+        }
     }
 
     #[test]

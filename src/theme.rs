@@ -66,15 +66,17 @@ pub struct FontRoles {
     pub figure_small: FontId,
     pub figure: FontId,
     pub figure_large: FontId,
-    /// Segoe UI Semibold 20: the status band's headline.
+    /// Inter SemiBold 20: the status band's headline.
     pub band_title: FontId,
-    /// Segoe UI 13: rows and text.
+    /// Inter 13: rows and text.
     pub row: FontId,
-    /// Segoe UI 12: labels and sub-lines.
+    /// Inter 12: labels and sub-lines.
     pub label: FontId,
-    /// Segoe UI Semibold 13.5: a group of settings' heading.
+    /// Inter 14: a line that leads under or beside a figure.
+    pub body_lead: FontId,
+    /// Inter SemiBold 13.5: a group of settings' heading.
     pub group_heading: FontId,
-    /// Segoe UI Semibold 13: a part of a side panel, under a rule.
+    /// Inter SemiBold 13: a part of a side panel, under a rule.
     pub panel_heading: FontId,
     /// Space Grotesk 14: a side panel section's title.
     pub section_title: FontId,
@@ -239,6 +241,9 @@ fn visuals(t: &Theme) -> egui::Visuals {
     v.selection.bg_fill = t.selected;
     v.selection.stroke = Stroke::new(1.0, t.on_selected);
     v.hyperlink_color = t.link;
+    // Depth is tone and hairlines: no shadow under dialogs and menus.
+    v.window_shadow = egui::Shadow::NONE;
+    v.popup_shadow = egui::Shadow::NONE;
     v
 }
 
@@ -380,6 +385,7 @@ impl Theme {
             band_title: FontId::new(20.0, semibold()),
             row: FontId::proportional(13.0),
             label: FontId::proportional(12.0),
+            body_lead: FontId::proportional(14.0),
             group_heading: FontId::new(13.5, semibold()),
             panel_heading: FontId::new(13.0, semibold()),
             section_title: FontId::new(14.0, display()),
@@ -503,6 +509,14 @@ mod tests {
 
     fn css(c: Color32) -> String {
         format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+    }
+
+    #[test]
+    fn dialogs_and_menus_have_no_shadow_in_either_mode() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let v = visuals(&Theme::of(mode));
+            assert_eq!((v.window_shadow, v.popup_shadow), (egui::Shadow::NONE, egui::Shadow::NONE), "{mode:?}");
+        }
     }
 
     #[test]
