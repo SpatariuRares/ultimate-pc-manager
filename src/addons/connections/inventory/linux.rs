@@ -26,6 +26,7 @@ use super::{assemble, services_by_pid, Inventory, Proto, Row, TableError, TcpSta
 use crate::action_elevation::elevated_argv;
 use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::fs_root::FsRoot;
+use crate::platform::uninstaller::{no_authentication_agent, pkexec_path, programs_root, root_program};
 use crate::platform::{AddonContext, Ran};
 use crate::system::System;
 
@@ -60,15 +61,6 @@ type DiagReply = Option<Vec<Vec<u8>>>;
 /// Asks the socket-diagnostics interface for one table, by (address
 /// family, protocol): [`ask_sock_diag`] on this PC, prepared replies in tests.
 type AskDiag<'a> = &'a mut dyn FnMut(u8, u8) -> DiagReply;
-
-/// Where pkexec is looked for, by its full path: never one the user's PATH
-/// finds first (as Installed Apps does). NixOS keeps the setuid pkexec among
-/// its wrappers.
-const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec"];
-
-/// The folders only root writes, where the program run as root is looked
-/// for (never the user's PATH); the last is NixOS's system profile.
-const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
 
 /// The arguments of the one command run as root, after `find`'s full path:
 /// every descriptor of every process that links to a socket, printed as
@@ -116,12 +108,12 @@ fn read_with(root: &FsRoot, granted: &Owners, diag: AskDiag) -> Inventory {
 /// output is parsed as untrusted text. `Err` says why nothing was read
 /// (pkexec or find missing, the prompt dismissed, permission refused).
 pub fn read_owners_elevated(ctx: &AddonContext) -> Result<Owners, String> {
-    let root = crate::platform::uninstaller::programs_root(ctx);
-    let Some(pkexec) = PKEXEC_PATHS.iter().find(|path| root.path(path).is_file()) else {
+    let root = programs_root(ctx);
+    let Some(pkexec) = pkexec_path(&root) else {
         return Err("pkexec is not installed (it comes with polkit)".into());
     };
-    let Some(find) = ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/find")).find(|path| root.path(path).is_file()) else {
-        return Err(format!("find was not found in {}", ROOT_BIN_DIRS.join(", ")));
+    let Some(find) = root_program(&root, "find") else {
+        return Err("find was not found in /usr/bin, /usr/sbin, /bin, /sbin, /run/current-system/sw/bin".into());
     };
     // No environment is passed on: find shows no window.
     let mut argv = elevated_argv(System::Linux, &format!("{find} {FIND_ARGS}"), &|_| None)?;
@@ -132,10 +124,12 @@ pub fn read_owners_elevated(ctx: &AddonContext) -> Result<Owners, String> {
         // find ends with 1 when a process ended while it was read: what it
         // printed still holds.
         Ran::Exited(0 | 1) => Ok(said.lines().filter_map(owner_line).collect()),
-        // pkexec's own codes: the prompt was dismissed; permission was not
-        // granted or no authentication agent could ask.
+        // pkexec's own codes: the prompt was dismissed; no authentication
+        // agent could ask, or permission was not granted (both 127, told
+        // apart by what pkexec said).
         Ran::Exited(126) => Err("the password prompt was closed".into()),
-        Ran::Exited(127) => Err("permission was not granted, or no authentication agent could ask for the password".into()),
+        Ran::Exited(127) if no_authentication_agent(&said) => Err("no authentication agent could ask for the password".into()),
+        Ran::Exited(127) => Err("permission was not granted".into()),
         Ran::Exited(code) => Err(format!("find ended with code {code}")),
         Ran::NotStarted(why) => Err(format!("pkexec did not start ({why})")),
         Ran::Stopped => Err("the read was stopped".into()),
@@ -846,14 +840,16 @@ mod tests {
     fn a_dismissed_or_refused_prompt_reads_nothing_and_says_why() {
         use crate::platform::{AddonContext, When};
         let fake = Fake::new("refused");
-        for (code, why) in [
-            (126, "the password prompt was closed"),
-            (127, "permission was not granted, or no authentication agent could ask for the password"),
-            (2, "find ended with code 2"),
+        const NO_AGENT: &str = "Error executing command as another user: No authentication agent found.\n";
+        for (code, said, why) in [
+            (126, "/proc/1/fd socket:[900]\n", "the password prompt was closed"),
+            (127, "/proc/1/fd socket:[900]\n", "permission was not granted"),
+            (127, NO_AGENT, "no authentication agent could ask for the password"),
+            (2, "/proc/1/fd socket:[900]\n", "find ended with code 2"),
         ] {
             let (ctx, runner) = AddonContext::recording();
             let ctx = ctx.with_programs(programs(&fake, &["/usr/bin/pkexec", "/usr/bin/find"]));
-            runner.prepare(When::Arg("/usr/bin/find".into()), code, "/proc/1/fd socket:[900]\n");
+            runner.prepare(When::Arg("/usr/bin/find".into()), code, said);
             assert_eq!(read_owners_elevated(&ctx), Err(why.to_string()), "exit {code}");
         }
     }
