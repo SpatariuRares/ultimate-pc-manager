@@ -216,8 +216,54 @@ impl Addon for InstalledApps {
     fn offers(&mut self, asked: Asked) -> Option<Capability<'_>> {
         match asked {
             Asked::PathOwner => Some(Capability::PathOwner(self)),
+            Asked::ReportSection => Some(Capability::ReportSection(self)),
             _ => None,
         }
+    }
+
+    fn report_section_title(&self) -> Option<&'static str> {
+        Some(REPORT_TITLE)
+    }
+}
+
+/// The title of its section in the system report.
+const REPORT_TITLE: &str = "Installed apps";
+
+/// Said in the report while the list is first read.
+pub const REPORT_READING: &str = "Still reading the list of installed apps; the report updates when it is read.";
+
+impl crate::addons::ReportSection for InstalledApps {
+    /// One row per app: its name, then version, publisher and where it
+    /// comes from. The list is read now when the page has not read it yet.
+    fn report_section(&mut self) -> crate::addons::report::Section {
+        use crate::addons::report::{Row, Section};
+        let Some(page) = &self.page else {
+            return Section::failed(REPORT_TITLE, "The add-on has not started.");
+        };
+        let (listing, read, message) = {
+            let st = page.apps.lock();
+            (st.listing, !st.listed_at.is_empty(), st.message.clone())
+        };
+        if !read && !listing {
+            page.apps.refresh();
+        }
+        if !read {
+            return match message {
+                Some((why, true)) => Section::failed(REPORT_TITLE, why),
+                _ => Section::failed(REPORT_TITLE, REPORT_READING),
+            };
+        }
+        let st = page.apps.lock();
+        let mut apps: Vec<&apps::App> = st.apps.iter().collect();
+        apps.sort_by_key(|a| a.name.to_lowercase());
+        let rows = apps
+            .into_iter()
+            .map(|a| {
+                let details = [a.version.as_str(), a.publisher.as_str(), a.source.label()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
+                Row::plain(a.name.clone(), details)
+            })
+            .collect();
+        Section::new(REPORT_TITLE, rows)
     }
 }
 

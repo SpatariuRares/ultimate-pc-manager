@@ -2291,7 +2291,7 @@ mod tests {
             names,
             [
                 "Summary", "Performance", "Processes", "System Info", "App history", "Startup apps", "Users", "Services",
-                "Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Disk Space", "Benchmarks", "Package Manager"
+                "Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Disk Space", "Benchmarks", "Package Manager", "System report"
             ]
         );
         let headed: Vec<&str> = nav.iter().filter(|n| n.heading).map(|n| n.name).collect();

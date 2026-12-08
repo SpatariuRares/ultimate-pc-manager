@@ -335,6 +335,38 @@ impl Drivers {
     }
 }
 
+/// The title of its section in the system report.
+const REPORT_TITLE: &str = "Drivers with problems";
+
+/// Said in the report while the devices are first read.
+pub const REPORT_READING: &str = "Still reading the devices; the report updates when they are read.";
+
+impl crate::addons::ReportSection for Drivers {
+    /// One row per device with a problem: its name, then the code and what
+    /// it means. The devices are read now when the page has not read them.
+    fn report_section(&mut self) -> crate::addons::report::Section {
+        use crate::addons::report::{Row, Section};
+        let Some(page) = &self.page else {
+            return Section::failed(REPORT_TITLE, "The add-on has not started.");
+        };
+        let (listing, read, error, devices) = {
+            let st = page.drv.lock();
+            (st.listing, !st.listed_at.is_empty(), st.devices_error.clone(), st.devices.clone())
+        };
+        if let Some(why) = error {
+            return Section::failed(REPORT_TITLE, why);
+        }
+        if !read && !listing {
+            page.drv.refresh();
+        }
+        if !read {
+            return Section::failed(REPORT_TITLE, REPORT_READING);
+        }
+        let rows = devices.iter().filter(|d| problems::is_problem(d)).map(|d| Row::plain(d.name.clone(), problems::row_text(d))).collect();
+        Section::new(REPORT_TITLE, rows)
+    }
+}
+
 impl Addon for Drivers {
     fn id(&self) -> &'static str {
         ID
@@ -429,6 +461,17 @@ impl Addon for Drivers {
 
     fn uninterruptible(&self) -> bool {
         self.page.as_ref().is_some_and(|p| p.drv.running())
+    }
+
+    fn offers(&mut self, asked: crate::addons::Asked) -> Option<crate::addons::Capability<'_>> {
+        match asked {
+            crate::addons::Asked::ReportSection => Some(crate::addons::Capability::ReportSection(self)),
+            _ => None,
+        }
+    }
+
+    fn report_section_title(&self) -> Option<&'static str> {
+        Some(REPORT_TITLE)
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, ctx: &mut PageContext) {
@@ -1459,6 +1502,19 @@ mod adapter_tests {
         assert_eq!(shown(&mut host), "", "nothing is drawn");
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert_eq!((adapter.devices_asked(), adapter.kernel_asked()), (0, 0));
+    }
+
+    #[test]
+    fn the_report_section_reads_the_devices_and_lists_only_the_ones_with_a_problem() {
+        use crate::addons::ReportSection;
+        let broken = DeviceDriver { problem: 28, ..device("Broken NIC") };
+        let adapter: Arc<dyn DriversAdapter> = Fake::devices(vec![Ok(vec![broken, device("Alpha GPU")])]);
+        let mut d = Drivers::with_adapter(adapter);
+        d.start(&AddonContext::recording().0);
+        assert_eq!(d.report_section(), crate::addons::report::Section::failed(REPORT_TITLE, REPORT_READING), "asked first, it starts reading");
+        until("the devices are read", || d.report_section().failure.is_none());
+        let section = d.report_section();
+        assert_eq!(section.rows, [crate::addons::report::Row::plain("Broken NIC", problems::row_text(&DeviceDriver { problem: 28, ..device("Broken NIC") }))]);
     }
 
     #[test]

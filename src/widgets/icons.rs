@@ -26,7 +26,7 @@ macro_rules! icon_set {
 pub const ICONS: &[(&str, &[u8], &[u8])] = icon_set!["icons":
     "summary", "performance", "processes", "system-info", "app-history", "startup-apps", "users", "services",
     "power-freq", "flight-recorder", "connections", "installed-apps", "drivers", "disk-space", "benchmarks",
-    "package-manager", "settings", "colors",
+    "package-manager", "system-report", "settings", "colors",
 ];
 
 /// Each glyph name with its dark-theme and light-theme PNG.

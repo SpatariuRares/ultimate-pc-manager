@@ -520,6 +520,12 @@ pub(crate) fn card_text(computer: &str, identity: &str, sections: &[Section]) ->
     out
 }
 
+/// System Info's facts as its page shows them (the snapshot's and this
+/// system's own), for the system report.
+pub(crate) fn facts(s: &Snapshot, availability: crate::availability::Availability) -> Vec<(&'static str, String)> {
+    merge_fields(base_fields(s, availability), crate::system_info::fields())
+}
+
 /// The facts every system gives through the snapshot and the sensors' read
 /// of the machine; a fact the system does not give is left out.
 fn base_fields(s: &Snapshot, availability: crate::availability::Availability) -> Vec<(&'static str, String)> {

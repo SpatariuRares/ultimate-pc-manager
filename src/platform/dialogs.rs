@@ -43,5 +43,7 @@ pub struct FileType {
 pub const CSV_FILE: FileType = FileType { name: "CSV", extension: "csv" };
 /// JSON files.
 pub const JSON_FILE: FileType = FileType { name: "JSON", extension: "json" };
+/// Plain text files (the system report).
+pub const TEXT_FILE: FileType = FileType { name: "Text", extension: "txt" };
 /// Any file.
 pub const ANY_FILE: FileType = FileType { name: "All files", extension: "*" };
