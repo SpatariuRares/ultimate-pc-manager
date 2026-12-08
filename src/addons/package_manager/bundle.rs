@@ -20,11 +20,12 @@
 //! - `id` and `version` hold only `A-Z a-z 0-9 . _ + -`, never start with
 //!   `-` and have at most [`MAX_TOKEN_LEN`] characters; `scope` is `user` or
 //!   `machine`; `url` is an `http` or `https` link.
-//! - A catalog no source serves leaves the entry "catalog not available".
-//!   On Linux such an entry (a bundle made on Windows or macOS) is matched
-//!   through the curated table in [`super::equivalents`]: it installs as its
-//!   equivalent there (latest version, default scope), or has "no
-//!   equivalent on this system" and is not installed. The file is unchanged.
+//! - An entry of another system's catalog (a bundle made on Windows, macOS
+//!   or Linux, opened on another of them) is matched through the curated
+//!   table in [`super::equivalents`]: it installs as its equivalent here
+//!   (latest version, default scope), or has "no equivalent on this system"
+//!   and is not installed. A catalog no system serves leaves the entry
+//!   "catalog not available". The file is unchanged.
 //! - An invalid entry is reported and skipped; the rest of the file opens.
 //! - Fields this version does not know are kept, in the file and in each
 //!   entry, and written back.
@@ -277,13 +278,13 @@ pub fn now() -> String {
 impl Entry {
     /// Why it cannot be installed from its catalog, if it cannot: none of
     /// `sources` serves its catalog, or the catalog is among `inactive`
-    /// (removed or disabled on this PC). On Linux an entry of another
+    /// (removed or disabled on this PC). An entry of another
     /// system's catalog is installed through its curated equivalent
     /// ([`equivalents`]); without one it has "no equivalent on this system".
     /// A manual entry says nothing: it is installed by hand.
     pub fn problem(&self, sources: Sources, inactive: &[String]) -> Option<String> {
         match self {
-            Entry::Package { catalog, id, .. } if sources.of(catalog).is_none() && equivalents::across(sources) => {
+            Entry::Package { catalog, id, .. } if sources.of(catalog).is_none() && equivalents::of_a_system(catalog) => {
                 equivalents::equivalent(catalog, id, sources, inactive).is_none().then(|| "no equivalent on this system".into())
             }
             Entry::Package { catalog, .. } if sources.of(catalog).is_none() || inactive.iter().any(|c| c.eq_ignore_ascii_case(catalog)) => {
@@ -294,8 +295,8 @@ impl Entry {
     }
 
     /// The catalog and id it is installed with on this PC: its own when a
-    /// source here serves its catalog, else its curated equivalent (Linux
-    /// only). None for a manual entry or one nothing here installs.
+    /// source here serves its catalog, else its curated equivalent. None
+    /// for a manual entry or one nothing here installs.
     pub fn installs_as(&self, sources: Sources, inactive: &[String]) -> Option<(&str, &str)> {
         match self {
             Entry::Package { catalog, id, .. } if sources.of(catalog).is_some() => Some((catalog, id)),
@@ -839,7 +840,8 @@ mod tests {
         let windows = Sources::on(crate::system::System::Windows);
         assert_eq!(o.bundle.entries[0].problem(windows, &[]), Some("catalog not available".to_string()));
         assert_eq!(o.bundle.entries[1].problem(windows, &[]), None);
-        assert_eq!(o.bundle.entries[1].problem(Sources::on(crate::system::System::MacOs), &[]), Some("catalog not available".to_string()), "no Mac source serves winget");
+        assert_eq!(o.bundle.entries[0].problem(Sources::on(crate::system::System::Linux), &[]), Some("catalog not available".to_string()), "no system serves scoop");
+        assert_eq!(o.bundle.entries[1].problem(Sources::on(crate::system::System::MacOs), &[]), Some("no equivalent on this system".to_string()), "no Mac source serves winget, and Git is not in the table");
         assert_eq!(o.bundle.entries[1].problem(windows, &["winget".to_string()]), Some("catalog not available".to_string()), "a catalog removed on this PC");
     }
 
@@ -908,14 +910,18 @@ mod tests {
     }
 
     #[test]
-    fn windows_and_macos_keep_saying_catalog_not_available_for_another_systems_entries() {
+    fn windows_and_macos_match_another_systems_entries_through_the_same_table() {
+        let (windows, mac) = (Sources::on(crate::system::System::Windows), Sources::on(crate::system::System::MacOs));
         let cask = package("cask", "firefox");
-        let windows = Sources::on(crate::system::System::Windows);
-        assert_eq!(cask.problem(windows, &[]), Some("catalog not available".to_string()));
-        assert_eq!(cask.installs_as(windows, &[]), None);
+        assert_eq!((cask.problem(windows, &[]), cask.installs_as(windows, &[])), (None, Some(("winget", "Mozilla.Firefox"))));
+        let flatpak = package("flatpak", "org.gimp.GIMP");
+        assert_eq!((flatpak.problem(mac, &[]), flatpak.installs_as(mac, &[])), (None, Some(("cask", "gimp"))));
+        let native = package("packagekit", "vlc");
+        assert_eq!((native.problem(windows, &[]), native.installs_as(windows, &[])), (None, Some(("winget", "VideoLAN.VLC"))));
+        let unknown = package("flatpak", "org.example.Tool");
+        assert_eq!((unknown.problem(mac, &[]), unknown.installs_as(mac, &[])), (Some("no equivalent on this system".to_string()), None));
         let winget = package("winget", "Mozilla.Firefox");
-        assert_eq!(winget.problem(Sources::on(crate::system::System::MacOs), &[]), Some("catalog not available".to_string()));
-        assert_eq!(winget.installs_as(windows, &[]), Some(("winget", "Mozilla.Firefox")));
+        assert_eq!(winget.installs_as(windows, &[]), Some(("winget", "Mozilla.Firefox")), "its own catalog first");
     }
 
     #[test]
