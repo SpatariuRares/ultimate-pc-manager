@@ -21,6 +21,10 @@
 //!   `-` and have at most [`MAX_TOKEN_LEN`] characters; `scope` is `user` or
 //!   `machine`; `url` is an `http` or `https` link.
 //! - A catalog no source serves leaves the entry "catalog not available".
+//!   On Linux such an entry (a bundle made on Windows or macOS) is matched
+//!   through the curated table in [`super::equivalents`]: it installs as its
+//!   equivalent there (latest version, default scope), or has "no
+//!   equivalent on this system" and is not installed. The file is unchanged.
 //! - An invalid entry is reported and skipped; the rest of the file opens.
 //! - Fields this version does not know are kept, in the file and in each
 //!   entry, and written back.
@@ -36,6 +40,7 @@ use crate::platform::{lock_state, FileType, Job, JSON_FILE};
 
 use super::batch::{Item, Status};
 use super::catalog::{Found, InstalledPackage, Pin, Scope, Sources};
+use super::equivalents;
 use super::page::{cell_text, BUNDLE_COLS};
 use super::{busy_line, winget_file, Command, PackageManager, State};
 use crate::theme::Theme;
@@ -272,13 +277,38 @@ pub fn now() -> String {
 impl Entry {
     /// Why it cannot be installed from its catalog, if it cannot: none of
     /// `sources` serves its catalog, or the catalog is among `inactive`
-    /// (removed or disabled on this PC). A manual entry says nothing: it is
-    /// installed by hand.
+    /// (removed or disabled on this PC). On Linux an entry of another
+    /// system's catalog is installed through its curated equivalent
+    /// ([`equivalents`]); without one it has "no equivalent on this system".
+    /// A manual entry says nothing: it is installed by hand.
     pub fn problem(&self, sources: Sources, inactive: &[String]) -> Option<String> {
         match self {
+            Entry::Package { catalog, id, .. } if sources.of(catalog).is_none() && equivalents::across(sources) => {
+                equivalents::equivalent(catalog, id, sources, inactive).is_none().then(|| "no equivalent on this system".into())
+            }
             Entry::Package { catalog, .. } if sources.of(catalog).is_none() || inactive.iter().any(|c| c.eq_ignore_ascii_case(catalog)) => {
                 Some("catalog not available".into())
             }
+            _ => None,
+        }
+    }
+
+    /// The catalog and id it is installed with on this PC: its own when a
+    /// source here serves its catalog, else its curated equivalent (Linux
+    /// only). None for a manual entry or one nothing here installs.
+    pub fn installs_as(&self, sources: Sources, inactive: &[String]) -> Option<(&str, &str)> {
+        match self {
+            Entry::Package { catalog, id, .. } if sources.of(catalog).is_some() => Some((catalog, id)),
+            Entry::Package { catalog, id, .. } => equivalents::equivalent(catalog, id, sources, inactive),
+            Entry::Manual { .. } => None,
+        }
+    }
+
+    /// The curated equivalent it is installed through, when that is not its
+    /// own catalog and id.
+    fn equivalent(&self, sources: Sources, inactive: &[String]) -> Option<(&str, &str)> {
+        match self {
+            Entry::Package { catalog, .. } if sources.of(catalog).is_none() => self.installs_as(sources, inactive),
             _ => None,
         }
     }
@@ -414,13 +444,19 @@ impl PackageManager {
     /// entries are listed in the summary with their link.
     pub(super) fn install_bundle(&mut self) {
         let Some(BundleView::Opened { rows, .. }) = self.state().bundle else { return };
-        let (needs_admin, sources) = (self.needs_admin, self.sources());
+        let (needs_admin, sources, inactive) = (self.needs_admin, self.sources(), self.state().inactive_catalogs);
         let items: Vec<Item> = rows
             .into_iter()
             .filter(|r| r.ticked)
             .map(|r| {
                 let name = r.entry.name().to_string();
-                match r.entry {
+                // Another system's entry installs through its equivalent,
+                // at its latest version and default scope.
+                let entry = match r.entry.equivalent(sources, &inactive) {
+                    Some((catalog, id)) => Entry::Package { catalog: catalog.into(), id: id.into(), pin: Pin::default(), name: None, rest: Rest::new() },
+                    None => r.entry,
+                };
+                match entry {
                     Entry::Package { catalog, id, pin, .. } => {
                         // A machine-wide install needs administrator rights.
                         let admin = pin.scope == Some(Scope::Machine) || needs_admin(sources, &catalog, &id) == Some(true);
@@ -576,9 +612,9 @@ pub(super) fn say(view: &mut BundleView, text: String) {
     }
 }
 
-//// The entries of a bundle, a row each: the tick, the name (and why its
-/// catalog cannot install it), then the catalog, id, version and scope, or
-/// the link of a manual entry.
+/// The entries of a bundle, a row each: the tick, the name (and why its
+/// catalog cannot install it, or the equivalent it installs as), then the
+/// catalog, id, version and scope, or the link of a manual entry.
 fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], sources: Sources, inactive: &[String], asked: &mut Vec<Command>) {
     table_line(ui, &BUNDLE_COLS, 26.0, true, false, |i, ui| {
         if let Some(heading) = ["", "Name", "Catalog", "Id or link", "Version", "Scope"].get(i) {
@@ -587,7 +623,8 @@ fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], sources: Sources, inactive:
     });
     for (i, row) in rows.iter().enumerate() {
         let problem = row.entry.problem(sources, inactive);
-        let height = if problem.is_some() { 42.0 } else { 34.0 };
+        let matched = row.entry.equivalent(sources, inactive).map(|(catalog, id)| format!("installs as {catalog} {id}"));
+        let height = if problem.is_some() || matched.is_some() { 42.0 } else { 34.0 };
         table_line(ui, &BUNDLE_COLS, height, false, false, |col, ui| match (col, &row.entry) {
             (0, _) => {
                 let mut tick = row.ticked;
@@ -601,6 +638,8 @@ fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], sources: Sources, inactive:
                     cell_text(ui, entry.name(), pal.text, false);
                     if let Some(p) = &problem {
                         cell_text(ui, p, pal.amber, false);
+                    } else if let Some(m) = &matched {
+                        cell_text(ui, m, pal.label, false);
                     }
                 });
             }
@@ -795,6 +834,71 @@ mod tests {
             InstalledPackage { catalog: "winget".into(), id: "Bad Id".into(), version: "1".into() },
         ];
         assert_eq!(from_installed(&installed), [package("winget", "Git.Git"), package("msstore", "9NBLGGH4VVNH")]);
+    }
+
+    #[test]
+    fn a_bundle_saved_on_linux_records_each_app_with_its_flatpak_source_and_reloads_the_same() {
+        let installed = [
+            InstalledPackage { catalog: "flatpak".into(), id: "org.mozilla.firefox".into(), version: "134.0".into() },
+            InstalledPackage { catalog: "flatpak".into(), id: "org.gimp.GIMP".into(), version: "2.10.38".into() },
+        ];
+        let entries = from_installed(&installed);
+        assert_eq!(entries, [package("flatpak", "org.mozilla.firefox"), package("flatpak", "org.gimp.GIMP")]);
+        let bundle = Bundle { schema_version: SCHEMA_VERSION, created: "2026-12-08T10:00:00Z".into(), entries, rest: Rest::new() };
+        let text = write(&bundle);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["entries"][0], json!({ "catalog": "flatpak", "id": "org.mozilla.firefox" }));
+        assert_eq!(read(&text).unwrap(), Opened { bundle, skipped: vec![], newer: false });
+        let linux = Sources::on(crate::system::System::Linux);
+        let reloaded = read(&text).unwrap().bundle.entries;
+        assert!(reloaded.iter().all(|e| e.problem(linux, &[]).is_none()), "Flatpak installs them on Linux");
+        assert_eq!(reloaded[0].installs_as(linux, &[]), Some(("flatpak", "org.mozilla.firefox")), "its own source and id");
+    }
+
+    /// A bundle written by the Windows (winget) and macOS (Homebrew) code
+    /// paths, opened with Linux's sources: pure data, so it runs on every
+    /// system.
+    #[test]
+    fn a_bundle_from_windows_or_macos_opens_on_linux_with_each_entry_matched_or_without_equivalent() {
+        let windows = [
+            InstalledPackage { catalog: "winget".into(), id: "Mozilla.Firefox".into(), version: "134.0".into() },
+            InstalledPackage { catalog: "winget".into(), id: "Vendor.Unknown".into(), version: "1.0".into() },
+            InstalledPackage { catalog: "msstore".into(), id: "9NBLGGH4VVNH".into(), version: "1.0".into() },
+        ];
+        let mac = [
+            InstalledPackage { catalog: "cask".into(), id: "vlc".into(), version: "3.0.21".into() },
+            InstalledPackage { catalog: "formula".into(), id: "wget".into(), version: "1.24.5".into() },
+        ];
+        let mut entries = from_installed(&windows);
+        entries.extend(from_installed(&mac));
+        entries.push(manual("Tool", "https://example.com/tool").unwrap());
+        let text = write(&Bundle { schema_version: SCHEMA_VERSION, created: String::new(), entries, rest: Rest::new() });
+        let opened = read(&text).unwrap().bundle.entries;
+        let linux = Sources::on(crate::system::System::Linux);
+        let marks: Vec<_> = opened.iter().map(|e| (e.problem(linux, &[]), e.installs_as(linux, &[]))).collect();
+        let none = Some("no equivalent on this system".to_string());
+        assert_eq!(
+            marks,
+            [
+                (None, Some(("flatpak", "org.mozilla.firefox"))),
+                (none.clone(), None),
+                (none.clone(), None),
+                (None, Some(("flatpak", "org.videolan.VLC"))),
+                (none, None),
+                (None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn windows_and_macos_keep_saying_catalog_not_available_for_another_systems_entries() {
+        let cask = package("cask", "firefox");
+        let windows = Sources::on(crate::system::System::Windows);
+        assert_eq!(cask.problem(windows, &[]), Some("catalog not available".to_string()));
+        assert_eq!(cask.installs_as(windows, &[]), None);
+        let winget = package("winget", "Mozilla.Firefox");
+        assert_eq!(winget.problem(Sources::on(crate::system::System::MacOs), &[]), Some("catalog not available".to_string()));
+        assert_eq!(winget.installs_as(windows, &[]), Some(("winget", "Mozilla.Firefox")));
     }
 
     #[test]

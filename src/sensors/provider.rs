@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn the_disk_counters_are_listed_only_where_this_system_reads_them() {
-        assert_eq!(names(Availability::this_system()).contains(&disk::SOURCE), cfg!(windows), "only the Windows reader reads disk counters");
+        assert_eq!(names(Availability::this_system()).contains(&disk::SOURCE), cfg!(any(windows, target_os = "linux")), "the Windows and Linux readers read disk counters");
     }
 
     #[test]

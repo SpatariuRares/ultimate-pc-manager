@@ -3,7 +3,10 @@
 //! `PhysicalDisk(*)` counters; NVMe and SATA disks add Temperatures and
 //! S.M.A.R.T. (source [`SMART_SOURCE`]), read every [`SMART_PERIOD`]: the
 //! NVMe health log whenever the app is elevated, the SATA attributes only
-//! after the Manual SMART Probe consent too ([`blocked`]).
+//! after the Manual SMART Probe consent too ([`blocked`]). On Linux the
+//! counters come from `/proc/diskstats`, the temperatures from the disk's
+//! hardware-monitoring chip, and the health from `smartctl` through pkexec
+//! once per Manual SMART Probe ([`request_probe`]).
 
 use std::time::Instant;
 #[cfg(any(windows, test))]
@@ -12,11 +15,11 @@ use std::time::Duration;
 use super::model::{CounterSet, Device, DeviceKind, Group, Reading, Unit};
 use super::provider::Provider;
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 /// NVMe S.M.A.R.T.: the health log and its readings.
 pub mod nvme;
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 /// ATA (SATA) S.M.A.R.T.: the attributes and thresholds pages and their readings.
 pub mod ata;
 
@@ -27,18 +30,20 @@ pub const SOURCE: &str = "Disk counters";
 /// with its own state.
 pub const SMART_SOURCE: &str = "S.M.A.R.T.";
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 /// Why the S.M.A.R.T. rows are empty when the app is not elevated.
 pub const NEEDS_ADMIN: &str = "needs administrator";
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 /// Why the S.M.A.R.T. rows are empty before the user ran the Manual SMART Probe.
 pub const PROBE_OFF: &str = "Manual SMART Probe not run";
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 /// What the last direct S.M.A.R.T. query of a disk gave.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Probe<T> {
-    /// The app is not elevated: the query is not even tried.
+    /// The app is not elevated: the query is not even tried (Linux asks
+    /// through pkexec instead).
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     NeedsAdmin,
     /// The user has not agreed to the Manual SMART Probe: not tried.
     Off,
@@ -47,7 +52,7 @@ pub enum Probe<T> {
     Read(T),
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 impl<T> Probe<T> {
     /// What was read, and why nothing was ("" when read).
     pub fn value(&self) -> (Option<&T>, &str) {
@@ -110,6 +115,30 @@ pub fn set_probe_consent(consent: bool) {
     PROBE_CONSENT.store(consent, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// How many times the user asked for a Manual SMART Probe (Linux reads the
+/// disks' health once per request, never at every sample).
+#[cfg(target_os = "linux")]
+static PROBE_REQUESTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Asks the disk provider to read every disk's health once now (Linux:
+/// `smartctl` through pkexec, on its own thread).
+#[cfg(target_os = "linux")]
+pub fn request_probe() {
+    PROBE_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The Manual SMART Probe requests the production disk provider follows.
+#[cfg(target_os = "linux")]
+fn probe_request_counter() -> &'static std::sync::atomic::AtomicU64 {
+    &PROBE_REQUESTS
+}
+
+/// How many Manual SMART Probes were asked for so far.
+#[cfg(all(test, target_os = "linux"))]
+pub fn probe_requests() -> u64 {
+    PROBE_REQUESTS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Which disks have a direct S.M.A.R.T. query, by their bus: `Some(false)`
 /// = NVMe health log, `Some(true)` = ATA attributes, `None` = none (USB,
 /// RAID, virtual...).
@@ -121,12 +150,17 @@ pub fn smart_bus(bus: &str) -> Option<bool> {
     }
 }
 
+/// NVMe and SATA disks: number, whether ATA, last direct S.M.A.R.T. query
+/// and when it was made.
+#[cfg(target_os = "linux")]
+pub type SmartDisks = [(u32, bool, Option<(DiskSmart, Instant)>)];
+
 /// The S.M.A.R.T. query of a disk, by its kind.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DiskSmart {
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "linux", test))]
     Nvme(nvme::Smart),
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "linux", test))]
     Ata(ata::Smart),
 }
 const NO_COUNTER: &str = "no counter on this PC";
@@ -149,6 +183,22 @@ pub struct DiskSample {
     pub write_bytes_per_sec: Option<f64>,
     /// The last S.M.A.R.T. query (NVMe and SATA disks only).
     pub smart: Option<DiskSmart>,
+    /// The drive's temperatures read without the S.M.A.R.T. query (Linux:
+    /// the kernel's hardware-monitoring chip of the disk). A S.M.A.R.T.
+    /// temperature row with the same id is left out for it.
+    pub temperatures: Vec<DriveTemperature>,
+}
+
+/// A drive temperature read from the kernel's hardware-monitoring chip of
+/// the disk ([`super::hwmon::SOURCE`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DriveTemperature {
+    /// The row id after `disk{n}.`, the same as the S.M.A.R.T. row of that
+    /// temperature: `temperature.composite_c`, `temperature.drive_c`.
+    pub id: String,
+    pub name: String,
+    /// °C; `None` when the sensor did not answer.
+    pub celsius: Option<f64>,
 }
 
 #[cfg(any(windows, test))]
@@ -171,19 +221,27 @@ impl DiskSample {
             Reading::measure(&format!("disk{n}.{id}"), disk.clone(), group, name, unit, SOURCE, at).with(value, NO_COUNTER)
         };
         let activity = self.idle_percent.map(|idle| (100.0 - idle).clamp(0.0, 100.0));
-        let mut out = vec![
+        let mut out: Vec<Reading> = self
+            .temperatures
+            .iter()
+            .map(|t| {
+                Reading::measure(&format!("disk{n}.{}", t.id), disk.clone(), Group::Temperatures, &t.name, Unit::Celsius, super::hwmon::SOURCE, at).with(t.celsius, super::hwmon::UNREADABLE)
+            })
+            .collect();
+        out.extend([
             row("utilization.activity_percent", Group::Utilization, "Activity", Unit::Percent, activity),
             row("speed.read_bytes_per_sec", Group::Speed, "Read Speed", Unit::BytesPerSec, self.read_bytes_per_sec.map(|v| v.max(0.0))),
             row("speed.write_bytes_per_sec", Group::Speed, "Write Speed", Unit::BytesPerSec, self.write_bytes_per_sec.map(|v| v.max(0.0))),
-        ];
+        ]);
         let smart: Vec<Reading> = match &self.smart {
-            #[cfg(any(windows, test))]
+            #[cfg(any(windows, target_os = "linux", test))]
             Some(DiskSmart::Nvme(smart)) => nvme::readings(n, &disk, smart, at).into_iter().collect(),
-            #[cfg(any(windows, test))]
+            #[cfg(any(windows, target_os = "linux", test))]
             Some(DiskSmart::Ata(smart)) => ata::readings(n, &disk, smart, at).into_iter().collect(),
             _ => Vec::new(),
         };
-        out.extend(smart);
+        let read_elsewhere = |r: &Reading| self.temperatures.iter().any(|t| r.id == format!("disk{n}.{}", t.id));
+        out.extend(smart.into_iter().filter(|r| !read_elsewhere(r)));
         out
     }
 }
@@ -207,6 +265,13 @@ pub struct DiskCounters {
 impl DiskCounters {
     pub fn new() -> Self {
         Self::over(super::machine::disks())
+    }
+
+    /// A provider over the disks under `root` (Linux), running its health
+    /// queries through `runner` when `requests` grows.
+    #[cfg(all(test, target_os = "linux"))]
+    pub fn at(root: crate::fs_root::FsRoot, runner: std::sync::Arc<dyn crate::platform::ProcessRunner>, requests: &'static std::sync::atomic::AtomicU64) -> Self {
+        DiskCounters { counters: imp::Counters::at(root, runner, requests), models: Vec::new(), smart: Vec::new(), health: true, counted: Vec::new() }
     }
 
     /// A provider for these disks (their models and buses are its input).
@@ -271,8 +336,8 @@ mod tests {
 
     fn two_disks() -> Vec<Reading> {
         let at = Instant::now();
-        let nvme = DiskSample { number: 0, model: "Samsung SSD 990 PRO 2TB".into(), idle_percent: Some(75.0), read_bytes_per_sec: Some(2.5e9), write_bytes_per_sec: Some(40e6), smart: None };
-        let sata = DiskSample { number: 1, model: String::new(), idle_percent: None, read_bytes_per_sec: Some(0.0), write_bytes_per_sec: None, smart: None };
+        let nvme = DiskSample { number: 0, model: "Samsung SSD 990 PRO 2TB".into(), idle_percent: Some(75.0), read_bytes_per_sec: Some(2.5e9), write_bytes_per_sec: Some(40e6), smart: None, temperatures: Vec::new() };
+        let sata = DiskSample { number: 1, model: String::new(), idle_percent: None, read_bytes_per_sec: Some(0.0), write_bytes_per_sec: None, smart: None, temperatures: Vec::new() };
         nvme.readings(at).into_iter().chain(sata.readings(at)).collect()
     }
 
