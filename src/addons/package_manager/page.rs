@@ -363,12 +363,18 @@ impl PackageManager {
                 }
                 // The other sources beside it: one absent from this PC is
                 // explained in plain words, never shown as an error.
-                for other in &st.others {
+                // One that is missing offers its setup, as the first does.
+                for (index, other) in st.others.iter().enumerate() {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         dot(ui, if other.is_ready() { pal.green } else { pal.label }, 8.0);
                         ui.label(RichText::new(other.headline()).size(13.0).color(pal.text));
                         ui.label(RichText::new(other.detail()).size(12.0).color(pal.label));
+                        if let Some((_, label)) = other.repair() {
+                            if crate::widgets::parts::outline_button(ui, label, true).clicked() {
+                                self.set_up_other(index);
+                            }
+                        }
                     });
                 }
             }

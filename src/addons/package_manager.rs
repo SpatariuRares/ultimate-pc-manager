@@ -1044,6 +1044,18 @@ impl PackageManager {
 
     /// Runs the repair the current readiness offers (nothing when winget
     /// is ready or not checked yet).
+    /// "Set up …" of the other source `index` in the band (Snap, Flatpak
+    /// when it is not the first): opens the page that says how to set it
+    /// up. Nothing for a ready source or one with no setup.
+    pub fn set_up_other(&mut self, index: usize) {
+        let Some(context) = self.context.clone() else { return };
+        let repair = self.state().others.get(index).and_then(Readiness::repair);
+        if let Some((Repair::Open(link), _)) = repair {
+            let error = context.open(link).err();
+            lock_state(&self.state).repair_error = error;
+        }
+    }
+
     pub fn repair(&mut self) {
         let Check::Known(r) = self.state().check else { return };
         let Some(context) = self.context.clone() else { return };
@@ -1719,6 +1731,19 @@ mod tests {
         let (mut pm, runner) = checked(|runner| runner.prepare(When::Arg("--version".into()), 0, "v1.2.10271"));
         pm.repair();
         assert_eq!(runner.launches().last(), Some(&Launch::Open(readiness::STORE_PAGE.into())));
+    }
+
+    #[test]
+    fn another_source_missing_offers_its_setup_like_the_first_one() {
+        let (mut pm, runner) = checked(|_| {});
+        lock_state(&pm.state).others = vec![Readiness::SnapReady("2.66".into()), Readiness::SnapMissing];
+        let before = runner.launches().len();
+        pm.set_up_other(0);
+        assert_eq!(runner.launches().len(), before, "a ready source offers no setup");
+        pm.set_up_other(1);
+        assert_eq!(runner.launches().last(), Some(&Launch::Open(readiness::GET_SNAP.into())), "\"Set up Snap\" opens where to get it");
+        pm.set_up_other(7);
+        assert_eq!(runner.launches().len(), before + 1, "no such source: nothing");
     }
 
     #[test]
