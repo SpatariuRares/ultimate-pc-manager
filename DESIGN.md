@@ -170,7 +170,7 @@ Cool blue-grey neutrals with one mint accent and a fixed family of part colours;
 - **Part colours** (cpu-ink, memory-ink, gpu-ink, disk-ink): Processor periwinkle, Memory apricot, Graphics brass, Storage teal. In the dark mode they equal the graph palette; in the light mode they are darker inks of the same hue so the figures read on #f4f5f7. They colour a part's figure, its measure (ticks, slots) and its disk bars, and nothing else.
 
 ### Tertiary
-- **Status** (amber, red, and mint as green): a decision waiting, a problem or destructive action, fine. App-wide; System Info uses only green (the Security band's ink).
+- **Status** (amber, red, and mint as green): a decision waiting, a problem or destructive action, fine. App-wide; System Info uses only green (the Security band's ink). In tables, `CellInk::Good`, `Warn` and `Bad` carry them: a service Running is green, Starting, Stopping or Paused amber, Failed red. Something the system does not offer, or a process that has ended, is not a problem and is never red: it takes a neutral mark or the `neutral_note` tint.
 
 ### Neutral
 - **Ground** (ground / ground-light): the page itself; System Info's bands sit directly on it.
@@ -213,7 +213,7 @@ The always-dark Disk Space canvas has its own palette, `Theme::pieces` (`PIECES`
 - **Title** (Space Grotesk 500, 22 px): secondary figures (`fonts.figure_large`); on System Info, the Motherboard & firmware and System figures, a step below the four parts that make the PC.
 - **Figures, smaller** (Space Grotesk 500, 18 / 15 / 14 px): `figure`, `figure_small`, `section_title` on other pages.
 - **Band title** (Inter SemiBold 20 px): the status band's headline on other pages.
-- **Body lead** (Inter 400, 14 px): the identity line under the computer name (model or board, system, up time) in ink-soft.
+- **Body lead** (Inter 400, 14 px, `fonts.body_lead`): the identity line under the computer name (model or board, system, up time) in ink-soft; the word beside Processes' "Running now" figure.
 - **Body** (Inter 400, 13 px): rows, detail labels (ink-soft) and values (ink-text), a figure's sub-line (ink-soft), button words.
 - **Label** (Inter 400, 12 px): a band's part name above its figure, in ink-label; column headings.
 
@@ -225,6 +225,8 @@ The always-dark Disk Space canvas has its own palette, `Theme::pieces` (`PIECES`
 ## Layout
 
 A fixed left sidebar of pages, a status bar along the bottom, and a scrolling page area. egui spacing is set app-wide: item spacing 8 x 6 px, button padding 10 x 4 px. The page area leaves 16 px on its right for the floating scroll bar.
+
+The whole page scrolls, header included (`TaskApp::draw_page`): under the header a page's body gets the rest of the window but never less than 420 px (`MIN_PAGE_BODY`), so a header that takes much of a short window never hides the list below it; the page's own lists keep their inner scroll. Beside a side panel (`parts::list_with_panel`) a list keeps its column; a table wider than that scrolls sideways instead of pushing the panel out of the window.
 
 System Info stacks vertically: the header (name, identity line, and the Show as text / Copy all buttons aligned right), 14 px of air, a full-width rule, then the bands. Each band has 16 px above and below and a rule after it, except the last.
 

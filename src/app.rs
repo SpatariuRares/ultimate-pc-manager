@@ -422,11 +422,24 @@ impl TaskApp {
     /// Draws the page shown: one arm per core page that has not moved to
     /// the shared interface (a moved page's arm is deleted; the last arm
     /// reaches it through [`crate::core_page::CorePages`]).
+    /// The page, header included, in one vertical scroll: a header that
+    /// takes much of a short window never hides the list below it.
     pub(crate) fn draw_page(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
-        match self.page {
+        egui::ScrollArea::vertical().id_salt("page-scroll").auto_shrink([false, false]).show(ui, |ui| match self.page {
             Page::Addon(id) => self.addon_page(ui, id, actions),
             Page::Core(core) => self.draw_core_page(core, ui, actions),
-        }
+        });
+    }
+
+    /// Draws a page's body in at least [`MIN_PAGE_BODY`] of height: the
+    /// rest of the window when there is more, else a body the page
+    /// scroll reaches.
+    fn page_body(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
+        let size = vec2(ui.available_width(), ui.available_height().max(MIN_PAGE_BODY));
+        ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+            ui.set_min_height(size.y);
+            draw(ui);
+        });
     }
 
     /// A core page behind the shared interface: the standard header when
@@ -440,7 +453,8 @@ impl TaskApp {
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
         let ctx = PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability };
         if let Some(page) = self.pages.page_mut(core) {
-            page.draw_with_addons(ui, &ctx, &mut self.addons, actions);
+            let addons = &mut self.addons;
+            Self::page_body(ui, |ui| page.draw_with_addons(ui, &ctx, addons, actions));
         }
     }
 
@@ -682,6 +696,10 @@ impl eframe::App for TaskApp {
         crate::platform::toast::shutdown();
     }
 }
+
+/// The least height a page's body gets under the header; a shorter
+/// window scrolls the whole page to reach the rest.
+const MIN_PAGE_BODY: f32 = 420.0;
 
 /// Run new task's shortcut, in the File menu.
 const RUN_NEW_TASK: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N);
@@ -968,7 +986,10 @@ impl TaskApp {
             actions.append(&mut page.actions);
         });
         let mut page = PageContext::new(&self.settings, &self.snap);
-        self.addons.ui(id, ui, &mut page);
+        let addons = &mut self.addons;
+        Self::page_body(ui, |ui| {
+            addons.ui(id, ui, &mut page);
+        });
         actions.append(&mut page.actions);
     }
 
@@ -2543,6 +2564,33 @@ mod tests {
     pub(super) fn page_texts(app: &mut TaskApp) -> Vec<String> {
         let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
         crate::test_ui::texts(&crate::test_ui::run(&ctx, (1400.0, 900.0), vec![], |ui| app.draw_page(ui, &mut Vec::new())))
+    }
+
+    /// Where the text `label` is drawn, the first time.
+    fn text_top(out: &egui::FullOutput, label: &str) -> Option<f32> {
+        crate::test_ui::flat_shapes(out).iter().find_map(|s| match s {
+            egui::Shape::Text(g) if g.galley.text().trim() == label => Some(g.visual_bounding_rect().top()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn a_page_taller_than_the_window_scrolls_as_a_whole_header_included() {
+        for (core, title) in [(Core::Startup, "Startup apps"), (Core::Services, "Services"), (Core::AppHistory, "App history"), (Core::Users, "Users")] {
+            let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+            app.page = Page::Core(core);
+            let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+            let mut draw = |events| crate::test_ui::run(&ctx, (1300.0, 260.0), events, |ui| app.draw_page(ui, &mut Vec::new()));
+            let before = text_top(&draw(vec![]), title).unwrap_or_else(|| panic!("{title} drawn"));
+            let over = egui::pos2(650.0, 130.0);
+            let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -2000.0), modifiers: Default::default() };
+            draw(vec![egui::Event::PointerMoved(over), wheel]);
+            let mut after = Some(before);
+            for _ in 0..30 {
+                after = text_top(&draw(vec![]), title);
+            }
+            assert!(after.is_none_or(|y| y < before - 50.0), "{title}: the header scrolls away ({before} -> {after:?})");
+        }
     }
 
     #[test]

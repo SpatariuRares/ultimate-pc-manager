@@ -387,7 +387,7 @@ impl CorePage for ProcessesPage {
                         }
                     }
                 });
-                ui.label("Update speed");
+                ui.label(RichText::new("Update speed").font(t.fonts.label.clone()).color(t.label));
                 ui.add_space(12.0);
                 // Paused, the button resumes at the default speed.
                 let (label, to) = if paused { ("Resume", crate::settings::Settings::default().speed) } else { ("Pause", SPEEDS.iter().position(|s| s.1 == 0).unwrap_or(SPEEDS.len() - 1)) };
@@ -492,10 +492,11 @@ impl CorePage for ProcessesPage {
                             row.set_selected(on);
                             for c in &shown {
                                 row.col(|ui| {
-                                    // An exited process is tinted red.
+                                    // An exited process is tinted, neutrally:
+                                    // ending is not a problem.
                                     if l.exited && !on {
                                         let half_gap = ui.spacing().item_spacing.x / 2.0;
-                                        ui.painter().rect_filled(ui.max_rect().expand2(vec2(half_gap, 0.0)), 0.0, t.alert_note);
+                                        ui.painter().rect_filled(ui.max_rect().expand2(vec2(half_gap, 0.0)), 0.0, t.neutral_note);
                                     }
                                     if c.col == ProcCol::Name {
                                         ui.add_space(l.depth as f32 * parts::CHEVRON_WIDTH);
@@ -1242,8 +1243,8 @@ fn process_icon(ui: &mut Ui, texture: Option<egui::TextureId>) {
 /// Draws one process's cell of line `l` in column `col`: CPU, Memory,
 /// Disk, GPU and Peak memory shaded by load, the CPU cell lit green while
 /// the row is lit, Memory, Disk and Peak memory as shares of `totals`
-/// with `percents` (Resource values), and an exited process's GPU
-/// "Unavailable". Publisher and Description show the program file's
+/// with `percents` (Resource values), and an exited process's GPU left
+/// blank. Publisher and Description show the program file's
 /// `files` texts.
 #[allow(clippy::too_many_arguments)]
 fn proc_cell(ui: &mut Ui, col: ProcCol, l: &ProcessLine, on: bool, totals: &Totals, percents: bool, figures: &Figures, files: &FileTexts) {
@@ -1267,8 +1268,8 @@ fn proc_cell(ui: &mut Ui, col: ProcCol, l: &ProcessLine, on: bool, totals: &Tota
 
 /// The words of line `l`'s cell in column `col`, as the table and the CSV
 /// export write them: Memory, Disk and Peak memory as shares of `totals`
-/// with `percents` (Resource values), an exited process's GPU
-/// "Unavailable".
+/// with `percents` (Resource values), an exited process's GPU blank (the
+/// system no longer gives it).
 fn cell_value(col: ProcCol, l: &ProcessLine, totals: &Totals, percents: bool, figures: &Figures, files: &FileTexts) -> String {
     let p = &l.row;
     // A figure as a percent with Resource values ▸ Percents, else `value`.
@@ -1286,7 +1287,7 @@ fn cell_value(col: ProcCol, l: &ProcessLine, totals: &Totals, percents: bool, fi
         ProcCol::DiskRead => shown(fmt_rate(p.disk_read)),
         ProcCol::DiskWrite => shown(fmt_rate(p.disk_write)),
         ProcCol::Threads => p.threads.to_string(),
-        ProcCol::Gpu if l.exited => "Unavailable".into(),
+        ProcCol::Gpu if l.exited => String::new(),
         ProcCol::Gpu => format!("{:.1}%", p.gpu),
         ProcCol::PeakMem => shown(fmt_bytes(p.peak_mem)),
         ProcCol::CpuTime => fmt_cpu_time(p.cpu_time),
@@ -1410,7 +1411,7 @@ fn load_strip(ui: &mut Ui, t: &Theme, band: &ProcessesBand, s: &crate::sampler::
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(RichText::new(figure).font(display_font(ui, size)).color(ink));
                     if let Some(word) = word {
-                        ui.label(RichText::new(word).size(14.0).color(t.soft));
+                        ui.label(RichText::new(word).font(t.fonts.body_lead.clone()).color(t.soft));
                     }
                 });
                 let line: Vec<&str> = sub.iter().flatten().map(String::as_str).collect();
@@ -1421,7 +1422,9 @@ fn load_strip(ui: &mut Ui, t: &Theme, band: &ProcessesBand, s: &crate::sampler::
         };
         block(ui, "Running now", &band.count.to_string(), 30.0, t.text, Some(band.noun), std::slice::from_ref(&band.shown));
         block(ui, "Processor", &format!("{:.0}%", s.cpu_total), 22.0, t.cpu_ink, None, &cpu_sub);
-        block(ui, "Memory", &format!("{:.0}%", pct(s.mem_used, s.mem_total)), 22.0, t.memory_ink, None, &[mem_sub]);
+        if s.mem_total > 0 {
+            block(ui, "Memory", &format!("{:.0}%", pct(s.mem_used, s.mem_total)), 22.0, t.memory_ink, None, &[mem_sub]);
+        }
         block(ui, "Disk", &fmt_rate(s.disk_read_bps + s.disk_write_bps), 22.0, t.disk_ink, None, &[Some(disk_sub)]);
         let busiest: Vec<(&Busiest, egui::Color32)> = [(&band.most_cpu, t.cpu_ink), (&band.most_memory, t.memory_ink)].into_iter().filter_map(|(b, ink)| b.as_ref().map(|b| (b, ink))).collect();
         if !busiest.is_empty() {
@@ -2536,7 +2539,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_exited_process_reads_exited_tinted_red_with_its_gpu_unavailable() {
+    fn the_strip_leaves_out_memory_when_the_system_gives_no_total() {
+        let mut app = Shown::headless(crate::settings::Settings::default(), crate::sampler::Snapshot::default());
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let out = crate::test_ui::run(&ctx, (1800.0, 900.0), vec![], |ui| app.page_processes(ui, &mut Vec::new()));
+        let texts = crate::test_ui::texts(&out);
+        assert!(texts.iter().any(|t| t == "Processor"), "{texts:?}");
+        assert!(!texts.iter().any(|t| t == "Memory"), "no total, no Memory figure: {texts:?}");
+    }
+
+    #[test]
+    fn an_exited_process_reads_exited_on_a_neutral_tint_with_its_gpu_left_out() {
         let mut app = Shown::headless(crate::settings::Settings::default(), tree_sample());
         let t0 = std::time::Instant::now();
         app.page.view.track(&app.snap.procs, t0, true);
@@ -2547,11 +2560,14 @@ pub(crate) mod tests {
         let texts = crate::test_ui::texts(&out);
         assert!(texts.iter().any(|t| t == "svchost.exe") && texts.iter().any(|t| t == "Background processes (1)"), "kept in its group: {texts:?}");
         assert!(texts.iter().any(|t| t == "Exited"), "{texts:?}");
-        assert_eq!(texts.iter().filter(|t| *t == "Unavailable").count(), 1, "only the exited row's GPU: {texts:?}");
+        assert!(!texts.iter().any(|t| t == "Unavailable"), "a GPU figure the system does not give is left out: {texts:?}");
         for word in [concat!("Termin", "ated"), "Not responding", "Suspended"] {
             assert!(!texts.iter().any(|t| t == word), "{word} in {texts:?}");
         }
-        assert!(crate::test_ui::colours(&out).contains(&Theme::of(theme::Mode::Dark).alert_note), "the exited row is tinted red");
+        let t = Theme::of(theme::Mode::Dark);
+        let colours = crate::test_ui::colours(&out);
+        assert!(colours.contains(&t.neutral_note), "the exited row is tinted");
+        assert!(!colours.contains(&t.alert_note), "ending is not a problem: no red tint");
     }
 
     /// The Processes page drawn once, after svchost.exe's CPU changed

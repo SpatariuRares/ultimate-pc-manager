@@ -12,7 +12,7 @@ pub const PRIMARY_HEIGHT: f32 = 38.0;
 pub const ADMIN_HEIGHT: f32 = 36.0;
 pub const OUTLINE_HEIGHT: f32 = 34.0;
 
-/// The face of button words: Segoe UI 13, semibold for the main action.
+/// The face of button words: Inter 13, semibold for the main action.
 fn button_font(strong: bool) -> FontId {
     if strong { FontId::new(13.0, theme::semibold()) } else { FontId::proportional(13.0) }
 }
@@ -233,7 +233,7 @@ pub enum BandArea {
 }
 
 /// The status band at the top of a page that answers a question: a mark,
-/// a one-sentence headline (Segoe UI Semibold 20), an optional note after
+/// a one-sentence headline (Inter SemiBold 20), an optional note after
 /// it and a sub-line under it, then what the page adds in each
 /// [`BandArea`].
 pub struct StatusBand<'a> {
@@ -317,7 +317,7 @@ impl<'a> StatusBand<'a> {
                             }
                         });
                         if let Some(sub) = self.sub {
-                            ui.add(egui::Label::new(RichText::new(sub).size(12.5).color(t.label)).wrap());
+                            ui.add(egui::Label::new(RichText::new(sub).font(t.fonts.label.clone()).color(t.label)).wrap());
                         }
                         add(ui, BandArea::Body);
                     });
@@ -540,7 +540,14 @@ pub fn list_with_panel<R>(ui: &mut Ui, list: impl FnOnce(&mut Ui, f32) -> R, pan
         let r = ui
             .allocate_ui_with_layout(vec2(list_w, height), egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.set_width(list_w);
-                list(ui, list_w)
+                // A list wider than its column (a table whose columns do not
+                // fit) scrolls sideways rather than pushing the panel out of
+                // the window.
+                egui::ScrollArea::horizontal()
+                    .id_salt("list-sideways")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| list(ui, list_w))
+                    .inner
             })
             .inner;
         ui.add_space(GAP);
@@ -599,6 +606,10 @@ pub enum CellInk {
     Faint,
     /// A good state ("Running").
     Good,
+    /// A state on its way somewhere ("Starting", "Paused").
+    Warn,
+    /// A problem ("Failed").
+    Bad,
 }
 
 /// A cell's words in the colour of their `ink`; in the `selected` row,
@@ -608,6 +619,8 @@ pub fn cell_text(ui: &mut Ui, text: &str, ink: CellInk, selected: bool) -> Respo
     let (font, colour) = match ink {
         CellInk::Main => (t.fonts.row.clone(), if selected { t.on_selected } else { t.text }),
         CellInk::Good => (t.fonts.row.clone(), if selected { t.on_selected } else { t.green }),
+        CellInk::Warn => (t.fonts.row.clone(), if selected { t.on_selected } else { t.amber }),
+        CellInk::Bad => (t.fonts.row.clone(), if selected { t.on_selected } else { t.red }),
         CellInk::Soft => (t.fonts.label.clone(), if selected { t.selected_sub } else { t.soft }),
         CellInk::Faint => (t.fonts.label.clone(), sub_colour(&t, selected)),
     };
