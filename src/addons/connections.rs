@@ -29,6 +29,7 @@ pub mod a11y;
 pub mod actions;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use egui::{RichText, Ui};
@@ -241,6 +242,9 @@ pub struct Connections {
     granted: Arc<Mutex<GrantedOwners>>,
     /// Where asking for that permission stands.
     grant: Arc<Mutex<Grant>>,
+    /// Counts the times the inventory was dropped: an answer to a prompt
+    /// opened before the last drop is not used.
+    dropped: Arc<AtomicU64>,
 }
 
 impl Default for Connections {
@@ -270,6 +274,7 @@ impl Connections {
             context: None,
             granted,
             grant: Arc::default(),
+            dropped: Arc::default(),
             worker: None,
             inventory: None,
             page_shown: false,
@@ -299,15 +304,24 @@ impl Connections {
             return;
         }
         *lock_state(&self.grant) = Grant::Asking;
-        let (granted, grant) = (self.granted.clone(), self.grant.clone());
+        let (granted, grant, dropped) = (self.granted.clone(), self.grant.clone(), self.dropped.clone());
+        let asked_in = dropped.load(Ordering::SeqCst);
         let asked = std::thread::Builder::new().name("connection owners".into()).spawn(move || {
-            let answer = match inventory::read_owners_elevated(&ctx) {
+            let read = inventory::read_owners_elevated(&ctx);
+            // Checked while holding the owners: a drop counts first, then
+            // clears them, so a late answer is either cleared or not kept.
+            let mut kept = lock_state(&granted);
+            let answer = match read {
+                // The page stopped (or closed) while the prompt was open:
+                // the answer is for a reading that is gone.
+                _ if dropped.load(Ordering::SeqCst) != asked_in => Grant::Idle,
                 Ok(owners) => {
-                    *lock_state(&granted) = owners;
+                    *kept = owners;
                     Grant::Granted
                 }
                 Err(why) => Grant::Failed(why),
             };
+            drop(kept);
             *lock_state(&grant) = answer;
         });
         if let Err(e) = asked {
@@ -351,6 +365,7 @@ impl Connections {
         self.inventory = None;
         self.counts = None;
         self.table = page::TableState::default();
+        self.dropped.fetch_add(1, Ordering::SeqCst);
         lock_state(&self.granted).clear();
         let mut grant = lock_state(&self.grant);
         if *grant != Grant::Asking {
@@ -1050,6 +1065,41 @@ mod tests {
             .collect();
         assert_eq!(runs, vec![("/usr/bin/pkexec".to_string(), "/usr/bin/find".to_string()); 2]);
         assert!(!page_texts(&mut conns).iter().any(|t| t.trim() == OFFER_BUTTON), "every owner is read: no offer");
+        conns.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn owners_read_after_the_page_stopped_are_dropped() {
+        use crate::platform::{AddonContext, When};
+        use inventory::UNKNOWN_PID;
+        let mut conns = Connections::reading(|granted| {
+            let pid = granted.get(&900).copied().unwrap_or(UNKNOWN_PID);
+            full(vec![Row { pid, ..row(Proto::Tcp, "0.0.0.0:22", None, Some(TcpState::Listening)) }])
+        });
+        let dir = std::env::temp_dir().join(format!("upcm-conn-late-grant-{}", std::process::id()));
+        for f in ["usr/bin/pkexec", "usr/bin/find"] {
+            std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(f), "").unwrap();
+        }
+        let (ctx, runner) = AddonContext::recording();
+        conns.start(&ctx.with_programs(crate::fs_root::FsRoot::at(&dir)));
+        let pids = |conns: &mut Connections| conns.current(0).map(|inv| inv.rows.iter().map(|r| r.pid).collect::<Vec<_>>());
+        until("the first reading", || pids(&mut conns).is_some());
+
+        // The prompt is open when the page stops; the user grants it after.
+        runner.hold();
+        runner.prepare(When::Nth(0), 0, "/proc/700/fd socket:[900]\n");
+        conns.grant_permission();
+        runner.wait_for(1);
+        conns.stop();
+        runner.release();
+        until("the late answer", || *lock_state(&conns.grant) != Grant::Asking);
+
+        // Opened again: the late owners are not used, nor said to be granted.
+        assert_eq!(*lock_state(&conns.grant), Grant::Idle);
+        until("a fresh reading", || pids(&mut conns).is_some());
+        assert_eq!(pids(&mut conns), Some(vec![UNKNOWN_PID]));
         conns.stop();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -33,6 +33,9 @@ pub mod batch;
 pub mod bundle;
 /// Catalogs: the interface every catalog answers, and winget's.
 pub mod catalog;
+/// The curated table of one app's ids across catalogs, for bundles made on
+/// another system.
+pub mod equivalents;
 /// Flatpak's apps: a source on Linux.
 pub mod flatpak;
 /// Homebrew's formulae and casks: the source on macOS.
@@ -2656,6 +2659,45 @@ winget https://cdn.winget.microsoft.com/cache false\n";
         act(&mut host, &commands, Command::InstallBundle);
         until("the series ends", || series_done(&view));
         assert_eq!(installed_ids(&runner), ["Vendor.A"]);
+        let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// A bundle written on Windows and macOS, opened on Linux: each entry
+    /// is matched to its Flatpak equivalent or said to have none, and the
+    /// reinstall queues only the matched apps, with their Flatpak ids.
+    #[test]
+    fn on_linux_a_bundle_from_another_system_installs_only_its_matched_apps_through_flatpak() {
+        let logs = scratch("bundle-linux");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        std::fs::create_dir_all(&logs).unwrap();
+        let path = logs.join("from-windows.upmbundle");
+        let entries = json!([
+            { "catalog": "winget", "id": "Mozilla.Firefox", "version": "134.0", "scope": "machine" },
+            { "catalog": "winget", "id": "Vendor.Unknown", "name": "Unknown app" },
+            { "catalog": "cask", "id": "vlc" },
+            { "manual": true, "name": "Tool", "url": "https://example.com/tool" }
+        ]);
+        std::fs::write(&path, json!({ "schema_version": 1, "created": "2026-11-18T09:30:00Z", "entries": entries }).to_string()).unwrap();
+        act(&mut host, &commands, Command::OpenBundle(path));
+        let rows = ["Mozilla.Firefox", "Unknown app", "vlc", "Tool"].map(String::from);
+        assert_eq!(bundle_rows(&view), [(rows[0].clone(), true), (rows[1].clone(), false), (rows[2].clone(), true), (rows[3].clone(), true)]);
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        for words in ["no equivalent on this system", "installs as flatpak org.mozilla.firefox", "installs as flatpak org.videolan.VLC"] {
+            assert!(text.contains(words), "the page shows {words:?}: {text}");
+        }
+        act(&mut host, &commands, Command::TickBundleEntry(1, true));
+        assert_eq!(bundle_rows(&view)[1], (rows[1].clone(), false), "an entry without equivalent cannot be ticked");
+        act(&mut host, &commands, Command::InstallBundle);
+        until("the series starts", || batch_of(&view).is_some());
+        let queued: Vec<(String, String)> = batch_of(&view).unwrap().items.iter().map(|i| (i.package.catalog.clone(), i.package.id.clone())).collect();
+        let pair = |c: &str, i: &str| (c.to_string(), i.to_string());
+        assert_eq!(queued, [pair("flatpak", "org.mozilla.firefox"), pair("flatpak", "org.videolan.VLC"), pair("", "")]);
+        let firefox = batch_of(&view).unwrap().items.iter().find(|i| i.package.id == "org.mozilla.firefox").map(|i| i.pin.clone());
+        assert_eq!(firefox, Some(catalog::Pin::default()), "another system's version and scope do not carry over");
+        until("the series ends", || series_done(&view));
         let _ = std::fs::remove_dir_all(&logs);
     }
 
