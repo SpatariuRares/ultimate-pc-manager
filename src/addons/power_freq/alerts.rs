@@ -64,6 +64,34 @@ impl Rule {
     }
 }
 
+/// When an alert triggered (local seconds), told against `now`: "today
+/// at 14:32", "yesterday at 09:05", "3 days ago".
+fn when(at: i64, now: i64) -> String {
+    // A stamp after `now` (the clock was set back) is told as now.
+    let at = at.min(now);
+    let (today, day) = (now.div_euclid(86_400), at.div_euclid(86_400));
+    let word = crate::addons::disk_space::text::day_word(day, today);
+    if today - day > 1 {
+        return word;
+    }
+    let d = at.rem_euclid(86_400);
+    format!("{word} at {:02}:{:02}", d / 3600, (d % 3600) / 60)
+}
+
+/// The state of a triggered alert: "Triggered", with when it did once
+/// known ("Triggered · today at 14:32").
+pub fn triggered_text(last_triggered: Option<i64>, now: i64) -> String {
+    match last_triggered {
+        Some(at) => format!("Triggered · {}", when(at, now)),
+        None => "Triggered".into(),
+    }
+}
+
+/// The line of an alert that triggered and has cleared since.
+pub fn last_triggered_text(at: i64, now: i64) -> String {
+    format!("Last triggered {}", when(at, now))
+}
+
 /// The saved alerts, keeping every entry it can read (an unreadable one
 /// is dropped alone, never the other settings).
 pub fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Rule>, D::Error> {
@@ -83,6 +111,9 @@ pub struct Status {
     /// Why the alert can neither trigger nor clear now (its sensor is
     /// unavailable); `None` while its value is read.
     pub quiet: Option<String>,
+    /// When it last triggered (local seconds), shown whether or not its
+    /// notification could be shown.
+    pub last_triggered: Option<i64>,
 }
 
 /// An alert with its status.
@@ -102,6 +133,9 @@ pub enum Change {
 /// One alert that triggered or cleared, with what the notification says.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transition {
+    /// The alert's position among the rules (and the statuses) evaluated:
+    /// two identical alerts are told apart by it.
+    pub index: usize,
     pub rule: Rule,
     pub change: Change,
     /// The sensor's name and device ("Package (CPU)").
@@ -124,7 +158,7 @@ pub fn evaluate(rules: &[Rule], before: &[Tracked], frame: &Frame, at: Instant) 
     let mut used = vec![false; before.len()];
     let mut tracked = Vec::with_capacity(rules.len());
     let mut changes = Vec::new();
-    for rule in rules {
+    for (index, rule) in rules.iter().enumerate() {
         let mut status = match before.iter().enumerate().find(|(i, t)| !used[*i] && t.rule == *rule) {
             Some((i, t)) => {
                 used[i] = true;
@@ -154,7 +188,7 @@ pub fn evaluate(rules: &[Rule], before: &[Tracked], frame: &Frame, at: Instant) 
                         status.active = !status.active;
                         status.since = None;
                         let change = if status.active { Change::Triggered } else { Change::Cleared };
-                        changes.push(Transition { rule: rule.clone(), change, sensor: sensor_name(r), unit: r.unit, value });
+                        changes.push(Transition { index, rule: rule.clone(), change, sensor: sensor_name(r), unit: r.unit, value });
                     }
                 }
             }
@@ -302,6 +336,16 @@ mod tests {
     }
 
     #[test]
+    fn the_state_says_when_the_alert_last_triggered() {
+        let now = 20_000 * 86_400 + 15 * 3600;
+        assert_eq!(triggered_text(None, now), "Triggered");
+        assert_eq!(triggered_text(Some(now - 28 * 60), now), "Triggered · today at 14:32");
+        assert_eq!(last_triggered_text(now - 86_400 + 3600 * 3 + 5 * 60, now), "Last triggered yesterday at 18:05");
+        assert_eq!(last_triggered_text(now - 3 * 86_400, now), "Last triggered 3 days ago");
+        assert_eq!(triggered_text(Some(now + 3600), now), "Triggered · today at 15:00", "a stamp after now (clock set back) is told as now");
+    }
+
+    #[test]
     fn an_alert_clears_only_after_the_same_duration_on_the_safe_side() {
         let (hot, cool) = (Some(95.0), Some(80.0));
         let (seen, _) = run(&above(90.0, 2), &[hot, hot, hot, cool, cool, hot, cool, cool]);
@@ -346,7 +390,7 @@ mod tests {
 
     #[test]
     fn the_notifications_say_what_crossed_in_the_users_unit() {
-        let t = Transition { rule: above(90.0, 10), change: Change::Triggered, sensor: "Package (CPU)".into(), unit: Unit::Celsius, value: 92.0 };
+        let t = Transition { index: 0, rule: above(90.0, 10), change: Change::Triggered, sensor: "Package (CPU)".into(), unit: Unit::Celsius, value: 92.0 };
         assert_eq!(t.message(false), ("Alert: Package (CPU)".to_string(), "Above 90.0 °C for 10 s (now 92.0 °C).".to_string()));
         assert_eq!(t.message(true).1, "Above 194.0 °F for 10 s (now 197.6 °F).");
         let c = Transition { change: Change::Cleared, value: 80.0, ..t };

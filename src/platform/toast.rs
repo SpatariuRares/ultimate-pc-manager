@@ -4,7 +4,8 @@
 //! removes the icon (and ends) after [`IDLE`] without a new one, or at once
 //! on [`shutdown`] (the app quits). Windows shows such a notification as a
 //! toast and keeps it in the notification centre while the icon lives.
-//! On macOS [`show`] posts to Notification Center instead (`macos.rs`).
+//! On macOS [`show`] posts to Notification Center instead (`macos.rs`), on
+//! Linux to the desktop's notification service (`linux.rs`).
 //!
 //! Only the real executor ([`super::SystemRunner`]) calls it; tests use the
 //! recording executor, which shows nothing.
@@ -26,6 +27,13 @@ pub const SHUTDOWN_WAIT: Duration = Duration::from_millis(500);
 /// Shows a notification without waiting for it.
 pub fn show(title: &str, body: &str) -> Result<(), String> {
     system::show(title, body)
+}
+
+/// Why the last notification could not be shown, when the system found
+/// out after [`show`] returned (only Linux does: the desktop may have no
+/// notification service).
+pub fn problem() -> Option<String> {
+    system::problem()
 }
 
 /// Removes the app's icon from the notification area now, when one is
