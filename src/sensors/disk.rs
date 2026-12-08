@@ -57,7 +57,8 @@ impl DiskStatus {
     ];
 
     /// The status of smartctl's exit `code` (its other bits say how the
-    /// command ran, not how the disk is).
+    /// command ran, not how the disk is). Only Linux runs smartctl.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn of_exit_code(code: i32) -> Self {
         DiskStatus((code & 0xF8) as u8)
     }
