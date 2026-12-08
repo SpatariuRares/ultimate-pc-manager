@@ -349,7 +349,6 @@ fn matches_search(a: &App, q: &str) -> bool {
 fn kind_words(a: &App) -> &'static str {
     match a.source {
         Source::Msix => "Microsoft Store app",
-        #[cfg(any(windows, test))]
         Source::Msi => "Windows Installer (MSI)",
         Source::Registry => "Classic installer",
         Source::Bundle => "App bundle",
@@ -1430,9 +1429,7 @@ fn single_uninstall_note(a: &App) -> &'static str {
         apps::Source::Msix => "Windows removes this Store app for your account. This can't be undone from here.",
         apps::Source::Bundle | apps::Source::AppStore => "The app is moved to the Trash; the Finder asks for your password when the app is not yours. You can put it back from the Trash.",
         apps::Source::Cask => "Homebrew uninstalls this cask and the app it installed. This can't be undone from here.",
-        apps::Source::Registry => REGISTRY_UNINSTALL_NOTE,
-        #[cfg(any(windows, test))]
-        apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
+        apps::Source::Registry | apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
         apps::Source::DesktopEntry if a.installation.is_user() => "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
         // pkexec runs gio as root: the files land in root's trash.
         apps::Source::DesktopEntry => "The files below are moved to root's trash once you give your password, not to your own: you can't put them back from your trash. This can't be undone from here.",

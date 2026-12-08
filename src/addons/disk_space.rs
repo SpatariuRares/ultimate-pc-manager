@@ -26,6 +26,8 @@ pub mod keys;
 pub mod kind;
 /// Where the user is in the measured tree; the pieces of a level.
 pub mod nav;
+/// The nested Balls layout and what it shows of a level.
+pub mod nest;
 /// The page as drawn: toolbar, strip, side panel, main column.
 mod page;
 /// The scan's phases (running, paused, stopped...) and their words.
@@ -103,6 +105,9 @@ pub struct ScanState {
     dismissed: bool,
     /// A saved scan that does not say how many folders could not be read.
     unreadable_unknown: bool,
+    /// The results shown are in History: a saved scan opened, or this
+    /// scan once its save succeeded.
+    saved: bool,
     /// Where the user is in the measured tree (canvas, lists, legend).
     /// It goes with the tree: a new one (a Start, a saved scan opened)
     /// is shown from its root with nothing selected.
@@ -155,6 +160,8 @@ pub struct View {
     pub finished: Option<String>,
     /// The status band's sentence, once finished.
     pub where_it_goes: Option<String>,
+    /// Once a drive scan finished: the space in use it did not count (see [`text::unmeasured`]).
+    pub unmeasured: Option<String>,
     /// Every sub-folder of the level shown, largest first.
     pub level: Vec<(String, u64)>,
     /// The breadcrumbs from the root to the level shown.
@@ -184,6 +191,8 @@ pub struct View {
     /// The selection chip on the canvas, while a piece of the level is
     /// selected (#223).
     pub chip: Option<Chip>,
+    /// The results shown are in History (see [`View::history_note`]).
+    pub saved: bool,
 }
 
 /// The selection chip on the canvas:
@@ -285,10 +294,25 @@ pub struct Row {
 impl View {
     /// The status strip's right-hand words: when the results shown
     /// finished ("Done today at 14:03") or were stopped ("Partial …"),
-    /// or "Not scanned".
+    /// "Not scanned" before any scan, nothing while a scan runs.
     pub fn strip_last(&self) -> String {
+        if self.running.is_some() {
+            return String::new();
+        }
         let prefix = if matches!(self.phase, Phase::Stopping | Phase::Stopped) { "Partial" } else { "Done" };
         self.last_scan.as_ref().map_or_else(|| "Not scanned".into(), |at| format!("{prefix} {at}"))
+    }
+
+    /// The History note under the strip: what will happen before any
+    /// scan, "Saved to History" once the results shown are there, nothing
+    /// otherwise (measuring, being saved, stopped).
+    pub fn history_note(&self) -> Option<&'static str> {
+        match (self.running.is_some(), self.saved, self.phase) {
+            (true, _, _) => None,
+            (false, true, _) => Some(history::SAVED),
+            (false, false, Phase::Idle) => Some(history::SAVED_NOTE),
+            _ => None,
+        }
     }
 
     /// How much of the status strip's LED bar is lit (0 to 1): the share
@@ -552,6 +576,7 @@ impl DiskSpace {
         });
         let root_text = v.root.as_deref().unwrap_or_default();
         v.where_it_goes = s.done.as_ref().and(cache.big.as_ref()).map(|(name, b)| text::where_it_goes(name, *b, bytes, root_text));
+        v.unmeasured = s.done.as_ref().and(s.expected).and_then(|in_use| text::unmeasured(in_use, bytes, root_text));
         v.skipped = match (s.dismissed, s.unreadable_unknown) {
             (true, _) => None,
             (false, true) => Some(text::Skipped { heading: None, count: None, sentence: text::unreadable_unknown() }),
@@ -568,13 +593,14 @@ impl DiskSpace {
         v.phase = s.phase;
         v.last_scan = s.done.as_ref().or(s.stopped.as_ref()).map(|d| format!("{} at {}", text::day_word(d.day, crate::platform::local_secs().div_euclid(86_400)), d.at));
         v.chip = Self::chip(t, &s.nav, &v.pieces);
+        v.saved = s.saved;
         v
     }
 
     /// The chip of the piece selected in `nav`, when it is a piece of the level.
     fn chip(t: &SpaceTree, nav: &nav::Nav, pieces: &[nav::Piece]) -> Option<Chip> {
         let key = nav.selected()?;
-        let piece = pieces.iter().find(|p| &p.key == key)?;
+        let piece = nav::find(pieces, key)?;
         let level = nav.level(t);
         let detail = match key {
             nav::Key::Folder(p) => text::files(t.find(p).map_or(0, |n| t.files(n))),
@@ -681,6 +707,7 @@ impl DiskSpace {
                 serial: Some(serial),
                 dismissed: false,
                 unreadable_unknown: false,
+                saved: false,
                 nav: nav::Nav::default(),
             };
             (Job::new(&self.state, &self.generation), serial)
@@ -724,6 +751,14 @@ impl DiskSpace {
                 ending();
             }
             let saved = store.save(&snapshot);
+            // Said before History lists it, so the page never shows the
+            // entry without the note.
+            if saved.is_ok() {
+                let mut s = lock_state(&state);
+                if s.serial == Some(serial) {
+                    s.saved = true;
+                }
+            }
             // Past the "keepScans" setting the oldest go; History is
             // listed again from the folder so it shows what is left.
             let listed = keep.map(|k| store.prune(k).map(|_| store.list()));
@@ -888,7 +923,7 @@ impl DiskSpace {
             match store.load(&id) {
                 Ok(saved) => {
                     let secs = (saved.finished - saved.started).max(0) as u64;
-                    let loaded = ScanState { tree: Some(Arc::new(saved.tree(keep))), done: Some(Done::at(saved.finished, secs)), phase: Phase::Finished, unreadable_unknown: saved.unreadable_count.is_none(), ..ScanState::default() };
+                    let loaded = ScanState { tree: Some(Arc::new(saved.tree(keep))), done: Some(Done::at(saved.finished, secs)), phase: Phase::Finished, unreadable_unknown: saved.unreadable_count.is_none(), saved: true, ..ScanState::default() };
                     job.publish(|s| {
                         if s.running.is_none() {
                             *s = loaded;
@@ -1001,7 +1036,7 @@ impl DiskSpace {
         } else {
             // The piece the page shows, else the item among the level's largest files and folders.
             let listed = |rows: &[(String, u64)]| rows.iter().find(|(p, _)| Path::new(p) == path).map(|(_, b)| *b);
-            let bytes = view.pieces.iter().find(|p| &p.key == key).map(|p| p.bytes).or_else(|| listed(&view.largest)).or_else(|| listed(&view.level));
+            let bytes = nav::find(&view.pieces, key).map(|p| p.bytes).or_else(|| listed(&view.largest)).or_else(|| listed(&view.level));
             self.trash_asked = Some(TrashQuestion { path, bytes });
         }
     }

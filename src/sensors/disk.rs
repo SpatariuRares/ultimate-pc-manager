@@ -15,12 +15,12 @@ use std::time::Duration;
 use super::model::{CounterSet, Device, DeviceKind, Group, Reading, Unit};
 use super::provider::Provider;
 
-#[cfg(any(windows, target_os = "linux", test))]
 /// NVMe S.M.A.R.T.: the health log and its readings.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
 pub mod nvme;
 
-#[cfg(any(windows, target_os = "linux", test))]
 /// ATA (SATA) S.M.A.R.T.: the attributes and thresholds pages and their readings.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
 pub mod ata;
 
 /// The provider's name in "Sources on this PC" / "Read from".
@@ -30,22 +30,22 @@ pub const SOURCE: &str = "Disk counters";
 /// with its own state.
 pub const SMART_SOURCE: &str = "S.M.A.R.T.";
 
-#[cfg(any(windows, target_os = "linux", test))]
 /// Why the S.M.A.R.T. rows are empty when the app is not elevated.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
 pub const NEEDS_ADMIN: &str = "needs administrator";
-#[cfg(any(windows, target_os = "linux", test))]
 /// Why the S.M.A.R.T. rows are empty before the user ran the Manual SMART Probe.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
 pub const PROBE_OFF: &str = "Manual SMART Probe not run";
 
 /// What smartctl's exit status says of a disk besides its readings: its
 /// bits 3 to 7 (the disk is failing, attributes at or below their
 /// threshold now or in the past, errors in its error or self-test log).
 /// Empty where nothing says more (Windows reads the disk itself).
-#[cfg(any(windows, target_os = "linux", test))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
 pub struct DiskStatus(pub u8);
 
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
 impl DiskStatus {
     /// The words of each status bit, from bit 3.
     const WORDS: [&'static str; 5] = [
@@ -75,9 +75,9 @@ impl DiskStatus {
     }
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
 /// What the last direct S.M.A.R.T. query of a disk gave.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
 pub enum Probe<T> {
     /// The app is not elevated: the query is not even tried (Linux asks
     /// through pkexec instead).
@@ -90,7 +90,6 @@ pub enum Probe<T> {
     Read(T),
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
 impl<T> Probe<T> {
     /// What was read, and why nothing was ("" when read).
     pub fn value(&self) -> (Option<&T>, &str) {
@@ -195,9 +194,9 @@ pub type SmartDisks = [(u32, bool, Option<(DiskSmart, Instant)>)];
 /// The S.M.A.R.T. query of a disk, by its kind.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DiskSmart {
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
     Nvme(nvme::Smart),
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // only Windows and Linux query the disks
     Ata(ata::Smart),
 }
 const NO_COUNTER: &str = "no counter on this PC";
@@ -271,11 +270,9 @@ impl DiskSample {
             row("speed.write_bytes_per_sec", Group::Speed, "Write Speed", Unit::BytesPerSec, self.write_bytes_per_sec.map(|v| v.max(0.0))),
         ]);
         let smart: Vec<Reading> = match &self.smart {
-            #[cfg(any(windows, target_os = "linux", test))]
             Some(DiskSmart::Nvme(smart)) => nvme::readings(n, &disk, smart, at).into_iter().collect(),
-            #[cfg(any(windows, target_os = "linux", test))]
             Some(DiskSmart::Ata(smart)) => ata::readings(n, &disk, smart, at).into_iter().collect(),
-            _ => Vec::new(),
+            None => Vec::new(),
         };
         let read_elsewhere = |r: &Reading| self.temperatures.iter().any(|t| r.id == format!("disk{n}.{}", t.id));
         out.extend(smart.into_iter().filter(|r| !read_elsewhere(r)));

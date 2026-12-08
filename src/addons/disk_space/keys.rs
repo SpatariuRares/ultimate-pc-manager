@@ -76,7 +76,7 @@ mod tests {
     }
 
     fn piece(key: Key) -> Piece {
-        Piece { key, label: String::new(), bytes: 1, category: Category::Other }
+        Piece { key, label: String::new(), bytes: 1, category: Category::Other, inside: Vec::new() }
     }
 
     fn folder(name: &str) -> Key {

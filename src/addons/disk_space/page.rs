@@ -65,13 +65,13 @@ impl DiskSpace {
             ui.add_space(12.0);
         }
         // A toolbar command, carried out once the toolbar is drawn.
-        let cmd = self.toolbar(ui, disks, &v, &m, !banded).or(cmd);
+        let cmd = self.toolbar(ui, disks, &m, !banded).or(cmd);
         // The note under the toolbar: why Start is off, or that nothing
         // was measured yet.
         if let Some(Err(why)) = &plan {
-            ui.label(RichText::new(why).size(12.5).color(t.red));
+            ui.label(RichText::new(why).size(12.0).color(t.red));
         } else if v.root.is_none() && v.running.is_none() && ready.is_some() {
-            ui.label(RichText::new("Nothing measured yet.").size(12.5).color(t.label));
+            ui.label(RichText::new("Nothing measured yet.").size(12.0).color(t.label));
         }
         ui.add_space(6.0);
         if let Some(c) = cmd {
@@ -97,8 +97,8 @@ impl DiskSpace {
                 });
             });
         } else {
-            // Side panel, in the capture's order: drive card, File Type,
-            // Largest Folders, the chosen item's actions, History.
+            // Side panel, in the prototype's order: the Selected card,
+            // drive card, File Type, Largest Folders, History.
             egui::SidePanel::right("disk-space-side")
                 .resizable(false)
                 .show_separator_line(false)
@@ -179,6 +179,18 @@ impl DiskSpace {
     /// The side panel's content; gives what was clicked in History.
     fn side_panel(&mut self, ui: &mut Ui, page: &PageContext, v: &View, now: Instant, t: &Theme, asked: &mut Option<Ask>) -> HistoryClick {
         ui.spacing_mut().item_spacing.y = 4.0;
+        let selected = self.selected();
+        let availability = self.availability();
+        // The chosen item leads the panel, with its actions.
+        if let Some(key) = &selected {
+            let path = item_of(&self.state, key);
+            let item = match &path {
+                Some(p) => item_info(&mut self.links, p, now, page, &self.protected, availability),
+                None => Item::none(availability),
+            };
+            selected_card(ui, v, key, path.as_deref(), &item, t, asked);
+            ui.add_space(14.0);
+        }
         let cards = self.target.as_ref().map(|t| t.drives(&page.sample.disks)).unwrap_or_default();
         drive_cards(ui, &cards, rgb(page.settings.disk_color), t);
         if !cards.is_empty() {
@@ -187,8 +199,7 @@ impl DiskSpace {
         legend(ui, v, t);
         rule(ui, t);
         section_title(ui, &format!("Largest {} folders", self.list_length()));
-        let selected = self.selected();
-        let availability = self.availability();
+        let mut picked = None;
         {
             let (links, protected) = (&mut self.links, &self.protected);
             let mut link = |p: &Path| item_info(links, p, now, page, protected, availability);
@@ -199,17 +210,17 @@ impl DiskSpace {
                 let key = nav::Key::Folder(PathBuf::from(path));
                 let on = selected.as_ref() == Some(&key);
                 let cells = Cells { size: text::size(*bytes), size_width: 58.0, text: path, path: true, ..Cells::default() };
-                item_row(ui, &cells, key, on, t, &mut link, asked);
+                if item_row(ui, &cells, key.clone(), on, t, &mut link, asked) {
+                    picked = Some(key);
+                }
+            }
+            if !v.folders.is_empty() {
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(RichText::new("A click selects the folder on the canvas; its actions are in the Selected card above.").font(t.fonts.label.clone()).color(t.label)).wrap());
             }
         }
-        if let Some(key) = selected {
-            let path = item_of(&self.state, &key);
-            let item = match &path {
-                Some(p) => item_info(&mut self.links, p, now, page, &self.protected, availability),
-                None => Item::none(availability),
-            };
-            ui.add_space(10.0);
-            selected_panel(ui, v, &key, path.as_deref(), &item, t, asked);
+        if let Some(key) = picked {
+            self.navigate(nav::Move::Select(Some(key)));
         }
         rule(ui, t);
         history_section(ui, self, v.running.is_some(), t)
@@ -218,7 +229,7 @@ impl DiskSpace {
     /// The toolbar: target / Group / View drop-downs; with `buttons`, the
     /// target and the main button (Start, or Pause/Resume and Stop) on the
     /// right. Gives the command clicked.
-    fn toolbar(&mut self, ui: &mut Ui, disks: &[DiskRow], v: &View, m: &Menu, buttons: bool) -> Option<Command> {
+    fn toolbar(&mut self, ui: &mut Ui, disks: &[DiskRow], m: &Menu, buttons: bool) -> Option<Command> {
         let mut cmd: Option<Command> = None;
         let wide = ui.available_width() >= 900.0;
         ui.horizontal(|ui| {
@@ -254,7 +265,7 @@ impl DiskSpace {
             });
             if wide && buttons {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if let Some(c) = main_buttons(ui, self.target.as_ref(), v, m) {
+                    if let Some(c) = main_buttons(ui, self.target.as_ref(), m) {
                         cmd = Some(c);
                     }
                 });
@@ -264,7 +275,7 @@ impl DiskSpace {
             // A narrow page: the main button gets a row of its own.
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if let Some(c) = main_buttons(ui, self.target.as_ref(), v, m) {
+                    if let Some(c) = main_buttons(ui, self.target.as_ref(), m) {
                         cmd = Some(c);
                     }
                 });
@@ -275,8 +286,9 @@ impl DiskSpace {
 }
 
 /// The main button, laid right to left: the target (when given), then
-/// Start, or Pause/Resume and Stop Scanning (with a spinner while measuring).
-fn main_buttons(ui: &mut Ui, target: Option<&Target>, v: &View, m: &Menu) -> Option<Command> {
+/// Start, or Pause/Resume and Stop Scanning (the band's mark is the one
+/// spinner while measuring).
+fn main_buttons(ui: &mut Ui, target: Option<&Target>, m: &Menu) -> Option<Command> {
     let t = theme::of_ui(ui);
     let mut cmd = None;
     if m.running {
@@ -285,9 +297,6 @@ fn main_buttons(ui: &mut Ui, target: Option<&Target>, v: &View, m: &Menu) -> Opt
         }
         if outline_button(ui, m.pause, true).clicked() {
             cmd = Some(if m.pause == "Resume" { Command::Resume } else { Command::Pause });
-        }
-        if v.phase == Phase::Running {
-            ui.spinner();
         }
     } else {
         // A long folder path is cut short, not pushed off the page.
@@ -333,7 +342,7 @@ fn history_section(ui: &mut Ui, d: &DiskSpace, running: bool, t: &Theme) -> Hist
         });
     });
     if shelf.entries.is_empty() {
-        ui.label(RichText::new(history::EMPTY).size(12.5).color(t.faint));
+        ui.label(RichText::new(history::EMPTY).size(12.0).color(t.faint));
     }
     let today = crate::platform::local_secs().div_euclid(86_400);
     for e in &shelf.entries {
@@ -344,10 +353,10 @@ fn history_section(ui: &mut Ui, d: &DiskSpace, running: bool, t: &Theme) -> Hist
         }
     }
     if shelf.left_out > 0 {
-        ui.label(RichText::new(history::left_out(shelf.left_out)).size(12.5).color(t.label));
+        ui.label(RichText::new(history::left_out(shelf.left_out)).size(12.0).color(t.label));
     }
     if let Some(e) = &shelf.error {
-        ui.label(RichText::new(e).size(12.5).color(t.red));
+        ui.label(RichText::new(e).size(12.0).color(t.red));
     }
     ui.add_space(6.0);
     if destructive_button(ui, "Clear History\u{2026}", !shelf.entries.is_empty() && !running).clicked() {
@@ -359,7 +368,7 @@ fn history_section(ui: &mut Ui, d: &DiskSpace, running: bool, t: &Theme) -> Hist
 /// One saved scan: target in bold, then when, size and files; on two
 /// lines when the target is long. True when clicked.
 fn history_row(ui: &mut Ui, target: &str, when: &str, size: &str, files: &str, enabled: bool, t: &Theme) -> bool {
-    let font = FontId::proportional(12.5);
+    let font = FontId::proportional(13.0);
     let rest = format!("{when}   {size}   ");
     let rest_w = ui.painter().layout_no_wrap(format!("{rest}{files}"), font.clone(), t.text).size().x;
     let width = ui.available_width();
@@ -374,9 +383,9 @@ fn history_row(ui: &mut Ui, target: &str, when: &str, size: &str, files: &str, e
     let left = rect.left() + 8.0;
     let (shown, cut) = fit_path(ui, target, &font, width - 16.0);
     let top = if one_line { rect.center().y } else { rect.top() + 12.0 };
-    p.text(Pos2::new(left, top), Align2::LEFT_CENTER, &shown, FontId::proportional(12.5), ink);
+    p.text(Pos2::new(left, top), Align2::LEFT_CENTER, &shown, font.clone(), ink);
     // Bold words: drawn twice, half a point apart.
-    p.text(Pos2::new(left + 0.5, top), Align2::LEFT_CENTER, &shown, FontId::proportional(12.5), ink);
+    p.text(Pos2::new(left + 0.5, top), Align2::LEFT_CENTER, &shown, font.clone(), ink);
     let (x, y) = if one_line { (left + target_w + 12.0, rect.center().y) } else { (left, rect.top() + 30.0) };
     let g = p.layout_no_wrap(rest, font.clone(), ink);
     let w = g.size().x;
@@ -404,16 +413,15 @@ enum HistoryClick {
 fn status_band(ui: &mut Ui, v: &View, m: &Menu, link: Link, asked: &mut Option<Ask>) -> (bool, Option<Command>) {
     let t = theme::of_ui(ui);
     let root = v.root.as_deref().unwrap_or("");
-    let (mark, headline, sub) = if let Some(s) = &v.where_it_goes {
-        (Mark::Dot(t.amber), s.clone(), None)
+    let (headline, sub) = if let Some(s) = &v.where_it_goes {
+        (s.clone(), None)
     } else if let Some(r) = &v.running {
-        let mark = if v.phase == Phase::Running { Mark::Busy } else { Mark::Dot(t.amber) };
-        (mark, format!("Measuring {r}"), None)
+        (format!("Measuring {r}"), None)
     } else {
         let stopped = format!("Stopped while measuring {root}: {} in {}.", text::size(v.bytes), text::files(v.files));
-        (Mark::Dot(t.amber), stopped, (!v.phase.saveable()).then_some("Stopped scans are not saved to History."))
+        (stopped, (!v.phase.saveable()).then_some("Stopped scans are not saved to History."))
     };
-    let mut band = StatusBand::new(mark, &headline).actions_width(300.0);
+    let mut band = StatusBand::new(status_mark(v.phase, &t), &headline).actions_width(300.0);
     if let Some(s) = sub {
         band = band.sub(s);
     }
@@ -430,8 +438,8 @@ fn status_band(ui: &mut Ui, v: &View, m: &Menu, link: Link, asked: &mut Option<A
                 item_row(ui, &cells, nav::Key::File(PathBuf::from(path)), false, &t, &mut *link, asked);
             }
             ui.spacing_mut().item_spacing.y = 8.0;
-            if let Some(f) = &v.finished {
-                ui.add(egui::Label::new(RichText::new(f).font(t.fonts.label.clone()).color(t.label)).wrap());
+            for line in v.finished.iter().chain(&v.unmeasured) {
+                ui.add(egui::Label::new(RichText::new(line).font(t.fonts.label.clone()).color(t.label)).wrap());
             }
             if let Some(note) = &v.skipped {
                 dismissed = skipped_note(ui, note, v.skipped_why.as_deref(), &v.skipped_examples, &t);
@@ -446,13 +454,40 @@ fn status_band(ui: &mut Ui, v: &View, m: &Menu, link: Link, asked: &mut Option<A
         BandArea::Actions => {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    cmd = main_buttons(ui, None, v, m);
+                    cmd = main_buttons(ui, None, m);
                 });
             });
+            // Under Start, as under the strip: "Saved to History".
+            if let Some(note) = v.history_note().filter(|_| !m.running) {
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    ui.label(RichText::new(note).font(t.fonts.label.clone()).color(t.label));
+                });
+            }
         }
         BandArea::Below => {}
     });
     (dismissed, cmd)
+}
+
+/// The mark before the band's headline for a scan in `phase`: the one
+/// spinner while measuring, a mint dot once finished, an amber one while
+/// it pauses or stops (or was stopped), nothing before a scan.
+pub(super) fn status_mark(phase: Phase, t: &Theme) -> Mark {
+    match phase {
+        Phase::Idle => Mark::None,
+        Phase::Running => Mark::Busy,
+        Phase::Finished => Mark::Dot(t.green),
+        Phase::PausePending | Phase::Paused | Phase::Stopping | Phase::Stopped => Mark::Dot(t.amber),
+    }
+}
+
+/// The dot before the status strip's phase word: the band's dot (see
+/// [`status_mark`]); none while measuring, the band already spins.
+pub(super) fn strip_dot(phase: Phase, t: &Theme) -> Option<Color32> {
+    match status_mark(phase, t) {
+        Mark::Dot(c) => Some(c),
+        Mark::None | Mark::Busy | Mark::Tick => None,
+    }
 }
 
 /// An item action asked for while the page is drawn.
@@ -491,47 +526,60 @@ type Link<'a> = &'a mut dyn FnMut(&Path) -> Item;
 /// The item actions (links in the panel, buttons in a context menu),
 /// then the link to the item's row in another add-on when one owns it.
 fn item_actions(ui: &mut Ui, key: &nav::Key, item: &Item) -> Option<Ask> {
-    item_actions_as(ui, key, item, |ui, words| ui.button(words))
+    item_actions_as(ui, key, item, |ui, words, _| ui.button(words))
 }
 
-/// [`item_actions`], each one drawn by `add`.
-fn item_actions_as(ui: &mut Ui, key: &nav::Key, item: &Item, mut add: impl FnMut(&mut Ui, &str) -> egui::Response) -> Option<Ask> {
+/// [`item_actions`], each one drawn by `add` (told whether it is the
+/// trash, which asks for confirmation before anything is moved).
+fn item_actions_as(ui: &mut Ui, key: &nav::Key, item: &Item, mut add: impl FnMut(&mut Ui, &str, bool) -> egui::Response) -> Option<Ask> {
     let mut asked = None;
     for verb in actions::Verb::offered(item.trashable, item.availability) {
-        if add(ui, verb.label()).clicked() {
+        if add(ui, verb.label(), verb == actions::Verb::MoveToTrash).clicked() {
             asked = Some(Ask::Act(verb, key.clone()));
         }
     }
     if let Some(o) = &item.owner {
-        if add(ui, &format!("See {} in {}", o.label, o.page)).clicked() {
+        if add(ui, &format!("See {} in {}", o.label, o.page), false).clicked() {
             asked = Some(Ask::ShowOwner(key.clone()));
         }
     }
     asked
 }
 
-/// The chosen piece in a box: "Selected", its name and size, where it is,
-/// and its actions.
-fn selected_panel(ui: &mut Ui, v: &View, key: &nav::Key, path: Option<&Path>, item: &Item, t: &Theme, asked: &mut Option<Ask>) {
+/// The chosen item's card, at the top of the side panel on the selection's
+/// mint fill: "Selected", its name and size, what it holds (or its type),
+/// where it is, and its actions; Move to trash asks first (the page's trash
+/// confirmation), so it reads "…" and is drawn as a destructive button.
+fn selected_card(ui: &mut Ui, v: &View, key: &nav::Key, path: Option<&Path>, item: &Item, t: &Theme, asked: &mut Option<Ask>) {
+    let chip = v.chip.as_ref().filter(|c| &c.key == key);
     let piece = v.pieces.iter().find(|p| &p.key == key);
-    egui::Frame::new().stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+    let named = chip.map(|c| (c.name.as_str(), c.bytes)).or_else(|| piece.map(|p| (p.label.as_str(), p.bytes)));
+    egui::Frame::new().fill(t.selected).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
-        ui.label(RichText::new("Selected").font(t.fonts.label.clone()).color(t.label));
-        if let Some(p) = piece {
+        ui.label(RichText::new("Selected").font(t.fonts.label.clone()).color(t.selected_sub));
+        if let Some((name, bytes)) = named {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(text::size(p.bytes)).size(13.0).color(t.text).strong());
-                    ui.add(egui::Label::new(RichText::new(&p.label).size(13.0).color(t.text).strong()).truncate());
+                    ui.label(RichText::new(text::size(bytes)).font(t.fonts.figure_small.clone()).color(t.on_selected));
+                    ui.add_space(10.0);
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(name).font(FontId::new(15.0, theme::semibold())).color(t.on_selected)).truncate());
+                    });
                 });
             });
         }
-        if let Some(path) = path {
-            ui.add(egui::Label::new(RichText::new(path.display().to_string()).size(12.0).color(t.faint)).wrap());
+        if let Some(c) = chip {
+            ui.label(RichText::new(&c.detail).font(t.fonts.label.clone()).color(t.selected_sub));
         }
+        if let Some(path) = path {
+            ui.add(egui::Label::new(RichText::new(path.display().to_string()).font(t.fonts.label.clone()).color(t.soft)).wrap());
+        }
+        ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(14.0, 6.0);
-            if let Some(a) = item_actions_as(ui, key, item, link_button) {
+            ui.spacing_mut().item_spacing = vec2(14.0, 8.0);
+            let act = item_actions_as(ui, key, item, |ui, words, trash| if trash { destructive_button(ui, &format!("{words}\u{2026}"), true) } else { link_button(ui, words) });
+            if let Some(a) = act {
                 *asked = Some(a);
             }
         });
@@ -640,7 +688,7 @@ fn legend(ui: &mut Ui, v: &View, t: &Theme) {
         p.text(Pos2::new(rect.left() + 18.0, y), Align2::LEFT_CENTER, category.name(), FontId::proportional(13.0), t.text);
         let size_ink = if bytes == 0 { t.faint } else { t.text };
         p.text(Pos2::new(rect.right(), y), Align2::RIGHT_CENTER, text::size(bytes), FontId::proportional(13.0), size_ink);
-        p.text(Pos2::new(rect.right() - 66.0, y), Align2::RIGHT_CENTER, text::files(files), FontId::proportional(11.5), t.faint);
+        p.text(Pos2::new(rect.right() - 66.0, y), Align2::RIGHT_CENTER, text::files(files), FontId::proportional(12.0), t.faint);
     }
 }
 
@@ -695,7 +743,7 @@ fn list_row(ui: &mut Ui, cells: &Cells, selected: bool, sense: bool, t: &Theme) 
     let mut right = rect.right() - 8.0;
     if let Some(d) = cells.detail {
         let quiet = if selected { t.selected_sub } else { t.faint };
-        let g: std::sync::Arc<Galley> = p.layout_no_wrap(d.to_string(), FontId::proportional(11.5), quiet);
+        let g: std::sync::Arc<Galley> = p.layout_no_wrap(d.to_string(), FontId::proportional(12.0), quiet);
         // The detail gives way to the path in a narrow row.
         if right - g.size().x - 12.0 - x > 120.0 {
             right -= g.size().x;
@@ -714,16 +762,19 @@ fn list_row(ui: &mut Ui, cells: &Cells, selected: bool, sense: bool, t: &Theme) 
     if cut { resp.on_hover_text(cells.text) } else { resp }
 }
 
-/// One item row: [`list_row`] with the item's actions in its context menu.
-fn item_row(ui: &mut Ui, cells: &Cells, key: nav::Key, selected: bool, t: &Theme, link: Link, asked: &mut Option<Ask>) {
+/// One item row: [`list_row`] with the item's actions in its context
+/// menu. True when clicked.
+fn item_row(ui: &mut Ui, cells: &Cells, key: nav::Key, selected: bool, t: &Theme, link: Link, asked: &mut Option<Ask>) -> bool {
     let path = cells.text.to_string();
-    list_row(ui, cells, selected, true, t).context_menu(|ui| {
+    let resp = list_row(ui, cells, selected, true, t);
+    resp.context_menu(|ui| {
         let item = link(Path::new(&path));
         if let Some(a) = item_actions(ui, &key, &item) {
             *asked = Some(a);
             ui.close();
         }
     });
+    resp.clicked()
 }
 
 /// One block per drive: name (Space Grotesk), file system, used / free bar in
@@ -767,8 +818,18 @@ fn status_strip(ui: &mut Ui, v: &View, t: &Theme) {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
-                    ui.label(RichText::new(v.strip_last()).font(t.fonts.row.clone()).color(t.label));
-                    ui.label(RichText::new(v.phase.label()).font(t.fonts.row.clone()).color(t.soft));
+                    let last = v.strip_last();
+                    if !last.is_empty() {
+                        ui.label(RichText::new(last).font(t.fonts.row.clone()).color(t.label));
+                    }
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.label(RichText::new(v.phase.label()).font(t.fonts.row.clone()).color(t.text));
+                        if let Some(c) = strip_dot(v.phase, t) {
+                            let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                            ui.painter().circle_filled(r.center(), 4.0, c);
+                        }
+                    });
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         level_bar(ui, ui.available_width(), fill, t.graphs.disk);
                     });
@@ -782,8 +843,8 @@ fn status_strip(ui: &mut Ui, v: &View, t: &Theme) {
                         ui.label(RichText::new(left).font(t.fonts.label.clone()).color(t.label));
                     }
                     ui.label(RichText::new("The scan keeps running if you switch tabs or hide the window.").font(t.fonts.label.clone()).color(t.label));
-                } else {
-                    ui.label(RichText::new(history::SAVED_NOTE).font(t.fonts.label.clone()).color(t.label));
+                } else if let Some(note) = v.history_note() {
+                    ui.label(RichText::new(note).font(t.fonts.label.clone()).color(t.label));
                 }
             });
         });

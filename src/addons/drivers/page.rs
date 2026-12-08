@@ -1706,7 +1706,6 @@ impl DriversPage {
                         (0, true) => th.on_selected,
                         (0, false) => th.text,
                         (7, _) => match signature {
-                            #[cfg(any(windows, test))]
                             Some(Signature::Whql { .. }) => th.green,
                             Some(Signature::Unsigned) => th.red,
                             Some(Signature::Signed { .. }) => th.soft,

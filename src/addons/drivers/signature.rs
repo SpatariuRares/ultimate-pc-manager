@@ -17,7 +17,7 @@ pub const WHQL_PUBLISHER: &str = "Microsoft Windows Hardware Compatibility Publi
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signature {
     /// Signed, and the signer chain has [`WHQL_PUBLISHER`].
-    #[cfg(any(windows, test))]
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows adapter finds WHQL signers
     Whql { signer: String },
     /// Signed by someone else.
     Signed { signer: String },
@@ -31,7 +31,6 @@ impl Signature {
     /// What the column and the Signature row show.
     pub fn label(&self) -> String {
         match self {
-            #[cfg(any(windows, test))]
             Signature::Whql { .. } => "WHQL".into(),
             Signature::Signed { .. } => "Signed".into(),
             Signature::Unsigned => "Unsigned".into(),
@@ -42,9 +41,7 @@ impl Signature {
     /// The signer's name, when there is one.
     pub fn signer(&self) -> Option<&str> {
         match self {
-            #[cfg(any(windows, test))]
-            Signature::Whql { signer } if !signer.is_empty() => Some(signer),
-            Signature::Signed { signer } if !signer.is_empty() => Some(signer),
+            Signature::Whql { signer } | Signature::Signed { signer } if !signer.is_empty() => Some(signer),
             _ => None,
         }
     }
