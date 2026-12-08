@@ -84,11 +84,6 @@ const PROMPT_CLOSED: i32 = 126;
 /// pkexec's exit code when permission was not granted.
 const NOT_AUTHORISED: i32 = 127;
 
-/// The folders only root writes, where the `flatpak` run as root is looked
-/// for (never the user's PATH, where a planted program would run as root),
-/// as Installed Apps' uninstaller does; the last is NixOS's.
-const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
-
 /// The installation a `flatpak list` or `flatpak remotes` word names.
 fn installation_named(word: &str) -> Installation {
     match word {
@@ -107,28 +102,56 @@ impl Flatpak {
     fn run_package(&self, ctx: &AddonContext, verb: &str, installation: &Installation, words: &[&str], target: &Target, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
         let option = installation.flatpak_option();
         let mut command: Vec<String> = ["flatpak", verb, option.as_str(), "--noninteractive", "--"].iter().chain(words).map(|w| w.to_string()).collect();
-        if !installation.is_user() {
-            // Flatpak is a Linux source; elsewhere the system's root holds no flatpak.
+        let as_root = !installation.is_user();
+        if as_root {
+            // pkexec and flatpak by their full paths in the folders only root
+            // writes, as Installed Apps' uninstaller finds them: never ones
+            // the user's PATH finds first. Flatpak is a Linux source; no
+            // other system has them.
             #[cfg(target_os = "linux")]
-            let root = crate::platform::uninstaller::programs_root(ctx);
+            let (pkexec, flatpak) = {
+                let root = crate::platform::uninstaller::programs_root(ctx);
+                (crate::platform::uninstaller::pkexec_path(&root), crate::platform::uninstaller::root_program(&root, "flatpak"))
+            };
             #[cfg(not(target_os = "linux"))]
-            let root = crate::fs_root::FsRoot::system();
-            let Some(flatpak) = ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/flatpak")).find(|path| root.path(path).is_file()) else {
-                return Ran::NotStarted(format!("flatpak was not found in {}.", ROOT_BIN_DIRS.join(", ")));
+            let (pkexec, flatpak): (Option<&str>, Option<String>) = (None, None);
+            let Some(pkexec) = pkexec else {
+                return Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into());
+            };
+            let Some(flatpak) = flatpak else {
+                return Ran::NotStarted("flatpak was not found in the system's program folders.".into());
             };
             let mut argv = match crate::action_elevation::elevated_argv(crate::system::System::Linux, &flatpak, &self.env) {
                 Ok(argv) => argv,
                 Err(e) => return Ran::NotStarted(e),
             };
+            argv[0] = pkexec.to_string();
             argv.extend(command.drain(1..));
             command = argv;
         }
         let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
-        ctx.run(&command[0], &args, target.log, stop, on_line)
+        let mut said = String::new();
+        let ran = ctx.run(&command[0], &args, target.log, stop, &mut |line| {
+            said.push_str(line);
+            said.push('\n');
+            on_line(line);
+        });
+        match ran {
+            // pkexec's 127 is also what it exits with when no authentication
+            // agent could ask: told apart by what it said.
+            #[cfg(target_os = "linux")]
+            Ran::Exited(NOT_AUTHORISED) if as_root && crate::platform::uninstaller::no_authentication_agent(&said) => {
+                Ran::NotStarted("no authentication agent could ask for the password.".into())
+            }
+            ran => ran,
+        }
     }
 
     /// Runs `verb` on an installed app, in the installation it is in.
     fn run_installed(&self, ctx: &AddonContext, verb: &str, target: &Target, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+        if !valid_app_id(target.id) {
+            return not_an_app_id(target.id);
+        }
         let apps = match self.installed(ctx, stop) {
             None => return Ran::Stopped,
             Some(Err(e)) => return Ran::NotStarted(e),
@@ -185,6 +208,26 @@ impl Flatpak {
         };
         Some((installation, found_in.into_iter().next()))
     }
+}
+
+/// Whether `id` is a Flatpak app id by Flatpak's own rules: at least three
+/// dot-separated parts of ASCII letters, digits, `_` and `-`, none starting
+/// with a digit or a dash, 255 characters at most; and not the name of a
+/// `.flatpakref`, `.flatpakrepo` or `.flatpak` file, which Flatpak would
+/// read as a file to install from. Anything else never reaches `flatpak`.
+pub fn valid_app_id(id: &str) -> bool {
+    let lower = id.to_ascii_lowercase();
+    if id.len() > 255 || [".flatpakref", ".flatpakrepo", ".flatpak"].iter().any(|file| lower.ends_with(file)) {
+        return false;
+    }
+    let parts: Vec<&str> = id.split('.').collect();
+    parts.len() >= 3
+        && parts.iter().all(|p| p.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && p.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)))
+}
+
+/// The refusal of an id that is not a Flatpak app id.
+fn not_an_app_id(id: &str) -> Ran {
+    Ran::NotStarted(format!("\"{id}\" is not a Flatpak app id."))
 }
 
 impl Default for Flatpak {
@@ -311,6 +354,14 @@ impl PackageSource for Flatpak {
         None
     }
     fn install(&self, ctx: &AddonContext, target: &Target, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
+        // An id from a bundle or a search is checked before anything runs:
+        // a file's name (`x.flatpakref`) would make flatpak install from it.
+        if !valid_app_id(target.id) {
+            return not_an_app_id(target.id);
+        }
+        if let Some(version) = &target.pin.version {
+            on_line(&format!("Flatpak installs the remote's current version: the bundle's version {version} is not applied."));
+        }
         let Some((installation, remote)) = self.install_place(ctx, target, stop) else { return Ran::Stopped };
         let mut words = vec![target.id];
         if let Some(remote) = &remote {
@@ -490,7 +541,7 @@ mod tests {
         assert_eq!(
             package_runs,
             [
-                ("pkexec".to_string(), strings(&["/usr/bin/flatpak", "update", "--system", "--noninteractive", "--", "org.mozilla.firefox"])),
+                ("/usr/bin/pkexec".to_string(), strings(&["/usr/bin/flatpak", "update", "--system", "--noninteractive", "--", "org.mozilla.firefox"])),
                 ("flatpak".to_string(), strings(&["uninstall", "--user", "--noninteractive", "--", "org.gnome.TextEditor"])),
             ]
         );
@@ -524,14 +575,14 @@ mod tests {
     #[test]
     fn an_install_from_a_remote_only_the_system_has_asks_through_pkexec() {
         let run = install_run("org.gnome.TextEditor", "fedora", &Pin::default());
-        assert_eq!(run, ("pkexec".into(), strings(&["/usr/bin/flatpak", "install", "--system", "--noninteractive", "--", "fedora", "org.gnome.TextEditor"])));
+        assert_eq!(run, ("/usr/bin/pkexec".into(), strings(&["/usr/bin/flatpak", "install", "--system", "--noninteractive", "--", "fedora", "org.gnome.TextEditor"])));
     }
 
     #[test]
     fn a_machine_pin_installs_in_the_system_installation() {
         let machine = Pin { scope: Some(Scope::Machine), ..Default::default() };
         let run = install_run("org.videolan.VLC", "flathub", &machine);
-        assert_eq!(run, ("pkexec".into(), strings(&["/usr/bin/flatpak", "install", "--system", "--noninteractive", "--", "flathub", "org.videolan.VLC"])));
+        assert_eq!(run, ("/usr/bin/pkexec".into(), strings(&["/usr/bin/flatpak", "install", "--system", "--noninteractive", "--", "flathub", "org.videolan.VLC"])));
     }
 
     #[test]
@@ -550,7 +601,7 @@ mod tests {
         let with_display = Flatpak::with_env(|name| (name == "DISPLAY").then(|| ":0".to_string()));
         drop(with_display.uninstall(&ctx, &target("org.videolan.VLC", &Pin::default(), &test_log()), &never(), &mut |_| {}));
         let (program, args, _) = runs(&runner).pop().unwrap();
-        assert_eq!((program.as_str(), args), ("pkexec", strings(&["env", "DISPLAY=:0", "/usr/bin/flatpak", "uninstall", "--system", "--noninteractive", "--", "org.videolan.VLC"])));
+        assert_eq!((program.as_str(), args), ("/usr/bin/pkexec", strings(&["env", "DISPLAY=:0", "/usr/bin/flatpak", "uninstall", "--system", "--noninteractive", "--", "org.videolan.VLC"])));
     }
 
     #[test]
@@ -579,5 +630,58 @@ mod tests {
         runner.prepare(When::Arg("--appstream".into()), 0, "");
         assert_eq!(FLATPAK.refresh_catalogs(&ctx, &never()), Some(Ok(())));
         assert_eq!(runs(&runner)[0].1, strings(&["update", "--appstream", "--noninteractive"]));
+    }
+
+    #[test]
+    fn without_pkexec_a_system_change_does_not_start_and_says_what_to_install() {
+        let (ctx, runner) = AddonContext::recording();
+        let ctx = ctx.with_programs(crate::fs_root::fixture("root-programs-no-pkexec"));
+        runner.prepare(When::Arg("list".into()), 0, LIST);
+        let ran = FLATPAK.update(&ctx, &target("org.mozilla.firefox", &Pin::default(), &test_log()), &never(), &mut |_| {});
+        assert_eq!(ran, Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into()));
+        assert_eq!(runs(&runner).len(), 1, "only the list ran");
+    }
+
+    #[test]
+    fn pkexec_without_an_authentication_agent_is_told_apart_from_a_refusal() {
+        let update = |said: &str| {
+            let (ctx, runner) = AddonContext::recording();
+            runner.prepare(When::Nth(0), 0, LIST);
+            runner.prepare(When::Nth(1), 127, said);
+            FLATPAK.update(&ctx, &target("org.mozilla.firefox", &Pin::default(), &test_log()), &never(), &mut |_| {})
+        };
+        assert_eq!(
+            update("Error executing command as another user: No authentication agent found.\n"),
+            Ran::NotStarted("no authentication agent could ask for the password.".into())
+        );
+        assert_eq!(update("Error executing command as another user: Not authorized\n"), Ran::Exited(127));
+    }
+
+    #[test]
+    fn an_id_that_is_not_a_flatpak_app_id_never_reaches_flatpak() {
+        for id in ["x.flatpakref", "org.example.App.flatpakref", "org.example.App.flatpak", "org.example.Repo.flatpakrepo", "org.example", "1org.example.App", "org.2example.App", "-org.example.App", "org.example.My App", "org..App", "org.example.App/../x", ""] {
+            let (ctx, runner) = AddonContext::recording();
+            let (log, pin) = (test_log(), Pin::default());
+            let refused = Ran::NotStarted(format!("\"{id}\" is not a Flatpak app id."));
+            assert_eq!(FLATPAK.install(&ctx, &target(id, &pin, &log), &never(), &mut |_| {}), refused, "{id}");
+            assert_eq!(FLATPAK.update(&ctx, &target(id, &pin, &log), &never(), &mut |_| {}), refused, "{id}");
+            assert_eq!(FLATPAK.uninstall(&ctx, &target(id, &pin, &log), &never(), &mut |_| {}), refused, "{id}");
+            assert!(runner.launches().is_empty(), "{id}: {:?}", runner.launches());
+        }
+        for id in ["org.mozilla.firefox", "com.github.some_user.My-App", "io.github.A1.b2"] {
+            assert!(valid_app_id(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_version_pin_flatpak_cannot_apply_is_said_not_ignored() {
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Nth(0), 0, "org.videolan.VLC\tflathub\n");
+        runner.prepare(When::Nth(1), 0, REMOTES);
+        let pinned = Pin { version: Some("3.0.20".into()), ..Default::default() };
+        let mut said = Vec::new();
+        drop(FLATPAK.install(&ctx, &target("org.videolan.VLC", &pinned, &test_log()), &never(), &mut |l| said.push(l.to_string())));
+        assert_eq!(said.first().map(String::as_str), Some("Flatpak installs the remote's current version: the bundle's version 3.0.20 is not applied."));
+        assert_eq!(runs(&runner).len(), 3, "it installs all the same");
     }
 }

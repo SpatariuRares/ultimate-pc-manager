@@ -67,14 +67,15 @@ rights through their own UAC prompt; this app does not start as administrator.";
     }
 }
 
-/// Flatpak is the source on Linux (PRD #181, Flatpak slice): the page
+/// Flatpak and PackageKit are the sources on Linux (PRD #181): the page
 /// needs the `flatpak` command, and changes to the system's installations
-/// ask for permission through pkexec.
+/// ask for permission through pkexec; PackageKit, when installed, asks
+/// polkit itself.
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{SystemFacility, Requirements, FLATPAK_MISSING, HOMEBREW_MISSING};
 
-    pub const DESCRIPTION: &str = "Install, update and remove Flatpak apps.";
+    pub const DESCRIPTION: &str = "Install, update and remove Flatpak apps and your distribution's packages.";
 
     pub const SOURCE: SystemFacility = SystemFacility::Flatpak;
 
@@ -85,10 +86,11 @@ mod linux {
 
     /// The note under its requirements.
     const NEEDS: &str = "Searching and installing needs the internet and Flatpak. Apps of your own Flatpak installation \
-install without a prompt; changes to the system's installation ask for permission through pkexec.";
+install without a prompt; changes to the system's installation ask for permission through pkexec. Your distribution's \
+packages come through PackageKit, when it is installed: for their changes the system asks for permission itself.";
 
     pub fn requirements() -> Requirements {
-        Requirements { admin: true, network: true, programs: &["Flatpak", "pkexec"], note: Some(NEEDS), ..Requirements::default() }
+        Requirements { admin: true, network: true, programs: &["Flatpak", "PackageKit", "pkexec"], note: Some(NEEDS), ..Requirements::default() }
     }
 }
 

@@ -44,6 +44,8 @@ pub mod homebrew;
 pub mod installed;
 /// The journal of a series on disk, and resuming an interrupted one.
 pub mod journal;
+/// PackageKit's packages: the distribution's own, a source on Linux.
+pub mod packagekit;
 /// The page's layout in Design A: band, scopes, list and side panel.
 pub mod page;
 /// Whether winget can be used, and how to repair it.
@@ -709,20 +711,24 @@ impl PackageManager {
         let (job, stop, accept) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements);
         let (sort, desc, sources) = (self.prefs.sort, self.prefs.sort_desc, self.sources());
         std::thread::spawn(move || {
-            let mut packages = Vec::new();
+            // A failing source does not hide what the others found.
+            let mut answers = Vec::new();
             for source in sources.all() {
-                match source.search(&context, &query, accept, &stop) {
-                    None => return,
-                    Some(Ok(found)) => packages.extend(found),
-                    Some(Err(e)) => return job.publish(|s| s.search = Search::Failed(e)),
-                }
+                let Some(answer) = source.search(&context, &query, accept, &stop) else { return };
+                answers.push((source.name(), answer));
             }
-            let mut note = None;
+            let (mut packages, mut note) = match catalog::gathered(answers) {
+                Ok(gathered) => gathered,
+                Err(why) => return job.publish(|s| s.search = Search::Failed(why)),
+            };
             for source in sources.all() {
                 match source.list_installed(&context, accept, &stop) {
                     None => return,
                     Some(Ok(installed)) => catalog::mark_installed(&mut packages, &installed),
-                    Some(Err(e)) => note = Some(format!("Which packages are installed is not known: {e}")),
+                    Some(Err(e)) => {
+                        let unknown = format!("Which packages are installed is not known: {e}");
+                        note = Some(note.map_or(unknown.clone(), |n| format!("{n}\n{unknown}")));
+                    }
                 }
             }
             sort_packages(&mut packages, sort, desc);
@@ -1346,11 +1352,12 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn on_linux_its_requirements_name_flatpak_the_internet_and_pkexec_for_system_changes() {
+    fn on_linux_its_requirements_name_flatpak_packagekit_the_internet_and_pkexec_for_system_changes() {
         let d = listed_requirements();
-        assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs pkexec"]);
+        assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs PackageKit", "Runs pkexec"]);
+        assert!(words::DESCRIPTION.contains("distribution's packages"), "{}", words::DESCRIPTION);
         let note = d.note.expect("a note under the requirements");
-        for words in ["internet", "Flatpak", "pkexec", "your own"] {
+        for words in ["internet", "Flatpak", "pkexec", "your own", "PackageKit", "the system asks"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
     }
@@ -1390,7 +1397,7 @@ mod tests {
         runner.prepare(When::Arg("--version".into()), 0, SNAP_VERSION);
         open_page(&mut host);
         until("checked", || matches!(check_of(&view), Check::Known(_)));
-        assert_eq!(lock_state(&view).others, [Readiness::SnapReady("2.66.1".into())]);
+        assert_eq!(lock_state(&view).others, [Readiness::PackageKitMissing, Readiness::SnapReady("2.66.1".into())]);
         let text = page_text(|ui, pc| host.ui(ID, ui, pc));
         for words in ["Flatpak 1.14.4 is ready", "Snap 2.66.1 is ready"] {
             assert!(text.contains(words), "the band says {words:?}: {text}");
@@ -1402,7 +1409,7 @@ mod tests {
         runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
         open_page(&mut host);
         until("checked", || matches!(check_of(&view), Check::Known(_)));
-        assert_eq!(lock_state(&view).others, [Readiness::SnapMissing]);
+        assert_eq!(lock_state(&view).others, [Readiness::PackageKitMissing, Readiness::SnapMissing]);
         let text = page_text(|ui, pc| host.ui(ID, ui, pc));
         for words in ["Flatpak 1.14.4 is ready", "Snap is not installed", "Snap apps are not offered", "\"snapd\" package"] {
             assert!(text.contains(words), "the band says {words:?}: {text}");
@@ -1455,6 +1462,40 @@ mod tests {
         assert!(args.ends_with(&strings(&["/usr/bin/snap", "install", "--", "jq"])), "{runs:?}");
         let Some(Outcome::NotStarted(_)) = outcome_of(&view) else { panic!("the test executor starts nothing: {:?}", outcome_of(&view)) };
         let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// On Linux a failing source does not hide what the other found: the
+    /// page shows PackageKit's results, each marked with its catalog and
+    /// repository, and says why Flatpak's are missing; only when every
+    /// source fails is the search failed.
+    #[test]
+    fn on_linux_one_failing_source_does_not_hide_the_others_results() {
+        let logs = scratch("linux-one-fails");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("--columns=name,application,version,remotes".into()), 1, "error: No remote refs found\n");
+        runner.prepare(When::Arg("SearchNames".into()), 0, "Package\t2\thtop;3.3.0-4.fc41;x86_64;updates\tInteractive process viewer\n");
+        runner.prepare(When::Arg("--app".into()), 0, "");
+        runner.prepare(When::Arg("GetPackages".into()), 0, "");
+        act(&mut host, &commands, Command::Search("htop".into()));
+        until("found", || found_of(&view).is_some());
+        let found = found_of(&view).unwrap();
+        let rows: Vec<(&str, &str, &str, &str)> = found.iter().map(|f| (f.name.as_str(), f.id.as_str(), f.catalog.as_str(), f.remote.as_str())).collect();
+        assert_eq!(rows, [("htop", "htop;3.3.0-4.fc41;x86_64;updates", "packagekit", "updates")]);
+        let Search::Found { note, .. } = lock_state(&view).search.clone() else { unreachable!() };
+        assert_eq!(note.as_deref(), Some("Flatpak: The search failed (exit code 1). error: No remote refs found"));
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        assert!(text.contains("packagekit \u{b7} updates"), "the result names its source and repository: {text}");
+
+        // Both fail: the search failed, saying why for each.
+        runner.prepare(When::Nth(runner.launches().len()), 1, "error: boom\n");
+        runner.prepare(When::Nth(runner.launches().len() + 1), 0, "ErrorCode\t18\tThe package cache is not present\nFinished\t2\n");
+        act(&mut host, &commands, Command::Search("jq".into()));
+        until("failed", || matches!(lock_state(&view).search, Search::Failed(_)));
+        let Search::Failed(why) = lock_state(&view).search.clone() else { unreachable!() };
+        assert_eq!(why, "Flatpak: The search failed (exit code 1). error: boom\nPackageKit: The search failed: The package cache is not present");
     }
 
     #[test]
@@ -2644,7 +2685,8 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         assert_eq!(note.as_deref(), Some("Flatpak's apps are not in the bundle: Flatpak could not list the installed apps (exit code 1). error: boom"));
         assert!(page_text(|ui, pc| host.ui(ID, ui, pc)).contains("Flatpak's apps are not in the bundle"));
 
-        // Every source failing: no bundle, each failure named.
+        // Every source failing (PackageKit is absent here): no bundle, each
+        // failure named.
         act(&mut host, &commands, Command::CloseBundle);
         runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
         runner.prepare(When::Arg("list".into()), 1, "error: snapd broke\n");

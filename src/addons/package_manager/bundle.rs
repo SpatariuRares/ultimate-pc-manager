@@ -337,15 +337,17 @@ impl PackageManager {
         let (job, stop, accept, sources) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements, self.sources());
         std::thread::spawn(move || {
             // A source that fails does not stop the others: the draft holds
-            // their apps and names it. Only when every source fails is no
-            // bundle made; with one source its error reads as before.
+            // their apps and names it. Only when no source found anything
+            // and some failed is no bundle made; with one source its error
+            // reads as before.
             let (mut installed, mut failed, mut answered) = (Vec::new(), Vec::new(), false);
             for source in sources.all() {
                 match source.list_installed(&context, accept, &stop) {
                     None => return,
                     Some(Ok(found)) => {
+                        // A source absent from this PC answers with nothing.
+                        answered |= !found.is_empty();
                         installed.extend(found);
-                        answered = true;
                     }
                     Some(Err(e)) => failed.push((source.name(), e)),
                 }

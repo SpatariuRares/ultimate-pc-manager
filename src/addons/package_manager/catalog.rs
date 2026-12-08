@@ -5,7 +5,7 @@
 //!
 //! On Windows the source is winget, which serves two catalogs: its own
 //! community catalog and the Microsoft Store (reached with `--source
-//! msstore`); on macOS it is Homebrew, on Linux Flatpak and Snap. Adding a source
+//! msstore`); on macOS it is Homebrew, on Linux Flatpak, PackageKit and Snap. Adding a source
 //! means one module and one row in [`sources_on`]; a system's sources are
 //! searched together, each result marked with its catalog.
 
@@ -17,6 +17,7 @@ use crate::platform::{AddonContext, Ran};
 
 use super::flatpak::Flatpak;
 use super::homebrew::Homebrew;
+use super::packagekit::PackageKit;
 use super::snap::Snap;
 use super::installed::Package;
 use crate::system::System;
@@ -195,15 +196,41 @@ const FLATPAK: Flatpak = Flatpak::new();
 const SNAP: Snap = Snap::new();
 
 /// The sources registered on `system`: winget on Windows, Homebrew on
-/// macOS, Flatpak and Snap on Linux (the distribution's own packages,
-/// through PackageKit, are to join them there: PRD #181's native slice).
-/// A PC without snap has no Snap source: its searches and lists are empty,
-/// never an error (#324).
+/// macOS, Flatpak and the distribution's own packages through PackageKit
+/// on Linux (PRD #181). A PC without PackageKit has no native source: its
+/// searches and lists are empty, never an error.
+/// Snap joins them when snapd is present (#324); without it, likewise.
 pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource] {
     match system {
         System::MacOs => &[&HOMEBREW],
         System::Windows => &[&Winget],
-        System::Linux => &[&FLATPAK, &SNAP],
+        System::Linux => &[&FLATPAK, &PackageKit, &SNAP],
+    }
+}
+
+/// What several sources gave: every source's results when none failed;
+/// those found, with why the others did not answer as a note, when some
+/// failed; and why each failed when the others found nothing (a source
+/// absent from the PC, such as Snap without snapd, answers with nothing
+/// and never hides the others' failures). One source's error is its own
+/// words; with several, each is named.
+pub fn gathered<T>(answers: Vec<(&'static str, Result<Vec<T>, String>)>) -> Result<(Vec<T>, Option<String>), String> {
+    let named = answers.len() > 1;
+    let (mut found, mut failed, mut answered) = (Vec::new(), Vec::new(), false);
+    for (name, answer) in answers {
+        match answer {
+            Ok(items) => {
+                answered |= !items.is_empty();
+                found.extend(items);
+            }
+            Err(e) if named => failed.push(format!("{name}: {e}")),
+            Err(e) => failed.push(e),
+        }
+    }
+    let why = (!failed.is_empty()).then(|| failed.join("\n"));
+    match why {
+        Some(why) if !answered => Err(why),
+        note => Ok((found, note)),
     }
 }
 
@@ -500,7 +527,7 @@ pub fn parse_export(json: &str) -> Result<Vec<InstalledPackage>, String> {
 }
 
 /// Marks the packages of `found` that `installed` lists; a package already
-/// marked (by another source's list) stays marked.
+/// marked (by its own source, or another source's list) stays marked.
 pub fn mark_installed(found: &mut [Found], installed: &[InstalledPackage]) {
     for f in found {
         f.installed = f.installed || installed.iter().any(|p| p.catalog == f.catalog && p.id.eq_ignore_ascii_case(&f.id));
@@ -553,12 +580,25 @@ mod tests {
     }
 
     #[test]
+    fn an_absent_source_answering_nothing_never_hides_the_others_failures() {
+        let failed = |e: &str| Err::<Vec<u8>, String>(e.into());
+        assert_eq!(gathered(vec![("Flatpak", failed("boom")), ("Snap", Ok(vec![]))]), Err("Flatpak: boom".into()));
+        assert_eq!(gathered(vec![("Flatpak", failed("boom")), ("Snap", Ok(vec![1]))]), Ok((vec![1], Some("Flatpak: boom".into()))));
+        assert_eq!(gathered(vec![("Flatpak", Ok(vec![])), ("Snap", Ok(vec![]))]), Ok((Vec::<u8>::new(), None)));
+        assert_eq!(gathered(vec![("winget", failed("boom"))]), Err("boom".into()), "one source's error is its own words");
+    }
+
+    #[test]
     fn another_sources_installed_list_never_unmarks_a_package() {
-        let mut found = vec![Found { id: "org.mozilla.firefox".into(), catalog: "flatpak".into(), ..Default::default() }, Found { id: "jq".into(), catalog: "snap".into(), ..Default::default() }];
+        let mut found = vec![
+            Found { id: "org.mozilla.firefox".into(), catalog: "flatpak".into(), ..Default::default() },
+            Found { id: "vim-enhanced".into(), catalog: "packagekit".into(), installed: true, ..Default::default() },
+            Found { id: "jq".into(), catalog: "snap".into(), ..Default::default() },
+        ];
         mark_installed(&mut found, &[InstalledPackage { catalog: "flatpak".into(), id: "org.mozilla.firefox".into(), version: "133.0".into() }]);
         mark_installed(&mut found, &[InstalledPackage { catalog: "snap".into(), id: "jq".into(), version: "1.5".into() }]);
         mark_installed(&mut found, &[]);
-        assert_eq!(found.iter().map(|f| f.installed).collect::<Vec<_>>(), [true, true]);
+        assert_eq!(found.iter().map(|f| f.installed).collect::<Vec<_>>(), [true, true, true]);
     }
 
     /// The arguments of the one winget run `act` makes.
@@ -680,11 +720,12 @@ mod tests {
     }
 
     #[test]
-    fn on_linux_the_registry_has_flatpak_and_snap_serving_their_catalogs_and_no_winget() {
+    fn on_linux_the_registry_has_flatpak_packagekit_and_snap_and_no_winget() {
         let linux = Sources::on(System::Linux);
-        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "Snap"]);
+        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "PackageKit", "Snap"]);
         assert_eq!(linux.primary().name(), "Flatpak");
         assert_eq!(linux.of("flatpak").map(|s| s.name()), Some("Flatpak"));
+        assert_eq!(linux.of("packagekit").map(|s| s.name()), Some("PackageKit"));
         assert_eq!(linux.of("snap").map(|s| s.name()), Some("Snap"));
         assert!(linux.of("winget").is_none() && linux.of("msstore").is_none());
     }
