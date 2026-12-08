@@ -327,6 +327,16 @@ impl PackageManager {
                 if !ready {
                     band_line(ui, pal.soft, &r.detail());
                 }
+                // The other sources beside it: one absent from this PC is
+                // explained in plain words, never shown as an error.
+                for other in &st.others {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        dot(ui, if other.is_ready() { pal.green } else { pal.label }, 8.0);
+                        ui.label(RichText::new(other.headline()).size(13.0).color(pal.text));
+                        ui.label(RichText::new(other.detail()).size(12.0).color(pal.label));
+                    });
+                }
             }
         }
         if let Some(text) = catalogs_text(&st.catalogs) {
@@ -753,7 +763,7 @@ pub(super) fn list_bar(ui: &mut Ui, pal: &Theme, add: impl FnOnce(&mut Ui)) {
 }
 
 /// Under the band until the source is ready: what appears then, and when.
-fn waiting_note(source: &str) -> String {
+pub(super) fn waiting_note(source: &str) -> String {
     format!("Search, bundles and the installed list appear when {source} is ready.")
 }
 

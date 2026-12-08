@@ -314,8 +314,8 @@ impl PackageSource for Aur {
         None
     }
     fn availability(&self, ctx: &AddonContext, stop: &AtomicBool) -> Option<Readiness> {
-        // Never the primary source, so the page never shows its band: the
-        // AUR's packages are pacman's, ready when the native source is.
+        // Interim until the AUR has readiness states of its own: its
+        // packages are pacman's, ready when the native source is.
         super::packagekit::PackageKit.availability(ctx, stop)
     }
     fn register(&self, _ctx: &AddonContext, _stop: &AtomicBool) -> Option<Result<(), String>> {

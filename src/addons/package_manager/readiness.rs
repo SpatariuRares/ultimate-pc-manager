@@ -41,6 +41,10 @@ pub const GET_HOMEBREW: &str = "https://brew.sh";
 /// steps for each distribution.
 pub const GET_FLATPAK: &str = "https://flathub.org/setup";
 
+/// Where to set Snap up when it is missing: snapcraft's page has the steps
+/// for each distribution.
+pub const GET_SNAP: &str = "https://snapcraft.io/docs/installing-snapd";
+
 /// Whether the package source is ready.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Readiness {
@@ -64,6 +68,11 @@ pub enum Readiness {
     PackageKitMissing,
     /// PackageKit works; its client's version.
     PackageKitReady(String),
+    /// The `snap` command does not start on this PC, or its snapd service
+    /// does not answer: Snap is not a source here.
+    SnapMissing,
+    /// snapd works; its version.
+    SnapReady(String),
 }
 
 /// What repairs a readiness that is not [`Readiness::Ready`].
@@ -78,7 +87,7 @@ pub enum Repair {
 impl Readiness {
     /// The source works: the page can search, list and install.
     pub fn is_ready(&self) -> bool {
-        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_))
+        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_))
     }
 
     /// The headline the page shows.
@@ -94,6 +103,8 @@ impl Readiness {
             Readiness::FlatpakReady(v) => format!("Flatpak {v} is ready"),
             Readiness::PackageKitMissing => "PackageKit is not installed".into(),
             Readiness::PackageKitReady(v) => format!("PackageKit {v} is ready"),
+            Readiness::SnapMissing => "Snap is not installed".into(),
+            Readiness::SnapReady(v) => format!("Snap {v} is ready"),
         }
     }
 
@@ -121,6 +132,11 @@ impl Readiness {
                 PackageKit. Install the \"packagekit\" package with your distribution's package manager, then check again."
                 .into(),
             Readiness::PackageKitReady(_) => "You can search and install your distribution's packages.".into(),
+            Readiness::SnapMissing => "Snap apps are not offered: the snap command is not on this PC, or its snapd service \
+                does not answer. To add them, install the \"snapd\" package with your distribution's package manager and \
+                start its service, then check again."
+                .into(),
+            Readiness::SnapReady(_) => "You can search and install Snap apps.".into(),
         }
     }
 
@@ -133,7 +149,8 @@ impl Readiness {
             Readiness::HomebrewMissing => Some((Repair::Open(GET_HOMEBREW), "Get Homebrew")),
             Readiness::FlatpakMissing => Some((Repair::Open(GET_FLATPAK), "Set up Flatpak")),
             Readiness::PackageKitMissing => None,
-            Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) => None,
+            Readiness::SnapMissing => Some((Repair::Open(GET_SNAP), "Set up Snap")),
+            Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_) => None,
         }
     }
 }

@@ -5,8 +5,8 @@
 //!
 //! On Windows the source is winget, which serves two catalogs: its own
 //! community catalog and the Microsoft Store (reached with `--source
-//! msstore`); on macOS it is Homebrew, on Linux Flatpak, PackageKit and the
-//! AUR. Adding a source
+//! msstore`); on macOS it is Homebrew, on Linux Flatpak, PackageKit, Snap
+//! and the AUR. Adding a source
 //! means one module and one row in [`sources_on`]; a system's sources are
 //! searched together, each result marked with its catalog.
 
@@ -20,6 +20,7 @@ use super::aur::Aur;
 use super::flatpak::Flatpak;
 use super::homebrew::Homebrew;
 use super::packagekit::PackageKit;
+use super::snap::Snap;
 use super::installed::Package;
 use crate::system::System;
 use super::readiness::{self, Readiness};
@@ -193,12 +194,16 @@ const HOMEBREW: Homebrew = Homebrew::located();
 /// Flatpak, with the app's own environment.
 const FLATPAK: Flatpak = Flatpak::new();
 
+/// Snap, with the app's own environment.
+const SNAP: Snap = Snap::new();
+
 /// The sources registered on `system`: winget on Windows, Homebrew on
 /// macOS, Flatpak and the distribution's own packages through PackageKit
-/// on Linux (PRD #181), and the AUR through paru or yay (#336). A PC
-/// without PackageKit has no native source: its searches and lists are
-/// empty, never an error. On one without paru or yay the AUR is left out
-/// ([`Sources::all`]).
+/// on Linux (PRD #181). A PC without PackageKit has no native source: its
+/// searches and lists are empty, never an error.
+/// Snap joins them when snapd is present (#324); without it, likewise.
+/// The AUR joins them through paru or yay (#336); on a PC without either
+/// it is left out ([`Sources::all`]).
 pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource] {
     match system {
         System::MacOs => &[&HOMEBREW],
@@ -208,13 +213,15 @@ pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource]
 }
 
 /// Linux's sources.
-const LINUX: &[&dyn PackageSource] = &[&FLATPAK, &PackageKit, &Aur];
+const LINUX: &[&dyn PackageSource] = &[&FLATPAK, &PackageKit, &SNAP, &Aur];
 /// Linux's sources on a PC without an AUR helper.
-const LINUX_WITHOUT_AUR: &[&dyn PackageSource] = &[&FLATPAK, &PackageKit];
+const LINUX_WITHOUT_AUR: &[&dyn PackageSource] = &[&FLATPAK, &PackageKit, &SNAP];
 
 /// What several sources gave: every source's results when none failed;
-/// those that answered, with why the others did not as a note, when some
-/// failed; and why each failed when all did. One source's error is its own
+/// those found, with why the others did not answer as a note, when some
+/// failed; and why each failed when the others found nothing (a source
+/// absent from the PC, such as Snap without snapd, answers with nothing
+/// and never hides the others' failures). One source's error is its own
 /// words; with several, each is named.
 pub fn gathered<T>(answers: Vec<(&'static str, Result<Vec<T>, String>)>) -> Result<(Vec<T>, Option<String>), String> {
     let named = answers.len() > 1;
@@ -222,8 +229,8 @@ pub fn gathered<T>(answers: Vec<(&'static str, Result<Vec<T>, String>)>) -> Resu
     for (name, answer) in answers {
         match answer {
             Ok(items) => {
+                answered |= !items.is_empty();
                 found.extend(items);
-                answered = true;
             }
             Err(e) if named => failed.push(format!("{name}: {e}")),
             Err(e) => failed.push(e),
@@ -586,14 +593,25 @@ mod tests {
     }
 
     #[test]
+    fn an_absent_source_answering_nothing_never_hides_the_others_failures() {
+        let failed = |e: &str| Err::<Vec<u8>, String>(e.into());
+        assert_eq!(gathered(vec![("Flatpak", failed("boom")), ("Snap", Ok(vec![]))]), Err("Flatpak: boom".into()));
+        assert_eq!(gathered(vec![("Flatpak", failed("boom")), ("Snap", Ok(vec![1]))]), Ok((vec![1], Some("Flatpak: boom".into()))));
+        assert_eq!(gathered(vec![("Flatpak", Ok(vec![])), ("Snap", Ok(vec![]))]), Ok((Vec::<u8>::new(), None)));
+        assert_eq!(gathered(vec![("winget", failed("boom"))]), Err("boom".into()), "one source's error is its own words");
+    }
+
+    #[test]
     fn another_sources_installed_list_never_unmarks_a_package() {
         let mut found = vec![
             Found { id: "org.mozilla.firefox".into(), catalog: "flatpak".into(), ..Default::default() },
             Found { id: "vim-enhanced".into(), catalog: "packagekit".into(), installed: true, ..Default::default() },
+            Found { id: "jq".into(), catalog: "snap".into(), ..Default::default() },
         ];
         mark_installed(&mut found, &[InstalledPackage { catalog: "flatpak".into(), id: "org.mozilla.firefox".into(), version: "133.0".into() }]);
+        mark_installed(&mut found, &[InstalledPackage { catalog: "snap".into(), id: "jq".into(), version: "1.5".into() }]);
         mark_installed(&mut found, &[]);
-        assert_eq!(found.iter().map(|f| f.installed).collect::<Vec<_>>(), [true, true]);
+        assert_eq!(found.iter().map(|f| f.installed).collect::<Vec<_>>(), [true, true, true]);
     }
 
     /// The arguments of the one winget run `act` makes.
@@ -715,16 +733,17 @@ mod tests {
     }
 
     #[test]
-    fn on_linux_the_registry_has_flatpak_packagekit_and_the_aur_and_no_winget() {
-        assert_eq!(sources_on(System::Linux).iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "PackageKit", "AUR"]);
-        assert_eq!(sources_on(System::Linux)[2].catalogs(), ["aur"]);
+    fn on_linux_the_registry_has_flatpak_packagekit_snap_and_the_aur_and_no_winget() {
+        assert_eq!(sources_on(System::Linux).iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "PackageKit", "Snap", "AUR"]);
+        assert_eq!(sources_on(System::Linux)[3].catalogs(), ["aur"]);
         // The app's tests run on a system without paru or yay: the AUR is absent.
         let linux = Sources::on(System::Linux);
-        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "PackageKit"]);
+        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "PackageKit", "Snap"]);
         assert!(linux.of("aur").is_none());
         assert_eq!(linux.primary().name(), "Flatpak");
         assert_eq!(linux.of("flatpak").map(|s| s.name()), Some("Flatpak"));
         assert_eq!(linux.of("packagekit").map(|s| s.name()), Some("PackageKit"));
+        assert_eq!(linux.of("snap").map(|s| s.name()), Some("Snap"));
         assert!(linux.of("winget").is_none() && linux.of("msstore").is_none());
     }
 
