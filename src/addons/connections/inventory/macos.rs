@@ -9,10 +9,9 @@ use std::sync::atomic::AtomicBool;
 use super::{assemble, Inventory, Proto, Row, TableError, TcpState, UNKNOWN_PID};
 use crate::platform::{ProcessRunner, Ran};
 
-/// Why the Local IPC scope is disabled, shown beside it.
-pub const LOCAL_IPC_NOTE: &str = "not available on this system";
-/// The last sentence of the screen-reader summary, on the same gap.
-pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is not available on this system.";
+/// Why the Local IPC scope is disabled (the note shown beside it, the
+/// last sentence of the screen-reader summary).
+pub const LOCAL_IPC_GAP: Option<(&str, &str)> = Some(("not available on this system", "Local IPC inventory is not available on this system."));
 /// No services are read here; the rule is Windows's.
 pub const SERVICES_OF_HOSTS_ONLY: bool = true;
 

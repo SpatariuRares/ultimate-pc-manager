@@ -59,11 +59,22 @@ pub enum Scope {
     Public,
     /// UDP endpoints.
     Udp,
+    /// Local inter-process sockets (Unix-domain), where the system reads
+    /// them ([`Scope::offered`]); none of the network rows.
+    #[serde(rename = "localIpc")]
+    LocalIpc,
 }
 
 impl Scope {
     /// Every scope that can be chosen, in the page's order.
     pub const ALL: [Scope; 5] = [Scope::All, Scope::Connected, Scope::Listening, Scope::Public, Scope::Udp];
+
+    /// The scopes this system offers, in the page's order: [`Scope::ALL`],
+    /// and Local IPC where the local sockets are read.
+    pub fn offered() -> Vec<Scope> {
+        let ipc = inventory::LOCAL_IPC_GAP.is_none().then_some(Scope::LocalIpc);
+        Scope::ALL.into_iter().chain(ipc).collect()
+    }
 
     /// The shown name.
     pub fn label(self) -> &'static str {
@@ -73,6 +84,7 @@ impl Scope {
             Scope::Listening => "Listening",
             Scope::Public => "Public",
             Scope::Udp => "UDP",
+            Scope::LocalIpc => scope::LOCAL_IPC,
         }
     }
 }
@@ -449,6 +461,10 @@ impl Addon for Connections {
 
     fn load_settings(&mut self, settings: &serde_json::Value) {
         self.prefs = read_settings(settings);
+        // A scope saved on a system that offers more (Local IPC) opens on All.
+        if !Scope::offered().contains(&self.prefs.scope) {
+            self.prefs.scope = Scope::All;
+        }
     }
 
     /// Stops the worker (and waits for it) and drops the inventory read
@@ -506,7 +522,7 @@ impl Addon for Connections {
         group_heading(ui, "When the page opens");
         let prefs = &mut self.prefs;
         setting_combo(ui, "connections-scope", "Open on the scope", None, prefs.scope.label(), |ui| {
-            for s in Scope::ALL {
+            for s in Scope::offered() {
                 ui.selectable_value(&mut prefs.scope, s, s.label());
             }
         });
@@ -547,7 +563,7 @@ impl Addon for Connections {
             band::draw(ui, page, inventory.as_deref(), &mut self.prefs.scope, self.prefs.show_system_traffic);
             // The scopes and Find run across the page, above the table and the panel.
             if let Some(inv) = inventory.as_deref() {
-                page::draw_scopes(ui, &inv.rows, &mut self.prefs.scope, &mut self.find);
+                page::draw_scopes(ui, inv, &mut self.prefs.scope, &mut self.find);
                 ui.add_space(4.0);
                 let grant = lock_state(&self.grant).clone();
                 if let Some(text) = grant_text(inv.unowned, &grant) {
@@ -876,6 +892,19 @@ mod tests {
         let mut addon = Connections::with_reader(|| full(vec![]));
         addon.load_settings(&json!({ "scope": "nowhere", "groupByExposure": "maybe" }));
         assert_eq!(addon.prefs(), &Prefs::default());
+    }
+
+    #[test]
+    fn local_ipc_is_offered_where_the_local_sockets_are_read() {
+        let offered = Scope::offered();
+        assert_eq!(offered[..5], Scope::ALL);
+        assert_eq!(offered.contains(&Scope::LocalIpc), cfg!(target_os = "linux"));
+        assert_eq!(Scope::LocalIpc.label(), "Local IPC");
+        // A page opened on Local IPC where it is not offered opens on All.
+        let mut addon = Connections::with_reader(|| full(vec![]));
+        addon.load_settings(&json!({ "scope": "localIpc" }));
+        let expected = if cfg!(target_os = "linux") { Scope::LocalIpc } else { Scope::All };
+        assert_eq!(addon.prefs().scope, expected);
     }
 
     #[test]

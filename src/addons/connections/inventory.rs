@@ -112,6 +112,107 @@ pub struct Inventory {
     /// administrator permission (another user's process, on Linux): the
     /// page offers to read them. Always 0 where every owner is read.
     pub unowned: usize,
+    /// The local inter-process sockets (Unix-domain, on Linux), at most
+    /// [`ROW_LIMIT`]; empty where the system does not read them
+    /// ([`LOCAL_IPC_GAP`]).
+    pub ipc: Vec<IpcSocket>,
+}
+
+/// The type of a local inter-process socket.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only Linux reads local sockets
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum IpcKind {
+    Stream,
+    Datagram,
+    SeqPacket,
+}
+
+/// The state of a local inter-process socket.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only Linux reads local sockets
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum IpcState {
+    Listening,
+    Unconnected,
+    Connecting,
+    Connected,
+    Disconnecting,
+}
+
+/// Where a local inter-process socket is bound: a file path, an abstract
+/// name (no file; shown with a leading `@`), or nothing. The bytes are the
+/// kernel's, untrusted: [`ipc_name_text`] makes them safe to show.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only Linux reads local sockets
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
+pub enum IpcName {
+    Path(Vec<u8>),
+    Abstract(Vec<u8>),
+    Unnamed,
+}
+
+/// One local inter-process socket of the inventory.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct IpcSocket {
+    pub kind: IpcKind,
+    pub state: IpcState,
+    pub name: IpcName,
+    /// The owning process; [`UNKNOWN_PID`] when no readable process holds it.
+    pub pid: u32,
+}
+
+impl IpcKind {
+    /// The shown name.
+    pub const fn label(self) -> &'static str {
+        match self {
+            IpcKind::Stream => "Stream",
+            IpcKind::Datagram => "Datagram",
+            IpcKind::SeqPacket => "Seq packet",
+        }
+    }
+}
+
+impl IpcState {
+    /// The shown name.
+    pub const fn label(self) -> &'static str {
+        match self {
+            IpcState::Listening => "Listening",
+            IpcState::Unconnected => "Unconnected",
+            IpcState::Connecting => "Connecting",
+            IpcState::Connected => "Connected",
+            IpcState::Disconnecting => "Disconnecting",
+        }
+    }
+}
+
+/// The most characters of a socket name shown; a longer one ends in "…".
+pub const IPC_NAME_LIMIT: usize = 120;
+
+/// The shown text of a socket name: a path as it is, an abstract name
+/// after `@`, "(unnamed)" for none. Bytes that are not UTF-8 show as
+/// `\xNN` and control characters escaped (`\n`, `\u{1b}`), so no name can
+/// break or fake a line; cut at [`IPC_NAME_LIMIT`] characters.
+pub fn ipc_name_text(name: &IpcName) -> String {
+    let (prefix, bytes) = match name {
+        IpcName::Path(b) => ("", b),
+        IpcName::Abstract(b) => ("@", b),
+        IpcName::Unnamed => return "(unnamed)".into(),
+    };
+    let mut text = String::from(prefix);
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if c.is_control() {
+                text.extend(c.escape_debug());
+            } else {
+                text.push(c);
+            }
+        }
+        for b in chunk.invalid() {
+            text.push_str(&format!("\\x{b:02x}"));
+        }
+    }
+    match text.char_indices().nth(IPC_NAME_LIMIT) {
+        Some((end, _)) => format!("{}\u{2026}", &text[..end]),
+        None => text,
+    }
 }
 
 /// How old a socket created at `created` (a FILETIME) is at `now`; None
@@ -363,7 +464,7 @@ pub fn assemble(tables: [Result<Vec<Row>, TableError>; 4]) -> Inventory {
     } else {
         Status::Full
     };
-    Inventory { rows, status, total, at: Instant::now(), ages: HashMap::new(), services: HashMap::new(), unowned: 0 }
+    Inventory { rows, status, total, at: Instant::now(), ages: HashMap::new(), services: HashMap::new(), unowned: 0, ipc: Vec::new() }
 }
 
 /// The inventory line of the page (None: the first reading is running).
@@ -428,8 +529,10 @@ pub use system::read_granted;
 pub use system::read_owners_elevated;
 /// The owning PID of each socket, by inode, read with administrator permission.
 pub type GrantedOwners = HashMap<u64, u32>;
-/// The running system's words for the Local IPC scope it cannot fill.
-pub use system::{LOCAL_IPC_NOTE, LOCAL_IPC_SUMMARY};
+/// Why the running system cannot fill the Local IPC scope, as (the note
+/// beside the disabled scope, the screen-reader summary's last sentence);
+/// None where it reads the local sockets (Linux).
+pub use system::LOCAL_IPC_GAP;
 /// Whether the Application column names the services of a Service Host
 /// alone (Windows) or of every process that runs one (Linux).
 pub use system::SERVICES_OF_HOSTS_ONLY;
@@ -504,6 +607,27 @@ mod tests {
         assert_eq!(remote_service_text(&listener("[::]:445")), "445 \u{b7} SMB");
         assert_eq!(remote_service_text(&listener("0.0.0.0:631")), "631 \u{b7} IPP");
         assert_eq!(remote_service_text(&listener("0.0.0.0:8443")), "8443");
+    }
+
+    #[test]
+    fn a_socket_name_shows_its_path_its_abstract_name_or_unnamed() {
+        assert_eq!(ipc_name_text(&IpcName::Path(b"/run/user/1000/bus".to_vec())), "/run/user/1000/bus");
+        assert_eq!(ipc_name_text(&IpcName::Abstract(b"/tmp/.X11-unix/X0".to_vec())), "@/tmp/.X11-unix/X0");
+        assert_eq!(ipc_name_text(&IpcName::Unnamed), "(unnamed)");
+    }
+
+    #[test]
+    fn a_socket_name_is_untrusted_text_escaped_and_cut() {
+        // Not UTF-8, a control character, a line break: shown escaped.
+        assert_eq!(ipc_name_text(&IpcName::Path(b"/tmp/\xff\xfeok".to_vec())), "/tmp/\\xff\\xfeok");
+        assert_eq!(ipc_name_text(&IpcName::Path(b"/tmp/a\x1b[31mb\nc".to_vec())), "/tmp/a\\u{1b}[31mb\\nc");
+        assert_eq!(ipc_name_text(&IpcName::Abstract("caf\u{e9}".as_bytes().to_vec())), "@caf\u{e9}");
+        // A long name is cut at the limit, with an ellipsis.
+        let long = ipc_name_text(&IpcName::Path(vec![b'a'; 500]));
+        assert_eq!(long.chars().count(), IPC_NAME_LIMIT + 1);
+        assert!(long.ends_with('\u{2026}'));
+        let exact = ipc_name_text(&IpcName::Path(vec![b'a'; IPC_NAME_LIMIT]));
+        assert_eq!(exact, "a".repeat(IPC_NAME_LIMIT), "a name at the limit is whole");
     }
 
     #[test]

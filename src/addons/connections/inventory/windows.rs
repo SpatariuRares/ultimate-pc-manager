@@ -3,10 +3,9 @@
 use super::*;
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
 
-/// Why the Local IPC scope is disabled, shown beside it.
-pub const LOCAL_IPC_NOTE: &str = "unavailable on Windows";
-/// The last sentence of the screen-reader summary, on the same gap.
-pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is unavailable on Windows.";
+/// Why the Local IPC scope is disabled (the note shown beside it, the
+/// last sentence of the screen-reader summary).
+pub const LOCAL_IPC_GAP: Option<(&str, &str)> = Some(("unavailable on Windows", "Local IPC inventory is unavailable on Windows."));
 /// Only a Service Host (svchost.exe) is named with the services it runs.
 pub const SERVICES_OF_HOSTS_ONLY: bool = true;
 
