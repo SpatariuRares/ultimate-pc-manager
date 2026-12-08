@@ -326,15 +326,44 @@ mod windows;
 use linux as system;
 /// Where the programs run as root are found, and the rpm database's front
 /// end among them: Installed Apps tells from it whether its rows offer
-/// actions and which front end checks for newer versions. The Drivers
-/// add-on finds pkexec and modprobe the same way, and words pkexec's
-/// refusals the same way.
+/// actions and which front end checks for newer versions. The Drivers,
+/// Connections and disk readers run their one program as root the same
+/// way ([`root_command_in`]).
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{no_authentication_agent, pkexec_path, programs_root, root_program, RpmFrontEnd};
+pub(crate) use linux::{programs_root, root_command_in, root_program, RpmFrontEnd};
+/// The folders only root writes, as messages name them (tests).
+#[cfg(all(target_os = "linux", test))]
+pub(crate) use linux::ROOT_BIN_DIRS;
 #[cfg(target_os = "macos")]
 use macos as system;
 #[cfg(windows)]
 use windows as system;
+/// A program run as root through pkexec, the way every Linux source and
+/// reader asks for it; on the other systems nothing runs this way.
+pub(crate) use system::{root_command, root_program_of, system_root_program};
+
+/// What a message says when pkexec is not on the PC: which package brings
+/// it (Debian 12 and Ubuntu 24.04 split it from polkit's own package).
+pub(crate) const PKEXEC_MISSING: &str = "pkexec is not installed. It comes with polkit: the \"pkexec\" package on recent Debian and Ubuntu, \"polkit\" on Fedora, openSUSE and Arch";
+
+/// Why a program can't be run as root through pkexec.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NotRunnable {
+    /// pkexec is not installed (or not on this system).
+    NoPkexec,
+    /// The program is not in the folders only root writes: what to say.
+    NotFound(String),
+}
+
+impl std::fmt::Display for NotRunnable {
+    /// The reason, without a full stop.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotRunnable::NoPkexec => f.write_str(PKEXEC_MISSING),
+            NotRunnable::NotFound(why) => f.write_str(why),
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

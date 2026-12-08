@@ -44,21 +44,16 @@ pub const PKGBUILD_PAGE: &str = "https://aur.archlinux.org/cgit/aur.git/tree/PKG
 /// Why nothing is built when no helper is installed.
 const NO_HELPER: &str = "no AUR helper (paru or yay) is installed.";
 
-/// pkexec's exit code when its permission prompt was dismissed.
-const PROMPT_CLOSED: i32 = 126;
-/// pkexec's exit code when permission was not granted.
-const NOT_AUTHORISED: i32 = 127;
+use crate::action_elevation::{PkexecRefusal, PKEXEC_NOT_AUTHORISED as NOT_AUTHORISED, PKEXEC_PROMPT_CLOSED as PROMPT_CLOSED};
 
 /// The AUR helpers the source drives, in the order they are preferred.
 /// Found only on Linux.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum HelperKind {
     Paru,
     Yay,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl HelperKind {
     /// The helper's program name.
     pub fn program(self) -> &'static str {
@@ -76,57 +71,27 @@ pub struct Helper {
     pub path: String,
 }
 
+/// The AUR helper whose full path `find` gives (paru before yay).
+fn helper_found(find: impl Fn(&str) -> Option<String>) -> Option<Helper> {
+    [HelperKind::Paru, HelperKind::Yay].into_iter().find_map(|kind| find(kind.program()).map(|path| Helper { kind, path }))
+}
+
 /// The AUR helper installed in the system's program folders (paru before
 /// yay), never one the user's PATH finds first. None on other systems.
 pub fn helper(ctx: &AddonContext) -> Option<Helper> {
-    #[cfg(target_os = "linux")]
-    {
-        helper_in(&crate::platform::uninstaller::programs_root(ctx))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = ctx;
-        None
-    }
-}
-
-/// The AUR helper in the program folders under `root`.
-#[cfg(target_os = "linux")]
-fn helper_in(root: &crate::fs_root::FsRoot) -> Option<Helper> {
-    [HelperKind::Paru, HelperKind::Yay]
-        .into_iter()
-        .find_map(|kind| crate::platform::uninstaller::root_program(root, kind.program()).map(|path| Helper { kind, path }))
+    helper_found(|program| crate::platform::uninstaller::root_program_of(ctx, program))
 }
 
 /// Whether paru or yay is installed on this PC, so the AUR is a source
 /// (in the app's tests, the fixture system's programs, which have neither).
 pub fn helper_installed() -> bool {
-    #[cfg(all(target_os = "linux", not(test)))]
-    {
-        helper_in(&crate::fs_root::FsRoot::system()).is_some()
-    }
-    #[cfg(all(target_os = "linux", test))]
-    {
-        helper_in(&crate::fs_root::fixture("root-programs")).is_some()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+    helper_found(crate::platform::uninstaller::system_root_program).is_some()
 }
 
-/// pkexec's and pacman's full paths in the system's program folders.
-fn root_programs(ctx: &AddonContext) -> (Option<String>, Option<String>) {
-    #[cfg(target_os = "linux")]
-    {
-        let root = crate::platform::uninstaller::programs_root(ctx);
-        (crate::platform::uninstaller::pkexec_path(&root).map(String::from), crate::platform::uninstaller::root_program(&root, "pacman"))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = ctx;
-        (None, None)
-    }
+/// pacman run as root through pkexec, both by their full paths in the
+/// system's program folders; why not when either is missing.
+fn root_pacman(ctx: &AddonContext) -> Result<Vec<String>, Ran> {
+    crate::platform::uninstaller::root_command(ctx, "pacman", &|_| None).map_err(|why| Ran::NotStarted(format!("{why}.")))
 }
 
 /// Whether `name` is an Arch package name: lowercase ASCII letters, digits
@@ -461,8 +426,10 @@ impl Aur {
             return not_a_name(name);
         }
         let Some(helper) = helper(ctx) else { return Ran::NotStarted(NO_HELPER.into()) };
-        let Some(pkexec) = root_programs(ctx).0 else {
-            return Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into());
+        // The helper calls pkexec itself for its pacman steps.
+        let pkexec = match root_pacman(ctx) {
+            Ok(mut argv) => argv.swap_remove(0),
+            Err(not_started) => return not_started,
         };
         let info = match Self::ask(ctx, &helper.path, &["-Siia", "--", name], stop) {
             None => return Ran::Stopped,
@@ -626,9 +593,10 @@ impl PackageSource for Aur {
         if !valid_name(name) {
             return not_a_name(name);
         }
-        let (pkexec, pacman) = root_programs(ctx);
-        let Some(pkexec) = pkexec else { return Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into()) };
-        let Some(pacman) = pacman else { return Ran::NotStarted("pacman was not found in the system's program folders.".into()) };
+        let mut command = match root_pacman(ctx) {
+            Ok(argv) => argv,
+            Err(not_started) => return not_started,
+        };
         let required_by = match Self::ask(ctx, "pacman", &["-Qi", "--", name], stop) {
             None => return Ran::Stopped,
             Some(Err(e)) => return Ran::NotStarted(e),
@@ -641,9 +609,10 @@ impl PackageSource for Aur {
         }
         // pacman's -R without --cascade or --recursive: it never takes the
         // packages that depend on it, and refuses when there are some.
-        let args = [pacman.as_str(), "-R", "--noconfirm", "--", name];
+        command.extend(["-R", "--noconfirm", "--", name].map(String::from));
+        let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
         let mut said = String::new();
-        let ran = ctx.run(&pkexec, &args, target.log, stop, &mut |line| {
+        let ran = ctx.run(&command[0], &args, target.log, stop, &mut |line| {
             said.push_str(line);
             said.push('\n');
             on_line(line);
@@ -651,10 +620,7 @@ impl PackageSource for Aur {
         match ran {
             // pkexec's 127 is also what it exits with when no authentication
             // agent could ask: told apart by what it said.
-            #[cfg(target_os = "linux")]
-            Ran::Exited(NOT_AUTHORISED) if crate::platform::uninstaller::no_authentication_agent(&said) => {
-                Ran::NotStarted("no authentication agent could ask for the password.".into())
-            }
+            Ran::Exited(code) if PkexecRefusal::of(code, &said) == Some(PkexecRefusal::NoAgent) => Ran::NotStarted(format!("{}.", PkexecRefusal::NoAgent.words())),
             ran => ran,
         }
     }

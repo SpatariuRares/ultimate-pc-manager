@@ -3,6 +3,7 @@
 use std::sync::atomic::AtomicBool;
 
 use super::action::{Offered, Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
+use crate::action_elevation::PkexecRefusal;
 use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::platform::uninstaller;
 use crate::platform::Ran as RunEnd;
@@ -697,24 +698,24 @@ impl DriversAdapter for SystemAdapter {
         }
         // Both by their full path in folders only root writes, as Installed
         // Apps finds them: never ones the user's PATH finds first.
-        let Some(pkexec) = uninstaller::pkexec_path(&self.programs) else {
-            return not(&format!(". {}", crate::action_elevation::PKEXEC_MISSING));
-        };
-        let Some(modprobe) = uninstaller::root_program(&self.programs, "modprobe") else {
-            return not(": modprobe was not found in the system's program folders.");
+        let mut command = match uninstaller::root_command_in(&self.programs, "modprobe", &|_| None) {
+            Ok(argv) => argv,
+            Err(why) => return not(&format!(": {why}.")),
         };
         // pkexec runs modprobe; each word is one argument (no shell), and
         // "--" ends modprobe's options before the module's name.
-        let args = [modprobe.as_str(), "-r", "--", service];
-        let (ran, said) = run_reading(&self.ctx, pkexec, &args, &AtomicBool::new(false), Locale::Fixed);
+        command.extend(["-r", "--", service].map(String::from));
+        let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
+        let (ran, said) = run_reading(&self.ctx, &command[0], &args, &AtomicBool::new(false), Locale::Fixed);
         let told = |message: String, error: bool| Outcome::Ran(Ran { restore_note: None, restart: false, value: Told { message, error, output: said.clone() } });
         match ran {
             RunEnd::Exited(0) => told(format!("\"{service}\" was unloaded."), false),
             // pkexec's own codes: the prompt was dismissed; permission was
             // not granted (or no authentication agent could ask).
-            RunEnd::Exited(126) => Outcome::Cancelled("The password prompt was closed: nothing was changed.".into()),
-            RunEnd::Exited(127) if uninstaller::no_authentication_agent(&said) => not(": no authentication agent could ask for the password."),
-            RunEnd::Exited(127) => not(": permission was not granted."),
+            RunEnd::Exited(code) if PkexecRefusal::of(code, &said).is_some() => match PkexecRefusal::of(code, &said) {
+                Some(PkexecRefusal::PromptClosed) => Outcome::Cancelled("The password prompt was closed: nothing was changed.".into()),
+                refusal => not(&format!(": {}.", refusal.map_or("", PkexecRefusal::words))),
+            },
             RunEnd::Exited(code) => {
                 let last = said.lines().map(str::trim).rev().find(|l| !l.is_empty()).map(|l| l.trim_start_matches("modprobe:").trim().trim_start_matches("FATAL:").trim().trim_end_matches('.').to_string());
                 match last {
@@ -1018,7 +1019,7 @@ mod tests {
         let tree = modules();
         std::fs::remove_file(tree.0.join("usr/bin/pkexec")).expect("remove");
         let (adapter, runner) = unloading(&tree);
-        assert_eq!(adapter.unload("vboxdrv"), Outcome::Failed(format!("\"vboxdrv\" was not unloaded. {}", crate::action_elevation::PKEXEC_MISSING)));
+        assert_eq!(adapter.unload("vboxdrv"), Outcome::Failed(format!("\"vboxdrv\" was not unloaded: {}.", crate::platform::uninstaller::PKEXEC_MISSING)));
         assert!(runner.launches().is_empty());
     }
 

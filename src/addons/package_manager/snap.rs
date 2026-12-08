@@ -46,10 +46,7 @@ impl Snap {
     }
 }
 
-/// pkexec's exit code when its permission prompt was dismissed.
-const PROMPT_CLOSED: i32 = 126;
-/// pkexec's exit code when permission was not granted.
-const NOT_AUTHORISED: i32 = 127;
+use crate::action_elevation::{PkexecRefusal, PKEXEC_NOT_AUTHORISED as NOT_AUTHORISED, PKEXEC_PROMPT_CLOSED as PROMPT_CLOSED};
 
 /// What snap says (in the fixed locale) when asked to install a snap
 /// published with classic confinement without `--classic`.
@@ -71,25 +68,10 @@ impl Snap {
         if !valid_name(target.id) {
             return Ran::NotStarted(format!("\"{}\" is not a snap name.", target.id));
         }
-        // Snap is a Linux source; no other system has pkexec or snap.
-        #[cfg(target_os = "linux")]
-        let (pkexec, snap) = {
-            let root = crate::platform::uninstaller::programs_root(ctx);
-            (crate::platform::uninstaller::pkexec_path(&root), crate::platform::uninstaller::root_program(&root, "snap"))
-        };
-        #[cfg(not(target_os = "linux"))]
-        let (pkexec, snap): (Option<&str>, Option<String>) = (None, None);
-        let Some(pkexec) = pkexec else {
-            return Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into());
-        };
-        let Some(snap) = snap else {
-            return Ran::NotStarted("snap was not found in the system's program folders.".into());
-        };
-        let mut command = match crate::action_elevation::elevated_argv(crate::system::System::Linux, &snap, &self.env) {
+        let mut command = match crate::platform::uninstaller::root_command(ctx, "snap", &self.env) {
             Ok(argv) => argv,
-            Err(e) => return Ran::NotStarted(e),
+            Err(why) => return Ran::NotStarted(format!("{why}.")),
         };
-        command[0] = pkexec.to_string();
         command.extend([verb, "--", target.id].map(String::from));
         let args: Vec<&str> = command[1..].iter().map(String::as_str).collect();
         let mut said = String::new();
@@ -108,10 +90,7 @@ impl Snap {
             )),
             // pkexec's 127 is also what it exits with when no authentication
             // agent could ask: told apart by what it said.
-            #[cfg(target_os = "linux")]
-            Ran::Exited(NOT_AUTHORISED) if crate::platform::uninstaller::no_authentication_agent(&said) => {
-                Ran::NotStarted("no authentication agent could ask for the password.".into())
-            }
+            Ran::Exited(code) if PkexecRefusal::of(code, &said) == Some(PkexecRefusal::NoAgent) => Ran::NotStarted(format!("{}.", PkexecRefusal::NoAgent.words())),
             ran => ran,
         }
     }
@@ -546,7 +525,7 @@ snapd     2.66.1         23258  latest/stable    canonical**   snapd
         let (ctx, runner) = AddonContext::recording();
         let ctx = ctx.with_programs(crate::fs_root::fixture("root-programs-no-pkexec"));
         let ran = SNAP.install(&ctx, &target("firefox", &Pin::default(), &test_log()), &never(), &mut |_| {});
-        assert_eq!(ran, Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into()));
+        assert_eq!(ran, Ran::NotStarted(format!("{}.", crate::platform::uninstaller::PKEXEC_MISSING)));
         assert!(runner.launches().is_empty());
     }
 

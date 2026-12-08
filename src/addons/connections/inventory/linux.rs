@@ -27,12 +27,11 @@ use super::{
     assemble, services_by_pid, Inventory, IpcKind, IpcName, IpcSocket, IpcState, Proto, Row, Status, TableError, TcpState, ROW_LIMIT,
     UNKNOWN_PID,
 };
-use crate::action_elevation::elevated_argv;
+use crate::action_elevation::{split_words, PkexecRefusal};
 use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::fs_root::FsRoot;
-use crate::platform::uninstaller::{no_authentication_agent, pkexec_path, programs_root, root_program};
+use crate::platform::uninstaller::root_command;
 use crate::platform::{AddonContext, Ran};
-use crate::system::System;
 
 /// The Local IPC scope is filled: the Unix-domain sockets are read.
 pub const LOCAL_IPC_GAP: Option<(&str, &str)> = None;
@@ -178,16 +177,9 @@ fn unix_line(line: &[u8], owners: &Owners) -> Option<IpcSocket> {
 /// output is parsed as untrusted text. `Err` says why nothing was read
 /// (pkexec or find missing, the prompt dismissed, permission refused).
 pub fn read_owners_elevated(ctx: &AddonContext) -> Result<Owners, String> {
-    let root = programs_root(ctx);
-    let Some(pkexec) = pkexec_path(&root) else {
-        return Err("pkexec is not installed (it comes with polkit)".into());
-    };
-    let Some(find) = root_program(&root, "find") else {
-        return Err("find was not found in /usr/bin, /usr/sbin, /bin, /sbin, /run/current-system/sw/bin".into());
-    };
     // No environment is passed on: find shows no window.
-    let mut argv = elevated_argv(System::Linux, &format!("{find} {FIND_ARGS}"), &|_| None)?;
-    argv[0] = pkexec.to_string();
+    let mut argv = root_command(ctx, "find", &|_| None).map_err(|why| why.to_string())?;
+    argv.extend(split_words(FIND_ARGS)?);
     let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
     let (ran, said) = run_reading(ctx, &argv[0], &args, &std::sync::atomic::AtomicBool::new(false), Locale::Fixed);
     match ran {
@@ -195,12 +187,8 @@ pub fn read_owners_elevated(ctx: &AddonContext) -> Result<Owners, String> {
         // printed still holds.
         Ran::Exited(0 | 1) => Ok(said.lines().filter_map(owner_line).collect()),
         // pkexec's own codes: the prompt was dismissed; no authentication
-        // agent could ask, or permission was not granted (both 127, told
-        // apart by what pkexec said).
-        Ran::Exited(126) => Err("the password prompt was closed".into()),
-        Ran::Exited(127) if no_authentication_agent(&said) => Err("no authentication agent could ask for the password".into()),
-        Ran::Exited(127) => Err("permission was not granted".into()),
-        Ran::Exited(code) => Err(format!("find ended with code {code}")),
+        // agent could ask, or permission was not granted.
+        Ran::Exited(code) => Err(PkexecRefusal::of(code, &said).map_or_else(|| format!("find ended with code {code}"), |refusal| refusal.words().to_string())),
         Ran::NotStarted(why) => Err(format!("pkexec did not start ({why})")),
         Ran::Stopped => Err("the read was stopped".into()),
     }
@@ -994,12 +982,10 @@ mod tests {
         let (no_pkexec, no_find) = (Fake::new("no-pkexec"), Fake::new("no-find"));
         let (ctx, runner) = AddonContext::recording();
         let without_pkexec = ctx.clone().with_programs(programs(&no_pkexec, &["/usr/bin/find"]));
-        assert_eq!(read_owners_elevated(&without_pkexec), Err("pkexec is not installed (it comes with polkit)".to_string()));
+        assert_eq!(read_owners_elevated(&without_pkexec), Err(crate::platform::uninstaller::PKEXEC_MISSING.to_string()));
         let without_find = ctx.with_programs(programs(&no_find, &["/usr/bin/pkexec"]));
-        assert_eq!(
-            read_owners_elevated(&without_find),
-            Err("find was not found in /usr/bin, /usr/sbin, /bin, /sbin, /run/current-system/sw/bin".to_string())
-        );
+        let folders = crate::platform::uninstaller::ROOT_BIN_DIRS.join(", ");
+        assert_eq!(read_owners_elevated(&without_find), Err(format!("find was not found in {folders}")));
         assert!(runner.launches().is_empty());
     }
 

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use crate::action_elevation::PkexecRefusal;
 use crate::addons::package_manager::readiness::{ask_through, Answer, Locale};
 use crate::availability::SystemFacility;
 use crate::fs_root::FsRoot;
@@ -29,37 +30,15 @@ pub const FACILITIES: &[SystemFacility] = &[SystemFacility::DiskCounters];
 
 /// Why a disk's health is not read: `smartctl` is not installed.
 pub const SMARTCTL_MISSING: &str = "the disk's health is read with smartctl: install the smartmontools package";
-/// Why a disk's health is not read: pkexec, which runs smartctl as root, is not installed.
-pub const PKEXEC_MISSING: &str = "the disk's health needs pkexec to run smartctl as administrator: install polkit";
-/// Why a disk's health is not read: the password prompt was closed.
-pub const PROMPT_CLOSED: &str = "the password prompt was closed";
-/// Why a disk's health is not read: no authentication agent could ask for the password.
-pub const NO_AGENT: &str = "no authentication agent could ask for the password";
-/// Why a disk's health is not read: permission was not granted.
-pub const NOT_GRANTED: &str = "permission was not granted";
 
-/// Where pkexec and smartctl are on this PC, by their full paths.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Programs {
-    pub pkexec: Option<String>,
-    pub smartctl: Option<String>,
-}
-
-impl Programs {
-    /// The programs under `root`: pkexec by its own full paths, smartctl
-    /// only in the folders root owns (the shared lookup of Installed Apps).
-    pub fn locate(root: &FsRoot) -> Self {
-        Programs { pkexec: uninstaller::pkexec_path(root).map(str::to_string), smartctl: uninstaller::root_program(root, "smartctl") }
+/// smartctl run as root through pkexec, both by their full paths under
+/// `root` in the folders only root writes (the shared lookup of Installed
+/// Apps); why no health query can run when one is missing.
+pub fn smartctl_command(root: &FsRoot) -> Result<Vec<String>, String> {
+    if uninstaller::root_program(root, "smartctl").is_none() {
+        return Err(SMARTCTL_MISSING.into());
     }
-
-    /// Why no health query can run, when one cannot.
-    fn missing(&self) -> Option<&'static str> {
-        match (&self.smartctl, &self.pkexec) {
-            (None, _) => Some(SMARTCTL_MISSING),
-            (_, None) => Some(PKEXEC_MISSING),
-            _ => None,
-        }
-    }
+    uninstaller::root_command_in(root, "smartctl", &|_| None).map_err(|why| why.to_string())
 }
 
 /// The disks' health, shared with the thread that reads it.
@@ -105,13 +84,13 @@ impl Counters {
         let mut out: Vec<DiskSample> = disks.iter().map(|d| DiskSample { number: d.number, model: d.model.clone(), ..Default::default() }).collect();
         self.fill_rates(&disks, &mut out);
         if health {
-            let programs = Programs::locate(&self.root);
-            self.maybe_probe(&disks, &programs);
+            let command = smartctl_command(&self.root);
+            self.maybe_probe(&disks, &command);
             let read = self.health.read.lock().unwrap_or_else(|e| e.into_inner()).clone();
             for (disk, sample) in disks.iter().zip(out.iter_mut()) {
                 sample.temperatures = temperatures(&self.root, disk);
                 let last = read.iter().find(|(name, _)| *name == disk.name).map(|(_, s)| s.clone());
-                sample.smart = Some(last.unwrap_or_else(|| not_probed(disk.kind, programs.missing())));
+                sample.smart = Some(last.unwrap_or_else(|| not_probed(disk.kind, command.as_ref().err().map(String::as_str))));
             }
         }
         out
@@ -137,25 +116,25 @@ impl Counters {
 
     /// Starts one probe of every disk, on its own thread, when the user
     /// asked for one since the last.
-    fn maybe_probe(&mut self, disks: &[PhysicalDisk], programs: &Programs) {
+    fn maybe_probe(&mut self, disks: &[PhysicalDisk], command: &Result<Vec<String>, String>) {
         let asked = self.requests.load(Ordering::SeqCst);
         if asked == self.answered || self.health.running.swap(true, Ordering::SeqCst) {
             return;
         }
         self.answered = asked;
-        let (Some(pkexec), Some(smartctl)) = (programs.pkexec.clone(), programs.smartctl.clone()) else {
+        let Ok(command) = command.clone() else {
             self.health.running.store(false, Ordering::SeqCst);
             return;
         };
         let disks: Vec<(String, DiskKind)> = disks.iter().map(|d| (d.name.clone(), d.kind)).collect();
         let (runner, health) = (self.runner.clone(), self.health.clone());
         std::thread::spawn(move || {
-            let mut refused: Option<&'static str> = None;
+            let mut refused: Option<PkexecRefusal> = None;
             for (name, kind) in disks {
                 let smart = match refused {
-                    Some(why) => failed(kind, why.to_string()),
+                    Some(why) => failed(kind, why.words().to_string()),
                     None => {
-                        let (smart, refusal) = probe(runner.as_ref(), &pkexec, &smartctl, &name, kind);
+                        let (smart, refusal) = probe(runner.as_ref(), &command, &name, kind);
                         refused = refusal;
                         smart
                     }
@@ -195,18 +174,16 @@ pub fn smartctl_args(name: &str) -> Option<[String; 3]> {
 
 /// Reads one disk's health with smartctl as root, and whether pkexec
 /// refused (then the other disks are not asked for again).
-fn probe(runner: &dyn ProcessRunner, pkexec: &str, smartctl: &str, name: &str, kind: DiskKind) -> (DiskSmart, Option<&'static str>) {
+fn probe(runner: &dyn ProcessRunner, command: &[String], name: &str, kind: DiskKind) -> (DiskSmart, Option<PkexecRefusal>) {
     let Some(args) = smartctl_args(name) else {
         return (failed(kind, "the disk's name cannot be passed to smartctl".into()), None);
     };
-    let argv: Vec<&str> = std::iter::once(smartctl).chain(args.iter().map(String::as_str)).collect();
-    match ask_through(runner, pkexec, &argv, &AtomicBool::new(false), Locale::Fixed) {
-        Some(Answer::Exited(code, text)) => match (parse(&text, kind), code) {
+    let argv: Vec<&str> = command[1..].iter().chain(&args).map(String::as_str).collect();
+    match ask_through(runner, &command[0], &argv, &AtomicBool::new(false), Locale::Fixed) {
+        Some(Answer::Exited(code, text)) => match (parse(&text, kind), PkexecRefusal::of(code, &text)) {
             (Some(smart), _) => (smart, None),
-            (None, 126) => (failed(kind, PROMPT_CLOSED.into()), Some(PROMPT_CLOSED)),
-            (None, 127) if uninstaller::no_authentication_agent(&text) => (failed(kind, NO_AGENT.into()), Some(NO_AGENT)),
-            (None, 127) => (failed(kind, NOT_GRANTED.into()), Some(NOT_GRANTED)),
-            (None, code) => (failed(kind, said(&text).unwrap_or_else(|| format!("smartctl could not read the disk (exit code {code})"))), None),
+            (None, Some(refusal)) => (failed(kind, refusal.words().into()), Some(refusal)),
+            (None, None) => (failed(kind, said(&text).unwrap_or_else(|| format!("smartctl could not read the disk (exit code {code})"))), None),
         },
         Some(Answer::NotStarted) | None => (failed(kind, "pkexec did not start".into()), None),
     }

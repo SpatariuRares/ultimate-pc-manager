@@ -3,7 +3,9 @@
 
 use std::sync::atomic::AtomicBool;
 
-use super::{Installation, PackageSource, PackageWork};
+use super::{Installation, NotRunnable, PackageSource, PackageWork};
+use crate::action_elevation::{elevated_argv, PkexecRefusal};
+use crate::system::System;
 use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::fs_root::FsRoot;
 use crate::platform::winget::join_names;
@@ -87,13 +89,12 @@ fn run_package_in(ctx: &AddonContext, work: PackageWork, source: PackageSource, 
     let (ran, said) = run_reading(ctx, &command[0], &args, stop, Locale::Fixed);
     match ran {
         Ran::Exited(0) => Ok(()),
-        // pkexec's own codes: the prompt was dismissed; or no authentication
-        // agent could ask, or permission was not granted (both 127, told
-        // apart by what pkexec said).
-        Ran::Exited(126) if !user_scope => Err(format!("{name} was not {done}: the password prompt was closed.")),
-        Ran::Exited(127) if !user_scope && no_authentication_agent(&said) => Err(format!("{name} was not {done}: no authentication agent could ask for the password.")),
-        Ran::Exited(127) if !user_scope => Err(format!("{name} was not {done}: permission was not granted.")),
-        Ran::Exited(code) => Err(front_end.refusal(name, (done, verb), code, &said)),
+        Ran::Exited(code) => match PkexecRefusal::of(code, &said).filter(|_| !user_scope) {
+            // pkexec's own codes: the prompt was dismissed; or no
+            // authentication agent could ask, or permission was not granted.
+            Some(refusal) => Err(format!("{name} was not {done}: {}.", refusal.words())),
+            None => Err(front_end.refusal(name, (done, verb), code, &said)),
+        },
         // gio is missing: the user's own files go to their trash all the same.
         Ran::NotStarted(_) if front_end == FrontEnd::Trash && user_scope => trash::move_to_users_trash(ids, name, env),
         Ran::NotStarted(why) => Err(format!("{name} was not {done}: {} did not start ({why}).", command[0])),
@@ -109,24 +110,7 @@ const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec"];
 /// The folders only root writes, where a program run as root is looked for
 /// (never the user's PATH, where a planted program would run as root); the
 /// last is NixOS's system profile.
-const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
-
-/// What the messages say when pkexec is not on the PC: which package brings
-/// it (Debian 12 and Ubuntu 24.04 split it from polkit's own package).
-const PKEXEC_MISSING: &str = "pkexec is not installed. It comes with polkit: the \"pkexec\" package on recent Debian and Ubuntu, \"polkit\" on Fedora, openSUSE and Arch";
-
-/// Whether pkexec's exit code 127 came from no authentication agent able
-/// to ask for the password (none in the session, and no terminal for its
-/// own text agent) rather than from a refusal. pkexec prints these lines
-/// untranslated (polkit's src/programs/pkexec.c).
-pub(crate) fn no_authentication_agent(said: &str) -> bool {
-    const NO_AGENT: [&str; 3] = [
-        "Error executing command as another user: No authentication agent found.",
-        "Error creating textual authentication agent:",
-        "Error registering local authentication agent:",
-    ];
-    said.lines().any(|line| NO_AGENT.iter().any(|words| line.trim_start().starts_with(words)))
-}
+pub(crate) const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
 
 /// The root the programs run as root are looked for under: the system's
 /// (in the app's tests, the context's, else a fixture holding each front
@@ -147,24 +131,53 @@ pub(crate) fn root_program(root: &FsRoot, program: &str) -> Option<String> {
     ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/{program}")).find(|path| root.path(path).is_file())
 }
 
+/// [`root_program`] under the programs root of `ctx`.
+pub(crate) fn root_program_of(ctx: &AddonContext, program: &str) -> Option<String> {
+    root_program(&programs_root(ctx), program)
+}
+
+/// [`root_program`] on this PC (in the app's tests, the fixture system's
+/// programs), for a question asked without a context.
+pub(crate) fn system_root_program(program: &str) -> Option<String> {
+    #[cfg(not(test))]
+    let root = FsRoot::system();
+    #[cfg(test)]
+    let root = crate::fs_root::fixture("root-programs");
+    root_program(&root, program)
+}
+
 /// pkexec's full path, the first of [`PKEXEC_PATHS`] under `root` that
 /// holds it (as `root` names it: `/usr/bin/pkexec` on the system).
-pub(crate) fn pkexec_path(root: &FsRoot) -> Option<&'static str> {
+fn pkexec_path(root: &FsRoot) -> Option<&'static str> {
     PKEXEC_PATHS.into_iter().find(|path| root.path(path).is_file())
 }
 
-/// Makes `command` run as root: its program by its full path in
-/// [`ROOT_BIN_DIRS`] under `root`, behind pkexec by its own full path in
-/// [`PKEXEC_PATHS`]. Nothing runs when either is not there.
+/// `program` run as root: pkexec by its own full path in [`PKEXEC_PATHS`]
+/// under `root`, then (when `env` gives any) `env` with the display
+/// variables a window needs, then the program by its full path in
+/// [`ROOT_BIN_DIRS`]. The caller adds the program's arguments, each one
+/// argument (never a shell string), and words pkexec's own exit codes with
+/// [`PkexecRefusal`]. Nothing runs when either program is missing.
+pub(crate) fn root_command_in(root: &FsRoot, program: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, NotRunnable> {
+    let pkexec = pkexec_path(root).ok_or(NotRunnable::NoPkexec)?;
+    let full = root_program(root, program).ok_or_else(|| NotRunnable::NotFound(format!("{program} was not found in {}", ROOT_BIN_DIRS.join(", "))))?;
+    // A full path in ROOT_BIN_DIRS is one word: nothing in it is split.
+    let mut argv = elevated_argv(System::Linux, &full, env).map_err(NotRunnable::NotFound)?;
+    argv[0] = pkexec.to_string();
+    Ok(argv)
+}
+
+/// [`root_command_in`] under the programs root of `ctx`.
+pub(crate) fn root_command(ctx: &AddonContext, program: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<String>, NotRunnable> {
+    root_command_in(&programs_root(ctx), program, env)
+}
+
+/// Makes `command` run as root through [`root_command_in`], passing no
+/// display variables on. Nothing runs when pkexec or the program is not there.
 fn elevate(root: &FsRoot, command: &mut Vec<String>, name: &str, done: &str) -> Result<(), String> {
-    let Some(pkexec) = pkexec_path(root) else {
-        return Err(format!("{name} was not {done}: {PKEXEC_MISSING}."));
-    };
-    let Some(program) = root_program(root, &command[0]) else {
-        return Err(format!("{name} was not {done}: {} was not found in {}.", command[0], ROOT_BIN_DIRS.join(", ")));
-    };
-    command[0] = program;
-    command.insert(0, pkexec.to_string());
+    let mut argv = root_command_in(root, &command[0], &|_| None).map_err(|why| format!("{name} was not {done}: {why}."))?;
+    argv.extend(command.drain(1..));
+    *command = argv;
     Ok(())
 }
 
@@ -516,7 +529,7 @@ mod tests {
         assert_eq!(root_program(&root, "planted"), None, "a program only in a user's folder is not run as root");
         let mut command = vec!["planted".to_string(), "-R".into()];
         let refused = elevate(&root, &mut command, "Tool", "uninstalled");
-        assert_eq!(refused, Err("Tool was not uninstalled: planted was not found in /usr/bin, /usr/sbin, /bin, /sbin, /run/current-system/sw/bin.".into()));
+        assert_eq!(refused, Err(format!("Tool was not uninstalled: planted was not found in {}.", ROOT_BIN_DIRS.join(", "))));
         assert_eq!(command, ["planted", "-R"], "nothing to run");
     }
 

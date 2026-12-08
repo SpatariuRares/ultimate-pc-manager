@@ -157,7 +157,7 @@ fn a_closed_password_prompt_is_not_asked_again_for_the_other_disks() {
     let f = frame_after_probe(&mut p, 2);
     assert_eq!(runner.launches().len(), 1, "one prompt only");
     for n in 0..3 {
-        assert_eq!(text(&f, &format!("disk{n}.smart.health")), PROMPT_CLOSED);
+        assert_eq!(text(&f, &format!("disk{n}.smart.health")), PkexecRefusal::PromptClosed.words());
     }
 }
 
@@ -215,14 +215,15 @@ fn no_authentication_agent_is_told_apart_from_a_refusal() {
     let mut p = provider(&tree, &runner, asked);
     asked.fetch_add(1, Ordering::SeqCst);
     let f = frame_after_probe(&mut p, 2);
-    assert_eq!(text(&f, "disk0.smart.health"), NO_AGENT);
+    assert_eq!(text(&f, "disk0.smart.health"), PkexecRefusal::NoAgent.words());
     assert_eq!(runner.launches().len(), 1, "not asked again for the other disks");
 }
 
 #[test]
 fn nixos_pkexec_wrapper_and_smartctl_in_its_system_profile_are_found() {
     let tree = Tree::empty().file("run/wrappers/bin/pkexec", "").file("run/current-system/sw/bin/smartctl", "");
-    let programs = Programs::locate(&tree.root());
-    assert_eq!(programs, Programs { pkexec: Some("/run/wrappers/bin/pkexec".into()), smartctl: Some("/run/current-system/sw/bin/smartctl".into()) });
-    assert_eq!(Programs::locate(&Tree::empty().root()), Programs::default());
+    assert_eq!(smartctl_command(&tree.root()), Ok(vec!["/run/wrappers/bin/pkexec".to_string(), "/run/current-system/sw/bin/smartctl".into()]));
+    assert_eq!(smartctl_command(&Tree::empty().root()), Err(SMARTCTL_MISSING.into()));
+    let no_pkexec = Tree::empty().file("usr/sbin/smartctl", "");
+    assert_eq!(smartctl_command(&no_pkexec.root()), Err(crate::platform::uninstaller::PKEXEC_MISSING.into()));
 }

@@ -79,10 +79,7 @@ impl Flatpak {
     }
 }
 
-/// pkexec's exit code when its permission prompt was dismissed.
-const PROMPT_CLOSED: i32 = 126;
-/// pkexec's exit code when permission was not granted.
-const NOT_AUTHORISED: i32 = 127;
+use crate::action_elevation::{PkexecRefusal, PKEXEC_NOT_AUTHORISED as NOT_AUTHORISED, PKEXEC_PROMPT_CLOSED as PROMPT_CLOSED};
 
 /// The installation a `flatpak list` or `flatpak remotes` word names.
 fn installation_named(word: &str) -> Installation {
@@ -106,26 +103,11 @@ impl Flatpak {
         if as_root {
             // pkexec and flatpak by their full paths in the folders only root
             // writes, as Installed Apps' uninstaller finds them: never ones
-            // the user's PATH finds first. Flatpak is a Linux source; no
-            // other system has them.
-            #[cfg(target_os = "linux")]
-            let (pkexec, flatpak) = {
-                let root = crate::platform::uninstaller::programs_root(ctx);
-                (crate::platform::uninstaller::pkexec_path(&root), crate::platform::uninstaller::root_program(&root, "flatpak"))
-            };
-            #[cfg(not(target_os = "linux"))]
-            let (pkexec, flatpak): (Option<&str>, Option<String>) = (None, None);
-            let Some(pkexec) = pkexec else {
-                return Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into());
-            };
-            let Some(flatpak) = flatpak else {
-                return Ran::NotStarted("flatpak was not found in the system's program folders.".into());
-            };
-            let mut argv = match crate::action_elevation::elevated_argv(crate::system::System::Linux, &flatpak, &self.env) {
+            // the user's PATH finds first.
+            let mut argv = match crate::platform::uninstaller::root_command(ctx, "flatpak", &self.env) {
                 Ok(argv) => argv,
-                Err(e) => return Ran::NotStarted(e),
+                Err(why) => return Ran::NotStarted(format!("{why}.")),
             };
-            argv[0] = pkexec.to_string();
             argv.extend(command.drain(1..));
             command = argv;
         }
@@ -139,10 +121,7 @@ impl Flatpak {
         match ran {
             // pkexec's 127 is also what it exits with when no authentication
             // agent could ask: told apart by what it said.
-            #[cfg(target_os = "linux")]
-            Ran::Exited(NOT_AUTHORISED) if as_root && crate::platform::uninstaller::no_authentication_agent(&said) => {
-                Ran::NotStarted("no authentication agent could ask for the password.".into())
-            }
+            Ran::Exited(code) if as_root && PkexecRefusal::of(code, &said) == Some(PkexecRefusal::NoAgent) => Ran::NotStarted(format!("{}.", PkexecRefusal::NoAgent.words())),
             ran => ran,
         }
     }
@@ -638,7 +617,7 @@ mod tests {
         let ctx = ctx.with_programs(crate::fs_root::fixture("root-programs-no-pkexec"));
         runner.prepare(When::Arg("list".into()), 0, LIST);
         let ran = FLATPAK.update(&ctx, &target("org.mozilla.firefox", &Pin::default(), &test_log()), &never(), &mut |_| {});
-        assert_eq!(ran, Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into()));
+        assert_eq!(ran, Ran::NotStarted(format!("{}.", crate::platform::uninstaller::PKEXEC_MISSING)));
         assert_eq!(runs(&runner).len(), 1, "only the list ran");
     }
 
