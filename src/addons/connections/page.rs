@@ -9,8 +9,8 @@ use egui_extras::{Column, TableBuilder};
 use super::groups::{self, Item, Key};
 use super::a11y;
 use super::actions;
-use super::inventory::{self, Exposure, Inventory, Row, SYSTEM_IDLE_PID, SYSTEM_PID};
-use super::scope::{self, LOCAL_IPC, LOCAL_IPC_NOTE, NO_MATCH};
+use super::inventory::{self, Exposure, Inventory, IpcSocket, Row, SYSTEM_IDLE_PID, SYSTEM_PID};
+use super::scope::{self, LOCAL_IPC, NO_MATCH};
 use super::{Prefs, Scope, SortColumn};
 use crate::platform::PageContext;
 use crate::sampler::ProcRow;
@@ -155,13 +155,43 @@ fn column_widths(width: f32) -> [f32; 5] {
     [shared * 0.36, proto, state, shared * 0.30, shared * 0.34]
 }
 
-/// Draws the scopes with their counts, Local IPC disabled with its note,
-/// and on the right Find (an addition).
-pub fn draw_scopes(ui: &mut Ui, rows: &[Row], chosen: &mut Scope, find: &mut String) {
+/// The cells of the local socket `socket`, owned by `owner` and shown as
+/// `application`: its type (Protocol), state, and name (Local endpoint);
+/// no remote end; the exposure is Local IPC.
+pub fn ipc_cells(socket: &IpcSocket, owner: &Owner, application: &str) -> Cells {
+    let pid = format!("PID {}", socket.pid);
+    let detail = match (owner.exe.is_empty(), socket.pid == inventory::UNKNOWN_PID) {
+        (true, true) => String::new(),
+        (false, true) => owner.exe.clone(),
+        (true, false) => pid,
+        (false, false) => format!("{} \u{b7} {pid}", owner.exe),
+    };
+    Cells {
+        application: application.to_string(),
+        detail,
+        protocol: socket.kind.label(),
+        state: socket.state.label(),
+        local: inventory::ipc_name_text(&socket.name),
+        remote: "\u{2014}".into(),
+        exposure: LOCAL_IPC,
+    }
+}
+
+/// The Local IPC table's headers, in order.
+pub const IPC_COLUMNS: [&str; 4] = ["Application", "Type", "State", "Path or name"];
+
+/// Draws the scopes with their counts (Local IPC disabled with its note
+/// where the system cannot fill it), and on the right Find (an addition).
+pub fn draw_scopes(ui: &mut Ui, inv: &Inventory, chosen: &mut Scope, find: &mut String) {
     let t = theme::of_ui(ui);
     ui.horizontal_wrapped(|ui| {
-        let items: Vec<(Scope, &str, usize)> = Scope::ALL.iter().map(|s| (*s, s.label(), scope::count(*s, rows))).collect();
-        let scopes = ScopeGroup::new(*chosen, &items).alert(Scope::Public).unavailable(LOCAL_IPC, LOCAL_IPC_NOTE, LOCAL_IPC_NOTE).show(ui);
+        let count = |s: Scope| if s == Scope::LocalIpc { inv.ipc.len() } else { scope::count(s, &inv.rows) };
+        let items: Vec<(Scope, &str, usize)> = Scope::offered().into_iter().map(|s| (s, s.label(), count(s))).collect();
+        let mut group = ScopeGroup::new(*chosen, &items).alert(Scope::Public);
+        if let Some((note, _)) = inventory::LOCAL_IPC_GAP {
+            group = group.unavailable(LOCAL_IPC, note, note);
+        }
+        let scopes = group.show(ui);
         if let Some(s) = scopes.clicked {
             *chosen = s;
         }
@@ -229,6 +259,10 @@ pub fn draw(
         return;
     };
     let procs: HashMap<u32, &ProcRow> = page.sample.procs.iter().map(|p| (p.pid, p)).collect();
+    if prefs.scope == Scope::LocalIpc {
+        draw_ipc(ui, &inv.ipc, &inv.services, &procs, &mut state.names, find);
+        return;
+    }
     // The selection follows its connection; it ends when the connection does.
     let current = state.selected.as_ref().and_then(|k| groups::find(&inv.rows, k));
     if current.is_none() {
@@ -377,6 +411,74 @@ pub fn draw(
     }
 }
 
+/// Draws the local sockets in `ipc` that match Find, by application then
+/// name: Application, Type, State, Path or name. Their names are the
+/// kernel's, untrusted: shown escaped and cut ([`inventory::ipc_name_text`]).
+fn draw_ipc(
+    ui: &mut Ui,
+    ipc: &[IpcSocket],
+    services: &HashMap<u32, Vec<String>>,
+    procs: &HashMap<u32, &ProcRow>,
+    names: &mut AppNames,
+    find: &str,
+) {
+    let t = theme::of_ui(ui);
+    let mut apps: HashMap<u32, (Owner, String)> = HashMap::new();
+    for s in ipc {
+        apps.entry(s.pid).or_insert_with(|| {
+            let own = owner(s.pid, procs);
+            let app = application(&names.name(&own), &own, services.get(&s.pid));
+            (own, app)
+        });
+    }
+    let all: Vec<Cells> = ipc.iter().map(|s| ipc_cells(s, &apps[&s.pid].0, &apps[&s.pid].1)).collect();
+    let shown = scope::shown_ipc(&all, find);
+    if shown.is_empty() {
+        ui.label(RichText::new(NO_MATCH).color(t.label));
+        return;
+    }
+    let [app_w, kind_w, state_w, ..] = column_widths(ui.available_width());
+    design_table(ui, |ui| TableBuilder::new(ui)
+        .id_salt("connections-ipc-table")
+        .resizable(true)
+        .cell_layout(Layout::left_to_right(Align::Center))
+        .column(Column::initial(app_w).at_least(120.0).clip(true))
+        .column(Column::initial(kind_w + 20.0).at_least(60.0))
+        .column(Column::initial(state_w).at_least(70.0).clip(true))
+        .column(Column::remainder().at_least(160.0).clip(true))
+        .header(TABLE_HEADER_HEIGHT, |mut h| {
+            for name in IPC_COLUMNS {
+                h.col(|ui| {
+                    ui.label(RichText::new(name).font(t.fonts.label.clone()).color(t.label));
+                });
+            }
+        })
+        .body(|body| {
+            body.rows(36.0, shown.len(), |mut table_row| {
+                let i = shown[table_row.index()];
+                let (c, own) = (&all[i], &apps[&ipc[i].pid].0);
+                table_row.col(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        cell_text(ui, &c.application, CellInk::Main, false);
+                        ui.add(egui::Label::new(RichText::new(&c.detail).size(11.5).color(parts::sub_colour(&t, false))).truncate());
+                    });
+                });
+                table_row.col(|ui| {
+                    cell_text(ui, c.protocol, CellInk::Soft, false);
+                });
+                table_row.col(|ui| {
+                    cell_text(ui, c.state, state_ink(c.state), false);
+                });
+                table_row.col(|ui| {
+                    cell_text(ui, &c.local, CellInk::Main, false);
+                });
+                let spoken = a11y::ipc_row_text(ipc[i].pid, c, own);
+                table_row.response().widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &spoken));
+            });
+        }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,6 +512,73 @@ mod tests {
         assert_eq!(owner(4242, &m), Owner { name: UNKNOWN.into(), exe: String::new(), user: UNKNOWN.into() });
         assert_eq!(owner(4, &m).name, "System");
         assert_eq!(owner(0, &m).name, "System Idle Process");
+    }
+
+    fn local_sockets() -> Vec<IpcSocket> {
+        use crate::addons::connections::inventory::{IpcKind, IpcName, IpcState};
+        vec![
+            IpcSocket { kind: IpcKind::Stream, state: IpcState::Listening, name: IpcName::Path(b"/run/dbus/system_bus_socket".to_vec()), pid: 640 },
+            IpcSocket { kind: IpcKind::Datagram, state: IpcState::Unconnected, name: IpcName::Abstract(b"evil\nname\xff".to_vec()), pid: inventory::UNKNOWN_PID },
+            IpcSocket { kind: IpcKind::SeqPacket, state: IpcState::Connected, name: IpcName::Unnamed, pid: 1868 },
+        ]
+    }
+
+    #[test]
+    fn a_local_socket_fills_application_type_state_and_its_escaped_name() {
+        let p = procs();
+        let [dbus, odd, unnamed] = <[IpcSocket; 3]>::try_from(local_sockets()).unwrap();
+        let c = ipc_cells(&dbus, &owner(640, &by_pid(&p)), "dbus-daemon (dbus.service)");
+        assert_eq!(
+            c,
+            Cells {
+                application: "dbus-daemon (dbus.service)".into(),
+                detail: "PID 640".into(),
+                protocol: "Stream",
+                state: "Listening",
+                local: "/run/dbus/system_bus_socket".into(),
+                remote: "\u{2014}".into(),
+                exposure: "Local IPC",
+            }
+        );
+        let c = ipc_cells(&odd, &owner(odd.pid, &by_pid(&p)), UNKNOWN);
+        assert_eq!((c.protocol, c.state, c.local.as_str(), c.detail.as_str()), ("Datagram", "Unconnected", "@evil\\nname\\xff", ""));
+        let c = ipc_cells(&unnamed, &owner(1868, &by_pid(&p)), "Service Host");
+        assert_eq!((c.protocol, c.state, c.local.as_str()), ("Seq packet", "Connected", "(unnamed)"));
+    }
+
+    #[test]
+    fn find_looks_through_the_local_sockets_by_application_then_name() {
+        let p = procs();
+        let all: Vec<Cells> = local_sockets()
+            .iter()
+            .map(|s| ipc_cells(s, &owner(s.pid, &by_pid(&p)), if s.pid == 640 { "dbus-daemon" } else { "svchost.exe" }))
+            .collect();
+        assert_eq!(scope::shown_ipc(&all, ""), [0, 2, 1], "dbus-daemon, then svchost.exe by name: (unnamed) before @evil");
+        assert_eq!(scope::shown_ipc(&all, "system_bus"), [0]);
+        assert_eq!(scope::shown_ipc(&all, "pid 1868"), [2]);
+        assert!(scope::shown_ipc(&all, "nothing").is_empty());
+    }
+
+    #[test]
+    fn the_local_ipc_scope_draws_the_local_sockets_not_the_connections() {
+        let conn = Row { proto: Proto::Tcp, local: "0.0.0.0:22".parse().unwrap(), remote: None, state: Some(TcpState::Listening), pid: 700 };
+        let mut inv = inventory::assemble([Ok(vec![conn.clone()]), Ok(vec![]), Ok(vec![]), Ok(vec![])]);
+        inv.ipc = local_sockets();
+        let (settings, sample) = (crate::settings::Settings::default(), crate::sampler::Snapshot::default());
+        let mut prefs = Prefs { scope: Scope::LocalIpc, ..Prefs::default() };
+        let mut state = TableState { selected: Some(groups::key(&conn)), ..Default::default() };
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        for find in ["", "dbus", "no such socket"] {
+            let mut find = find.to_string();
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    draw_scopes(ui, &inv, &mut prefs.scope, &mut find);
+                    draw(ui, &mut PageContext::new(&settings, &sample), Some(&inv), &mut state, &mut prefs, &mut find)
+                });
+            });
+        }
+        assert_eq!(prefs.scope, Scope::LocalIpc);
     }
 
     /// Draws the page once over `rows`.

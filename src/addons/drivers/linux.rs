@@ -1,4 +1,4 @@
-//! The Linux Drivers adapter and words: the devices with their bound driver and the loaded kernel modules are read, and a module the owner's rule deems safe can be unloaded through pkexec; every other list says it is not available yet.
+//! The Linux Drivers adapter and words: the devices with their bound driver and the loaded kernel modules are read, a module the owner's rule deems safe can be unloaded through pkexec, and the driver-update search and install are firmware updates through fwupd; every other list says it is not available yet.
 
 use std::sync::atomic::AtomicBool;
 
@@ -6,7 +6,7 @@ use super::action::{Offered, Outcome, PackageRuns, Ran, Search, Told, UpdatesIns
 use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::platform::uninstaller;
 use crate::platform::Ran as RunEnd;
-use super::engine::{DeviceAction, DeviceDriver, KernelDriver, SecurityReading};
+use super::engine::{AfterInstall, DeviceAction, DeviceDriver, DriverUpdate, KernelDriver, SecurityReading};
 use super::filters::FilterRead;
 use super::store::StorePackage;
 use super::DriversAdapter;
@@ -22,23 +22,27 @@ pub const FACILITIES: &[SystemFacility] = &[];
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 
 /// The Drivers adapter on Linux: it reads the kernel's device model and
-/// loaded modules from `/sys` and `/proc` under its filesystem root, and
-/// runs only `modprobe -r` through pkexec to unload a module; every other
-/// read answers "not available yet" explicitly.
+/// loaded modules from `/sys` and `/proc` under its filesystem root, runs
+/// `modprobe -r` through pkexec to unload a module, and checks for and
+/// installs firmware updates through fwupd's `fwupdmgr`; every other read
+/// answers "not available yet" explicitly.
 #[derive(Clone)]
 pub struct SystemAdapter {
     root: FsRoot,
-    /// Where the programs run as root (pkexec, modprobe) are looked for.
+    /// Where the programs run as root (pkexec, modprobe) and fwupdmgr are
+    /// looked for.
     programs: FsRoot,
     ctx: crate::platform::AddonContext,
 }
 
 impl SystemAdapter {
-    /// Unloading a module is the one driver action on Linux; the driver
-    /// store and the filter drivers are read only where [`FACILITIES`]
-    /// declares them.
+    /// Unloading a module and firmware updates through fwupd are the
+    /// driver actions on Linux; the driver store and the filter drivers are
+    /// read only where [`FACILITIES`] declares them.
     pub const OFFERED: Offered = Offered {
         unload: true,
+        search_updates: true,
+        install_updates: true,
         reads_store: declares(FACILITIES, SystemFacility::DriverStore),
         reads_filters: declares(FACILITIES, SystemFacility::FilterDrivers),
         ..Offered::NONE
@@ -235,6 +239,193 @@ fn is_storage(root: &FsRoot, bus: &str, dir: &str) -> bool {
     by_class || root.probe(&format!("{dir}/block"))
 }
 
+/// What the firmware update check and install say when fwupd's command is
+/// not on the PC.
+const FWUPD_MISSING: &str = "Firmware updates need fwupd, which is not installed: install the \"fwupd\" package.";
+
+// fwupd's error codes (FwupdError) and fwupdmgr's exit code the adapter
+// tells apart.
+/// FWUPD_ERROR_AUTH_FAILED: the permission prompt was dismissed or refused.
+const FWUPD_AUTH_FAILED: i64 = 4;
+/// FWUPD_ERROR_NOTHING_TO_DO.
+const FWUPD_NOTHING_TO_DO: i64 = 9;
+/// FWUPD_ERROR_PERMISSION_DENIED.
+const FWUPD_PERMISSION_DENIED: i64 = 13;
+/// fwupdmgr's exit code when there was nothing to do.
+const EXIT_NOTHING_TO_DO: i32 = 2;
+
+impl SystemAdapter {
+    /// fwupdmgr's full path in a folder only root writes (never one the
+    /// user's PATH finds first), or None when fwupd is not installed.
+    fn fwupdmgr(&self) -> Option<String> {
+        uninstaller::root_program(&self.programs, "fwupdmgr")
+    }
+}
+
+/// The JSON object fwupdmgr printed (`--json`), if any: what lies between
+/// its first `{` and its last `}`.
+fn fwupd_json(said: &str) -> Option<serde_json::Value> {
+    let (start, end) = (said.find('{')?, said.rfind('}')?);
+    serde_json::from_str(said.get(start..=end)?).ok()
+}
+
+/// The error fwupdmgr reported: its code (when given as JSON) and message.
+fn fwupd_error(said: &str) -> Option<(Option<i64>, String)> {
+    if let Some(error) = fwupd_json(said).as_ref().and_then(|j| j.get("Error")) {
+        let message = error.get("Message").and_then(|m| m.as_str()).unwrap_or_default().trim().to_string();
+        return Some((error.get("Code").and_then(|c| c.as_i64()), message));
+    }
+    said.lines().map(str::trim).rev().find(|l| !l.is_empty()).map(|l| (None, l.to_string()))
+}
+
+/// fwupdmgr's message as a sentence, when it said one.
+fn fwupd_message(said: &str) -> Option<String> {
+    let (_, message) = fwupd_error(said)?;
+    let message = message.trim_end_matches('.');
+    (!message.is_empty()).then(|| format!("{message}."))
+}
+
+/// How a fwupdmgr run ended: Ok(true) when it did its work, Ok(false) when
+/// there was nothing to do (its exit code or its error say so), or why it
+/// failed (a refresh with nothing new to fetch has nothing to do).
+fn fwupd_end(ran: RunEnd, said: &str) -> Result<bool, String> {
+    match ran {
+        RunEnd::Exited(0) => Ok(true),
+        RunEnd::Exited(EXIT_NOTHING_TO_DO) => Ok(false),
+        RunEnd::Exited(_) if fwupd_error(said).is_some_and(|(code, _)| code == Some(FWUPD_NOTHING_TO_DO)) => Ok(false),
+        RunEnd::Exited(code) => {
+            Err(fwupd_message(said).unwrap_or_else(|| format!("fwupdmgr exit code {code}.")))
+        }
+        RunEnd::NotStarted(why) => Err(format!("fwupdmgr did not start ({why}).")),
+        RunEnd::Stopped => Err("it was stopped.".into()),
+    }
+}
+
+/// Whether fwupd refused the install because its permission prompt was
+/// dismissed or permission was not granted.
+fn permission_dismissed(said: &str) -> bool {
+    match fwupd_error(said) {
+        Some((Some(code), _)) => code == FWUPD_AUTH_FAILED || code == FWUPD_PERMISSION_DENIED,
+        Some((None, message)) => message.contains("Failed to obtain auth") || message.contains("Not authorized"),
+        None => false,
+    }
+}
+
+/// A fwupd device id: hexadecimal digits (a SHA-1), or a GUID; never
+/// anything fwupdmgr could take as an option.
+fn is_device_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f' | 'A'..='F' | '-')) && !id.starts_with('-')
+}
+
+// fwupd's update states (FwupdUpdateState) that show an install took.
+/// FWUPD_UPDATE_STATE_PENDING: it will apply on the next start.
+const UPDATE_PENDING: i64 = 1;
+/// FWUPD_UPDATE_STATE_SUCCESS.
+const UPDATE_SUCCESS: i64 = 2;
+/// FWUPD_UPDATE_STATE_NEEDS_REBOOT.
+const UPDATE_NEEDS_REBOOT: i64 = 4;
+
+/// Each device's update state in fwupdmgr's `--json` output (None when it
+/// has none).
+fn update_states(said: &str) -> std::collections::HashMap<String, Option<i64>> {
+    fwupd_devices(said).iter().filter_map(|d| Some((d.get("DeviceId")?.as_str()?.to_string(), d.get("UpdateState").and_then(|s| s.as_i64())))).collect()
+}
+
+/// The strings of the array `key` of the JSON object `v` (none when absent).
+fn strings<'a>(v: &'a serde_json::Value, key: &str) -> Vec<&'a str> {
+    v.get(key).and_then(|f| f.as_array()).map(|f| f.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default()
+}
+
+/// The devices of fwupdmgr's `--json` output (`get-updates`, `get-devices`).
+fn fwupd_devices(said: &str) -> Vec<serde_json::Value> {
+    fwupd_json(said).and_then(|j| j.get("Devices").and_then(|d| d.as_array()).cloned()).unwrap_or_default()
+}
+
+/// What the user can do about a problem fwupd reports for a device (its
+/// FwupdDeviceProblem names), which keeps its update from installing now.
+fn problem_reason(problem: &str) -> String {
+    let why = match problem {
+        "require-ac-power" => "connect the computer to AC power",
+        "system-power-too-low" | "power-too-low" => "charge the battery first",
+        "lid-is-closed" => "open the laptop's lid",
+        "update-pending" => "an update already waits for the computer to restart",
+        "update-in-progress" => "another update of it is in progress",
+        "in-use" => "the device is in use",
+        "display-required" => "connect a display",
+        "unreachable" => "the device cannot be reached",
+        "firmware-locked" => "its firmware is locked",
+        "insecure-platform" => "the system's firmware settings are not secure",
+        "lower-priority" => "another device installs this update",
+        "missing-license" => "the device has no license for it",
+        "is-emulated" => "the device is emulated",
+        other => return format!("Not offered now: fwupd reports \"{other}\"."),
+    };
+    format!("Not offered now: {why}.")
+}
+
+/// The devices with a firmware update in `fwupdmgr get-updates --json`'s
+/// output, each with its newest release (fwupd lists the newest first):
+/// device, vendor, installed and new version, notes, date, size and what
+/// the computer must do to finish. That output also lists devices that are
+/// only supported: a device without a release or not updatable is left
+/// out, and one with a problem is kept with the reason it cannot install
+/// now (`fwupdmgr update` would skip it and still end well).
+fn firmware_updates(said: &str) -> Vec<DriverUpdate> {
+    let text = |v: &serde_json::Value, key: &str| v.get(key).and_then(|t| t.as_str()).unwrap_or_default().trim().to_string();
+    fwupd_devices(said)
+        .iter()
+        .filter_map(|device| {
+            let release = device.get("Releases")?.as_array()?.first()?;
+            let flags = strings(device, "Flags");
+            if !flags.contains(&"updatable") {
+                return None;
+            }
+            let blocked = strings(device, "Problems").first().map(|p| problem_reason(p));
+            let after = if flags.contains(&"needs-shutdown") {
+                AfterInstall::Shutdown
+            } else if flags.contains(&"needs-reboot") {
+                AfterInstall::Restart
+            } else {
+                AfterInstall::Nothing
+            };
+            let (name, version) = (text(device, "Name"), text(release, "Version"));
+            let vendor = Some(text(device, "Vendor")).filter(|v| !v.is_empty()).unwrap_or_else(|| text(release, "Vendor"));
+            Some(DriverUpdate {
+                id: text(device, "DeviceId"),
+                title: format!("{name} ({version})"),
+                model: name,
+                provider: vendor,
+                date: release.get("Created").and_then(|c| c.as_i64()).map(crate::addons::installed_apps::apps::ymd).unwrap_or_default(),
+                size: release.get("Size").and_then(|s| s.as_f64()).unwrap_or_default(),
+                version,
+                current_version: text(device, "Version"),
+                notes: plain_notes(&text(release, "Description")),
+                after,
+                blocked,
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// Release notes in fwupd's markup (AppStream: paragraphs and lists) as
+/// plain text: one line per paragraph, list items marked with a bullet.
+fn plain_notes(markup: &str) -> String {
+    let marked = markup.replace("<li>", "\n\u{2022} ").replace("</p>", "\n").replace("</li>", "\n");
+    let mut text = String::new();
+    let mut in_tag = false;
+    for c in marked.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => text.push(c),
+            _ => {}
+        }
+    }
+    let text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&");
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
 /// What the device list says when the kernel's device model (`/sys/bus`)
 /// cannot be read.
 const DEVICES_UNREAD: &str = "The kernel's list of devices could not be read.";
@@ -376,13 +567,109 @@ impl DriversAdapter for SystemAdapter {
     fn signature(&self, path: &str) -> super::signature::Signature {
         super::signature::check(path)
     }
-    // No other driver action exists on Linux yet: each is answered as
-    // unsupported, and nothing is run.
-    fn search_updates(&self, _halt: &AtomicBool) -> Search {
-        Search::Unsupported
+    // The driver updates on Linux are firmware updates from fwupd (#326).
+    fn search_updates(&self, halt: &AtomicBool) -> Search {
+        let Some(fwupdmgr) = self.fwupdmgr() else {
+            return Search::Failed(FWUPD_MISSING.into());
+        };
+        // The check is made only when the user asks (the Check button, or
+        // the check on opening the page they turned on), so it refreshes
+        // the daemon's list from the internet first.
+        let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["refresh", "--json"], halt, Locale::Fixed);
+        if let Err(why) = fwupd_end(ran, &said) {
+            return Search::Failed(format!("Could not refresh the list of firmware updates: {why}"));
+        }
+        let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["get-updates", "--json"], halt, Locale::Fixed);
+        match fwupd_end(ran, &said) {
+            Ok(true) => Search::Found(firmware_updates(&said)),
+            Ok(false) => Search::Found(Vec::new()),
+            Err(why) => Search::Failed(format!("Could not check for firmware updates: {why}")),
+        }
     }
-    fn install_updates(&self, _ids: &[String], _restore_point: bool) -> Outcome<UpdatesInstalled> {
-        Outcome::Unsupported
+    fn install_updates(&self, ids: &[String], _restore_point: bool) -> Outcome<UpdatesInstalled> {
+        // Linux keeps no restore point: `_restore_point` is never offered here.
+        let Some(fwupdmgr) = self.fwupdmgr() else {
+            return Outcome::Failed(FWUPD_MISSING.into());
+        };
+        if let Some(bad) = ids.iter().find(|id| !is_device_id(id)) {
+            return Outcome::Failed(format!("\"{bad}\" is no firmware device id: nothing was installed."));
+        }
+        // The offers read again name each device, tell what it needs to
+        // finish, whether it can install now, and its update state before.
+        let never = AtomicBool::new(false);
+        let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["get-updates", "--json"], &never, Locale::Fixed);
+        let offers = match fwupd_end(ran, &said) {
+            Ok(true) => firmware_updates(&said),
+            Ok(false) => Vec::new(),
+            Err(why) => return Outcome::Failed(format!("The firmware updates could not be read again: {why} Nothing was installed.")),
+        };
+        let states_before = update_states(&said);
+        // Ran without error, to confirm; and what kept the others back.
+        let mut ran_ok: Vec<&DriverUpdate> = Vec::new();
+        let mut problems: Vec<String> = Vec::new();
+        for id in ids {
+            let Some(offer) = offers.iter().find(|u| &u.id == id) else {
+                problems.push(format!("Device {id} was not updated: fwupd no longer offers an update for it."));
+                continue;
+            };
+            let name = &offer.model;
+            // `fwupdmgr update` skips a device with a problem and still ends well.
+            if let Some(why) = &offer.blocked {
+                problems.push(format!("{name} was not updated. {why}"));
+                continue;
+            }
+            // The daemon asks for permission (polkit) itself; `--json`
+            // asks nothing in the terminal and leaves the restart to the user.
+            let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["update", id, "--json", "--assume-yes"], &never, Locale::Fixed);
+            let failure = match ran {
+                RunEnd::Exited(0) => {
+                    ran_ok.push(offer);
+                    continue;
+                }
+                RunEnd::Exited(_) if permission_dismissed(&said) => {
+                    if ran_ok.is_empty() {
+                        return Outcome::Cancelled("The permission prompt was closed: nothing was installed.".into());
+                    }
+                    format!("The permission prompt was closed for {name}: it was not updated.")
+                }
+                RunEnd::Exited(code) => format!("{name} was not updated: {}", fwupd_message(&said).unwrap_or_else(|| format!("fwupdmgr exit code {code}."))),
+                RunEnd::NotStarted(why) => format!("{name} was not updated: fwupdmgr did not start ({why})."),
+                RunEnd::Stopped => format!("{name} was not updated: it was stopped."),
+            };
+            problems.push(failure);
+            break;
+        }
+        // An install counts only once the device shows it: its new version,
+        // or an update state this install set (waiting for the restart).
+        let mut confirmed: Vec<&DriverUpdate> = Vec::new();
+        if !ran_ok.is_empty() {
+            let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["get-devices", "--json"], &never, Locale::Fixed);
+            let now = if matches!(ran, RunEnd::Exited(0)) { fwupd_devices(&said) } else { Vec::new() };
+            for offer in ran_ok {
+                let Some(device) = now.iter().find(|d| d.get("DeviceId").and_then(|i| i.as_str()) == Some(offer.id.as_str())) else {
+                    problems.push(format!("{} may not be updated: fwupd's devices could not be read again.", offer.model));
+                    continue;
+                };
+                let version = device.get("Version").and_then(|v| v.as_str()).unwrap_or_default().trim();
+                let state = device.get("UpdateState").and_then(|s| s.as_i64());
+                let state_set = state != states_before.get(&offer.id).copied().flatten() && matches!(state, Some(UPDATE_PENDING | UPDATE_SUCCESS | UPDATE_NEEDS_REBOOT));
+                if version == offer.version || state_set {
+                    confirmed.push(offer);
+                } else {
+                    problems.push(format!("{} was not updated: fwupd left it at version {version}.", offer.model));
+                }
+            }
+        }
+        let mut message = if confirmed.is_empty() { String::new() } else { format!("Installed {}.", crate::addons::plural(confirmed.len(), "firmware update")) };
+        for offer in confirmed.iter().filter(|u| u.after == AfterInstall::Shutdown) {
+            message = format!("{message} Shut the computer down and start it again to finish {}.", offer.model);
+        }
+        for problem in &problems {
+            message = format!("{message} {problem}");
+        }
+        let restart = confirmed.iter().any(|u| u.after != AfterInstall::Nothing);
+        let installed = confirmed.iter().map(|u| u.id.clone()).collect();
+        Outcome::Ran(Ran { restore_note: None, restart, value: UpdatesInstalled { installed, message: message.trim().to_string(), error: !problems.is_empty() } })
     }
     fn install_package(&self, _path: &str, _restore_point: bool) -> Outcome<Told> {
         Outcome::Unsupported
@@ -448,17 +735,21 @@ impl DriversAdapter for SystemAdapter {
 /// What the add-on does.
 pub const DESCRIPTION: &str = "Installed drivers and their versions.";
 
-/// Unloading a module asks for administrator rights through pkexec.
+/// Unloading a module asks for administrator rights through pkexec;
+/// firmware updates come from fwupd, whose list is refreshed from the
+/// internet when the user checks, and its daemon asks for permission to
+/// install.
 pub fn requirements() -> crate::addons::Requirements {
-    crate::addons::Requirements { admin: true, programs: &["pkexec", "modprobe"], ..crate::addons::Requirements::default() }
+    crate::addons::Requirements { admin: true, network: true, programs: &["fwupdmgr", "pkexec", "modprobe"], ..crate::addons::Requirements::default() }
 }
 
 /// The tab of the drivers that come with the system.
 pub const BUILTIN_TAB: &str = "Built into the system";
 
-/// The Drivers page's words on Linux: they name no system's facility.
-/// Linux has no driver store, no driver updates and no placeholder date
-/// here: those words are never drawn.
+/// The Drivers page's words on Linux: they name no system's facility. The
+/// driver updates here are firmware updates from fwupd, which match no
+/// listed driver. Linux has no driver store and no placeholder date: those
+/// words are never drawn.
 pub const WORDS: super::page::PageWords = super::page::PageWords {
     kernel_drivers_tile: "Kernel modules known to the system",
     kernel_third_party_tile: "Not shipped with the system",
@@ -471,15 +762,15 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
     driver_row: "Driver",
     no_driver: Some("None: no driver is bound to it"),
     update_column: "Updates",
-    restart_to_finish: "Restart the computer to finish installing drivers.",
-    admin_prompt: "The system asks for administrator permission",
+    restart_to_finish: "Restart the computer to finish installing firmware updates.",
+    admin_prompt: "The system asks for permission",
     unload_asked: "The system will be asked to stop \"{0}\".",
     updates: super::page::UpdateWords {
-        check_on_open: "Check for driver updates when the page opens",
-        select_hint: "Select a driver to see its details and the update offered for it.",
-        all_up_to_date: "All drivers are up to date",
-        check_explained: "Checking compares every driver with the updates offered. It takes up to a minute and needs no administrator rights.",
-        searches: "Searches for driver updates",
+        check_on_open: "Check for firmware updates when the page opens",
+        select_hint: "Select a driver to see its details.",
+        all_up_to_date: "All devices have the latest firmware",
+        check_explained: "Checking asks fwupd for firmware updates for this PC's devices, after fetching its latest list from the internet. It needs no administrator rights.",
+        searches: "Searches for firmware updates",
         download_from: "From {0}, released {1}. {2} download.",
         also_offers: "Also offered: {0} {1}, {2}",
         older_offer: "An older {0} is offered",
@@ -493,15 +784,20 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
         older_confirm: "Offered: {0} ({1}).",
         install_confirm: "{0} will be downloaded and installed.",
         details_line: "Update offered: {0} ({1}, {2})",
+        not_checked: "Firmware has not been checked for updates yet",
+        ready_noun: "firmware update",
+        update_noun: "firmware update",
+        install_title: "Install firmware updates?",
+        install_warning: Some("Do not disconnect the device or the power while it installs."),
     },
 };
 
 /// The engine's words on Linux: they name no system's facility. Linux
-/// offers only Unload here, so most are never shown.
+/// offers only Unload and firmware updates here, so most are never shown.
 pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
-    searching: "Checking for driver updates\u{2026}",
-    search_failed: "Could not check for driver updates",
-    confirm_prompt: "confirm the administrator prompt",
+    searching: "Checking for firmware updates\u{2026}",
+    search_failed: "Could not check for firmware updates",
+    confirm_prompt: "confirm the permission prompt",
     started_at_boot: "Not offered: the system loaded it at boot, and the kernel refuses to stop a driver it started itself.",
     unload_asks_rights: "Needs administrator rights (the system will ask).",
     enable_consequence: "The system starts the device again.",
@@ -617,14 +913,11 @@ mod tests {
     }
 
     #[test]
-    fn every_driver_action_but_unload_is_unsupported_on_linux_and_nothing_is_run() {
-        use super::super::action::Search;
+    fn every_driver_action_but_unload_and_firmware_updates_is_unsupported_on_linux_and_nothing_is_run() {
         let (ctx, runner) = crate::platform::AddonContext::recording();
         let adapter = SystemAdapter::from_context(&ctx);
-        assert_eq!(adapter.offers(), Offered { unload: true, ..Offered::NONE }, "only Unload; no store and no filters");
+        assert_eq!(adapter.offers(), Offered { unload: true, search_updates: true, install_updates: true, ..Offered::NONE }, "only Unload and firmware updates; no store and no filters");
         let names = vec!["x".to_string()];
-        assert!(matches!(adapter.search_updates(&AtomicBool::new(false)), Search::Unsupported));
-        assert_eq!(adapter.install_updates(&names, true), Outcome::Unsupported);
         assert_eq!(adapter.install_package("x.inf", true), Outcome::Unsupported);
         assert_eq!(adapter.remove_packages(&names, false, true), Outcome::Unsupported);
         assert_eq!(adapter.export_packages(&names, "backup"), Outcome::Unsupported);
@@ -943,11 +1236,217 @@ mod tests {
         assert_eq!(module(&list, "vboxdrv").unload_note(true), (true, "Offered."), "run as administrator");
     }
 
+    /// The prepared `fwupdmgr get-updates --json` reply: three devices
+    /// with an update (one needing a restart, one a shutdown, one without
+    /// notes nor vendor of its own) and one without.
+    fn fwupd_updates() -> String {
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/addons/drivers/fixtures/fwupd-get-updates.json")).expect("fixture")
+    }
+
+    /// The Linux adapter with fwupdmgr installed (or not), and its runner.
+    fn firmware(installed: bool) -> (Tree, SystemAdapter, std::sync::Arc<crate::platform::RecordingRunner>) {
+        let tree = Tree::new("fwupd");
+        tree.file("usr/bin/pkexec", "");
+        if installed {
+            tree.file("usr/bin/fwupdmgr", "");
+        }
+        let (adapter, runner) = unloading(&tree);
+        (tree, adapter, runner)
+    }
+
+    fn found(search: Search) -> Vec<super::super::engine::DriverUpdate> {
+        match search {
+            Search::Found(list) => list,
+            other => panic!("found: {other:?}"),
+        }
+    }
+
+    fn words(command: &[&str]) -> Vec<String> {
+        command.iter().map(|w| w.to_string()).collect()
+    }
+
+    const REFRESH: [&str; 3] = ["/usr/bin/fwupdmgr", "refresh", "--json"];
+    const GET_UPDATES: [&str; 3] = ["/usr/bin/fwupdmgr", "get-updates", "--json"];
+
+    #[test]
+    fn checking_refreshes_the_firmware_list_then_lists_each_device_with_an_update() {
+        use super::super::engine::AfterInstall;
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, "");
+        runner.prepare(crate::platform::When::Nth(1), 0, &fwupd_updates());
+        let list = found(adapter.search_updates(&AtomicBool::new(false)));
+        assert_eq!(commands(&runner), [words(&REFRESH), words(&GET_UPDATES)]);
+        let rows: Vec<(&str, &str, &str, &str, AfterInstall, bool)> = list.iter().map(|u| (u.id.as_str(), u.model.as_str(), u.current_version.as_str(), u.version.as_str(), u.after, u.worth_installing())).collect();
+        assert_eq!(
+            rows,
+            [
+                ("04e17fcf7d3de91da49a163ffe4907855c3648be", "SSD 980 PRO 2TB", "5B2QGXA7", "5B2QGXA7.1", AfterInstall::Restart, true),
+                ("b11f5b87c4d5e36ea6eb4a30e4fe62bf6ce5aa55", "Bolt Receiver", "MPR05.03_B0020", "MPR05.03_B0021", AfterInstall::Nothing, true),
+                ("372d7802dc313600c7112c8db3842d29dd8ef30d", "System Firmware", "12375", "12401", AfterInstall::Shutdown, true),
+                ("a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "Touchpad", "1.2", "1.3", AfterInstall::Nothing, false),
+            ],
+            "the newest release of each updatable device; a device without one, or not updatable, is left out"
+        );
+        assert_eq!(list.iter().map(|u| u.blocked.as_deref()).collect::<Vec<_>>(), [None, None, None, Some("Not offered now: connect the computer to AC power.")], "a device with a problem says why it cannot be installed now");
+        let ssd = &list[0];
+        assert_eq!((ssd.provider.as_str(), ssd.date.as_str(), ssd.size), ("Samsung", "2025-01-01", 2_097_152.0));
+        assert_eq!(ssd.notes, "This release fixes a wear-levelling problem.\n\u{2022} Lowers the temperature reported at idle — 5 °C\n\u{2022} Fixes \"read-only\" mode after power loss & resume");
+        let bolt = &list[1];
+        assert_eq!((bolt.provider.as_str(), bolt.notes.as_str(), bolt.date.as_str(), bolt.size), ("Logitech", "", "", 0.0), "the release's vendor stands in; missing fields stay empty");
+    }
+
+    #[test]
+    fn a_check_with_no_update_finds_none() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, "");
+        runner.prepare(crate::platform::When::Nth(1), 0, "{\n  \"Devices\": [\n  ]\n}\n");
+        assert!(found(adapter.search_updates(&AtomicBool::new(false))).is_empty());
+        // fwupdmgr's "nothing to do", by exit code or by its error.
+        runner.prepare(crate::platform::When::Nth(2), 2, "Metadata is up to date; use --force to refresh again.\n");
+        runner.prepare(crate::platform::When::Nth(3), 2, "No updatable devices\n");
+        assert!(found(adapter.search_updates(&AtomicBool::new(false))).is_empty());
+        runner.prepare(crate::platform::When::Nth(4), 0, "");
+        runner.prepare(crate::platform::When::Nth(5), 1, "{\n  \"Error\": {\n    \"Domain\": \"FwupdError\",\n    \"Code\": 9,\n    \"Message\": \"No updates available\"\n  }\n}\n");
+        assert!(found(adapter.search_updates(&AtomicBool::new(false))).is_empty());
+    }
+
+    #[test]
+    fn a_failed_check_tells_the_daemons_message() {
+        let (_tree, adapter, runner) = firmware(true);
+        // Offline: the refresh fails, and nothing else is run.
+        runner.prepare(crate::platform::When::Nth(0), 1, "{\n  \"Error\": {\n    \"Domain\": \"FwupdError\",\n    \"Code\": 5,\n    \"Message\": \"Failed to download https://cdn.fwupd.org/downloads/firmware.xml.zst: Could not resolve hostname\"\n  }\n}\n");
+        let Search::Failed(why) = adapter.search_updates(&AtomicBool::new(false)) else { panic!("failed") };
+        assert_eq!(why, "Could not refresh the list of firmware updates: Failed to download https://cdn.fwupd.org/downloads/firmware.xml.zst: Could not resolve hostname.");
+        assert_eq!(runner.launches().len(), 1);
+        runner.prepare(crate::platform::When::Nth(1), 0, "");
+        runner.prepare(crate::platform::When::Nth(2), 1, "Failed to connect to daemon\n");
+        let Search::Failed(why) = adapter.search_updates(&AtomicBool::new(false)) else { panic!("failed") };
+        assert_eq!(why, "Could not check for firmware updates: Failed to connect to daemon.");
+    }
+
+    #[test]
+    fn without_fwupd_the_check_names_what_to_install_and_nothing_is_run() {
+        let (_tree, adapter, runner) = firmware(false);
+        let Search::Failed(why) = adapter.search_updates(&AtomicBool::new(false)) else { panic!("failed") };
+        assert_eq!(why, FWUPD_MISSING);
+        assert!(why.contains("\"fwupd\" package"), "{why}");
+        assert_eq!(adapter.install_updates(&[SSD.to_string()], false), Outcome::Failed(FWUPD_MISSING.into()));
+        assert!(runner.launches().is_empty());
+    }
+
+    /// `fwupdmgr update` for the device `id`, non-interactively.
+    fn update_command(id: &str) -> Vec<String> {
+        words(&["/usr/bin/fwupdmgr", "update", id, "--json", "--assume-yes"])
+    }
+
+    const GET_DEVICES: [&str; 3] = ["/usr/bin/fwupdmgr", "get-devices", "--json"];
+
+    /// `fwupdmgr get-devices --json`'s reply after an install: each device
+    /// with its version and update state (fwupd's number, None when unset).
+    fn devices_now(devices: &[(&str, &str, Option<u8>)]) -> String {
+        let list: Vec<String> = devices
+            .iter()
+            .map(|(id, version, state)| {
+                let state = state.map(|s| format!(",\n      \"UpdateState\": {s}")).unwrap_or_default();
+                format!("    {{\n      \"DeviceId\": \"{id}\",\n      \"Version\": \"{version}\"{state}\n    }}")
+            })
+            .collect();
+        format!("{{\n  \"Devices\": [\n{}\n  ]\n}}\n", list.join(",\n"))
+    }
+
+    const SSD: &str = "04e17fcf7d3de91da49a163ffe4907855c3648be";
+    const BOLT: &str = "b11f5b87c4d5e36ea6eb4a30e4fe62bf6ce5aa55";
+    const SYSTEM: &str = "372d7802dc313600c7112c8db3842d29dd8ef30d";
+    const TOUCHPAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+
+    #[test]
+    fn installing_updates_each_selected_device_confirms_it_changed_and_tells_a_restart_is_needed() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
+        runner.prepare(crate::platform::When::Nth(1), 0, "");
+        runner.prepare(crate::platform::When::Nth(2), 0, "");
+        // The SSD waits for the restart to apply; the receiver has its new version.
+        runner.prepare(crate::platform::When::Nth(3), 0, &devices_now(&[(SSD, "5B2QGXA7", Some(4)), (BOLT, "MPR05.03_B0021", Some(2))]));
+        let outcome = adapter.install_updates(&[SSD.to_string(), BOLT.to_string()], true);
+        assert_eq!(commands(&runner), [words(&GET_UPDATES), update_command(SSD), update_command(BOLT), words(&GET_DEVICES)], "the fwupd daemon asks for permission itself: no pkexec");
+        let Outcome::Ran(ran) = outcome else { panic!("ran: {outcome:?}") };
+        assert_eq!(ran.value, UpdatesInstalled { installed: vec![SSD.into(), BOLT.into()], message: "Installed 2 firmware updates.".into(), error: false });
+        assert!(ran.restart, "the SSD needs a restart");
+        assert_eq!(ran.restore_note, None);
+    }
+
+    #[test]
+    fn a_run_that_ends_well_but_leaves_the_old_version_reports_not_installed_and_asks_no_restart() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
+        runner.prepare(crate::platform::When::Nth(1), 0, "");
+        // A success left from an earlier update is not this one.
+        runner.prepare(crate::platform::When::Nth(2), 0, &devices_now(&[(SYSTEM, "12375", Some(2))]));
+        let Outcome::Ran(ran) = adapter.install_updates(&[SYSTEM.to_string()], false) else { panic!("ran") };
+        assert_eq!(ran.value, UpdatesInstalled { installed: vec![], message: "System Firmware was not updated: fwupd left it at version 12375.".into(), error: true });
+        assert!(!ran.restart, "nothing was installed");
+    }
+
+    #[test]
+    fn a_firmware_update_that_needs_a_shutdown_says_so() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
+        runner.prepare(crate::platform::When::Nth(1), 0, "");
+        runner.prepare(crate::platform::When::Nth(2), 0, &devices_now(&[(SYSTEM, "12375", Some(4))]));
+        let Outcome::Ran(ran) = adapter.install_updates(&[SYSTEM.to_string()], false) else { panic!("ran") };
+        assert_eq!(ran.value.message, "Installed 1 firmware update. Shut the computer down and start it again to finish System Firmware.");
+        assert!(ran.restart);
+    }
+
+    #[test]
+    fn a_device_with_a_problem_is_not_installed_and_says_why() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
+        let Outcome::Ran(ran) = adapter.install_updates(&[TOUCHPAD.to_string()], false) else { panic!("ran") };
+        assert_eq!(ran.value, UpdatesInstalled { installed: vec![], message: "Touchpad was not updated. Not offered now: connect the computer to AC power.".into(), error: true });
+        assert!(!ran.restart);
+        assert_eq!(commands(&runner), [words(&GET_UPDATES)], "no update is run for it");
+    }
+
+    #[test]
+    fn a_dismissed_permission_prompt_says_nothing_was_installed() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
+        runner.prepare(crate::platform::When::Nth(1), 1, "{\n  \"Error\": {\n    \"Domain\": \"FwupdError\",\n    \"Code\": 4,\n    \"Message\": \"Failed to obtain auth\"\n  }\n}\n");
+        assert_eq!(adapter.install_updates(&[SSD.to_string(), BOLT.to_string()], false), Outcome::Cancelled("The permission prompt was closed: nothing was installed.".into()));
+        assert_eq!(runner.launches().len(), 2, "the second device is not tried");
+    }
+
+    #[test]
+    fn a_failed_install_tells_the_daemons_message_and_what_was_installed_before() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
+        runner.prepare(crate::platform::When::Nth(1), 0, "");
+        runner.prepare(crate::platform::When::Nth(2), 1, "{\n  \"Error\": {\n    \"Domain\": \"FwupdError\",\n    \"Code\": 12,\n    \"Message\": \"Cannot install update when not on AC power unless forced\"\n  }\n}\n");
+        runner.prepare(crate::platform::When::Nth(3), 0, &devices_now(&[(BOLT, "MPR05.03_B0021", None), (SSD, "5B2QGXA7", None)]));
+        let Outcome::Ran(ran) = adapter.install_updates(&[BOLT.to_string(), SSD.to_string()], false) else { panic!("ran") };
+        assert_eq!(ran.value, UpdatesInstalled { installed: vec![BOLT.into()], message: "Installed 1 firmware update. SSD 980 PRO 2TB was not updated: Cannot install update when not on AC power unless forced.".into(), error: true });
+        assert!(!ran.restart, "the Bolt Receiver needs no restart");
+    }
+
+    #[test]
+    fn firmware_installs_enter_the_install_queue_as_fwupd_items() {
+        assert_eq!(super::super::engine::update_queue_items(&[SSD.into(), BOLT.into()]), [("fwupd".to_string(), SSD.to_string()), ("fwupd".to_string(), BOLT.to_string())]);
+    }
+
+    #[test]
+    fn an_id_that_is_no_device_id_is_never_run() {
+        let (_tree, adapter, runner) = firmware(true);
+        assert_eq!(adapter.install_updates(&["--force".to_string()], false), Outcome::Failed("\"--force\" is no firmware device id: nothing was installed.".into()));
+        assert!(runner.launches().is_empty());
+    }
+
     #[test]
     fn the_windows_only_families_stay_hidden() {
         let offered = SystemAdapter::OFFERED;
         assert!(!offered.reads_store && !offered.reads_filters, "no driver store nor filter drivers");
-        assert!(!offered.search_updates && !offered.install_package && !offered.device_actions, "no Windows Update nor INF package");
+        assert!(offered.search_updates && offered.install_updates, "firmware updates through fwupd");
+        assert!(!offered.install_package && !offered.device_actions, "no INF package nor device actions");
         let adapter = SystemAdapter::at(fixture("no-such-tree"));
         assert_eq!(adapter.store().unwrap_err(), not_read_on_this_system());
         assert!(matches!(adapter.filters(), FilterRead::Failed(_)));

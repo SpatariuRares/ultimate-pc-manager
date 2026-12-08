@@ -6,7 +6,8 @@
 //! `socket:[inode]`). A socket whose owner cannot be read (another user's
 //! process, or a socket no process holds) keeps [`UNKNOWN_PID`]. Each owner
 //! is linked to the systemd service unit it runs in, from its control group
-//! (`/proc/<pid>/cgroup`).
+//! (`/proc/<pid>/cgroup`). The local inter-process sockets (Local IPC) are
+//! the Unix-domain sockets of `/proc/net/unix`, owned the same way.
 //!
 //! Reading is independent steps, so another source can stand in for any:
 //! where the rows come from ([`socket_tables`], through [`ask_sock_diag`]
@@ -22,17 +23,19 @@
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use super::{assemble, services_by_pid, Inventory, Proto, Row, TableError, TcpState, UNKNOWN_PID};
+use super::{
+    assemble, services_by_pid, Inventory, IpcKind, IpcName, IpcSocket, IpcState, Proto, Row, Status, TableError, TcpState, ROW_LIMIT,
+    UNKNOWN_PID,
+};
 use crate::action_elevation::elevated_argv;
 use crate::addons::package_manager::readiness::{run_reading, Locale};
 use crate::fs_root::FsRoot;
+use crate::platform::uninstaller::{no_authentication_agent, pkexec_path, programs_root, root_program};
 use crate::platform::{AddonContext, Ran};
 use crate::system::System;
 
-/// Why the Local IPC scope is disabled, shown beside it.
-pub const LOCAL_IPC_NOTE: &str = "not available on this system";
-/// The last sentence of the screen-reader summary, on the same gap.
-pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is not available on this system.";
+/// The Local IPC scope is filled: the Unix-domain sockets are read.
+pub const LOCAL_IPC_GAP: Option<(&str, &str)> = None;
 /// Every process in a systemd service unit is named with its unit.
 pub const SERVICES_OF_HOSTS_ONLY: bool = false;
 
@@ -60,15 +63,6 @@ type DiagReply = Option<Vec<Vec<u8>>>;
 /// Asks the socket-diagnostics interface for one table, by (address
 /// family, protocol): [`ask_sock_diag`] on this PC, prepared replies in tests.
 type AskDiag<'a> = &'a mut dyn FnMut(u8, u8) -> DiagReply;
-
-/// Where pkexec is looked for, by its full path: never one the user's PATH
-/// finds first (as Installed Apps does). NixOS keeps the setuid pkexec among
-/// its wrappers.
-const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/run/wrappers/bin/pkexec"];
-
-/// The folders only root writes, where the program run as root is looked
-/// for (never the user's PATH); the last is NixOS's system profile.
-const ROOT_BIN_DIRS: [&str; 5] = ["/usr/bin", "/usr/sbin", "/bin", "/sbin", "/run/current-system/sw/bin"];
 
 /// The arguments of the one command run as root, after `find`'s full path:
 /// every descriptor of every process that links to a socket, printed as
@@ -107,7 +101,75 @@ fn read_with(root: &FsRoot, granted: &Owners, diag: AskDiag) -> Inventory {
     let services = services_by_pid(owners.values().filter_map(|&pid| service_unit(root, pid).map(|unit| (pid, unit))));
     let mut unowned = 0;
     let tables = socket_tables(root, &owners, &mut unowned, diag);
-    Inventory { services, unowned, ..assemble(tables) }
+    let inventory = assemble(tables);
+    match unix_sockets(root, &owners) {
+        Ok(mut ipc) => {
+            ipc.truncate(ROW_LIMIT);
+            Inventory { services, unowned, ipc, ..inventory }
+        }
+        // The network tables stand; the inventory is partial.
+        Err(TableError) => {
+            let status = if inventory.status == Status::Unavailable { Status::Unavailable } else { Status::Partial };
+            Inventory { services, unowned, status, ..inventory }
+        }
+    }
+}
+
+/// The Unix-domain sockets from `proc/net/unix` under `root`, each owned
+/// through `owners`. A kernel without Unix sockets has no such file: none.
+/// Lines are read as bytes (a path need not be UTF-8); a malformed line is
+/// left out.
+fn unix_sockets(root: &FsRoot, owners: &Owners) -> Result<Vec<IpcSocket>, TableError> {
+    match std::fs::read(root.path("proc/net/unix")) {
+        Ok(text) => Ok(text.split(|&b| b == b'\n').skip(1).filter_map(|line| unix_line(line, owners)).collect()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(_) => Err(TableError),
+    }
+}
+
+/// `__SO_ACCEPTCON` in a Unix socket's flags: it is listening.
+const UNIX_LISTENING: u32 = 0x0001_0000;
+
+/// One line of `proc/net/unix`: `Num: RefCount Protocol Flags Type St
+/// Inode [Path]`, the path being the rest of the line after one space (it
+/// may hold spaces); an abstract name starts with `@`.
+fn unix_line(line: &[u8], owners: &Owners) -> Option<IpcSocket> {
+    let mut rest = line;
+    let mut fields = [&[][..]; 7];
+    for field in &mut fields {
+        let start = rest.iter().position(|&b| b != b' ')?;
+        rest = &rest[start..];
+        let end = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
+        *field = &rest[..end];
+        rest = &rest[end..];
+    }
+    let hex = |f: &[u8]| u32::from_str_radix(std::str::from_utf8(f).ok()?, 16).ok();
+    if !fields[0].ends_with(b":") {
+        return None;
+    }
+    let flags = hex(fields[3])?;
+    let kind = match hex(fields[4])? {
+        1 => IpcKind::Stream,
+        2 => IpcKind::Datagram,
+        5 => IpcKind::SeqPacket,
+        _ => return None,
+    };
+    let state = match hex(fields[5])? {
+        _ if flags & UNIX_LISTENING != 0 => IpcState::Listening,
+        1 => IpcState::Unconnected,
+        2 => IpcState::Connecting,
+        3 => IpcState::Connected,
+        4 => IpcState::Disconnecting,
+        _ => return None,
+    };
+    let inode: u64 = std::str::from_utf8(fields[6]).ok()?.parse().ok()?;
+    let path = rest.strip_prefix(b" ").unwrap_or(rest);
+    let name = match path {
+        [] => IpcName::Unnamed,
+        [b'@', name @ ..] => IpcName::Abstract(name.to_vec()),
+        _ => IpcName::Path(path.to_vec()),
+    };
+    Some(IpcSocket { kind, state, name, pid: owners.get(&inode).copied().unwrap_or(UNKNOWN_PID) })
 }
 
 /// Reads the owner of every socket on the PC as root, for this one read:
@@ -116,12 +178,12 @@ fn read_with(root: &FsRoot, granted: &Owners, diag: AskDiag) -> Inventory {
 /// output is parsed as untrusted text. `Err` says why nothing was read
 /// (pkexec or find missing, the prompt dismissed, permission refused).
 pub fn read_owners_elevated(ctx: &AddonContext) -> Result<Owners, String> {
-    let root = crate::platform::uninstaller::programs_root(ctx);
-    let Some(pkexec) = PKEXEC_PATHS.iter().find(|path| root.path(path).is_file()) else {
+    let root = programs_root(ctx);
+    let Some(pkexec) = pkexec_path(&root) else {
         return Err("pkexec is not installed (it comes with polkit)".into());
     };
-    let Some(find) = ROOT_BIN_DIRS.iter().map(|dir| format!("{dir}/find")).find(|path| root.path(path).is_file()) else {
-        return Err(format!("find was not found in {}", ROOT_BIN_DIRS.join(", ")));
+    let Some(find) = root_program(&root, "find") else {
+        return Err("find was not found in /usr/bin, /usr/sbin, /bin, /sbin, /run/current-system/sw/bin".into());
     };
     // No environment is passed on: find shows no window.
     let mut argv = elevated_argv(System::Linux, &format!("{find} {FIND_ARGS}"), &|_| None)?;
@@ -132,10 +194,12 @@ pub fn read_owners_elevated(ctx: &AddonContext) -> Result<Owners, String> {
         // find ends with 1 when a process ended while it was read: what it
         // printed still holds.
         Ran::Exited(0 | 1) => Ok(said.lines().filter_map(owner_line).collect()),
-        // pkexec's own codes: the prompt was dismissed; permission was not
-        // granted or no authentication agent could ask.
+        // pkexec's own codes: the prompt was dismissed; no authentication
+        // agent could ask, or permission was not granted (both 127, told
+        // apart by what pkexec said).
         Ran::Exited(126) => Err("the password prompt was closed".into()),
-        Ran::Exited(127) => Err("permission was not granted, or no authentication agent could ask for the password".into()),
+        Ran::Exited(127) if no_authentication_agent(&said) => Err("no authentication agent could ask for the password".into()),
+        Ran::Exited(127) => Err("permission was not granted".into()),
         Ran::Exited(code) => Err(format!("find ended with code {code}")),
         Ran::NotStarted(why) => Err(format!("pkexec did not start ({why})")),
         Ran::Stopped => Err("the read was stopped".into()),
@@ -511,6 +575,16 @@ mod tests {
             }
             std::fs::write(self.0.join("proc/net").join(file), text).unwrap();
         }
+        /// `proc/net/unix`: the header and `lines` as the kernel prints them
+        /// (raw bytes: a path need not be UTF-8).
+        fn unix(&self, lines: &[&[u8]]) {
+            let mut text = b"Num       RefCount Protocol Flags    Type St Inode Path\n".to_vec();
+            for line in lines {
+                text.extend_from_slice(line);
+                text.push(b'\n');
+            }
+            std::fs::write(self.0.join("proc/net/unix"), text).unwrap();
+        }
         /// Process `pid` holds socket `inode` on descriptor `fd`.
         fn socket(&self, pid: u32, fd: u32, inode: u64) {
             let dir = self.0.join(format!("proc/{pid}/fd"));
@@ -542,6 +616,60 @@ mod tests {
             inv.rows,
             [Row { proto: Proto::Tcp, local: "127.0.0.1:631".parse().unwrap(), remote: None, state: Some(TcpState::Listening), pid: 812 }]
         );
+    }
+
+    #[test]
+    fn unix_sockets_are_read_with_their_name_type_state_and_owner() {
+        use super::super::{IpcKind, IpcName, IpcSocket, IpcState, Status};
+        let fake = Fake::new("unix");
+        fake.unix(&[
+            b"0000000000000000: 00000002 00000000 00010000 0001 01 26357 /run/systemd/journal/stdout",
+            b"0000000000000000: 00000002 00000000 00000000 0002 01 1001 @/tmp/.X11-unix/X0",
+            b"0000000000000000: 00000003 00000000 00000000 0001 03 1002",
+            b"0000000000000000: 00000002 00000000 00010000 0005 01 1003 /run/user/1000/my  socket",
+            b"0000000000000000: 00000003 00000000 00000000 0001 02 1004 /tmp/\xff\xfe",
+            b"0000000000000000: 00000003 00000000 00000000 0001 04 1005",
+            b"0000000000000000: garbage",
+        ]);
+        fake.socket(1, 3, 26357);
+        fake.socket(812, 9, 1002);
+        let inv = read_at(&fake.root());
+        assert_eq!(inv.status, Status::Full);
+        let unix = |kind, state, name, pid| IpcSocket { kind, state, name, pid };
+        assert_eq!(
+            inv.ipc,
+            [
+                unix(IpcKind::Stream, IpcState::Listening, IpcName::Path(b"/run/systemd/journal/stdout".to_vec()), 1),
+                unix(IpcKind::Datagram, IpcState::Unconnected, IpcName::Abstract(b"/tmp/.X11-unix/X0".to_vec()), UNKNOWN_PID),
+                unix(IpcKind::Stream, IpcState::Connected, IpcName::Unnamed, 812),
+                unix(IpcKind::SeqPacket, IpcState::Listening, IpcName::Path(b"/run/user/1000/my  socket".to_vec()), UNKNOWN_PID),
+                unix(IpcKind::Stream, IpcState::Connecting, IpcName::Path(b"/tmp/\xff\xfe".to_vec()), UNKNOWN_PID),
+                unix(IpcKind::Stream, IpcState::Disconnecting, IpcName::Unnamed, UNKNOWN_PID),
+            ]
+        );
+        assert!(inv.rows.is_empty(), "local sockets are not network rows");
+        assert_eq!(inv.unowned, 0, "the grant prompt counts network connections only");
+    }
+
+    #[test]
+    fn unreadable_unix_sockets_leave_the_network_tables_and_a_partial_inventory() {
+        use super::super::Status;
+        let fake = Fake::new("unix-unreadable");
+        fake.table("tcp", &[("0100007F:0277", "00000000:0000", "0A", 4242)]);
+        std::fs::create_dir_all(fake.0.join("proc/net/unix")).unwrap(); // a read error that is not "missing"
+        let inv = read_at(&fake.root());
+        assert_eq!((inv.status, inv.rows.len(), inv.ipc.len()), (Status::Partial, 1, 0));
+        // A kernel without Unix sockets has no file: nothing to read, not a failure.
+        let fake = Fake::new("unix-missing");
+        assert_eq!(read_at(&fake.root()).status, Status::Full);
+    }
+
+    #[test]
+    fn granted_owners_fill_in_the_owners_of_other_users_unix_sockets() {
+        let fake = Fake::new("unix-granted");
+        fake.unix(&[b"0000000000000000: 00000002 00000000 00010000 0001 01 777 /run/dbus/system_bus_socket"]);
+        let inv = read_with(&fake.root(), &Owners::from([(777, 640)]), &mut |_, _| None);
+        assert_eq!(inv.ipc[0].pid, 640);
     }
 
     fn row(proto: Proto, local: &str, remote: Option<&str>, state: Option<TcpState>, pid: u32) -> Row {
@@ -846,14 +974,16 @@ mod tests {
     fn a_dismissed_or_refused_prompt_reads_nothing_and_says_why() {
         use crate::platform::{AddonContext, When};
         let fake = Fake::new("refused");
-        for (code, why) in [
-            (126, "the password prompt was closed"),
-            (127, "permission was not granted, or no authentication agent could ask for the password"),
-            (2, "find ended with code 2"),
+        const NO_AGENT: &str = "Error executing command as another user: No authentication agent found.\n";
+        for (code, said, why) in [
+            (126, "/proc/1/fd socket:[900]\n", "the password prompt was closed"),
+            (127, "/proc/1/fd socket:[900]\n", "permission was not granted"),
+            (127, NO_AGENT, "no authentication agent could ask for the password"),
+            (2, "/proc/1/fd socket:[900]\n", "find ended with code 2"),
         ] {
             let (ctx, runner) = AddonContext::recording();
             let ctx = ctx.with_programs(programs(&fake, &["/usr/bin/pkexec", "/usr/bin/find"]));
-            runner.prepare(When::Arg("/usr/bin/find".into()), code, "/proc/1/fd socket:[900]\n");
+            runner.prepare(When::Arg("/usr/bin/find".into()), code, said);
             assert_eq!(read_owners_elevated(&ctx), Err(why.to_string()), "exit {code}");
         }
     }

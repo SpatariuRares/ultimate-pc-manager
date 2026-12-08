@@ -369,12 +369,41 @@ pub struct DriverUpdate {
     /// there is nothing to compare with.
     #[serde(skip)]
     pub newer: Option<bool>,
+    /// The version installed now, when the search tells it (a firmware
+    /// update; a driver's comes from its device).
+    #[serde(skip)]
+    pub current_version: String,
+    /// The release notes, as plain text (empty when none are given).
+    #[serde(skip)]
+    pub notes: String,
+    /// What the computer must do for the update to finish.
+    #[serde(skip)]
+    pub after: AfterInstall,
+    /// Why it cannot be installed now (a firmware device's problem, such
+    /// as running on battery): shown, never offered.
+    #[serde(skip)]
+    pub blocked: Option<String>,
+}
+
+/// What the computer must do for an installed update to finish.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AfterInstall {
+    /// Nothing: the update is done once installed.
+    #[default]
+    Nothing,
+    /// Restart.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Restart,
+    /// Shut down and start again (a restart is not enough).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Shutdown,
 }
 
 impl DriverUpdate {
-    /// Worth installing: newer than what is installed, or not comparable.
+    /// Worth installing: newer than what is installed, or not comparable,
+    /// and nothing keeps it from installing now.
     pub fn worth_installing(&self) -> bool {
-        self.newer != Some(false)
+        self.newer != Some(false) && self.blocked.is_none()
     }
 }
 
@@ -883,8 +912,8 @@ impl Hub {
         if ids.is_empty() {
             return;
         }
-        let busy = confirming(&format!("Installing {}", plural(ids.len(), "driver update")));
-        let items = ids.iter().map(|id| ("windows-update".to_string(), id.clone())).collect();
+        let busy = confirming(&format!("Installing {}", plural(ids.len(), super::system::WORDS.updates.update_noun)));
+        let items = update_queue_items(&ids);
         let job = ActionJob { busy, uninterruptible: true, queue: Some(items), redo: Some(Redo::Updates(ids.clone())) };
         self.act(job, move |adapter| adapter.install_updates(&ids, restore_point), |done: UpdatesInstalled| {
             let UpdatesInstalled { installed, message, error } = done;
@@ -1220,6 +1249,19 @@ fn with_note(note: Option<String>, message: String) -> String {
         Some(note) => format!("{note} {message}"),
         None => message,
     }
+}
+
+/// Where this system's driver updates come from, as the install queue's
+/// items name it: fwupd on Linux, Windows Update elsewhere (a Mac offers
+/// none).
+#[cfg(target_os = "linux")]
+const UPDATE_SOURCE: &str = "fwupd";
+#[cfg(not(target_os = "linux"))]
+const UPDATE_SOURCE: &str = "windows-update";
+
+/// The install queue's items for installing the updates `ids`.
+pub(super) fn update_queue_items(ids: &[String]) -> Vec<(String, String)> {
+    ids.iter().map(|id| (UPDATE_SOURCE.to_string(), id.clone())).collect()
 }
 
 /// This add-on's install request for the app's install queue.

@@ -311,3 +311,20 @@ Open questions:
   instead, alone; the page shows no difference. Only those text tables are read: a table the interface answered is
   never read as text. A missing IPv6 text table reads as empty when its IPv4 table was read, from either source.
   Replies are parsed defensively: every length is checked and the read stops after a bounded number of datagrams.
+
+## Linux local IPC sockets (#313)
+
+- On Linux the Local IPC scope is offered, after UDP, with its count; it no longer says it is not available. Windows
+  and macOS keep it disabled with their notes. A page saved on Local IPC opens on All where the scope is not offered.
+- It lists the Unix-domain sockets from `/proc/net/unix`: Application (the owning process, found by the socket's inode
+  among the processes' open files as for the network tables, and filled in by "Read every owner…"), Type (Stream,
+  Datagram, Seq packet), State (Listening, Unconnected, Connecting, Connected, Disconnecting) and Path or name: the
+  file path, an abstract name after `@`, or "(unnamed)". Rows are sorted by application, then name; Find applies.
+- Local IPC holds no network row and All holds no local socket; the network counts, the Summary tile and the owner
+  prompt (which counts connections) are unchanged. The screen-reader summary ends with "%n local IPC sockets."; in
+  the Local IPC scope it says "Scope Local IPC. %1 local IPC sockets, %2 listening, across %3 processes."
+- Socket names are untrusted text: bytes that are not UTF-8 show as `\xNN`, control characters escaped (`\n`,
+  `\u{1b}`), and a name is cut at 120 characters with "…". A line of the file that cannot be read is left out.
+- A missing `/proc/net/unix` (a kernel without Unix sockets) reads as none; any other read error leaves the network
+  tables and makes the inventory partial. The text file is the only source (no socket-diagnostics dump for Unix
+  sockets).
