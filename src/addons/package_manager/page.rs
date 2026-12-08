@@ -68,7 +68,7 @@ impl View {
             Command::Search(_) => self.scope = Scope::Results,
             Command::ListInstalled => self.scope = Scope::Installed,
             Command::CreateBundle | Command::OpenBundle(_) => self.scope = Scope::Bundles,
-            Command::Install(_) => self.started(Latest::Single),
+            Command::Install(_) | Command::BuildAur(..) => self.started(Latest::Single),
             Command::InstallAll(_) | Command::InstallBundle | Command::RetryFailed | Command::Update(_) | Command::UpdateAll(_) | Command::ContinueInterrupted => {
                 self.started(Latest::Series)
             }
@@ -136,6 +136,40 @@ fn job<'a>(st: &'a State, view: &View) -> Option<Job<'a>> {
 }
 
 /// A round dot of `color`, `size` across, centred on the line.
+/// The review the page offers to confirm for `package`, which was not
+/// started for `why`: only an AUR package stopped for review, with the
+/// review asked for it.
+pub(super) fn review_offer(package: &super::catalog::Found, why: &str) -> Option<super::aur::Review> {
+    if package.catalog != super::aur::CATALOG || !why.trim_start().starts_with("needs review") {
+        return None;
+    }
+    super::aur::pending_review(&package.id)
+}
+
+/// The confirmation of `review` for `package`: its PKGBUILD and page, what
+/// building does, and the one button that builds it (`enabled` when no
+/// other job runs).
+fn review_confirmation(ui: &mut Ui, pal: &Theme, package: &super::catalog::Found, review: &super::aur::Review, enabled: bool, asked: &mut Vec<Command>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.hyperlink_to(RichText::new("Read the PKGBUILD").size(12.5), review.pkgbuild_link());
+        ui.hyperlink_to(RichText::new("AUR page").size(12.5), review.page_link());
+    });
+    ui.add(
+        egui::Label::new(
+            RichText::new(format!(
+                "Version {}, last changed {}. Building runs its script as you and imports the PGP keys it names.",
+                review.version, review.last_modified
+            ))
+            .size(12.0)
+            .color(pal.label),
+        )
+        .wrap(),
+    );
+    if crate::widgets::parts::outline_button(ui, &review.confirm_label(), enabled).clicked() {
+        asked.push(Command::BuildAur(package.clone(), review.clone()));
+    }
+}
+
 fn dot(ui: &mut Ui, color: egui::Color32, size: f32) {
     // As tall as the band's headline, so that the dot sits on its middle.
     let (r, _) = ui.allocate_exact_size(vec2(size + 2.0, 27.0), egui::Sense::hover());
@@ -590,6 +624,13 @@ impl PackageManager {
                             if item.admin {
                                 ui.label(RichText::new("needs administrator").size(12.0).color(pal.label));
                             }
+                            // A series never builds an AUR package: each one
+                            // waiting for review is confirmed on its own.
+                            if let (true, Status::NotStarted(why)) = (b.done, &item.status) {
+                                if let Some(review) = review_offer(&item.package, why) {
+                                    review_confirmation(ui, &pal, &item.package, &review, st.busy.is_none(), &mut asked);
+                                }
+                            }
                         });
                     });
                     crate::widgets::separator(ui);
@@ -619,6 +660,12 @@ impl PackageManager {
                 if !lines.is_empty() {
                     ui.label(RichText::new("Last lines").size(12.0).color(pal.label));
                     output_box(ui, &lines);
+                }
+                if let Some(super::Outcome::NotStarted(why)) = &install.outcome {
+                    if let Some(review) = review_offer(&install.package, why) {
+                        crate::widgets::separator(ui);
+                        review_confirmation(ui, &pal, &install.package, &review, st.busy.is_none(), &mut asked);
+                    }
                 }
                 if install.outcome.is_some() {
                     crate::widgets::separator(ui);

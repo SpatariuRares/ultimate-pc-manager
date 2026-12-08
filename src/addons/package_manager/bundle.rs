@@ -360,6 +360,7 @@ impl PackageManager {
                 return job.publish(|s| s.bundle = Some(BundleView::Failed(why)));
             }
             let note = (!failed.is_empty()).then(|| failed.iter().map(|(name, e)| format!("{name}'s apps are not in the bundle: {e}")).collect::<Vec<_>>().join("\n"));
+            super::catalog::one_row_per_aur_package(&mut installed, |p| (p.catalog.as_str(), p.id.as_str()));
             let rows = from_installed(&installed).into_iter().map(|entry| Row { entry, ticked: true }).collect();
             job.publish(|s| s.bundle = Some(BundleView::Draft { rows, note }));
         });

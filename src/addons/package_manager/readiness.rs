@@ -73,6 +73,11 @@ pub enum Readiness {
     SnapMissing,
     /// snapd works; its version.
     SnapReady(String),
+    /// Neither paru nor yay is installed: the AUR is not a source here.
+    AurMissing,
+    /// An AUR helper is installed (the AUR is a source only then): its
+    /// name and version ("yay 13.1.0").
+    AurReady(String),
 }
 
 /// What repairs a readiness that is not [`Readiness::Ready`].
@@ -87,7 +92,7 @@ pub enum Repair {
 impl Readiness {
     /// The source works: the page can search, list and install.
     pub fn is_ready(&self) -> bool {
-        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_))
+        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_) | Readiness::AurReady(_))
     }
 
     /// The headline the page shows.
@@ -105,6 +110,8 @@ impl Readiness {
             Readiness::PackageKitReady(v) => format!("PackageKit {v} is ready"),
             Readiness::SnapMissing => "Snap is not installed".into(),
             Readiness::SnapReady(v) => format!("Snap {v} is ready"),
+            Readiness::AurMissing => "No AUR helper is installed".into(),
+            Readiness::AurReady(helper) => format!("AUR through {helper} is ready"),
         }
     }
 
@@ -137,6 +144,8 @@ impl Readiness {
                 start its service, then check again."
                 .into(),
             Readiness::SnapReady(_) => "You can search and install Snap apps.".into(),
+            Readiness::AurMissing => "AUR packages are offered on Arch-based systems with paru or yay installed.".into(),
+            Readiness::AurReady(_) => "You can search AUR packages; each is built only after you confirm you have read its PKGBUILD.".into(),
         }
     }
 
@@ -148,9 +157,9 @@ impl Readiness {
             Readiness::TooOld(_) => Some((Repair::Open(STORE_PAGE), "Update in the Microsoft Store")),
             Readiness::HomebrewMissing => Some((Repair::Open(GET_HOMEBREW), "Get Homebrew")),
             Readiness::FlatpakMissing => Some((Repair::Open(GET_FLATPAK), "Set up Flatpak")),
-            Readiness::PackageKitMissing => None,
+            Readiness::PackageKitMissing | Readiness::AurMissing => None,
             Readiness::SnapMissing => Some((Repair::Open(GET_SNAP), "Set up Snap")),
-            Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_) => None,
+            Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_) | Readiness::AurReady(_) => None,
         }
     }
 }

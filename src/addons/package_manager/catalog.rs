@@ -5,7 +5,8 @@
 //!
 //! On Windows the source is winget, which serves two catalogs: its own
 //! community catalog and the Microsoft Store (reached with `--source
-//! msstore`); on macOS it is Homebrew, on Linux Flatpak, PackageKit and Snap. Adding a source
+//! msstore`); on macOS it is Homebrew, on Linux Flatpak, PackageKit, Snap
+//! and the AUR. Adding a source
 //! means one module and one row in [`sources_on`]; a system's sources are
 //! searched together, each result marked with its catalog.
 
@@ -15,6 +16,7 @@ use std::sync::atomic::AtomicBool;
 use crate::platform::winget::{parse_local_id, parse_search_table, parse_source_list, parse_winget_table, SearchRow, ELLIPSIS, NO_PACKAGE_FOUND};
 use crate::platform::{AddonContext, Ran};
 
+use super::aur::Aur;
 use super::flatpak::Flatpak;
 use super::homebrew::Homebrew;
 use super::packagekit::PackageKit;
@@ -200,13 +202,20 @@ const SNAP: Snap = Snap::new();
 /// on Linux (PRD #181). A PC without PackageKit has no native source: its
 /// searches and lists are empty, never an error.
 /// Snap joins them when snapd is present (#324); without it, likewise.
+/// The AUR joins them through paru or yay (#336); on a PC without either
+/// it is left out ([`Sources::all`]).
 pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource] {
     match system {
         System::MacOs => &[&HOMEBREW],
         System::Windows => &[&Winget],
-        System::Linux => &[&FLATPAK, &PackageKit, &SNAP],
+        System::Linux => LINUX,
     }
 }
+
+/// Linux's sources.
+const LINUX: &[&dyn PackageSource] = &[&FLATPAK, &PackageKit, &SNAP, &Aur];
+/// Linux's sources on a PC without an AUR helper.
+const LINUX_WITHOUT_AUR: &[&dyn PackageSource] = &[&FLATPAK, &PackageKit, &SNAP];
 
 /// What several sources gave: every source's results when none failed;
 /// those found, with why the others did not answer as a note, when some
@@ -234,6 +243,20 @@ pub fn gathered<T>(answers: Vec<(&'static str, Result<Vec<T>, String>)>) -> Resu
     }
 }
 
+/// Leaves out the PackageKit rows of packages the AUR also lists (pacman's
+/// foreign packages, which PackageKit's pacman backend shows too): each is
+/// one row, the AUR's. `key` gives a row's catalog and package name.
+pub fn one_row_per_aur_package<T>(rows: &mut Vec<T>, key: impl Fn(&T) -> (&str, &str)) {
+    let aur: Vec<String> = rows.iter().map(&key).filter(|(catalog, _)| *catalog == super::aur::CATALOG).map(|(_, name)| name.to_string()).collect();
+    if aur.is_empty() {
+        return;
+    }
+    rows.retain(|row| {
+        let (catalog, name) = key(row);
+        catalog != super::packagekit::CATALOG || !aur.iter().any(|a| a == name)
+    });
+}
+
 /// The registry of catalog sources the add-on uses: those of one system,
 /// the running one unless a test picks another ([`Sources::on`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,9 +274,13 @@ impl Sources {
         Sources(system)
     }
 
-    /// Every registered source.
+    /// Every registered source present on this PC: the AUR only when paru
+    /// or yay is installed.
     pub fn all(self) -> &'static [&'static dyn PackageSource] {
-        sources_on(self.0)
+        match self.0 {
+            System::Linux if !super::aur::helper_installed() => LINUX_WITHOUT_AUR,
+            system => sources_on(system),
+        }
     }
 
     /// The source whose availability the page shows and whose catalogs it
@@ -720,9 +747,25 @@ mod tests {
     }
 
     #[test]
-    fn on_linux_the_registry_has_flatpak_packagekit_and_snap_and_no_winget() {
+    fn an_aur_package_packagekit_lists_too_is_one_row_marked_aur() {
+        let row = |name: &str, catalog: &str| Package { name: name.into(), id: if catalog == "packagekit" { format!("{name};1-1;x86_64;installed") } else { name.into() }, version: "1-1".into(), available: String::new(), catalog: catalog.into() };
+        let mut rows = vec![row("google-chrome", "packagekit"), row("htop", "packagekit"), row("google-chrome", "aur"), row("org.vlc", "flatpak")];
+        one_row_per_aur_package(&mut rows, |p| (p.catalog.as_str(), p.name.as_str()));
+        assert_eq!(rows.iter().map(|p| (p.name.as_str(), p.catalog.as_str())).collect::<Vec<_>>(), [("htop", "packagekit"), ("google-chrome", "aur"), ("org.vlc", "flatpak")]);
+        let installed = |id: &str, catalog: &str| InstalledPackage { catalog: catalog.into(), id: id.into(), version: "1".into() };
+        let mut bundle = vec![installed("yay", "packagekit"), installed("yay", "aur"), installed("git", "packagekit")];
+        one_row_per_aur_package(&mut bundle, |p| (p.catalog.as_str(), p.id.as_str()));
+        assert_eq!(bundle, [installed("yay", "aur"), installed("git", "packagekit")]);
+    }
+
+    #[test]
+    fn on_linux_the_registry_has_flatpak_packagekit_snap_and_the_aur_and_no_winget() {
+        assert_eq!(sources_on(System::Linux).iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "PackageKit", "Snap", "AUR"]);
+        assert_eq!(sources_on(System::Linux)[3].catalogs(), ["aur"]);
+        // The app's tests run on a system without paru or yay: the AUR is absent.
         let linux = Sources::on(System::Linux);
         assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "PackageKit", "Snap"]);
+        assert!(linux.of("aur").is_none());
         assert_eq!(linux.primary().name(), "Flatpak");
         assert_eq!(linux.of("flatpak").map(|s| s.name()), Some("Flatpak"));
         assert_eq!(linux.of("packagekit").map(|s| s.name()), Some("PackageKit"));

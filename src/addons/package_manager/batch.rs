@@ -164,6 +164,23 @@ pub fn order(mut items: Vec<Item>) -> Vec<Item> {
     items
 }
 
+/// `items` with each AUR package only once (the first time it comes): a
+/// series asks about an AUR package once, however often it was listed.
+pub fn without_repeated_aur(items: Vec<Item>) -> Vec<Item> {
+    let mut seen: Vec<String> = Vec::new();
+    items
+        .into_iter()
+        .filter(|i| {
+            if i.package.catalog != super::aur::CATALOG {
+                return true;
+            }
+            let first = !seen.contains(&i.package.id);
+            seen.push(i.package.id.clone());
+            first
+        })
+        .collect()
+}
+
 /// The summary of a finished series of `kind`, one line per class of
 /// outcome (one sentence for a single package), names joined in the words
 /// of the primary source among `sources`.
