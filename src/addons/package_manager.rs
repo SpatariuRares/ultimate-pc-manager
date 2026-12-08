@@ -27,6 +27,8 @@
 //! acceptance of the agreements (on by default, with a note on the page
 //! until the first install), the bundle folder and the results' sort.
 
+/// The AUR through paru or yay: a source on Arch-based Linux.
+pub mod aur;
 /// A series of installs: each package's status, the order, the summary.
 pub mod batch;
 /// Bundles: the format of a list of programs in a file.
