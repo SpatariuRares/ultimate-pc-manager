@@ -49,6 +49,7 @@ pub struct NvmeHealth {
 
 impl NvmeHealth {
     /// Decodes the 512-byte health log; `None` when the buffer is too short.
+    #[cfg(any(windows, test))]
     pub fn decode(log: &[u8]) -> Option<Self> {
         if log.len() < 512 {
             return None;
