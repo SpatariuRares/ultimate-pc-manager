@@ -175,7 +175,7 @@ pub fn draw(ui: &mut Ui, page: &PageContext, inventory: Option<&Inventory>, chos
     let mark = if public > 0 { Mark::Dot(t.amber) } else { Mark::Dot(t.green) };
     let line = headline(public);
     // Screen readers hear a summary of the chosen scope.
-    let summary = a11y::summary_text(*chosen, &inv.rows);
+    let summary = a11y::summary_text(*chosen, &inv.rows, &inv.ipc);
     let windir = windir();
     let sub = subtitle(&inv.rows, |pid| owner(pid, &procs), &windir);
     let traffic = show_traffic.then(|| traffic_text(system_traffic(&page.sample.net), page.settings.bits_per_second));

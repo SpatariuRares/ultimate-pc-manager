@@ -27,22 +27,33 @@
 //! acceptance of the agreements (on by default, with a note on the page
 //! until the first install), the bundle folder and the results' sort.
 
+/// The AUR through paru or yay: a source on Arch-based Linux.
+pub mod aur;
 /// A series of installs: each package's status, the order, the summary.
 pub mod batch;
 /// Bundles: the format of a list of programs in a file.
 pub mod bundle;
 /// Catalogs: the interface every catalog answers, and winget's.
 pub mod catalog;
+/// The curated table of one app's ids across catalogs, for bundles made on
+/// another system.
+pub mod equivalents;
+/// Flatpak's apps: a source on Linux.
+pub mod flatpak;
 /// Homebrew's formulae and casks: the source on macOS.
 pub mod homebrew;
 /// The installed packages: updates and uninstalls (#118).
 pub mod installed;
 /// The journal of a series on disk, and resuming an interrupted one.
 pub mod journal;
+/// PackageKit's packages: the distribution's own, a source on Linux.
+pub mod packagekit;
 /// The page's layout in Design A: band, scopes, list and side panel.
 pub mod page;
 /// Whether winget can be used, and how to repair it.
 pub mod readiness;
+/// Snap's apps: a source on Linux when snapd is present.
+pub mod snap;
 /// `winget export` files: imported as a bundle and written from one.
 pub mod winget_file;
 /// Its description, requirements and source facility on the running system.
@@ -59,7 +70,7 @@ use crate::addons::{is_default, read_settings, write_settings, Addon, Consumptio
 use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::availability::Availability;
-use crate::platform::{lock_state, AddonContext, Generation, Job, PageContext, Ran};
+use crate::platform::{lock_state, Action, AddonContext, Generation, Job, PageContext, Ran};
 
 use batch::{Item, Kind, Status};
 use bundle::BundleView;
@@ -112,6 +123,11 @@ pub struct State {
     /// The catalog sources it uses: the running system's, or a test's pick.
     pub sources: catalog::Sources,
     pub check: Check,
+    /// The readiness of every source after the first (Snap on Linux), in
+    /// their order: known with the first's, shown in the band beside it.
+    /// One not ready is absent from this PC, which is not an error: its
+    /// searches and lists are empty.
+    pub others: Vec<Readiness>,
     pub catalogs: Catalogs,
     /// The catalogs a source serves that are removed or disabled on this
     /// PC (known once the catalogs were updated).
@@ -313,6 +329,21 @@ pub enum Command {
     /// "Open the site" beside a package of the series to install by hand
     /// (its index).
     OpenItemSite(usize),
+    /// "I have read the PKGBUILD — build …" under an AUR package waiting
+    /// for review: builds that package, at that review, alone.
+    BuildAur(Found, aur::Review),
+    /// A file dialog could not be shown, for this reason: it is said.
+    DialogFailed(String),
+}
+
+/// The command a file dialog's answer asks for: `then` with the chosen
+/// path, [`Command::DialogFailed`] when it could not be shown, none when
+/// cancelled.
+pub fn on_picked(picked: crate::platform::Picked, then: impl FnOnce(String) -> Command) -> Option<Command> {
+    match picked {
+        Ok(path) => path.map(then),
+        Err(why) => Some(Command::DialogFailed(why)),
+    }
 }
 
 /// A column of the search results.
@@ -552,6 +583,9 @@ pub struct PackageManager {
     selected: Vec<(String, String)>,
     /// The name and link typed for a bundle's manual entry.
     manual_entry: (String, String),
+    /// What the app says once the page is drawn: a file dialog that could
+    /// not be shown.
+    said: Vec<Action>,
     /// How what no catalog handles is uninstalled.
     fallback: installed::Fallback,
     /// Where the series' journals go.
@@ -580,6 +614,7 @@ impl Default for PackageManager {
             needs_admin: catalog_needs_admin,
             selected: Vec::new(),
             manual_entry: Default::default(),
+            said: Vec::new(),
             fallback: Default::default(),
             journals: default_journals(),
             view: page::View::default(),
@@ -664,6 +699,8 @@ impl PackageManager {
                 Command::SetBundleScope(i, scope) => self.set_bundle_scope(i, scope),
                 Command::ExportWinget(path) => self.export_winget(&path),
                 Command::OpenItemSite(i) => self.open_item_site(i),
+                Command::BuildAur(package, review) => self.build_aur(package, review),
+                Command::DialogFailed(why) => self.said.push(Action::Say(crate::platform::not_shown(&why))),
             }
         }
     }
@@ -697,20 +734,24 @@ impl PackageManager {
         let (job, stop, accept) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements);
         let (sort, desc, sources) = (self.prefs.sort, self.prefs.sort_desc, self.sources());
         std::thread::spawn(move || {
-            let mut packages = Vec::new();
+            // A failing source does not hide what the others found.
+            let mut answers = Vec::new();
             for source in sources.all() {
-                match source.search(&context, &query, accept, &stop) {
-                    None => return,
-                    Some(Ok(found)) => packages.extend(found),
-                    Some(Err(e)) => return job.publish(|s| s.search = Search::Failed(e)),
-                }
+                let Some(answer) = source.search(&context, &query, accept, &stop) else { return };
+                answers.push((source.name(), answer));
             }
-            let mut note = None;
+            let (mut packages, mut note) = match catalog::gathered(answers) {
+                Ok(gathered) => gathered,
+                Err(why) => return job.publish(|s| s.search = Search::Failed(why)),
+            };
             for source in sources.all() {
                 match source.list_installed(&context, accept, &stop) {
                     None => return,
                     Some(Ok(installed)) => catalog::mark_installed(&mut packages, &installed),
-                    Some(Err(e)) => note = Some(format!("Which packages are installed is not known: {e}")),
+                    Some(Err(e)) => {
+                        let unknown = format!("Which packages are installed is not known: {e}");
+                        note = Some(note.map_or(unknown.clone(), |n| format!("{n}\n{unknown}")));
+                    }
                 }
             }
             sort_packages(&mut packages, sort, desc);
@@ -736,6 +777,39 @@ impl PackageManager {
                 if let Some(i) = run.follow().install.as_mut() {
                     i.lines.push(line.to_string());
                 }
+            });
+            drop(turn);
+            let mut st = run.follow();
+            mark_installed(&mut st, &package, &outcome);
+            if let Some(i) = st.install.as_mut() {
+                i.outcome = Some(outcome);
+            }
+        });
+    }
+
+    /// Builds the AUR package `package` once the user confirmed, for it
+    /// alone, that they read the PKGBUILD `review` names: through the
+    /// install queue like an install, the confirmation held only by this
+    /// action ([`aur::confirmed`]). An install or update (single or in a
+    /// series) never confirms one.
+    pub fn build_aur(&mut self, package: Found, review: aur::Review) {
+        if package.catalog != aur::CATALOG || package.id != review.name {
+            return;
+        }
+        let (Some(context), Some(series)) = (self.context.clone(), self.series.clone()) else { return };
+        let (logs, accept) = (self.logs.clone(), self.prefs.accept_agreements);
+        let busy = format!("Building {}\u{2026}", package.name);
+        series.start(Some(busy), true, move |run| {
+            let request = Request { addon: ID, name: "Package Manager", work: Work::Install, items: vec![(package.catalog.clone(), package.id.clone())] };
+            let Some(turn) = run.queue(context.install_queue(), request) else { return };
+            let log = log_path(&logs, "install", &package.catalog, &package.id);
+            run.follow().install = Some(Install { package: package.clone(), lines: Vec::new(), log: log.clone(), outcome: None });
+            let outcome = aur::confirmed(&review, || {
+                install_package(&context, &aur::Aur, &package, &Pin::default(), &log, &logs, accept, &mut |line| {
+                    if let Some(i) = run.follow().install.as_mut() {
+                        i.lines.push(line.to_string());
+                    }
+                })
             });
             drop(turn);
             let mut st = run.follow();
@@ -773,7 +847,7 @@ impl PackageManager {
         if items.is_empty() {
             return;
         }
-        let items = batch::order(items);
+        let items = batch::order(batch::without_repeated_aur(items));
         let pending: Vec<usize> = (0..items.len()).filter(|&i| items[i].status == Status::Pending).collect();
         if pending.is_empty() {
             lock_state(&self.state).batch = Some(Batch { items, kind, done: true, ..Batch::default() });
@@ -928,13 +1002,21 @@ impl PackageManager {
         }
     }
 
-    /// Checks winget again in the background.
+    /// Checks every source again in the background: the first (winget,
+    /// Homebrew, Flatpak), then the others beside it.
     fn begin_check(&mut self) {
         let sources = self.sources();
         self.spawn(Check::Checking, move |context, stop, job| {
-            if let Some(r) = sources.primary().availability(context, stop) {
-                job.publish(|s| s.check = Check::Known(r));
+            let Some(r) = sources.primary().availability(context, stop) else { return };
+            let mut others = Vec::new();
+            for source in &sources.all()[1..] {
+                let Some(other) = source.availability(context, stop) else { return };
+                others.push(other);
             }
+            job.publish(|s| {
+                s.check = Check::Known(r);
+                s.others = others;
+            });
         });
     }
 
@@ -979,6 +1061,18 @@ impl PackageManager {
 
     /// Runs the repair the current readiness offers (nothing when winget
     /// is ready or not checked yet).
+    /// "Set up …" of the other source `index` in the band (Snap, Flatpak
+    /// when it is not the first): opens the page that says how to set it
+    /// up. Nothing for a ready source or one with no setup.
+    pub fn set_up_other(&mut self, index: usize) {
+        let Some(context) = self.context.clone() else { return };
+        let repair = self.state().others.get(index).and_then(Readiness::repair);
+        if let Some((Repair::Open(link), _)) = repair {
+            let error = context.open(link).err();
+            lock_state(&self.state).repair_error = error;
+        }
+    }
+
     pub fn repair(&mut self) {
         let Check::Known(r) = self.state().check else { return };
         let Some(context) = self.context.clone() else { return };
@@ -1096,7 +1190,7 @@ impl Addon for PackageManager {
         self.apply_commands();
         let mut chosen = Vec::new();
         use crate::widgets::parts::{group_heading, setting_folder, setting_switch, FolderAct};
-        let _ = page;
+        page.actions.append(&mut self.said);
         group_heading(ui, "Installs");
         let mut accept = self.prefs.accept_agreements;
         let why = "Installs accept the package's and the catalog's agreements without asking, so a series does not stop on a question";
@@ -1106,9 +1200,7 @@ impl Addon for PackageManager {
         let folder = self.bundle_folder().display().to_string();
         match setting_folder(ui, "Bundle folder", None, &folder, Some(("Reset to default", self.prefs.bundle_folder.is_some())), true) {
             FolderAct::Choose => {
-                if let Some(dir) = self.context.as_ref().and_then(|c| c.pick_folder("Choose the folder for bundles", "Choose")) {
-                    chosen.push(Command::BundleFolder(Some(dir)));
-                }
+                chosen.extend(self.context.as_ref().and_then(|c| on_picked(c.pick_folder("Choose the folder for bundles", "Choose"), |dir| Command::BundleFolder(Some(dir)))));
             }
             FolderAct::Reset => chosen.push(Command::BundleFolder(None)),
             FolderAct::None => {}
@@ -1135,6 +1227,7 @@ impl Addon for PackageManager {
     }
     fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        let sources = self.sources();
         match &self.series {
             // A running install stays on the page until it ends.
             Some(series) => series.stop(|s| {
@@ -1147,6 +1240,8 @@ impl Addon for PackageManager {
                 *s = State::default();
             }
         }
+        // Its sources stay those of the system it was made for.
+        lock_state(&self.state).sources = sources;
         lock_state(&self.commands).clear();
         self.context = None;
     }
@@ -1177,12 +1272,13 @@ impl Addon for PackageManager {
             self.begin_check();
         }
     }
-    fn ui(&mut self, ui: &mut Ui, _page: &mut PageContext) {
+    fn ui(&mut self, ui: &mut Ui, page: &mut PageContext) {
         if let Some(why) = self.availability().unavailable_text(words::SOURCE) {
             crate::widgets::note_text(ui, crate::widgets::Tone::Neutral, &why);
             return;
         }
         self.apply_commands();
+        page.actions.append(&mut self.said);
         self.advance();
         let st = self.state();
         if st.busy() {
@@ -1323,10 +1419,204 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn on_linux_its_requirements_name_no_program_while_no_source_is_implemented() {
+    fn on_linux_its_requirements_name_every_source_the_internet_and_pkexec_for_system_changes() {
         let d = listed_requirements();
-        assert_eq!(d.requirements, ["Needs nothing extra"], "no source, so no program and no internet");
-        assert_eq!(d.note, None);
+        assert_eq!(
+            d.requirements,
+            ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs PackageKit", "Runs Snap", "Runs paru or yay (AUR)", "Runs pkexec"]
+        );
+        for words in ["Flatpak", "distribution's packages", "Snap", "AUR"] {
+            assert!(words::DESCRIPTION.contains(words), "{words:?}: {}", words::DESCRIPTION);
+        }
+        let note = d.note.expect("a note under the requirements");
+        for words in ["internet", "Flatpak", "pkexec", "your own", "PackageKit", "the system asks", "Snap", "paru or yay", "PKGBUILD"] {
+            assert!(note.contains(words), "the note says {words:?}: {note}");
+        }
+    }
+
+    /// On Linux the page searches Flatpak through the install queue's
+    /// add-on and shows each result with its catalog and remotes.
+    #[test]
+    fn on_linux_the_page_searches_flatpak_and_marks_each_result_with_its_remotes() {
+        let logs = scratch("linux-search");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("search".into()), 0, "Firefox\torg.mozilla.firefox\t134.0\tflathub\n");
+        runner.prepare(When::Arg("list".into()), 0, "Firefox\torg.mozilla.firefox\t133.0\tsystem\n");
+        act(&mut host, &commands, Command::Search("firefox".into()));
+        until("found", || found_of(&view).is_some());
+        let found = found_of(&view).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].catalog.as_str(), found[0].remote.as_str(), found[0].installed), ("flatpak", "flathub", true));
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        assert!(text.contains("flatpak \u{b7} flathub"), "the result names its source and remote: {text}");
+    }
+
+    /// `snap --version` with snapd running.
+    const SNAP_VERSION: &str = "snap    2.66.1\nsnapd   2.66.1\nseries  16\n";
+
+    /// On Linux the band shows every source's readiness: Flatpak's and
+    /// Snap's. A source that is not on the PC is explained in plain words
+    /// (what it would add, how to get it), never shown as an error, and the
+    /// page stays usable with the other.
+    #[test]
+    fn on_linux_the_band_shows_every_sources_readiness_and_explains_an_absent_one() {
+        let logs = scratch("linux-band");
+        let (mut host, runner, view, _) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        runner.prepare(When::Arg("--version".into()), 0, SNAP_VERSION);
+        open_page(&mut host);
+        until("checked", || matches!(check_of(&view), Check::Known(_)));
+        assert_eq!(lock_state(&view).others, [Readiness::PackageKitMissing, Readiness::SnapReady("2.66.1".into())]);
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        for words in ["Flatpak 1.14.4 is ready", "Snap 2.66.1 is ready"] {
+            assert!(text.contains(words), "the band says {words:?}: {text}");
+        }
+
+        // Without snap: Snap is explained, the page is still ready.
+        let logs = scratch("linux-band-no-snap");
+        let (mut host, runner, view, _) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("checked", || matches!(check_of(&view), Check::Known(_)));
+        assert_eq!(lock_state(&view).others, [Readiness::PackageKitMissing, Readiness::SnapMissing]);
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        for words in ["Flatpak 1.14.4 is ready", "Snap is not installed", "Snap apps are not offered", "\"snapd\" package"] {
+            assert!(text.contains(words), "the band says {words:?}: {text}");
+        }
+        assert!(!text.contains("Not available on this system"), "an absent Snap is not an error: {text}");
+        assert!(!text.contains(&page::waiting_note("Flatpak")), "the page is usable: {text}");
+    }
+
+    /// On Linux a search shows Snap's results beside Flatpak's, each marked
+    /// with its source (a classic snap says so), and installing a snap goes
+    /// through the install queue with snap run as root by pkexec.
+    #[test]
+    fn on_linux_snaps_are_found_beside_flatpaks_and_installed_through_the_install_queue() {
+        let logs = scratch("linux-snap");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        runner.prepare(When::Arg("--version".into()), 0, SNAP_VERSION);
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("search".into()), 0, "jq\tio.github.jq\t1.7\tflathub\n");
+        runner.prepare(When::Arg("find".into()), 0, "Name  Version  Publisher  Notes    Summary\njq    1.5      mvo*       -        Command-line JSON processor\ncode  e170252f vscode**  classic  Code editing. Redefined.\n");
+        runner.prepare(When::Arg("--app".into()), 0, "");
+        runner.prepare(When::Arg("list".into()), 0, "No snaps are installed yet.\n");
+        act(&mut host, &commands, Command::Search("jq".into()));
+        until("found", || found_of(&view).is_some());
+        let found = found_of(&view).unwrap();
+        let rows: Vec<(String, String)> = found.iter().map(|f| (f.id.clone(), f.origin())).collect();
+        let row = |id: &str, origin: &str| (id.to_string(), origin.to_string());
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        for expected in [row("io.github.jq", "flatpak \u{b7} flathub"), row("jq", "snap"), row("code", "snap \u{b7} classic confinement")] {
+            assert!(rows.contains(&expected), "{expected:?} in {rows:?}");
+        }
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        assert!(text.contains("snap \u{b7} classic confinement"), "a classic snap says so: {text}");
+
+        let jq = found.iter().find(|f| f.catalog == "snap" && f.id == "jq").cloned().unwrap();
+        let before = runner.launches().len();
+        act(&mut host, &commands, Command::Install(jq));
+        until("installed", || outcome_of(&view).is_some());
+        let runs: Vec<(String, Vec<String>)> = runner.launches()[before..]
+            .iter()
+            .filter_map(|l| match l {
+                Launch::Run { program, args, .. } => Some((program.clone(), args.clone())),
+                _ => None,
+            })
+            .collect();
+        // pkexec may pass the session's display variables on through `env` first.
+        let (program, args) = runs.first().cloned().unwrap_or_default();
+        assert_eq!(program, "/usr/bin/pkexec", "{runs:?}");
+        assert!(args.ends_with(&strings(&["/usr/bin/snap", "install", "--", "jq"])), "{runs:?}");
+        let Some(Outcome::NotStarted(_)) = outcome_of(&view) else { panic!("the test executor starts nothing: {:?}", outcome_of(&view)) };
+        let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// A series never lists the same AUR package twice (a bundle naming it
+    /// twice, "Update all" given it twice): it is asked about once.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_a_series_lists_an_aur_package_once_however_often_it_is_asked() {
+        let logs = scratch("linux-aur-twice");
+        let (mut host, _runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        let aur = |id: &str| found(id, id, "1.0-1", "aur", false);
+        act(&mut host, &commands, Command::InstallAll(vec![aur("aurtest-a"), aur("aurtest-a"), aur("aurtest-b"), aur("aurtest-a")]));
+        until("the series ends", || series_done(&view));
+        assert_eq!(batch_of(&view).unwrap().items.iter().map(|i| i.package.id.clone()).collect::<Vec<_>>(), ["aurtest-a", "aurtest-b"]);
+        act(&mut host, &commands, Command::UpdateAll(vec![aur("aurtest-a"), aur("aurtest-a")]));
+        until("the update ends", || batch_of(&view).is_some_and(|b| b.done && b.kind == Kind::Update));
+        assert_eq!(batch_of(&view).unwrap().items.len(), 1);
+        let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// The explicit confirmation of an AUR package's review is a single
+    /// action of its own: it enters the install queue with that package
+    /// and goes to the AUR (on the test system, which has no helper, it
+    /// says so).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_confirming_an_aur_review_builds_that_package_through_the_install_queue() {
+        let logs = scratch("linux-aur-confirm");
+        let (mut host, _runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        let package = found("aurtest-confirm", "aurtest-confirm", "1.0-1", "aur", false);
+        let review = aur::Review { name: "aurtest-confirm".into(), version: "1.0-1".into(), last_modified: "Mon 02 Nov 2026".into(), base: "aurtest-confirm".into() };
+        act(&mut host, &commands, Command::BuildAur(package, review));
+        until("built", || outcome_of(&view).is_some());
+        assert_eq!(outcome_of(&view), Some(Outcome::NotStarted("no AUR helper (paru or yay) is installed.".into())));
+        assert_eq!(host.context().install_queue().take_finished(), [ID]);
+        let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// The page offers the confirmation only for an AUR package whose
+    /// install or update stopped for review, with the review it asked for.
+    #[test]
+    fn the_page_offers_the_confirmation_only_for_an_aur_package_waiting_for_review() {
+        let review = aur::Review { name: "aurtest-offer".into(), version: "3-1".into(), last_modified: "Mon 02 Nov 2026".into(), base: "aurtest-offer".into() };
+        aur::ask_review(&review);
+        let package = found("aurtest-offer", "aurtest-offer", "3-1", "aur", false);
+        assert_eq!(page::review_offer(&package, &review.text()), Some(review.clone()));
+        assert_eq!(review.confirm_label(), "I have read the PKGBUILD \u{2014} build aurtest-offer 3-1");
+        assert_eq!(page::review_offer(&package, "it was stopped."), None, "another reason offers nothing");
+        assert_eq!(page::review_offer(&found("aurtest-offer", "aurtest-offer", "3-1", "flatpak", false), &review.text()), None);
+        assert_eq!(page::review_offer(&found("other", "other", "1", "aur", false), "needs review: x"), None, "no review was asked for it");
+    }
+
+    /// On Linux a failing source does not hide what the other found: the
+    /// page shows PackageKit's results, each marked with its catalog and
+    /// repository, and says why Flatpak's are missing; only when every
+    /// source fails is the search failed.
+    #[test]
+    fn on_linux_one_failing_source_does_not_hide_the_others_results() {
+        let logs = scratch("linux-one-fails");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("--columns=name,application,version,remotes".into()), 1, "error: No remote refs found\n");
+        runner.prepare(When::Arg("SearchNames".into()), 0, "Package\t2\thtop;3.3.0-4.fc41;x86_64;updates\tInteractive process viewer\n");
+        runner.prepare(When::Arg("--app".into()), 0, "");
+        runner.prepare(When::Arg("GetPackages".into()), 0, "");
+        act(&mut host, &commands, Command::Search("htop".into()));
+        until("found", || found_of(&view).is_some());
+        let found = found_of(&view).unwrap();
+        let rows: Vec<(&str, &str, &str, &str)> = found.iter().map(|f| (f.name.as_str(), f.id.as_str(), f.catalog.as_str(), f.remote.as_str())).collect();
+        assert_eq!(rows, [("htop", "htop;3.3.0-4.fc41;x86_64;updates", "packagekit", "updates")]);
+        let Search::Found { note, .. } = lock_state(&view).search.clone() else { unreachable!() };
+        assert_eq!(note.as_deref(), Some("Flatpak: The search failed (exit code 1). error: No remote refs found"));
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        assert!(text.contains("packagekit \u{b7} updates"), "the result names its source and repository: {text}");
+
+        // Both fail: the search failed, saying why for each.
+        runner.prepare(When::Nth(runner.launches().len()), 1, "error: boom\n");
+        runner.prepare(When::Nth(runner.launches().len() + 1), 0, "ErrorCode\t18\tThe package cache is not present\nFinished\t2\n");
+        act(&mut host, &commands, Command::Search("jq".into()));
+        until("failed", || matches!(lock_state(&view).search, Search::Failed(_)));
+        let Search::Failed(why) = lock_state(&view).search.clone() else { unreachable!() };
+        assert_eq!(why, "Flatpak: The search failed (exit code 1). error: boom\nPackageKit: The search failed: The package cache is not present");
     }
 
     #[test]
@@ -1408,7 +1698,7 @@ mod tests {
         until("the run is ended", || runner.stopped() == 1);
         runner.release();
         std::thread::sleep(Duration::from_millis(30));
-        assert_eq!(*lock_state(&view), State::default());
+        assert_eq!(*lock_state(&view), State { sources: catalog::Sources::on(System::Windows), ..State::default() }, "nothing kept but the sources it was made with");
         assert_eq!(runner.launches().len(), 1);
     }
 
@@ -1457,6 +1747,19 @@ mod tests {
         let (mut pm, runner) = checked(|runner| runner.prepare(When::Arg("--version".into()), 0, "v1.2.10271"));
         pm.repair();
         assert_eq!(runner.launches().last(), Some(&Launch::Open(readiness::STORE_PAGE.into())));
+    }
+
+    #[test]
+    fn another_source_missing_offers_its_setup_like_the_first_one() {
+        let (mut pm, runner) = checked(|_| {});
+        lock_state(&pm.state).others = vec![Readiness::SnapReady("2.66".into()), Readiness::SnapMissing];
+        let before = runner.launches().len();
+        pm.set_up_other(0);
+        assert_eq!(runner.launches().len(), before, "a ready source offers no setup");
+        pm.set_up_other(1);
+        assert_eq!(runner.launches().last(), Some(&Launch::Open(readiness::GET_SNAP.into())), "\"Set up Snap\" opens where to get it");
+        pm.set_up_other(7);
+        assert_eq!(runner.launches().len(), before + 1, "no such source: nothing");
     }
 
     #[test]
@@ -1529,7 +1832,7 @@ VLC UWP                        9NBLGGH4VVNH                     Unknown         
     const EXPORT: &str = r#"{ "Sources": [ { "Packages": [ { "PackageIdentifier": "VideoLAN.VLC", "Version": "3.0.21" } ], "SourceDetails": { "Name": "winget" } } ] }"#;
 
     fn found(name: &str, id: &str, version: &str, catalog: &str, installed: bool) -> Found {
-        Found { name: name.into(), id: id.into(), version: version.into(), catalog: catalog.into(), installed }
+        Found { name: name.into(), id: id.into(), version: version.into(), catalog: catalog.into(), installed, remote: String::new() }
     }
 
     fn found_of(view: &Mutex<State>) -> Option<Vec<Found>> {
@@ -2495,6 +2798,49 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         { "Packages": [ { "PackageIdentifier": "Git.Git", "Version": "2.47.0" } ], "SourceDetails": { "Name": "winget" } },
         { "Packages": [ { "PackageIdentifier": "9NBLGGH4VVNH", "Version": "1.0" } ], "SourceDetails": { "Name": "msstore" } } ] }"#;
 
+    /// On Linux a source that fails to list its apps does not stop the
+    /// bundle: the others' apps are in the draft, and its note names the
+    /// failing source and why. Only when every source fails is the bundle
+    /// not made.
+    #[test]
+    fn on_linux_a_failing_source_does_not_stop_the_bundle_and_is_named() {
+        let logs = scratch("bundle-linux-one-fails");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        runner.prepare(When::Arg("--version".into()), 0, SNAP_VERSION);
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
+        runner.prepare(When::Arg("list".into()), 0, "Name  Version  Rev  Tracking       Publisher  Notes\njq    1.5      6    latest/stable  mvo*       -\n");
+        act(&mut host, &commands, Command::CreateBundle);
+        until("the draft", || matches!(bundle_of(&view), Some(BundleView::Draft { .. })));
+        assert_eq!(bundle_rows(&view), [("jq".to_string(), true)]);
+        let Some(BundleView::Draft { note, .. }) = bundle_of(&view) else { unreachable!() };
+        assert_eq!(note.as_deref(), Some("Flatpak's apps are not in the bundle: Flatpak could not list the installed apps (exit code 1). error: boom"));
+        assert!(page_text(|ui, pc| host.ui(ID, ui, pc)).contains("Flatpak's apps are not in the bundle"));
+
+        // Every source failing (PackageKit is absent here): no bundle, each
+        // failure named.
+        act(&mut host, &commands, Command::CloseBundle);
+        runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
+        runner.prepare(When::Arg("list".into()), 1, "error: snapd broke\n");
+        act(&mut host, &commands, Command::CreateBundle);
+        until("failed", || matches!(bundle_of(&view), Some(BundleView::Failed(_))));
+        let Some(BundleView::Failed(why)) = bundle_of(&view) else { unreachable!() };
+        assert_eq!(why, "Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom\nSnap: Snap could not list the installed snaps (exit code 1). error: snapd broke");
+
+        // Nothing installed anywhere, nothing failing: an empty draft, not a
+        // failure with no reason.
+        act(&mut host, &commands, Command::CloseBundle);
+        runner.prepare(When::Arg("--app".into()), 0, "");
+        runner.prepare(When::Arg("list".into()), 0, "");
+        act(&mut host, &commands, Command::CreateBundle);
+        until("the empty draft", || matches!(bundle_of(&view), Some(BundleView::Draft { .. }) | Some(BundleView::Failed(_))));
+        assert!(matches!(bundle_of(&view), Some(BundleView::Draft { note: None, .. })), "{:?}", bundle_of(&view));
+        assert!(bundle_rows(&view).is_empty());
+        let _ = std::fs::remove_dir_all(&logs);
+    }
+
     #[test]
     fn a_bundle_is_made_from_the_installed_apps_with_a_manual_entry_and_saved() {
         let logs = scratch("bundlemake");
@@ -2628,6 +2974,45 @@ winget https://cdn.winget.microsoft.com/cache false\n";
         act(&mut host, &commands, Command::InstallBundle);
         until("the series ends", || series_done(&view));
         assert_eq!(installed_ids(&runner), ["Vendor.A"]);
+        let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// A bundle written on Windows and macOS, opened on Linux: each entry
+    /// is matched to its Flatpak equivalent or said to have none, and the
+    /// reinstall queues only the matched apps, with their Flatpak ids.
+    #[test]
+    fn on_linux_a_bundle_from_another_system_installs_only_its_matched_apps_through_flatpak() {
+        let logs = scratch("bundle-linux");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        std::fs::create_dir_all(&logs).unwrap();
+        let path = logs.join("from-windows.upmbundle");
+        let entries = json!([
+            { "catalog": "winget", "id": "Mozilla.Firefox", "version": "134.0", "scope": "machine" },
+            { "catalog": "winget", "id": "Vendor.Unknown", "name": "Unknown app" },
+            { "catalog": "cask", "id": "vlc" },
+            { "manual": true, "name": "Tool", "url": "https://example.com/tool" }
+        ]);
+        std::fs::write(&path, json!({ "schema_version": 1, "created": "2026-11-18T09:30:00Z", "entries": entries }).to_string()).unwrap();
+        act(&mut host, &commands, Command::OpenBundle(path));
+        let rows = ["Mozilla.Firefox", "Unknown app", "vlc", "Tool"].map(String::from);
+        assert_eq!(bundle_rows(&view), [(rows[0].clone(), true), (rows[1].clone(), false), (rows[2].clone(), true), (rows[3].clone(), true)]);
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        for words in ["no equivalent on this system", "installs as flatpak org.mozilla.firefox", "installs as flatpak org.videolan.VLC"] {
+            assert!(text.contains(words), "the page shows {words:?}: {text}");
+        }
+        act(&mut host, &commands, Command::TickBundleEntry(1, true));
+        assert_eq!(bundle_rows(&view)[1], (rows[1].clone(), false), "an entry without equivalent cannot be ticked");
+        act(&mut host, &commands, Command::InstallBundle);
+        until("the series starts", || batch_of(&view).is_some());
+        let queued: Vec<(String, String)> = batch_of(&view).unwrap().items.iter().map(|i| (i.package.catalog.clone(), i.package.id.clone())).collect();
+        let pair = |c: &str, i: &str| (c.to_string(), i.to_string());
+        assert_eq!(queued, [pair("flatpak", "org.mozilla.firefox"), pair("flatpak", "org.videolan.VLC"), pair("", "")]);
+        let firefox = batch_of(&view).unwrap().items.iter().find(|i| i.package.id == "org.mozilla.firefox").map(|i| i.pin.clone());
+        assert_eq!(firefox, Some(catalog::Pin::default()), "another system's version and scope do not carry over");
+        until("the series ends", || series_done(&view));
         let _ = std::fs::remove_dir_all(&logs);
     }
 

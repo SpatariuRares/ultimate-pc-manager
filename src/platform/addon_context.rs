@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::PageContext;
 #[cfg(test)]
 use super::{Dialog, RecordingRunner};
-use super::{install_queue, is_admin, system, FileType, ProcessRunner, Ran, SystemRunner, Waited};
+use super::{install_queue, is_admin, system, FileType, Picked, ProcessRunner, Ran, SystemRunner, Waited};
 use crate::addons::leases::Leases;
 use crate::availability::Availability;
 use crate::sensors::SensorService;
@@ -34,6 +34,10 @@ pub struct AddonContext {
     /// instead of the default fixture.
     #[cfg(test)]
     programs: Option<crate::fs_root::FsRoot>,
+    /// Tests: the reason every file dialog fails with, as when no file
+    /// chooser can be shown; None: each one is cancelled.
+    #[cfg(test)]
+    dialog_failure: Option<String>,
 }
 
 impl AddonContext {
@@ -54,6 +58,8 @@ impl AddonContext {
             recorder: None,
             #[cfg(test)]
             programs: None,
+            #[cfg(test)]
+            dialog_failure: None,
         }
     }
 
@@ -74,7 +80,24 @@ impl AddonContext {
         let leases = Leases::new(sensors.clone());
         let availability = Availability::everything();
         let recorder = Some(runner.clone());
-        (AddonContext { runner: runner.clone(), admin: false, dialogs: false, sensors, leases, queue: Default::default(), availability, recorder, programs: None }, runner)
+        (AddonContext { runner: runner.clone(), admin: false, dialogs: false, sensors, leases, queue: Default::default(), availability, recorder, programs: None, dialog_failure: None }, runner)
+    }
+
+    /// The same context whose file dialogs all fail with `reason`.
+    #[cfg(test)]
+    pub fn with_failing_dialogs(mut self, reason: &str) -> Self {
+        self.dialog_failure = Some(reason.into());
+        self
+    }
+
+    /// What a dialog gives when this context shows none: cancelled, or in
+    /// tests the failure [`AddonContext::with_failing_dialogs`] set.
+    fn no_dialog(&self) -> Picked {
+        #[cfg(test)]
+        if let Some(why) = &self.dialog_failure {
+            return Err(why.clone());
+        }
+        Ok(None)
     }
 
     /// The same context on a system with `availability` (a test's
@@ -126,7 +149,6 @@ impl AddonContext {
 
     /// The program runner add-ons launch their tools through: the system's
     /// in the app, a recording one in tests.
-    #[cfg(any(target_os = "macos", windows))]
     pub fn runner(&self) -> Arc<dyn ProcessRunner> {
         Arc::clone(&self.runner)
     }
@@ -190,46 +212,47 @@ impl AddonContext {
     }
 
     /// A save dialog for a file of type `kind`; `default` is the suggested
-    /// name, or a whole path to start in its folder (None when cancelled).
-    /// A name typed without an extension gets `kind`'s.
-    pub fn pick_save_as(&self, kind: &FileType, default: &str) -> Option<String> {
+    /// name, or a whole path to start in its folder ([`Picked`]: Ok(None)
+    /// when cancelled, Err with the reason when it could not be shown). A
+    /// name typed without an extension gets `kind`'s.
+    pub fn pick_save_as(&self, kind: &FileType, default: &str) -> Picked {
         #[cfg(test)]
         self.record(Dialog::Save { types: vec![*kind], default: default.into() });
         if !self.dialogs {
-            return None;
+            return self.no_dialog();
         }
         system::file_dialog(true, std::slice::from_ref(kind), kind.extension, default, "")
     }
 
     /// An open dialog listing files of the types `kinds` (the first one
-    /// shown first), starting in `folder` when given (None when cancelled).
-    pub fn pick_open_file(&self, kinds: &[FileType], folder: Option<&std::path::Path>) -> Option<String> {
+    /// shown first), starting in `folder` when given ([`Picked`]).
+    pub fn pick_open_file(&self, kinds: &[FileType], folder: Option<&std::path::Path>) -> Picked {
         let folder = folder.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
         #[cfg(test)]
         self.record(Dialog::Open { title: String::new(), types: kinds.to_vec(), folder: folder.clone() });
         if !self.dialogs {
-            return None;
+            return self.no_dialog();
         }
         system::file_dialog(false, kinds, "", "", &folder)
     }
 
-    /// A folder picker with a title and the text of its OK button (None
-    /// when cancelled).
-    pub fn pick_folder(&self, title: &str, ok: &str) -> Option<String> {
+    /// A folder picker with a title and the text of its OK button
+    /// ([`Picked`]).
+    pub fn pick_folder(&self, title: &str, ok: &str) -> Picked {
         if !self.dialogs {
-            return None;
+            return self.no_dialog();
         }
         system::folder_dialog(title, ok)
     }
 
     /// An Open dialog titled `title` listing files of the types `kinds`,
     /// opened in the folder `initial_dir` (the system's choice when empty):
-    /// Ok(None) when cancelled, Err when the dialog could not be shown.
-    pub fn pick_open(&self, title: &str, kinds: &[FileType], initial_dir: &str) -> Result<Option<String>, ()> {
+    /// Ok(None) when cancelled, Err with the reason when it could not be shown.
+    pub fn pick_open(&self, title: &str, kinds: &[FileType], initial_dir: &str) -> Picked {
         #[cfg(test)]
         self.record(Dialog::Open { title: title.into(), types: kinds.to_vec(), folder: initial_dir.into() });
         if !self.dialogs {
-            return Ok(None);
+            return self.no_dialog();
         }
         system::open_dialog(title, kinds, initial_dir)
     }
@@ -270,15 +293,15 @@ mod tests {
     fn the_test_context_is_not_admin_and_opens_no_dialogs() {
         let (ctx, _) = AddonContext::recording();
         assert!(!ctx.is_admin());
-        assert_eq!(ctx.pick_save_as(&CSV_FILE, "apps.csv"), None);
-        assert_eq!(ctx.pick_open_file(&[ANY_FILE], None), None);
+        assert_eq!(ctx.pick_save_as(&CSV_FILE, "apps.csv"), Ok(None));
+        assert_eq!(ctx.pick_open_file(&[ANY_FILE], None), Ok(None));
     }
 
     #[test]
     fn the_test_context_records_each_file_dialog_with_the_file_types_it_offers() {
         let (ctx, runner) = AddonContext::recording();
-        ctx.pick_save_as(&CSV_FILE, "apps.csv");
-        ctx.pick_open_file(&[CSV_FILE, ANY_FILE], Some(std::path::Path::new("/data")));
+        let _ = ctx.pick_save_as(&CSV_FILE, "apps.csv");
+        let _ = ctx.pick_open_file(&[CSV_FILE, ANY_FILE], Some(std::path::Path::new("/data")));
         let _ = ctx.pick_open("Open a trace", &[ANY_FILE], "/traces");
         assert_eq!(
             runner.dialogs(),

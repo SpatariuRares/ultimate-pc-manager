@@ -57,7 +57,7 @@ impl Package {
 
     /// The package to update, at the version it goes to.
     pub fn update(&self) -> Found {
-        Found { name: self.name.clone(), id: self.id.clone(), version: self.available.clone(), catalog: self.catalog.clone(), installed: false }
+        Found { name: self.name.clone(), id: self.id.clone(), version: self.available.clone(), catalog: self.catalog.clone(), installed: false, remote: String::new() }
     }
 
     /// Its item in the app's install queue: (catalog, id), or the shared
@@ -162,17 +162,25 @@ pub fn registry_key(id: &str) -> Option<String> {
 /// Lists the installed packages of every one of `sources`. None when
 /// `stop` ended it.
 fn read_list(sources: catalog::Sources, context: &AddonContext, accept: bool, stop: &AtomicBool) -> Option<Listing> {
-    let (mut packages, mut shortened) = (Vec::new(), 0);
+    // A failing source does not hide the others' packages.
+    let (mut answers, mut shortened) = (Vec::new(), 0);
     for source in sources.all() {
-        match source.list_packages(context, accept, stop)? {
-            Err(why) => return Some(Listing::Failed(why)),
-            Ok((found, left_out)) => {
-                packages.extend(found);
-                shortened += left_out;
-            }
-        }
+        let answer = source.list_packages(context, accept, stop)?.map(|(found, left_out)| {
+            shortened += left_out;
+            found
+        });
+        answers.push((source.name(), answer));
     }
-    let note = (shortened > 0).then(|| format!("{shortened} packages are not shown: winget shortened their id."));
+    let (mut packages, failed) = match catalog::gathered(answers) {
+        Ok(gathered) => gathered,
+        Err(why) => return Some(Listing::Failed(why)),
+    };
+    catalog::one_row_per_aur_package(&mut packages, |p| (p.catalog.as_str(), p.name.as_str()));
+    let left_out = (shortened > 0).then(|| format!("{shortened} packages are not shown: winget shortened their id."));
+    let note = match (failed, left_out) {
+        (Some(failed), Some(left_out)) => Some(format!("{failed}\n{left_out}")),
+        (failed, left_out) => failed.or(left_out),
+    };
     Some(Listing::Read { packages, note })
 }
 
@@ -490,6 +498,33 @@ mod tests {
     const WINDOWS: catalog::Sources = catalog::Sources::on(crate::system::System::Windows);
 
     use crate::platform::winget::{describe, NO_PACKAGE_FOUND, UNINSTALL_COMMAND_FAILED};
+
+    #[test]
+    fn on_linux_one_failing_source_does_not_hide_the_others_installed_packages() {
+        let linux = catalog::Sources::on(crate::system::System::Linux);
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
+        runner.prepare(When::Arg("GetPackages".into()), 0, "Package\t1\thtop;3.3.0-4.fc41;x86_64;installed:updates\tInteractive process viewer\n");
+        let Some(Listing::Read { packages, note }) = read_list(linux, &ctx, true, &AtomicBool::new(false)) else { panic!("expected a listing") };
+        assert_eq!(packages.iter().map(|p| (p.name.as_str(), p.catalog.as_str())).collect::<Vec<_>>(), [("htop", "packagekit")]);
+        assert_eq!(note.as_deref(), Some("Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom"));
+        // Without PackageKit, Flatpak's apps alone, and no note.
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("--app".into()), 0, "VLC\torg.videolan.VLC\t3.0.21\tsystem\n");
+        let Some(Listing::Read { packages, note }) = read_list(linux, &ctx, true, &AtomicBool::new(false)) else { panic!("expected a listing") };
+        assert_eq!(packages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["org.videolan.VLC"]);
+        assert_eq!(note, None);
+        // Every source failing: the listing failed.
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
+        runner.prepare(When::Arg("GetPackages".into()), 1, "org.freedesktop.DBus.Error.NoReply: PackageKit did not answer");
+        assert_eq!(
+            read_list(linux, &ctx, true, &AtomicBool::new(false)),
+            Some(Listing::Failed(
+                "Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom\nPackageKit: PackageKit could not list the installed packages: org.freedesktop.DBus.Error.NoReply: PackageKit did not answer".into()
+            ))
+        );
+    }
 
     /// A `winget list` table with these rows (name, id, version, available,
     /// source), padded the way winget pads it.

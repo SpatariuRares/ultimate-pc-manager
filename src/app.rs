@@ -1366,7 +1366,11 @@ impl TaskApp {
                 self.settings.save();
             }
             Action::ExportCsv { file_name, text } => {
-                let Some(path) = crate::platform::pick_csv(file_name) else { return };
+                let path = match crate::platform::pick_csv(file_name) {
+                    Ok(Some(path)) => path,
+                    Ok(None) => return,
+                    Err(why) => return self.say(crate::platform::not_shown(&why)),
+                };
                 // With a byte order mark, as the other exports: Excel then
                 // reads the names right.
                 match std::fs::write(&path, format!("\u{feff}{text}")) {

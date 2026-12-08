@@ -16,3 +16,11 @@ pub fn requirements() -> Requirements {
 
 /// The link that opens the power settings.
 pub const POWER_OPTIONS_LABEL: &str = "Open power settings";
+
+/// The warning shown before the user agrees to the Manual SMART Probe.
+pub const SMART_PROBE_WARNING: &str = "This manually sends read-only storage queries to the disks' drivers and firmware. \
+Some defective storage stacks have frozen the Mac during these queries.";
+
+/// The Manual SMART Probe needs this app elevated: a copy restarts as
+/// administrator.
+pub const SMART_PROBE_IN_PLACE: bool = false;

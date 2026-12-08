@@ -10,8 +10,11 @@ use crate::sensors::model::{Device, Group, Reading, Unit};
 use super::{NEEDS_ADMIN, PROBE_OFF};
 
 /// A SMART page: 512 bytes, 30 entries of 12 bytes after a 2-byte revision.
+#[cfg(any(windows, test))]
 const PAGE: usize = 512;
+#[cfg(any(windows, test))]
 const SLOTS: usize = 30;
+#[cfg(any(windows, test))]
 const ENTRY: usize = 12;
 
 /// One vendor attribute of the SMART READ DATA page.
@@ -31,11 +34,15 @@ pub struct Attribute {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AtaSmart {
     pub attributes: Vec<Attribute>,
+    /// What the tool that read the attributes said of the disk besides
+    /// them ([`super::DiskStatus`]; Linux's smartctl).
+    pub status: super::DiskStatus,
 }
 
 impl AtaSmart {
     /// Decodes the 512-byte attributes page and, when given, the 512-byte
     /// thresholds page; `None` when a buffer is too short.
+    #[cfg(any(windows, test))]
     pub fn decode(data: &[u8], thresholds: Option<&[u8]>) -> Option<Self> {
         if data.len() < PAGE || thresholds.is_some_and(|t| t.len() < PAGE) {
             return None;
@@ -55,7 +62,7 @@ impl AtaSmart {
                 Attribute { id, current: data[at + 3], worst: data[at + 4], raw: u64::from_le_bytes(raw), threshold: threshold(id) }
             })
             .collect();
-        Some(AtaSmart { attributes })
+        Some(AtaSmart { attributes, status: Default::default() })
     }
 }
 
@@ -74,11 +81,8 @@ impl AtaSmart {
             .filter(|a| a.threshold.is_some_and(|t| t > 0 && a.current <= t))
             .map(|a| COUNTERS.iter().find(|c| c.0 == a.id).map_or_else(|| format!("attribute {}", a.id), |c| c.2.to_string()))
             .collect();
-        if failing.is_empty() {
-            "Healthy".into()
-        } else {
-            format!("Warning: SMART threshold exceeded ({})", failing.join(", "))
-        }
+        let health = if failing.is_empty() { "Healthy".into() } else { format!("Warning: SMART threshold exceeded ({})", failing.join(", ")) };
+        self.status.added_to(health)
     }
 }
 

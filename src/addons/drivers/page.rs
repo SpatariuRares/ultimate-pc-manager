@@ -17,7 +17,7 @@ use egui::{vec2, Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rec
 
 use super::action::Offered;
 use super::filters::{self, FilterDriver, FilterRead};
-use super::engine::{self as drivers, DeviceDriver, DriverUpdate, HashFor, Hub, KernelDriver, KernelFigures, KernelScope};
+use super::engine::{self as drivers, AfterInstall, DeviceDriver, DriverUpdate, HashFor, Hub, KernelDriver, KernelFigures, KernelScope};
 use super::engine::{virustotal_url, BUSY_TEXT};
 use super::problems;
 use super::signature::{signature_text, Signature, SignatureBook};
@@ -56,6 +56,12 @@ pub struct PageWords {
     /// placeholder date (2006 or before), says in place of that date; None
     /// where the system has no such date and the date is shown.
     pub shipped_with_system: Option<&'static str>,
+    /// The label of a device's driver in its details ("Service" where the
+    /// system names drivers by their service).
+    pub driver_row: &'static str,
+    /// What that row says for a device with no driver bound; None where
+    /// the row is left out then.
+    pub no_driver: Option<&'static str>,
     /// The update column of the list and of the export.
     pub update_column: &'static str,
     /// The restart a driver change still needs.
@@ -106,6 +112,16 @@ pub struct UpdateWords {
     pub older_confirm: &'static str,
     /// The install dialog: {0} how many updates.
     pub install_confirm: &'static str,
+    /// The band's headline before the first check.
+    pub not_checked: &'static str,
+    /// What the band's headline counts once checked ("newer driver").
+    pub ready_noun: &'static str,
+    /// What the install dialog and its outcome count ("driver update").
+    pub update_noun: &'static str,
+    /// The install dialog's title.
+    pub install_title: &'static str,
+    /// The install dialog's warning, if any (firmware must not be cut off).
+    pub install_warning: Option<&'static str>,
     /// The copied details: {0} title, {1} version, {2} newer or not.
     pub details_line: &'static str,
 }
@@ -288,6 +304,16 @@ fn years_between(s: &str, today: (i64, u32, u32)) -> Option<i64> {
 /// what the date reads, where the system dates its own drivers so.
 fn shipped_with_system(d: &DeviceDriver, words: &PageWords) -> Option<&'static str> {
     words.shipped_with_system.filter(|_| !d.third_party() && parse_date(&d.date).is_some_and(|(y, _, _)| y <= 2006))
+}
+
+/// The details row naming the device's driver (`words`): left out for a
+/// device without one, unless the system names that case.
+pub(super) fn driver_row(d: &DeviceDriver, words: &PageWords) -> Option<(&'static str, String)> {
+    match (d.service.is_empty(), words.no_driver) {
+        (false, _) => Some((words.driver_row, d.service.clone())),
+        (true, Some(none)) => Some((words.driver_row, none.to_string())),
+        (true, None) => None,
+    }
 }
 
 /// How old a third-party driver is, when it is at least `threshold` years
@@ -849,6 +875,14 @@ impl DriversPage {
         self.said.push(msg.into());
     }
 
+    /// The path a file dialog chose; when it could not be shown, says why.
+    fn chosen(&mut self, picked: crate::platform::Picked) -> Option<String> {
+        picked.unwrap_or_else(|why| {
+            self.say(crate::platform::not_shown(&why));
+            None
+        })
+    }
+
     /// Opens Device Manager through the add-on's context; a failure is
     /// told in the status bar.
     pub fn open_device_manager(&mut self) {
@@ -939,7 +973,8 @@ impl DriversPage {
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(260.0);
                     if offered.install_package && parts::admin_button(ui, "Install from an INF file\u{2026}", false, idle).clicked() {
-                        if let Some(p) = self.context.pick_open_file(&[drivers::INF_FILE, crate::platform::ANY_FILE], None) {
+                        let picked = self.context.pick_open_file(&[drivers::INF_FILE, crate::platform::ANY_FILE], None);
+                        if let Some(p) = self.chosen(picked) {
                             self.drv_ui.confirm_job = Some(drivers::Redo::Inf(p));
                         }
                         ui.close();
@@ -1144,7 +1179,8 @@ impl DriversPage {
     ) {
         let th = theme::of_ui(ui);
         let newer: Vec<&DriverUpdate> = updates.map(|u| u.iter().filter(|x| x.worth_installing()).collect()).unwrap_or_default();
-        let older: Vec<&DriverUpdate> = updates.map(|u| u.iter().filter(|x| !x.worth_installing()).collect()).unwrap_or_default();
+        let older: Vec<&DriverUpdate> = updates.map(|u| u.iter().filter(|x| !x.worth_installing() && x.blocked.is_none()).collect()).unwrap_or_default();
+        let blocked: Vec<&DriverUpdate> = updates.map(|u| u.iter().filter(|x| x.blocked.is_some()).collect()).unwrap_or_default();
         let device = |u: &DriverUpdate| u.device.as_ref().and_then(|id| devices.iter().find(|d| &d.instance_id == id));
         let mut select: Option<String> = None;
         let mut show_problems = false;
@@ -1153,11 +1189,11 @@ impl DriversPage {
         let (mark, headline) = if let Some(b) = busy {
             (Mark::Busy, b.to_string())
         } else if updates.is_none() {
-            (Mark::None, "Drivers have not been checked for updates yet".to_string())
+            (Mark::None, WORDS.updates.not_checked.to_string())
         } else if newer.is_empty() {
             (Mark::Tick, WORDS.updates.all_up_to_date.to_string())
         } else {
-            (Mark::Dot(th.amber), format!("{} {} ready for this PC", plural(n, "newer driver"), if n == 1 { "is" } else { "are" }))
+            (Mark::Dot(th.amber), format!("{} {} ready for this PC", plural(n, WORDS.updates.ready_noun), if n == 1 { "is" } else { "are" }))
         };
         let mut band = StatusBand::new(mark, &headline).actions_width(270.0);
         if busy.is_some() {
@@ -1182,18 +1218,33 @@ impl DriversPage {
                                     select = Some(d.instance_id.clone());
                                 }
                             }
-                            if let Some(d) = dev {
-                                ui.label(RichText::new(&d.version).font(display(n_font(n))).color(th.label));
+                            // The installed version: the matched driver's, else the one the search told (firmware).
+                            let have = dev.map(|d| d.version.as_str()).or_else(|| Some(u.current_version.as_str()).filter(|v| !v.is_empty()));
+                            if let Some(have) = have {
+                                ui.label(RichText::new(have).font(display(n_font(n))).color(th.label));
                                 let (ar, _) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
                                 crate::widgets::icons::draw_glyph(ui.painter(), ar.center(), 15.0, "arrow-right", crate::widgets::icons::Ink::Theme);
                             }
                             ui.label(RichText::new(if u.version.is_empty() { &u.date } else { &u.version }).font(display(n_font(n))).color(th.amber));
                         });
+                        if !u.notes.is_empty() {
+                            ui.label(RichText::new(&u.notes).size(12.5).color(th.soft));
+                        }
+                        match u.after {
+                            AfterInstall::Nothing => {}
+                            AfterInstall::Restart => {
+                                ui.label(RichText::new("Needs a restart to finish.").size(12.0).color(th.label));
+                            }
+                            AfterInstall::Shutdown => {
+                                ui.label(RichText::new("Needs a shutdown to finish: a restart is not enough.").size(12.0).color(th.label));
+                            }
+                        }
                     }
                     if n > 3 {
                         ui.label(RichText::new(format!("and {} more", n - 3)).color(th.label));
                     }
-                    if n == 1 {
+                    // A firmware release can come without a date or size.
+                    if n == 1 && !newer[0].date.is_empty() {
                         let u = newer[0];
                         ui.label(
                             RichText::new(fill(WORDS.updates.download_from, &[&u.provider, &long_date(&u.date), &fmt_size(u.size as u64)]))
@@ -1205,6 +1256,13 @@ impl DriversPage {
                 // While a job runs only the refusal of another one is told; the last outcome comes back when the page is free.
                 let told = if idle { message.map(|(m, err)| (m.as_str(), *err)) } else { refused.then_some((BUSY_TEXT, true)) };
                 job_lines(ui, told, reboot);
+                // Updates that cannot install now (a firmware device's problem): why, never offered.
+                if idle {
+                    for u in &blocked {
+                        let why = u.blocked.as_deref().unwrap_or_default();
+                        ui.label(RichText::new(format!("{} {}: {why}", u.model, u.version)).size(12.5).color(th.soft));
+                    }
+                }
                 if !older.is_empty() && idle {
                     ui.add_space(4.0);
                     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
@@ -1456,8 +1514,8 @@ impl DriversPage {
                 }
                 row("Released", shipped_with_system(d, WORDS).map_or_else(|| long_date(&d.date), String::from));
                 row("Package", or_dash(&d.inf));
-                if !d.service.is_empty() {
-                    row("Service", d.service.clone());
+                if let Some((k, v)) = driver_row(d, WORDS) {
+                    row(k, v);
                 }
                 if copies > 1 {
                     row("Entries", format!("{copies} identical entries"));
@@ -2054,14 +2112,22 @@ impl DriversPage {
         if let Some(job) = self.drv_ui.confirm_job.clone().filter(|j| !matches!(j, drivers::Redo::Remove { .. })) {
             let (title, what, label) = match &job {
                 drivers::Redo::Remove { .. } => ("", String::new(), ""),
-                drivers::Redo::Updates(ids) => ("Install driver updates?", fill(WORDS.updates.install_confirm, &[&plural(ids.len(), "driver update")]), "Install"),
+                drivers::Redo::Updates(ids) => (WORDS.updates.install_title, fill(WORDS.updates.install_confirm, &[&plural(ids.len(), WORDS.updates.update_noun)]), "Install"),
                 drivers::Redo::Inf(path) => ("Install this driver package?", format!("{path} will be added and installed on matching devices."), "Install"),
                 // Device actions have their own dialog (`confirm_device`).
                 drivers::Redo::Device(action, _) => (action.label(), action.consequence().to_string(), action.label()),
             };
-            let spec = ConfirmWindow { admin: true, restore_point: Some(&mut self.restore_point), busy: Some((BUSY_TEXT, idle)), ..ConfirmWindow::new(title, label) };
+            let installs_updates = matches!(job, drivers::Redo::Updates(_));
+            // Only Windows makes a restore point before installing updates
+            // (Linux's firmware updates through fwupd keep none).
+            let restore_point = (cfg!(windows) || !installs_updates).then_some(&mut self.restore_point);
+            let warning = WORDS.updates.install_warning.filter(|_| installs_updates);
+            let spec = ConfirmWindow { admin: true, restore_point, busy: Some((BUSY_TEXT, idle)), ..ConfirmWindow::new(title, label) };
             let decided = confirm_window(&ctx, spec, |ui| {
                 ui.label(what);
+                if let Some(warning) = warning {
+                    ui.label(RichText::new(warning).color(th.amber));
+                }
             });
             if decided == Some(true) {
                 match job {
@@ -2194,7 +2260,8 @@ impl DriversPage {
             ui.label(RichText::new(store::BACKUP_RESTORE_NOTE).size(12.0).color(th.label));
         });
         if browse {
-            if let Some(folder) = self.context.pick_folder("Back up drivers to", "Choose") {
+            let picked = self.context.pick_folder("Back up drivers to", "Choose");
+            if let Some(folder) = self.chosen(picked) {
                 ask.folder = folder;
             }
         }
@@ -2210,7 +2277,8 @@ impl DriversPage {
     }
 
     fn export_drivers_csv(&mut self, devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Option<&[DriverUpdate]>, signatures: &SignatureBook, update_column: bool) {
-        let Some(path) = self.context.pick_save_as(&crate::platform::CSV_FILE, "drivers.csv") else { return };
+        let picked = self.context.pick_save_as(&crate::platform::CSV_FILE, "drivers.csv");
+        let Some(path) = self.chosen(picked) else { return };
         let s = drivers_csv(devices, kernel, updates, signatures, update_column);
         match std::fs::write(&path, format!("\u{feff}{s}")) {
             Ok(()) => self.say(format!("Saved {path}")),
@@ -2516,6 +2584,9 @@ fn kernel_detail_rows(d: &KernelDriver, admin: bool, signature: Option<&Signatur
     if !depends.is_empty() {
         rows.push(("Depends on", depends));
     }
+    if !d.used_by.is_empty() {
+        rows.push(("Used by", d.used_by.join(", ")));
+    }
     rows.extend([
         ("Kernel memory", d.image_size.map(fmt_size).unwrap_or_else(dash)),
         ("Location", d.path.clone()),
@@ -2716,7 +2787,8 @@ mod tests {
         assert!(!shown.iter().any(|t| t == "Driver 2999"), "the last row is not");
         let rows = shown.iter().filter(|t| t.starts_with("Driver 0") || t.starts_with("Driver 1") || t.starts_with("Driver 2")).count();
         assert!(rows < 100, "{rows} rows built for a screen of rows");
-        assert!(shown.iter().any(|t| t == "Open in Device Manager"), "the side panel shows the selected driver");
+        // A label of the side panel's own (its buttons may sit below the fold, where it scrolls).
+        assert!(shown.iter().any(|t| t == "Released"), "the side panel shows the selected driver");
     }
 
     #[test]
@@ -2990,6 +3062,14 @@ Unload: ";
         assert!(!bare.contains("Load order group") && !bare.contains("Depends on"), "{bare}");
         assert!(kernel_details(&sample(), true, None, true).contains("Load order group: Boot Bus Extender\n"));
         assert!(!kernel_details(&sample(), true, None, true).contains("Depends on"));
+    }
+
+    #[test]
+    fn the_modules_using_a_kernel_module_show_only_when_it_has_some() {
+        let d = KernelDriver { used_by: vec!["nvidia_drm".into(), "nvidia_uvm".into()], ..sample() };
+        let text = kernel_details(&d, true, None, true);
+        assert!(text.contains("Load order group: Boot Bus Extender\nUsed by: nvidia_drm, nvidia_uvm\nKernel memory: "), "{text}");
+        assert!(!kernel_details(&sample(), true, None, true).contains("Used by"));
     }
 
     #[test]
@@ -3756,6 +3836,13 @@ mod age_tests {
     }
 
     #[test]
+    fn where_the_system_names_no_driverless_case_a_device_without_a_service_has_no_driver_row() {
+        let words = PageWords { driver_row: "Service", no_driver: None, ..*WORDS };
+        assert_eq!(driver_row(&DeviceDriver { service: "nvlddmkm".into(), ..driver("Acme", "2025-01-01") }, &words), Some(("Service", "nvlddmkm".to_string())));
+        assert_eq!(driver_row(&driver("Acme", "2025-01-01"), &words), None);
+    }
+
+    #[test]
     fn third_party_drivers_older_than_the_threshold_get_check_the_maker() {
         let today = (2026, 11, 17);
         let old = driver("Realtek", "2023-11-17");
@@ -4322,5 +4409,73 @@ mod store_tests {
         assert_eq!(page.drv.lock().message.as_ref().map(|m| m.0.clone()), Some(format!("Backed up 12 driver packages to {folder}.")));
         assert_eq!(page.drv_ui.backup_folder, r"D:\Backups", "the folder is remembered for the next backup");
         assert!(page.drv_ui.confirm_backup.is_none());
+    }
+
+    /// A firmware update as fwupd offers it on Linux: no device of the list
+    /// matches it, the search tells the installed version.
+    #[cfg(target_os = "linux")]
+    fn firmware_update() -> DriverUpdate {
+        DriverUpdate {
+            id: "04e17fcf7d3de91da49a163ffe4907855c3648be".into(),
+            title: "SSD 980 PRO 2TB (5B2QGXA7.1)".into(),
+            model: "SSD 980 PRO 2TB".into(),
+            provider: "Samsung".into(),
+            date: "2025-01-01".into(),
+            size: 2_097_152.0,
+            version: "5B2QGXA7.1".into(),
+            current_version: "5B2QGXA7".into(),
+            notes: "This release fixes a wear-levelling problem.\n\u{2022} Lowers the idle temperature".into(),
+            after: crate::addons::drivers::engine::AfterInstall::Restart,
+            ..Default::default()
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_the_update_band_lists_each_firmware_update_with_its_versions_notes_and_restart_need() {
+        let (mut page, _, _) = page_with_fake();
+        page.drv_ui.scope = Scope::Hardware;
+        {
+            let mut st = page.drv.lock();
+            st.updates = Some(vec![firmware_update()].into());
+            st.checked_at = "09:00".into();
+        }
+        let t = Screen::new().settle(&mut page);
+        assert!(drawn(&t, "1 firmware update is ready for this PC"), "{t:?}");
+        for text in ["SSD 980 PRO 2TB", "5B2QGXA7", "5B2QGXA7.1", "This release fixes a wear-levelling problem.\n\u{2022} Lowers the idle temperature", "Needs a restart to finish."] {
+            assert!(drawn(&t, text), "{text:?} is drawn: {t:?}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_a_firmware_update_that_cannot_install_now_says_why_and_is_not_offered() {
+        let (mut page, _, _) = page_with_fake();
+        page.drv_ui.scope = Scope::Hardware;
+        let blocked = DriverUpdate { id: "a1b2".into(), model: "Touchpad".into(), version: "1.3".into(), current_version: "1.2".into(), blocked: Some("Not offered now: connect the computer to AC power.".into()), ..Default::default() };
+        {
+            let mut st = page.drv.lock();
+            st.updates = Some(vec![firmware_update(), blocked].into());
+            st.checked_at = "09:00".into();
+        }
+        let t = Screen::new().settle(&mut page);
+        assert!(drawn(&t, "1 firmware update is ready for this PC"), "{t:?}");
+        assert!(drawn(&t, "Touchpad 1.3: Not offered now: connect the computer to AC power."), "{t:?}");
+        assert!(!drawn(&t, "Install it anyway"), "never offered");
+        assert!(drawn(&t, "      Install update"), "only the other update is installed: {t:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_the_install_dialog_names_firmware_warns_not_to_disconnect_and_offers_no_restore_point() {
+        let (mut page, _, _) = page_with_fake();
+        page.drv_ui.scope = Scope::Hardware;
+        page.drv.lock().updates = Some(vec![firmware_update()].into());
+        page.drv_ui.confirm_job = Some(drivers::Redo::Updates(vec![firmware_update().id]));
+        let t = Screen::new().settle(&mut page);
+        assert!(drawn(&t, "Install firmware updates?"), "{t:?}");
+        assert!(drawn(&t, "1 firmware update will be downloaded and installed."), "{t:?}");
+        assert!(drawn(&t, "Do not disconnect the device or the power while it installs."), "{t:?}");
+        assert!(!drawn(&t, "Create a restore point first"), "Linux keeps no restore point");
     }
 }

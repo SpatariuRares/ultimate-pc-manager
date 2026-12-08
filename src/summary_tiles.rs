@@ -131,7 +131,18 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
         .map(|d| d.line2.clone())
         .or_else(|| read(crate::sensors::cpu::PACKAGE_POWER));
     if ctx.availability.is_available(crate::availability::SystemFacility::CpuPower) {
-        tiles.push(Tile { kind: TileKind::CpuPower, label: "CPU Power".into(), value: power, lines: vec!["CPU package".into()] });
+        let mut lines = vec!["CPU package".to_string()];
+        // Linux: a root-only energy counter gives the row's "needs
+        // permission" state, never a gap or a zero.
+        let needs_permission = frame.and_then(|f| f.reading(crate::sensors::cpu::PACKAGE_POWER)).is_some_and(|r| r.value.is_none() && r.gap == crate::sensors::model::Gap::NeedsPermission);
+        let power = match power {
+            None if needs_permission => {
+                lines.push(crate::sensors::rapl::HOW_TO_GRANT.to_string());
+                Some(crate::sensors::rapl::PERMISSION_NEEDED.to_string())
+            }
+            power => power,
+        };
+        tiles.push(Tile { kind: TileKind::CpuPower, label: "CPU Power".into(), value: power, lines });
     }
     tiles
 }
@@ -268,7 +279,8 @@ mod tests {
     #[test]
     fn on_this_system_the_cpu_power_tile_is_drawn_only_where_something_reads_cpu_power() {
         let view = view_as(sample(None), None, Availability::this_system());
-        assert_eq!(view.tiles.iter().any(|t| t.kind == TileKind::CpuPower), cfg!(windows), "only the Windows energy meter reads CPU power");
+        let reads_cpu_power = cfg!(windows) || cfg!(target_os = "linux");
+        assert_eq!(view.tiles.iter().any(|t| t.kind == TileKind::CpuPower), reads_cpu_power, "the Windows energy meter and Linux's powercap counters read CPU power");
     }
 
     fn disk_tile(view: &SummaryView, n: u32) -> &Tile {
@@ -307,5 +319,16 @@ mod tests {
         let package = Reading::measure(crate::sensors::cpu::PACKAGE_POWER, Device::cpu("CPU"), Group::Powers, "CPU Package", crate::sensors::model::Unit::Watt, "t", at).with(Some(41.26), "");
         let view = view_of(sample(None), Some(Frame::build(1, &[vec![package]], Vec::new())));
         assert_eq!(view.tiles.last().map(|t| t.value_text()), Some("41.3 W"));
+    }
+
+    #[test]
+    fn a_package_power_that_needs_permission_shows_it_on_the_cpu_power_tile_never_a_gap_or_zero() {
+        use crate::sensors::rapl;
+        let package = Reading::measure(crate::sensors::cpu::PACKAGE_POWER, Device::cpu("CPU"), Group::Powers, "CPU Package", crate::sensors::model::Unit::Watt, rapl::SOURCE, Instant::now()).with(None, rapl::NEEDS_PERMISSION).needing_permission();
+        let view = view_of(sample(None), Some(Frame::build(1, &[vec![package]], Vec::new())));
+        let power = view.tiles.last().expect("tiles");
+        assert_eq!(power.kind, TileKind::CpuPower);
+        assert_eq!(power.value_text(), rapl::PERMISSION_NEEDED, "the same state as the row, not {NO_READING} nor 0.0 W");
+        assert_eq!(power.lines, vec!["CPU package".to_string(), rapl::HOW_TO_GRANT.to_string()], "says how to grant it");
     }
 }

@@ -1,12 +1,14 @@
 //! Linux: programs are run, started and followed with the standard process
 //! API, and targets are opened with the desktop's opener (`xdg-open`).
-//! Elevation and the file dialogs are not implemented yet and say so
-//! through availability.
+//! The file dialogs are the desktop's own, through xdg-desktop-portal.
+//! Elevation is not implemented yet and says so through availability.
 
 use super::*;
 use crate::availability::{unavailable_error, SystemFacility};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+mod file_chooser;
 
 /// The system facilities the platform implements on Linux: programs are
 /// run, started and opened directly; elevation is not implemented yet.
@@ -128,22 +130,46 @@ pub fn open(target: &str) -> Result<(), String> {
 pub fn restart_elevated(_: &[&str]) -> Result<(), String> {
     Err(unavailable_error(SystemFacility::Elevation))
 }
-/// No file dialog: always cancelled.
-pub fn file_dialog(_: bool, _: &[FileType], _: &str, _: &str, _: &str) -> Option<String> {
-    None
+/// The desktop's Save (`save`) or Open dialog through xdg-desktop-portal,
+/// listing the types `kinds`: the chosen path, Ok(None) when cancelled,
+/// Err with the reason when no portal can show it. `extension` is added
+/// to a saved name typed without one; `default_name` may be a whole path,
+/// whose folder the Save dialog opens in; otherwise the dialog opens in
+/// `folder` when given.
+pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name: &str, folder: &str) -> Picked {
+    let portal = file_chooser::DesktopPortal;
+    if save {
+        file_chooser::save(&portal, kinds, extension, default_name, folder)
+    } else {
+        file_chooser::open(&portal, "", kinds, folder)
+    }
 }
-/// No folder dialog: always cancelled.
-pub fn folder_dialog(_: &str, _: &str) -> Option<String> {
-    None
+/// The desktop's folder dialog through xdg-desktop-portal, titled `title`,
+/// its button saying `ok`: the chosen folder, Ok(None) when cancelled, Err
+/// with the reason when no portal can show it.
+pub fn folder_dialog(title: &str, ok: &str) -> Picked {
+    file_chooser::folder(&file_chooser::DesktopPortal, title, ok)
 }
-/// No open dialog: it cannot be shown.
-pub fn open_dialog(_: &str, _: &[FileType], _: &str) -> Result<Option<String>, ()> {
-    Err(())
+/// The desktop's Open dialog through xdg-desktop-portal, titled `title`,
+/// listing files of the types `kinds`, opened in `initial_dir` when given:
+/// Ok(None) when cancelled, Err with the reason when no portal could show it.
+pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Picked {
+    file_chooser::open(&file_chooser::DesktopPortal, title, kinds, initial_dir)
 }
 
-/// The local time's offset from UTC in seconds: UTC until this system reads its zone.
+/// The local time's offset from UTC in seconds, from the C library's
+/// local-time conversion of now (daylight saving included); UTC if it fails.
 pub fn local_offset_secs() -> i64 {
-    0
+    // SAFETY: time accepts a null pointer; localtime_r only fills the
+    // plain-data struct it is given.
+    unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&now, &mut tm).is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff
+    }
 }
 
 /// Whether this process runs with administrator rights: not known on this system yet.
@@ -239,10 +265,20 @@ mod tests {
     }
 
     #[test]
-    fn program_launch_is_declared_and_elevation_and_dialogs_still_answer_not_available() {
+    fn the_local_offset_is_the_one_the_system_clock_uses() {
+        // `date +%z` reads the same zone: "+0100" is one hour east of UTC.
+        let out = std::process::Command::new("date").arg("+%z").output().expect("date runs");
+        let z = String::from_utf8(out.stdout).unwrap();
+        let z = z.trim();
+        let sign = if z.starts_with('-') { -1 } else { 1 };
+        let (h, m): (i64, i64) = (z[1..3].parse().unwrap(), z[3..5].parse().unwrap());
+        assert_eq!(local_offset_secs(), sign * (h * 3600 + m * 60), "date says {z}");
+    }
+
+    #[test]
+    fn program_launch_is_declared_and_elevation_still_answers_not_available() {
         assert!(FACILITIES.contains(&SystemFacility::ProgramLaunch));
         assert!(!FACILITIES.contains(&SystemFacility::Elevation));
         assert_eq!(restart_elevated(&[]), Err(unavailable_error(SystemFacility::Elevation)));
-        assert_eq!(file_dialog(true, &[], "", "", ""), None, "no file dialog yet");
     }
 }

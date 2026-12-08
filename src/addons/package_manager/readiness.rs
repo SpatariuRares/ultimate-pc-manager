@@ -37,6 +37,14 @@ pub const REGISTER_APP_INSTALLER: &str = "Add-AppxPackage -RegisterByFamilyName 
 /// Where to get Homebrew when it is missing.
 pub const GET_HOMEBREW: &str = "https://brew.sh";
 
+/// Where to set Flatpak up when it is missing: Flathub's page has the
+/// steps for each distribution.
+pub const GET_FLATPAK: &str = "https://flathub.org/setup";
+
+/// Where to set Snap up when it is missing: snapcraft's page has the steps
+/// for each distribution.
+pub const GET_SNAP: &str = "https://snapcraft.io/docs/installing-snapd";
+
 /// Whether the package source is ready.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Readiness {
@@ -52,6 +60,24 @@ pub enum Readiness {
     HomebrewMissing,
     /// Homebrew works; its version.
     HomebrewReady(String),
+    /// The `flatpak` command does not start on this PC.
+    FlatpakMissing,
+    /// Flatpak works; its version.
+    FlatpakReady(String),
+    /// PackageKit does not answer on the system D-Bus of this PC.
+    PackageKitMissing,
+    /// PackageKit works; its client's version.
+    PackageKitReady(String),
+    /// The `snap` command does not start on this PC, or its snapd service
+    /// does not answer: Snap is not a source here.
+    SnapMissing,
+    /// snapd works; its version.
+    SnapReady(String),
+    /// Neither paru nor yay is installed: the AUR is not a source here.
+    AurMissing,
+    /// An AUR helper is installed (the AUR is a source only then): its
+    /// name and version ("yay 13.1.0").
+    AurReady(String),
 }
 
 /// What repairs a readiness that is not [`Readiness::Ready`].
@@ -66,7 +92,7 @@ pub enum Repair {
 impl Readiness {
     /// The source works: the page can search, list and install.
     pub fn is_ready(&self) -> bool {
-        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_))
+        matches!(self, Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_) | Readiness::AurReady(_))
     }
 
     /// The headline the page shows.
@@ -78,6 +104,14 @@ impl Readiness {
             Readiness::Ready(v) => format!("winget {v} is ready"),
             Readiness::HomebrewMissing => crate::availability::unavailable_error(crate::availability::SystemFacility::Homebrew),
             Readiness::HomebrewReady(v) => format!("Homebrew {v} is ready"),
+            Readiness::FlatpakMissing => crate::availability::unavailable_error(crate::availability::SystemFacility::Flatpak),
+            Readiness::FlatpakReady(v) => format!("Flatpak {v} is ready"),
+            Readiness::PackageKitMissing => "PackageKit is not installed".into(),
+            Readiness::PackageKitReady(v) => format!("PackageKit {v} is ready"),
+            Readiness::SnapMissing => "Snap is not installed".into(),
+            Readiness::SnapReady(v) => format!("Snap {v} is ready"),
+            Readiness::AurMissing => "No AUR helper is installed".into(),
+            Readiness::AurReady(helper) => format!("AUR through {helper} is ready"),
         }
     }
 
@@ -97,6 +131,21 @@ impl Readiness {
                 from its website, then check again."
                 .into(),
             Readiness::HomebrewReady(_) => "You can search and install Homebrew formulae and casks.".into(),
+            Readiness::FlatpakMissing => "Package Manager installs, updates and removes apps with Flatpak. Install the \"flatpak\" \
+                package with your distribution's package manager, then check again."
+                .into(),
+            Readiness::FlatpakReady(_) => "You can search and install Flatpak apps.".into(),
+            Readiness::PackageKitMissing => "Package Manager installs, updates and removes your distribution's packages with \
+                PackageKit. Install the \"packagekit\" package with your distribution's package manager, then check again."
+                .into(),
+            Readiness::PackageKitReady(_) => "You can search and install your distribution's packages.".into(),
+            Readiness::SnapMissing => "Snap apps are not offered: the snap command is not on this PC, or its snapd service \
+                does not answer. To add them, install the \"snapd\" package with your distribution's package manager and \
+                start its service, then check again."
+                .into(),
+            Readiness::SnapReady(_) => "You can search and install Snap apps.".into(),
+            Readiness::AurMissing => "AUR packages are offered on Arch-based systems with paru or yay installed.".into(),
+            Readiness::AurReady(_) => "You can search AUR packages; each is built only after you confirm you have read its PKGBUILD.".into(),
         }
     }
 
@@ -107,7 +156,10 @@ impl Readiness {
             Readiness::NotRegistered => Some((Repair::Register, "Register App Installer")),
             Readiness::TooOld(_) => Some((Repair::Open(STORE_PAGE), "Update in the Microsoft Store")),
             Readiness::HomebrewMissing => Some((Repair::Open(GET_HOMEBREW), "Get Homebrew")),
-            Readiness::Ready(_) | Readiness::HomebrewReady(_) => None,
+            Readiness::FlatpakMissing => Some((Repair::Open(GET_FLATPAK), "Set up Flatpak")),
+            Readiness::PackageKitMissing | Readiness::AurMissing => None,
+            Readiness::SnapMissing => Some((Repair::Open(GET_SNAP), "Set up Snap")),
+            Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_) | Readiness::AurReady(_) => None,
         }
     }
 }

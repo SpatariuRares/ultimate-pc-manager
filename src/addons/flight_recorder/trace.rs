@@ -8,8 +8,42 @@ use crate::cpu_topology::CoreTopology;
 /// The version of the trace format this build writes.
 pub const FORMAT_VERSION: u32 = 1;
 
-/// The platform written in (and later checked from) a trace's header.
-pub const PLATFORM: &str = "windows";
+/// A system the app runs on, as a trace's header names it ("platform").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum System {
+    Windows,
+    Linux,
+    Macos,
+}
+
+impl System {
+    /// Every system the app runs on; a trace from any of them opens on all.
+    pub const ALL: [System; 3] = [System::Windows, System::Linux, System::Macos];
+
+    /// The system this build runs on.
+    pub const THIS: System = if cfg!(target_os = "linux") {
+        System::Linux
+    } else if cfg!(target_os = "macos") {
+        System::Macos
+    } else {
+        System::Windows
+    };
+
+    /// The name written in a trace's header.
+    pub fn name(self) -> &'static str {
+        match self {
+            System::Windows => "windows",
+            System::Linux => "linux",
+            System::Macos => "macos",
+        }
+    }
+
+    /// The system a trace's header names; `None` for one the app does not
+    /// run on.
+    pub fn named(name: &str) -> Option<System> {
+        System::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
 
 /// A telemetry panel of the page. This slice records the cores (all as
 /// performance cores) and memory (in the header and every sample); the
@@ -58,11 +92,12 @@ pub struct Header {
 
 impl Header {
     /// The header of a recording started at `local_secs` on a machine
-    /// with `cores` logical processors ("CPU 0", "CPU 1", ...).
+    /// with `cores` logical processors ("CPU 0", "CPU 1", ...), naming the
+    /// system this build runs on.
     pub fn new(machine: &str, local_secs: i64, interval_ms: u64, memory_total_bytes: u64, cores: usize) -> Self {
         Header {
             format_version: FORMAT_VERSION,
-            platform: PLATFORM.into(),
+            platform: String::new(),
             machine: machine.into(),
             recorded: iso_local(local_secs),
             interval_ms,
@@ -71,6 +106,13 @@ impl Header {
             gpu: String::new(),
             sensor_keys: Vec::new(),
         }
+        .on(System::THIS)
+    }
+
+    /// The header as written on `system`.
+    pub fn on(mut self, system: System) -> Self {
+        self.platform = system.name().into();
+        self
     }
 
     /// The header with its cores divided by `topology`: the efficiency
@@ -132,8 +174,8 @@ pub struct Sample {
 }
 
 /// The figures a sample keeps beside its panels (#163): the disks'
-/// throughput, the memory pressure level (macOS) and the thermal state,
-/// in the words the app shows them.
+/// throughput, the memory pressure level (macOS), the thermal state, in
+/// the words the app shows them, and the pressure stall figures (Linux).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Figures {
@@ -148,6 +190,34 @@ pub struct Figures {
     /// The thermal state's word ("nominal", "serious", ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thermal_state: Option<String>,
+    /// Linux pressure stall information (#307), 10-second averages in
+    /// percent: the share of time some task waited for a processor, for
+    /// memory and for disk I/O ("some"), and the share every task waited at
+    /// once for memory and for disk I/O ("full").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_cpu_some: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_memory_some: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_memory_full: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_io_some: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pressure_io_full: Option<f32>,
+}
+
+impl Figures {
+    /// The pressure figures with their names, in the order the page and
+    /// the CSV give them; `None` for each one not read.
+    pub fn pressures(&self) -> [(&'static str, Option<f32>); 5] {
+        [
+            ("CPU some", self.pressure_cpu_some),
+            ("Memory some", self.pressure_memory_some),
+            ("Memory full", self.pressure_memory_full),
+            ("I/O some", self.pressure_io_some),
+            ("I/O full", self.pressure_io_full),
+        ]
+    }
 }
 
 /// A whole trace: the header, then the samples from 00:00.
@@ -260,6 +330,26 @@ mod tests {
         assert_eq!(format_elapsed(100 * 3_600_000), "100:00:00");
     }
 
+    /// The system the test runs on, as a trace names it.
+    fn this_system_name() -> &'static str {
+        if cfg!(target_os = "linux") {
+            "linux"
+        } else if cfg!(target_os = "macos") {
+            "macos"
+        } else {
+            "windows"
+        }
+    }
+
+    #[test]
+    fn a_trace_names_the_system_that_recorded_it() {
+        let json: serde_json::Value = serde_json::from_str(&small_trace().to_json()).unwrap();
+        assert_eq!(json["header"]["platform"], this_system_name());
+        for (system, name) in [(System::Windows, "windows"), (System::Linux, "linux"), (System::Macos, "macos")] {
+            assert_eq!(Header::new("PC", 0, 1000, 1, 1).on(system).platform, name);
+        }
+    }
+
     /// A two-core machine, two samples half a second apart.
     fn small_trace() -> Trace {
         let header = Header::new("DESK-01", NOV_15_2104, 500, 16 * 1024 * 1024 * 1024, 2);
@@ -292,7 +382,7 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&small_trace().to_json()).unwrap();
         let h = &json["header"];
         assert_eq!(h["formatVersion"], 1);
-        assert_eq!(h["platform"], "windows");
+        assert_eq!(h["platform"], this_system_name());
         assert_eq!(h["machine"], "DESK-01");
         assert_eq!(h["recorded"], "2026-11-15T21:04:30");
         assert_eq!(h["intervalMs"], 500);

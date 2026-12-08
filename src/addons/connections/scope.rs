@@ -5,10 +5,9 @@ use super::inventory::{Proto, Row, TcpState};
 use super::page::Cells;
 use super::Scope;
 
-/// The scope the inventory cannot fill, shown disabled after the others.
+/// The local inter-process sockets' scope, after the others: disabled
+/// where the inventory cannot fill it.
 pub const LOCAL_IPC: &str = "Local IPC";
-/// Why Local IPC is disabled, in the running system's words.
-pub use super::inventory::LOCAL_IPC_NOTE;
 /// Shown when the scope and Find leave no row.
 pub const NO_MATCH: &str = "No connections match";
 
@@ -26,6 +25,8 @@ pub fn contains(scope: Scope, row: &Row) -> bool {
         Scope::Listening => row.is_tcp_listener(),
         Scope::Public => row.is_public_listener(),
         Scope::Udp => row.proto == Proto::Udp,
+        // Local IPC holds the local sockets, never a network row.
+        Scope::LocalIpc => false,
     }
 }
 
@@ -59,6 +60,14 @@ pub fn shown(rows: &[Row], scope: Scope, query: &str, cells: impl Fn(&Row) -> Ce
         .filter(|(_, r)| contains(scope, r) && (!finding || found(&cells(r), query)))
         .map(|(i, _)| i)
         .collect()
+}
+
+/// The indexes of the local sockets whose `cells` match the Find text
+/// `query`, by application then name (case ignored).
+pub fn shown_ipc(cells: &[Cells], query: &str) -> Vec<usize> {
+    let mut shown: Vec<usize> = (0..cells.len()).filter(|&i| found(&cells[i], query)).collect();
+    shown.sort_by_cached_key(|&i| (cells[i].application.to_lowercase(), cells[i].local.clone()));
+    shown
 }
 
 #[cfg(test)]
@@ -108,6 +117,13 @@ mod tests {
     fn a_udp_wildcard_is_only_udp_not_public() {
         assert_eq!(scopes_of(&udp("0.0.0.0:5353")), [Scope::All, Scope::Udp]);
         assert_eq!(scopes_of(&udp("[::1]:1900")), [Scope::All, Scope::Udp]);
+    }
+
+    #[test]
+    fn local_ipc_holds_no_network_row() {
+        for r in [listener("0.0.0.0:135"), connection(TcpState::Established), udp("0.0.0.0:5353")] {
+            assert!(!contains(Scope::LocalIpc, &r));
+        }
     }
 
     /// The ledger's reading: 254 rows, 128 connected, 54 listening

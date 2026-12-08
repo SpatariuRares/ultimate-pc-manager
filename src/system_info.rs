@@ -12,8 +12,9 @@ pub(crate) mod macos;
 #[cfg(target_os = "macos")]
 use macos as system;
 
-// Compiled in tests on every system, so the facts parsers' tests run everywhere.
-#[cfg(any(target_os = "linux", test))]
+// Compiled on every system: its facts parsers' tests run everywhere, and the
+// PCI device reader serves the graphics sensors, which build on every system.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod linux;
 #[cfg(target_os = "linux")]
 use linux as system;
