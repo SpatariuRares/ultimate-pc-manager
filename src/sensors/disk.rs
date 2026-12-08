@@ -116,13 +116,12 @@ pub fn set_probe_consent(consent: bool) {
 }
 
 /// How many times the user asked for a Manual SMART Probe (Linux reads the
-/// disks' health once per request, never at every sample).
-#[cfg(target_os = "linux")]
+/// disks' health once per request, never at every sample; the other
+/// systems probe in an elevated copy of the app and never ask here).
 static PROBE_REQUESTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Asks the disk provider to read every disk's health once now (Linux:
 /// `smartctl` through pkexec, on its own thread).
-#[cfg(target_os = "linux")]
 pub fn request_probe() {
     PROBE_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }

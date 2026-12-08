@@ -14,8 +14,7 @@ pub mod watch;
 mod alerts_ui;
 /// Sensors pinned to the Summary tile.
 mod pins;
-/// Linux: switching the power profile.
-#[cfg(target_os = "linux")]
+/// Switching the power profile (Linux; nothing on the other systems).
 mod power_mode;
 #[cfg_attr(not(test), allow(unused_imports))] // the paths tests and other add-ons name
 pub use pins::{pinned_lines, NOT_ON_THIS_PC, PIN, PINS_TIER_ID, UNPIN};
@@ -402,9 +401,9 @@ pub fn tile_lines(frame: &Frame, fahrenheit: bool) -> Vec<String> {
         .into_iter()
         .filter_map(|(name, id)| read(id).map(|v| format!("{name}: {v}")))
         .collect();
-    // Linux: the power profile, while the power profile service answers.
-    #[cfg(target_os = "linux")]
-    lines.extend(read(crate::sensors::power_plan::PROFILE).map(|v| format!("Power mode: {v}")));
+    // The power profile, where the system has a power mode switch and its
+    // service answers.
+    lines.extend(power_mode::PROFILE.and_then(read).map(|v| format!("Power mode: {v}")));
     for card in frame.devices.iter().filter(|d| d.device.kind == DeviceKind::Gpu) {
         let values: Vec<String> = [crate::sensors::gpu::BOARD_POWER, crate::sensors::gpu::TEMPERATURE].into_iter().filter_map(|what| read(&crate::sensors::gpu::metric(&card.device, what))).collect();
         if !values.is_empty() {
@@ -424,14 +423,9 @@ fn smart_line(frame: &Frame) -> Option<String> {
     Some(format!("{}: {}", Group::Smart.name(), problem.as_deref().unwrap_or(HEALTHY)))
 }
 
-/// The warning shown before the user agrees to the Manual SMART Probe.
-#[cfg(not(target_os = "linux"))]
-pub const SMART_PROBE_WARNING: &str = "This manually sends read-only storage queries to physical-drive drivers and firmware. \
-Some defective storage stacks have frozen Windows during these queries.";
-/// The warning shown before the user agrees to the Manual SMART Probe.
-#[cfg(target_os = "linux")]
-pub const SMART_PROBE_WARNING: &str = "This reads each disk's health once with smartctl (from smartmontools), run as administrator: \
-the system asks for your password for each disk. It sends read-only queries to the disks' firmware.";
+/// The warning shown before the user agrees to the Manual SMART Probe
+/// (each system words its own).
+pub use words::SMART_PROBE_WARNING;
 
 /// The question under the warning.
 pub const SMART_PROBE_QUESTION: &str = "Probe SMART data once now?";
@@ -527,8 +521,7 @@ pub struct PowerFreq {
     recording: Recording,
     /// Where its features' tiers are read ([`crate::addons::FEATURE_TIERS`]).
     tiers: Tiers,
-    /// Linux: switches of the power profile (page and Summary tile).
-    #[cfg(target_os = "linux")]
+    /// Switches of the power profile (page and Summary tile).
     power_mode: power_mode::Switcher,
 }
 
@@ -598,21 +591,17 @@ impl PowerFreq {
     pub fn manual_smart_probe(&mut self) -> Result<(), String> {
         self.prefs.smart_probe = true;
         self.share_probe_consent();
-        #[cfg(target_os = "linux")]
-        {
+        if words::SMART_PROBE_IN_PLACE {
             crate::sensors::disk::request_probe();
             self.refresh();
-            Ok(())
+            return Ok(());
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
-            if !ctx.is_admin() {
-                return self.restart_as_administrator();
-            }
-            self.refresh();
-            Ok(())
+        let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
+        if !ctx.is_admin() {
+            return self.restart_as_administrator();
         }
+        self.refresh();
+        Ok(())
     }
 
     /// Gives the disk provider the saved Manual SMART Probe consent.
@@ -660,22 +649,20 @@ impl PowerFreq {
         }
     }
 
-    /// Linux: the power mode and its switch, while it is on and the power
-    /// profile service answers (`at` tells the page's from the tile's).
-    #[cfg(target_os = "linux")]
+    /// The power mode and its switch, while it is on and the system's power
+    /// profile service answers; nothing elsewhere (`at` tells the page's
+    /// from the tile's).
     fn power_mode_control(&self, ui: &mut Ui, at: &str) {
         if let Some(profile) = power_mode::control(ui, at, &self.power_mode, self.on && self.context.is_some()) {
             self.choose_power_mode(&profile);
         }
     }
 
-    /// Linux: switches the power profile to `profile` through its context's
-    /// runner (what picking it in the control does); `false` when nothing
-    /// started (off, no service, or a switch already running).
-    #[cfg(target_os = "linux")]
+    /// Switches the power profile to `profile` through its context's runner
+    /// (what picking it in the control does); `false` when nothing started
+    /// (off, no service, or a switch already running).
     fn choose_power_mode(&self, profile: &str) -> bool {
-        let (Some(ctx), Some(service)) = (self.context.as_ref().filter(|_| self.on), self.power_mode.service()) else { return false };
-        self.power_mode.switch(ctx.runner(), &service, profile)
+        self.context.as_ref().filter(|_| self.on).is_some_and(|ctx| self.power_mode.choose(ctx.runner(), profile))
     }
 
     /// The latest frame (with the service's statistics) through what the
@@ -767,7 +754,6 @@ impl Addon for PowerFreq {
             return;
         };
         crate::addons::summary_tile(ui, page, "Power & Freq", tile_lines(&frame, page.settings.fahrenheit));
-        #[cfg(target_os = "linux")]
         self.power_mode_control(ui, "tile");
         self.pinned_rows(ui, &frame, page);
     }
@@ -873,7 +859,6 @@ impl Addon for PowerFreq {
                 self.take_offer(ui, offer, page);
             }
             self.record_row(ui, page);
-            #[cfg(target_os = "linux")]
             self.power_mode_control(ui, "page");
             if let (Some(f), Some(s)) = (frame.as_deref(), &top) {
                 self.tiles(ui, f, s, width);
@@ -1198,8 +1183,9 @@ impl PowerFreq {
                 }
             });
         if probe {
-            // Linux probes in place (pkexec); elsewhere a copy restarts elevated.
-            let elevated = cfg!(target_os = "linux") || self.context.as_ref().is_some_and(|c| c.is_admin());
+            // Probed in place where the system asks for the password itself;
+            // elsewhere a copy restarts elevated.
+            let elevated = words::SMART_PROBE_IN_PLACE || self.context.as_ref().is_some_and(|c| c.is_admin());
             match self.manual_smart_probe() {
                 Ok(()) if !elevated => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
                 Ok(()) => {}
@@ -1416,6 +1402,13 @@ mod tests {
         assert!(runner.launches().is_empty(), "the app is not restarted: the disk provider runs smartctl through pkexec");
         assert_eq!(p.settings()["smart_probe"], serde_json::Value::Bool(true), "consent saved");
         assert!(!SMART_PROBE_WARNING.contains("Windows"), "{SMART_PROBE_WARNING}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_smart_probe_warning_names_the_mac_not_another_system() {
+        assert!(!SMART_PROBE_WARNING.contains("Windows"), "{SMART_PROBE_WARNING}");
+        assert!(SMART_PROBE_WARNING.contains("the Mac"), "{SMART_PROBE_WARNING}");
     }
 
     #[cfg(not(target_os = "linux"))]

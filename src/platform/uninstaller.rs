@@ -351,7 +351,9 @@ pub(crate) const PKEXEC_MISSING: &str = "pkexec is not installed. It comes with 
 pub(crate) enum NotRunnable {
     /// pkexec is not installed (or not on this system).
     NoPkexec,
-    /// The program is not in the folders only root writes: what to say.
+    /// The program is not in the folders only root writes: what to say
+    /// (only Linux looks there).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     NotFound(String),
 }
 

@@ -21,3 +21,11 @@ pub fn requirements() -> Requirements {
 
 /// The link that opens the power settings.
 pub const POWER_OPTIONS_LABEL: &str = "Open power settings";
+
+/// The warning shown before the user agrees to the Manual SMART Probe.
+pub const SMART_PROBE_WARNING: &str = "This reads each disk's health once with smartctl (from smartmontools), run as administrator: \
+the system asks for your password for each disk. It sends read-only queries to the disks' firmware.";
+
+/// The Manual SMART Probe runs in place: the disk reader asks for the
+/// password through pkexec, so this app is not restarted elevated.
+pub const SMART_PROBE_IN_PLACE: bool = true;
