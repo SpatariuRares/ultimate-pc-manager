@@ -41,6 +41,8 @@ pub mod homebrew;
 pub mod installed;
 /// The journal of a series on disk, and resuming an interrupted one.
 pub mod journal;
+/// PackageKit's packages: the distribution's own, a source on Linux.
+pub mod packagekit;
 /// The page's layout in Design A: band, scopes, list and side panel.
 pub mod page;
 /// Whether winget can be used, and how to repair it.
@@ -699,20 +701,24 @@ impl PackageManager {
         let (job, stop, accept) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements);
         let (sort, desc, sources) = (self.prefs.sort, self.prefs.sort_desc, self.sources());
         std::thread::spawn(move || {
-            let mut packages = Vec::new();
+            // A failing source does not hide what the others found.
+            let mut answers = Vec::new();
             for source in sources.all() {
-                match source.search(&context, &query, accept, &stop) {
-                    None => return,
-                    Some(Ok(found)) => packages.extend(found),
-                    Some(Err(e)) => return job.publish(|s| s.search = Search::Failed(e)),
-                }
+                let Some(answer) = source.search(&context, &query, accept, &stop) else { return };
+                answers.push((source.name(), answer));
             }
-            let mut note = None;
+            let (mut packages, mut note) = match catalog::gathered(answers) {
+                Ok(gathered) => gathered,
+                Err(why) => return job.publish(|s| s.search = Search::Failed(why)),
+            };
             for source in sources.all() {
                 match source.list_installed(&context, accept, &stop) {
                     None => return,
                     Some(Ok(installed)) => catalog::mark_installed(&mut packages, &installed),
-                    Some(Err(e)) => note = Some(format!("Which packages are installed is not known: {e}")),
+                    Some(Err(e)) => {
+                        let unknown = format!("Which packages are installed is not known: {e}");
+                        note = Some(note.map_or(unknown.clone(), |n| format!("{n}\n{unknown}")));
+                    }
                 }
             }
             sort_packages(&mut packages, sort, desc);
@@ -1328,11 +1334,12 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn on_linux_its_requirements_name_flatpak_the_internet_and_pkexec_for_system_changes() {
+    fn on_linux_its_requirements_name_flatpak_packagekit_the_internet_and_pkexec_for_system_changes() {
         let d = listed_requirements();
-        assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs pkexec"]);
+        assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs PackageKit", "Runs pkexec"]);
+        assert!(words::DESCRIPTION.contains("distribution's packages"), "{}", words::DESCRIPTION);
         let note = d.note.expect("a note under the requirements");
-        for words in ["internet", "Flatpak", "pkexec", "your own"] {
+        for words in ["internet", "Flatpak", "pkexec", "your own", "PackageKit", "the system asks"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
     }
@@ -1355,6 +1362,40 @@ mod tests {
         assert_eq!((found[0].catalog.as_str(), found[0].remote.as_str(), found[0].installed), ("flatpak", "flathub", true));
         let text = page_text(|ui, pc| host.ui(ID, ui, pc));
         assert!(text.contains("flatpak \u{b7} flathub"), "the result names its source and remote: {text}");
+    }
+
+    /// On Linux a failing source does not hide what the other found: the
+    /// page shows PackageKit's results, each marked with its catalog and
+    /// repository, and says why Flatpak's are missing; only when every
+    /// source fails is the search failed.
+    #[test]
+    fn on_linux_one_failing_source_does_not_hide_the_others_results() {
+        let logs = scratch("linux-one-fails");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("--columns=name,application,version,remotes".into()), 1, "error: No remote refs found\n");
+        runner.prepare(When::Arg("name".into()), 0, "Available   \thtop-3.3.0-4.fc41.x86_64 (updates)\tInteractive process viewer\n");
+        runner.prepare(When::Arg("--app".into()), 0, "");
+        runner.prepare(When::Arg("get-packages".into()), 0, "");
+        act(&mut host, &commands, Command::Search("htop".into()));
+        until("found", || found_of(&view).is_some());
+        let found = found_of(&view).unwrap();
+        let rows: Vec<(&str, &str, &str)> = found.iter().map(|f| (f.id.as_str(), f.catalog.as_str(), f.remote.as_str())).collect();
+        assert_eq!(rows, [("htop", "packagekit", "updates")]);
+        let Search::Found { note, .. } = lock_state(&view).search.clone() else { unreachable!() };
+        assert_eq!(note.as_deref(), Some("Flatpak: The search failed (exit code 1). error: No remote refs found"));
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        assert!(text.contains("packagekit \u{b7} updates"), "the result names its source and repository: {text}");
+
+        // Both fail: the search failed, saying why for each.
+        runner.prepare(When::Nth(runner.launches().len()), 1, "error: boom\n");
+        runner.prepare(When::Nth(runner.launches().len() + 1), 6, "Failed to contact PackageKit\n");
+        act(&mut host, &commands, Command::Search("jq".into()));
+        until("failed", || matches!(lock_state(&view).search, Search::Failed(_)));
+        let Search::Failed(why) = lock_state(&view).search.clone() else { unreachable!() };
+        assert_eq!(why, "Flatpak: The search failed (exit code 1). error: boom\nPackageKit: The search failed (exit code 6). Failed to contact PackageKit");
     }
 
     #[test]

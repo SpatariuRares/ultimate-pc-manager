@@ -5,7 +5,7 @@
 //!
 //! On Windows the source is winget, which serves two catalogs: its own
 //! community catalog and the Microsoft Store (reached with `--source
-//! msstore`); on macOS it is Homebrew, on Linux Flatpak. Adding a source
+//! msstore`); on macOS it is Homebrew, on Linux Flatpak and PackageKit. Adding a source
 //! means one module and one row in [`sources_on`]; a system's sources are
 //! searched together, each result marked with its catalog.
 
@@ -17,6 +17,7 @@ use crate::platform::{AddonContext, Ran};
 
 use super::flatpak::Flatpak;
 use super::homebrew::Homebrew;
+use super::packagekit::PackageKit;
 use super::installed::Package;
 use crate::system::System;
 use super::readiness::{self, Readiness};
@@ -191,13 +192,38 @@ const HOMEBREW: Homebrew = Homebrew::located();
 const FLATPAK: Flatpak = Flatpak::new();
 
 /// The sources registered on `system`: winget on Windows, Homebrew on
-/// macOS, Flatpak on Linux (the distribution's own packages, through
-/// PackageKit, are to join it there: PRD #181's native slice).
+/// macOS, Flatpak and the distribution's own packages through PackageKit
+/// on Linux (PRD #181). A PC without PackageKit has no native source: its
+/// searches and lists are empty, never an error.
 pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource] {
     match system {
         System::MacOs => &[&HOMEBREW],
         System::Windows => &[&Winget],
-        System::Linux => &[&FLATPAK],
+        System::Linux => &[&FLATPAK, &PackageKit],
+    }
+}
+
+/// What several sources gave: every source's results when none failed;
+/// those that answered, with why the others did not as a note, when some
+/// failed; and why each failed when all did. One source's error is its own
+/// words; with several, each is named.
+pub fn gathered<T>(answers: Vec<(&'static str, Result<Vec<T>, String>)>) -> Result<(Vec<T>, Option<String>), String> {
+    let named = answers.len() > 1;
+    let (mut found, mut failed, mut answered) = (Vec::new(), Vec::new(), false);
+    for (name, answer) in answers {
+        match answer {
+            Ok(items) => {
+                found.extend(items);
+                answered = true;
+            }
+            Err(e) if named => failed.push(format!("{name}: {e}")),
+            Err(e) => failed.push(e),
+        }
+    }
+    let why = (!failed.is_empty()).then(|| failed.join("\n"));
+    match why {
+        Some(why) if !answered => Err(why),
+        note => Ok((found, note)),
     }
 }
 
@@ -493,10 +519,11 @@ pub fn parse_export(json: &str) -> Result<Vec<InstalledPackage>, String> {
     Ok(out)
 }
 
-/// Marks the packages of `found` that `installed` lists.
+/// Marks the packages of `found` that `installed` lists; a package already
+/// marked (by its own source, or another source's list) stays marked.
 pub fn mark_installed(found: &mut [Found], installed: &[InstalledPackage]) {
     for f in found {
-        f.installed = installed.iter().any(|p| p.catalog == f.catalog && p.id.eq_ignore_ascii_case(&f.id));
+        f.installed = f.installed || installed.iter().any(|p| p.catalog == f.catalog && p.id.eq_ignore_ascii_case(&f.id));
     }
 }
 
@@ -543,6 +570,17 @@ mod tests {
         ];
         mark_installed(&mut found, &parse_export(EXPORT).unwrap());
         assert_eq!(found.iter().map(|f| f.installed).collect::<Vec<_>>(), [true, false, false]);
+    }
+
+    #[test]
+    fn another_sources_installed_list_never_unmarks_a_package() {
+        let mut found = vec![
+            Found { id: "org.mozilla.firefox".into(), catalog: "flatpak".into(), ..Default::default() },
+            Found { id: "vim-enhanced".into(), catalog: "packagekit".into(), installed: true, ..Default::default() },
+        ];
+        mark_installed(&mut found, &[InstalledPackage { catalog: "flatpak".into(), id: "org.mozilla.firefox".into(), version: "133.0".into() }]);
+        mark_installed(&mut found, &[]);
+        assert_eq!(found.iter().map(|f| f.installed).collect::<Vec<_>>(), [true, true]);
     }
 
     /// The arguments of the one winget run `act` makes.
@@ -664,11 +702,12 @@ mod tests {
     }
 
     #[test]
-    fn on_linux_the_registry_has_flatpak_serving_its_catalog_and_no_winget() {
+    fn on_linux_the_registry_has_flatpak_and_packagekit_and_no_winget() {
         let linux = Sources::on(System::Linux);
-        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak"]);
+        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "PackageKit"]);
         assert_eq!(linux.primary().name(), "Flatpak");
         assert_eq!(linux.of("flatpak").map(|s| s.name()), Some("Flatpak"));
+        assert_eq!(linux.of("packagekit").map(|s| s.name()), Some("PackageKit"));
         assert!(linux.of("winget").is_none() && linux.of("msstore").is_none());
     }
 
