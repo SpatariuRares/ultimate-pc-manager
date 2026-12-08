@@ -206,6 +206,12 @@ impl AddonContext {
         self.runner.notify(title, body)
     }
 
+    /// Why the last notification could not be shown, if the system said so
+    /// after [`AddonContext::notify`] returned.
+    pub fn notify_problem(&self) -> Option<String> {
+        self.runner.notify_problem()
+    }
+
     /// Whether this app runs with administrator rights.
     pub fn is_admin(&self) -> bool {
         self.admin

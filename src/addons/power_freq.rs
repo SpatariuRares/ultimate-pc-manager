@@ -2557,6 +2557,24 @@ mod tests {
         assert!(!p.alerted(BASE_HZ));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_notification_that_cannot_show_still_leaves_the_alert_triggered_with_its_time_and_says_why() {
+        let (ctx, runner) = AddonContext::recording();
+        let mut p = PowerFreq::default();
+        p.load_settings(&serde_json::json!({ "alerts": [always_triggered()] }));
+        p.start(&ctx);
+        assert_eq!(p.notification_problem(), None, "nothing said before a notification failed");
+        until("the alert", || p.alerted(CORE_AVERAGE));
+        let tracked = p.watcher.as_ref().map(|w| w.tracked()).unwrap_or_default();
+        assert!(tracked[0].status.last_triggered.is_some(), "its last-triggered time is kept: {tracked:?}");
+        runner.fail_notifications("This desktop has no notification service.");
+        let words = settings_words(&mut p);
+        assert!(words.iter().any(|w| w == "This desktop has no notification service."), "{words:?}");
+        assert!(words.iter().any(|w| w.starts_with("Triggered · today at ")), "{words:?}");
+        p.stop();
+    }
+
     #[test]
     fn alerts_are_listed_edited_deleted_and_saved_under_alerts() {
         let (ctx, _) = AddonContext::recording();

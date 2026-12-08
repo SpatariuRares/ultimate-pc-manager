@@ -503,6 +503,7 @@ mod tests {
         assert_eq!(unavailable_error(SystemFacility::PowerOptionsPanel), "Not available on this system.");
         assert_eq!(unavailable_error(SystemFacility::MoveToTrash), "Not available on this system: needs gio.", "program launch is there: gio is what can be missing");
         assert!(system_has(SystemFacility::ProgramLaunch) && system_has(SystemFacility::MoveToTrash), "programs run, so the trash is offered");
+        assert!(system_has(SystemFacility::Notifications), "posted to the desktop's notification service");
         assert!(!system_has(SystemFacility::Elevation), "elevation still answers not available");
     }
 

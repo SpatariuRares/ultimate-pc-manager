@@ -111,8 +111,11 @@ pub struct Requirements {
 
 `AddonContext` gives access to what is shared: the sampler's samples, the global
 settings (units, theme), the common actions (run elevated, open folder,
-confirmation dialogs, `notify(title, body)` for a Windows notification, e.g.
-an alert that triggers; the test executor records it instead of showing it)
+confirmation dialogs, `notify(title, body)` for a system notification, e.g.
+an alert that triggers: the notification area on Windows, Notification Center
+on macOS, the desktop's notification service on Linux; `notify_problem()` says
+why the last one could not be shown, e.g. a Linux desktop with no notification
+service; the test executor records it instead of showing it)
 and the install queue (`install_queue`): only one install,
 update or uninstall job at a time across the whole app. Whoever waits sees who
 holds the queue; turning an add-on off withdraws its waiting requests.
