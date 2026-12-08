@@ -875,6 +875,14 @@ impl DriversPage {
         self.said.push(msg.into());
     }
 
+    /// The path a file dialog chose; when it could not be shown, says why.
+    fn chosen(&mut self, picked: crate::platform::Picked) -> Option<String> {
+        picked.unwrap_or_else(|why| {
+            self.say(crate::platform::not_shown(&why));
+            None
+        })
+    }
+
     /// Opens Device Manager through the add-on's context; a failure is
     /// told in the status bar.
     pub fn open_device_manager(&mut self) {
@@ -965,7 +973,8 @@ impl DriversPage {
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(260.0);
                     if offered.install_package && parts::admin_button(ui, "Install from an INF file\u{2026}", false, idle).clicked() {
-                        if let Some(p) = self.context.pick_open_file(&[drivers::INF_FILE, crate::platform::ANY_FILE], None) {
+                        let picked = self.context.pick_open_file(&[drivers::INF_FILE, crate::platform::ANY_FILE], None);
+                        if let Some(p) = self.chosen(picked) {
                             self.drv_ui.confirm_job = Some(drivers::Redo::Inf(p));
                         }
                         ui.close();
@@ -2252,7 +2261,8 @@ impl DriversPage {
             ui.label(RichText::new(store::BACKUP_RESTORE_NOTE).size(12.0).color(th.label));
         });
         if browse {
-            if let Some(folder) = self.context.pick_folder("Back up drivers to", "Choose") {
+            let picked = self.context.pick_folder("Back up drivers to", "Choose");
+            if let Some(folder) = self.chosen(picked) {
                 ask.folder = folder;
             }
         }
@@ -2268,7 +2278,8 @@ impl DriversPage {
     }
 
     fn export_drivers_csv(&mut self, devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Option<&[DriverUpdate]>, signatures: &SignatureBook, update_column: bool) {
-        let Some(path) = self.context.pick_save_as(&crate::platform::CSV_FILE, "drivers.csv") else { return };
+        let picked = self.context.pick_save_as(&crate::platform::CSV_FILE, "drivers.csv");
+        let Some(path) = self.chosen(picked) else { return };
         let s = drivers_csv(devices, kernel, updates, signatures, update_column);
         match std::fs::write(&path, format!("\u{feff}{s}")) {
             Ok(()) => self.say(format!("Saved {path}")),

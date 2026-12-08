@@ -329,12 +329,12 @@ impl FlightRecorder {
     /// Replay with what the picker gave: a failed picker or a refused
     /// trace returns its message and replays nothing; a cancelled one
     /// changes nothing; a good trace replays from 00:00.
-    pub fn replay_picked(&mut self, picked: Result<Option<String>, ()>) -> Option<String> {
+    pub fn replay_picked(&mut self, picked: crate::platform::Picked) -> Option<String> {
         if let Some(why) = self.replay_blocked() {
             return Some(why.into());
         }
         let path = match picked {
-            Err(()) => return Some(PICKER_FAILED.into()),
+            Err(why) => return Some(format!("{PICKER_FAILED} {}", crate::platform::not_shown(&why))),
             Ok(None) => return None,
             Ok(Some(path)) => path,
         };
@@ -366,7 +366,7 @@ impl FlightRecorder {
     fn open_replay(&mut self, actions: &mut Vec<Action>) {
         let picked = match &self.context {
             Some(c) => c.pick_open(PICKER_TITLE, &[TRACE_FILE], &self.prefs.replay_folder().to_string_lossy()),
-            None => Err(()),
+            None => Ok(None),
         };
         if let Some(message) = self.replay_picked(picked) {
             actions.push(Action::Say(message));
@@ -377,7 +377,7 @@ impl FlightRecorder {
     /// writes `trace` there; cancelled or failed, the trace stays unsaved.
     fn offer_save(&mut self, trace: Trace, actions: &mut Vec<Action>) {
         let default = self.save_path(&trace);
-        let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&TRACE_FILE, &default.to_string_lossy()));
+        let chosen = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_save_as(&TRACE_FILE, &default.to_string_lossy()), actions));
         self.save_chosen(trace, chosen, actions);
     }
 
@@ -453,7 +453,7 @@ impl FlightRecorder {
     fn export_csv(&self, actions: &mut Vec<Action>) {
         let Some(trace) = self.exportable() else { return };
         let default = self.prefs.trace_folder().join(export::file_name(trace));
-        let chosen = self.context.as_ref().and_then(|c| c.pick_save_as(&crate::platform::CSV_FILE, &default.to_string_lossy()));
+        let chosen = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_save_as(&crate::platform::CSV_FILE, &default.to_string_lossy()), actions));
         self.export_chosen(chosen, actions);
     }
 
@@ -592,7 +592,7 @@ impl Addon for FlightRecorder {
         let custom = !self.prefs.trace_folder.is_empty();
         match setting_folder(ui, "Save traces in", None, &folder, Some(("Use Documents", custom)), true) {
             FolderAct::Choose => {
-                if let Some(dir) = self.context.as_ref().and_then(|c| c.pick_folder("Choose the folder for Flight Recorder traces", "Choose")) {
+                if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder("Choose the folder for Flight Recorder traces", "Choose"), &mut page.actions)) {
                     self.prefs.trace_folder = dir;
                 }
             }
@@ -1437,6 +1437,29 @@ mod tests {
         assert!(actions.is_empty());
     }
 
+    #[test]
+    fn a_file_dialog_that_cannot_be_shown_says_why_instead_of_cancelling_silently() {
+        let reason = "the desktop's file chooser could not be reached";
+        let mut fr = FlightRecorder::default();
+        fr.start(&AddonContext::recording().0.with_failing_dialogs(reason));
+        let shown = crate::platform::not_shown(reason);
+        let mut actions = Vec::new();
+        fr.offer_save(one_sample_trace(), &mut actions);
+        assert!(fr.unsaved.is_some(), "the trace stays unsaved");
+        assert_eq!(said(&actions), [shown.as_str()], "Stop's Save dialog");
+        let mut actions = Vec::new();
+        fr.export_csv(&mut actions);
+        assert_eq!(said(&actions), [shown.as_str()], "Export as CSV");
+        let mut actions = Vec::new();
+        fr.open_replay(&mut actions);
+        assert_eq!(said(&actions), [format!("{} {shown}", replay::PICKER_FAILED)], "Replay's picker");
+    }
+
+    /// What `actions` said, in order.
+    fn said(actions: &[Action]) -> Vec<String> {
+        actions.iter().filter_map(|a| if let Action::Say(s) = a { Some(s.clone()) } else { None }).collect()
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_stop_offers_to_save_a_dated_trace_in_the_documents_folder() {
@@ -1510,7 +1533,7 @@ mod tests {
     #[test]
     fn a_picker_that_cannot_open_says_so_and_replays_nothing() {
         let mut fr = started();
-        assert_eq!(fr.replay_picked(Err(())), Some(replay::PICKER_FAILED.to_string()));
+        assert_eq!(fr.replay_picked(Err("no chooser".into())), Some(format!("{} The file dialog could not be shown: no chooser.", replay::PICKER_FAILED)));
         assert!(!fr.is_replaying());
     }
 

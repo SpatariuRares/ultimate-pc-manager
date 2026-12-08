@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use egui::{Color32, RichText, Ui};
 
 use crate::addons::{is_default, Addon, Consumption, Requirements};
-use crate::platform::{AddonContext, PageContext};
+use crate::platform::{Action, AddonContext, PageContext};
 use crate::theme::{self, Theme};
 use crate::widgets::{self, parts};
 
@@ -732,7 +732,7 @@ impl Benchmarks {
     }
 
     /// The selected test: title, hardware line, gauges, progress, Start.
-    fn view(&mut self, ui: &mut Ui, st: &engine::EngineState, now: i64) {
+    fn view(&mut self, ui: &mut Ui, st: &engine::EngineState, now: i64, actions: &mut Vec<Action>) {
         let t = theme::of_ui(ui);
         let view = self.selected;
         let test = view.test();
@@ -786,7 +786,7 @@ impl Benchmarks {
             return;
         };
         if view == View::Disk {
-            self.disk_folder_row(ui, st);
+            self.disk_folder_row(ui, st, actions);
         }
         ui.label(RichText::new(test.about()).color(t.label));
         if view == View::Gpu {
@@ -886,14 +886,14 @@ impl Benchmarks {
 impl Benchmarks {
     /// Under the test folder: its free space, "Choose…", and the refusal
     /// when the test file would not fit.
-    fn disk_folder_row(&mut self, ui: &mut Ui, st: &engine::EngineState) {
+    fn disk_folder_row(&mut self, ui: &mut Ui, st: &engine::EngineState, actions: &mut Vec<Action>) {
         let sub = theme::of_ui(ui).label;
         let free = self.test_folder().ok().and_then(|f| disk::free_space(&f));
         ui.horizontal(|ui| {
             if let Some(free) = free {
                 ui.label(RichText::new(format!("{} free", crate::widgets::fmt_bytes(free))).color(sub));
             }
-            self.choose_folder(ui, st.running.is_none());
+            self.choose_folder(ui, st.running.is_none(), actions);
         });
         if free.is_some_and(|f| f < (disk::CHUNK * disk::CHUNKS) as u64) {
             ui.colored_label(theme::of_ui(ui).red, disk::NOT_ENOUGH_SPACE);
@@ -902,9 +902,9 @@ impl Benchmarks {
 
     /// "Choose…" (enabled when `enabled` and the platform can pick): sets
     /// the disk test's folder to the one picked.
-    fn choose_folder(&mut self, ui: &mut Ui, enabled: bool) {
+    fn choose_folder(&mut self, ui: &mut Ui, enabled: bool, actions: &mut Vec<Action>) {
         if ui.add_enabled(enabled && self.context.is_some(), egui::Button::new("Choose\u{2026}")).clicked() {
-            if let Some(dir) = self.context.as_ref().and_then(|c| c.pick_folder(CHOOSE_FOLDER, "Choose")) {
+            if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder(CHOOSE_FOLDER, "Choose"), actions)) {
                 self.disk_folder = Some(dir);
             }
         }
@@ -1141,12 +1141,12 @@ impl Addon for Benchmarks {
 
     /// The test folder, the video card the GPU test runs on, and the
     /// Summary tile.
-    fn settings_section(&mut self, ui: &mut Ui, _page: &mut PageContext) {
+    fn settings_section(&mut self, ui: &mut Ui, page: &mut PageContext) {
         let idle = !self.engine.busy();
         parts::group_heading(ui, "Tests");
         let folder = self.test_folder().map_or_else(|e| e.to_string(), |f| f.display().to_string());
         if parts::setting_folder(ui, "Test folder", Some("The disk test runs on this folder's drive"), &folder, None, idle && self.context.is_some()) == parts::FolderAct::Choose {
-            if let Some(dir) = self.context.as_ref().and_then(|c| c.pick_folder(CHOOSE_FOLDER, "Choose")) {
+            if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder(CHOOSE_FOLDER, "Choose"), &mut page.actions)) {
                 self.disk_folder = Some(dir);
             }
         }
@@ -1198,7 +1198,7 @@ impl Addon for Benchmarks {
             });
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
-                self.view(ui, &st, now);
+                self.view(ui, &st, now, &mut page.actions);
                 if self.selected.test().is_some() {
                     ui.label(RichText::new(format!("Close heavy apps for steadier results. CPU use now: {:.0}%", page.sample.cpu_total)).size(12.0).color(t.label));
                     ui.add_space(6.0);

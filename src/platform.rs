@@ -60,7 +60,7 @@ mod runner;
 pub use addon_context::AddonContext;
 pub use clock::{clock_now, is_admin, iso_secs, iso_text, local_secs};
 pub use csv::{csv_field, csv_text_field};
-pub use dialogs::{pick_csv, FileType, ANY_FILE, CSV_FILE, JSON_FILE};
+pub use dialogs::{chosen, not_shown, pick_csv, FileType, Picked, ANY_FILE, CSV_FILE, JSON_FILE};
 pub use jobs::{lock_state, Generation, Job, Waited};
 // Only the Windows helpers (PowerShell, winget) and tests end a run as stopped.
 #[cfg(any(windows, test))]

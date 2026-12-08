@@ -328,6 +328,9 @@ impl View {
 #[derive(Default)]
 pub struct DiskSpace {
     state: Arc<Mutex<ScanState>>,
+    /// What the app says once the page is drawn: a folder picker that
+    /// could not be shown.
+    said: Vec<Action>,
     generation: Generation,
     /// What the Start button measures (its setting); None until chosen.
     target: Option<Target>,
@@ -1187,9 +1190,11 @@ impl DiskSpace {
         }
     }
 
-    /// Choose Folder…: the folder picker (None when cancelled).
-    fn pick_folder(&self) -> Option<Target> {
-        self.context.as_ref().and_then(|c| c.pick_folder("Choose a folder to measure", "Choose")).map(Target::Folder)
+    /// Choose Folder…: the folder picker (None when cancelled; when it
+    /// could not be shown, the reason is said once the page is drawn).
+    fn pick_folder(&mut self) -> Option<Target> {
+        let picked = self.context.as_ref()?.pick_folder("Choose a folder to measure", "Choose");
+        crate::platform::chosen(picked, &mut self.said).map(Target::Folder)
     }
 }
 
@@ -1259,6 +1264,7 @@ impl Addon for DiskSpace {
 
     fn ui(&mut self, ui: &mut Ui, page: &mut PageContext) {
         self.draw_page(ui, page);
+        page.actions.append(&mut self.said);
     }
 
     /// Its settings ([`Prefs`]), with the other fields it was given
@@ -1367,7 +1373,7 @@ impl Addon for DiskSpace {
         let shown = self.history_folder.clone().unwrap_or_else(history::default_folder);
         match setting_folder(ui, "History folder", None, &shown, Some(("Reset to default", self.history_folder.is_some())), true) {
             FolderAct::Choose => {
-                if let Some(dir) = self.context.as_ref().and_then(|c| c.pick_folder("Choose the folder for the scan history", "Choose")) {
+                if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder("Choose the folder for the scan history", "Choose"), &mut page.actions)) {
                     self.set_history_folder(Some(dir));
                 }
             }

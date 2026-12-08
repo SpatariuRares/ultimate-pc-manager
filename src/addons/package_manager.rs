@@ -70,7 +70,7 @@ use crate::addons::{is_default, read_settings, write_settings, Addon, Consumptio
 use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::availability::Availability;
-use crate::platform::{lock_state, AddonContext, Generation, Job, PageContext, Ran};
+use crate::platform::{lock_state, Action, AddonContext, Generation, Job, PageContext, Ran};
 
 use batch::{Item, Kind, Status};
 use bundle::BundleView;
@@ -332,6 +332,18 @@ pub enum Command {
     /// "I have read the PKGBUILD — build …" under an AUR package waiting
     /// for review: builds that package, at that review, alone.
     BuildAur(Found, aur::Review),
+    /// A file dialog could not be shown, for this reason: it is said.
+    DialogFailed(String),
+}
+
+/// The command a file dialog's answer asks for: `then` with the chosen
+/// path, [`Command::DialogFailed`] when it could not be shown, none when
+/// cancelled.
+pub fn on_picked(picked: crate::platform::Picked, then: impl FnOnce(String) -> Command) -> Option<Command> {
+    match picked {
+        Ok(path) => path.map(then),
+        Err(why) => Some(Command::DialogFailed(why)),
+    }
 }
 
 /// A column of the search results.
@@ -571,6 +583,9 @@ pub struct PackageManager {
     selected: Vec<(String, String)>,
     /// The name and link typed for a bundle's manual entry.
     manual_entry: (String, String),
+    /// What the app says once the page is drawn: a file dialog that could
+    /// not be shown.
+    said: Vec<Action>,
     /// How what no catalog handles is uninstalled.
     fallback: installed::Fallback,
     /// Where the series' journals go.
@@ -599,6 +614,7 @@ impl Default for PackageManager {
             needs_admin: catalog_needs_admin,
             selected: Vec::new(),
             manual_entry: Default::default(),
+            said: Vec::new(),
             fallback: Default::default(),
             journals: default_journals(),
             view: page::View::default(),
@@ -684,6 +700,7 @@ impl PackageManager {
                 Command::ExportWinget(path) => self.export_winget(&path),
                 Command::OpenItemSite(i) => self.open_item_site(i),
                 Command::BuildAur(package, review) => self.build_aur(package, review),
+                Command::DialogFailed(why) => self.said.push(Action::Say(crate::platform::not_shown(&why))),
             }
         }
     }
@@ -1173,7 +1190,7 @@ impl Addon for PackageManager {
         self.apply_commands();
         let mut chosen = Vec::new();
         use crate::widgets::parts::{group_heading, setting_folder, setting_switch, FolderAct};
-        let _ = page;
+        page.actions.append(&mut self.said);
         group_heading(ui, "Installs");
         let mut accept = self.prefs.accept_agreements;
         let why = "Installs accept the package's and the catalog's agreements without asking, so a series does not stop on a question";
@@ -1183,9 +1200,7 @@ impl Addon for PackageManager {
         let folder = self.bundle_folder().display().to_string();
         match setting_folder(ui, "Bundle folder", None, &folder, Some(("Reset to default", self.prefs.bundle_folder.is_some())), true) {
             FolderAct::Choose => {
-                if let Some(dir) = self.context.as_ref().and_then(|c| c.pick_folder("Choose the folder for bundles", "Choose")) {
-                    chosen.push(Command::BundleFolder(Some(dir)));
-                }
+                chosen.extend(self.context.as_ref().and_then(|c| on_picked(c.pick_folder("Choose the folder for bundles", "Choose"), |dir| Command::BundleFolder(Some(dir)))));
             }
             FolderAct::Reset => chosen.push(Command::BundleFolder(None)),
             FolderAct::None => {}
@@ -1257,12 +1272,13 @@ impl Addon for PackageManager {
             self.begin_check();
         }
     }
-    fn ui(&mut self, ui: &mut Ui, _page: &mut PageContext) {
+    fn ui(&mut self, ui: &mut Ui, page: &mut PageContext) {
         if let Some(why) = self.availability().unavailable_text(words::SOURCE) {
             crate::widgets::note_text(ui, crate::widgets::Tone::Neutral, &why);
             return;
         }
         self.apply_commands();
+        page.actions.append(&mut self.said);
         self.advance();
         let st = self.state();
         if st.busy() {

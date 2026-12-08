@@ -1357,7 +1357,11 @@ impl AppsPage {
     }
 
     fn export_apps_csv(&mut self, list: &[App]) {
-        let Some(path) = self.context.pick_save_as(&crate::platform::CSV_FILE, "installed-apps.csv") else { return };
+        let path = match self.context.pick_save_as(&crate::platform::CSV_FILE, "installed-apps.csv") {
+            Ok(Some(path)) => path,
+            Ok(None) => return,
+            Err(why) => return self.say(crate::platform::not_shown(&why)),
+        };
         let out = apps_csv(list);
         match std::fs::write(&path, format!("\u{feff}{out}")) {
             Ok(()) => self.say(format!("Saved {}", path)),

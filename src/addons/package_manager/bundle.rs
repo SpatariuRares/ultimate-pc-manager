@@ -43,7 +43,7 @@ use super::batch::{Item, Status};
 use super::catalog::{Found, InstalledPackage, Pin, Scope, Sources};
 use super::equivalents;
 use super::page::{cell_text, BUNDLE_COLS};
-use super::{busy_line, winget_file, Command, PackageManager, State};
+use super::{busy_line, on_picked, winget_file, Command, PackageManager, State};
 use crate::theme::Theme;
 use crate::widgets::{note, note_text, row_button, table_line, Tone};
 
@@ -502,9 +502,7 @@ impl PackageManager {
                 }
                 if ui.add(egui::Button::new(RichText::new("Open a bundle\u{2026}").size(13.0)).min_size(size)).clicked() {
                     let folder = me.bundle_folder();
-                    if let Some(path) = me.context.as_ref().and_then(|c| c.pick_open_file(&[BUNDLE_FILE, JSON_FILE], Some(&folder))) {
-                        asked.push(Command::OpenBundle(path.into()));
-                    }
+                    asked.extend(me.context.as_ref().and_then(|c| on_picked(c.pick_open_file(&[BUNDLE_FILE, JSON_FILE], Some(&folder)), |path| Command::OpenBundle(path.into()))));
                 }
             });
         };
@@ -526,9 +524,7 @@ impl PackageManager {
                 self.bundle_title(ui, &pal, "New bundle from this PC", rows.len(), ticked, &mut asked, |me, ui, asked| {
                     if crate::widgets::parts::primary_button(ui, "Save the bundle\u{2026}", ticked > 0).clicked() {
                         let default = me.bundle_folder().join(format!("bundle.{}", BUNDLE_FILE.extension));
-                        if let Some(path) = me.context.as_ref().and_then(|c| c.pick_save_as(&BUNDLE_FILE, &default.to_string_lossy())) {
-                            asked.push(Command::SaveBundle(path.into()));
-                        }
+                        asked.extend(me.context.as_ref().and_then(|c| on_picked(c.pick_save_as(&BUNDLE_FILE, &default.to_string_lossy()), |path| Command::SaveBundle(path.into()))));
                     }
                 });
                 if let Some(said) = said {
@@ -595,9 +591,7 @@ impl PackageManager {
     fn export_button(&self, ui: &mut Ui, ticked: usize, asked: &mut Vec<Command>) {
         if ui.add_enabled(ticked > 0, egui::Button::new(RichText::new("Export for winget\u{2026}").size(12.5)).min_size(egui::vec2(0.0, 26.0))).clicked() {
             let default = self.bundle_folder().join(format!("winget-packages.{}", JSON_FILE.extension));
-            if let Some(path) = self.context.as_ref().and_then(|c| c.pick_save_as(&JSON_FILE, &default.to_string_lossy())) {
-                asked.push(Command::ExportWinget(path.into()));
-            }
+            asked.extend(self.context.as_ref().and_then(|c| on_picked(c.pick_save_as(&JSON_FILE, &default.to_string_lossy()), |path| Command::ExportWinget(path.into()))));
         }
     }
 }
