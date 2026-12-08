@@ -5,7 +5,7 @@
 //!
 //! On Windows the source is winget, which serves two catalogs: its own
 //! community catalog and the Microsoft Store (reached with `--source
-//! msstore`); on macOS it is Homebrew, on Linux Flatpak. Adding a source
+//! msstore`); on macOS it is Homebrew, on Linux Flatpak and Snap. Adding a source
 //! means one module and one row in [`sources_on`]; a system's sources are
 //! searched together, each result marked with its catalog.
 
@@ -17,6 +17,7 @@ use crate::platform::{AddonContext, Ran};
 
 use super::flatpak::Flatpak;
 use super::homebrew::Homebrew;
+use super::snap::Snap;
 use super::installed::Package;
 use crate::system::System;
 use super::readiness::{self, Readiness};
@@ -190,14 +191,19 @@ const HOMEBREW: Homebrew = Homebrew::located();
 /// Flatpak, with the app's own environment.
 const FLATPAK: Flatpak = Flatpak::new();
 
+/// Snap, with the app's own environment.
+const SNAP: Snap = Snap::new();
+
 /// The sources registered on `system`: winget on Windows, Homebrew on
-/// macOS, Flatpak on Linux (the distribution's own packages, through
-/// PackageKit, are to join it there: PRD #181's native slice).
+/// macOS, Flatpak and Snap on Linux (the distribution's own packages,
+/// through PackageKit, are to join them there: PRD #181's native slice).
+/// A PC without snap has no Snap source: its searches and lists are empty,
+/// never an error (#324).
 pub const fn sources_on(system: System) -> &'static [&'static dyn PackageSource] {
     match system {
         System::MacOs => &[&HOMEBREW],
         System::Windows => &[&Winget],
-        System::Linux => &[&FLATPAK],
+        System::Linux => &[&FLATPAK, &SNAP],
     }
 }
 
@@ -493,10 +499,11 @@ pub fn parse_export(json: &str) -> Result<Vec<InstalledPackage>, String> {
     Ok(out)
 }
 
-/// Marks the packages of `found` that `installed` lists.
+/// Marks the packages of `found` that `installed` lists; a package already
+/// marked (by another source's list) stays marked.
 pub fn mark_installed(found: &mut [Found], installed: &[InstalledPackage]) {
     for f in found {
-        f.installed = installed.iter().any(|p| p.catalog == f.catalog && p.id.eq_ignore_ascii_case(&f.id));
+        f.installed = f.installed || installed.iter().any(|p| p.catalog == f.catalog && p.id.eq_ignore_ascii_case(&f.id));
     }
 }
 
@@ -543,6 +550,15 @@ mod tests {
         ];
         mark_installed(&mut found, &parse_export(EXPORT).unwrap());
         assert_eq!(found.iter().map(|f| f.installed).collect::<Vec<_>>(), [true, false, false]);
+    }
+
+    #[test]
+    fn another_sources_installed_list_never_unmarks_a_package() {
+        let mut found = vec![Found { id: "org.mozilla.firefox".into(), catalog: "flatpak".into(), ..Default::default() }, Found { id: "jq".into(), catalog: "snap".into(), ..Default::default() }];
+        mark_installed(&mut found, &[InstalledPackage { catalog: "flatpak".into(), id: "org.mozilla.firefox".into(), version: "133.0".into() }]);
+        mark_installed(&mut found, &[InstalledPackage { catalog: "snap".into(), id: "jq".into(), version: "1.5".into() }]);
+        mark_installed(&mut found, &[]);
+        assert_eq!(found.iter().map(|f| f.installed).collect::<Vec<_>>(), [true, true]);
     }
 
     /// The arguments of the one winget run `act` makes.
@@ -664,11 +680,12 @@ mod tests {
     }
 
     #[test]
-    fn on_linux_the_registry_has_flatpak_serving_its_catalog_and_no_winget() {
+    fn on_linux_the_registry_has_flatpak_and_snap_serving_their_catalogs_and_no_winget() {
         let linux = Sources::on(System::Linux);
-        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak"]);
+        assert_eq!(linux.all().iter().map(|s| s.name()).collect::<Vec<_>>(), ["Flatpak", "Snap"]);
         assert_eq!(linux.primary().name(), "Flatpak");
         assert_eq!(linux.of("flatpak").map(|s| s.name()), Some("Flatpak"));
+        assert_eq!(linux.of("snap").map(|s| s.name()), Some("Snap"));
         assert!(linux.of("winget").is_none() && linux.of("msstore").is_none());
     }
 

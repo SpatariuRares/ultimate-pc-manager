@@ -326,8 +326,8 @@ impl Entry {
 // ------------------------------------------------------- the page's bundle
 
 impl PackageManager {
-    /// Lists the installed packages in the background into a new bundle,
-    /// every entry ticked.
+    /// Lists the installed packages of every source in the background into
+    /// a new bundle, every entry ticked (a failing source is named, see below).
     pub(super) fn create_bundle(&mut self) {
         let Some(context) = self.context.clone() else { return };
         if matches!(self.state().bundle, Some(BundleView::Listing)) {
@@ -336,16 +336,30 @@ impl PackageManager {
         lock_state(&self.state).bundle = Some(BundleView::Listing);
         let (job, stop, accept, sources) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements, self.sources());
         std::thread::spawn(move || {
-            let mut installed = Vec::new();
+            // A source that fails does not stop the others: the draft holds
+            // their apps and names it. Only when every source fails is no
+            // bundle made; with one source its error reads as before.
+            let (mut installed, mut failed, mut answered) = (Vec::new(), Vec::new(), false);
             for source in sources.all() {
                 match source.list_installed(&context, accept, &stop) {
                     None => return,
-                    Some(Ok(found)) => installed.extend(found),
-                    Some(Err(e)) => return job.publish(|s| s.bundle = Some(BundleView::Failed(e))),
+                    Some(Ok(found)) => {
+                        installed.extend(found);
+                        answered = true;
+                    }
+                    Some(Err(e)) => failed.push((source.name(), e)),
                 }
             }
+            if !answered {
+                let why = match &failed[..] {
+                    [(_, e)] => e.clone(),
+                    _ => failed.iter().map(|(name, e)| format!("{name}: {e}")).collect::<Vec<_>>().join("\n"),
+                };
+                return job.publish(|s| s.bundle = Some(BundleView::Failed(why)));
+            }
+            let note = (!failed.is_empty()).then(|| failed.iter().map(|(name, e)| format!("{name}'s apps are not in the bundle: {e}")).collect::<Vec<_>>().join("\n"));
             let rows = from_installed(&installed).into_iter().map(|entry| Row { entry, ticked: true }).collect();
-            job.publish(|s| s.bundle = Some(BundleView::Draft { rows, note: None }));
+            job.publish(|s| s.bundle = Some(BundleView::Draft { rows, note }));
         });
     }
 

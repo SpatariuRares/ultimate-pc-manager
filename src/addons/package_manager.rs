@@ -48,6 +48,8 @@ pub mod journal;
 pub mod page;
 /// Whether winget can be used, and how to repair it.
 pub mod readiness;
+/// Snap's apps: a source on Linux when snapd is present.
+pub mod snap;
 /// `winget export` files: imported as a bundle and written from one.
 pub mod winget_file;
 /// Its description, requirements and source facility on the running system.
@@ -117,6 +119,11 @@ pub struct State {
     /// The catalog sources it uses: the running system's, or a test's pick.
     pub sources: catalog::Sources,
     pub check: Check,
+    /// The readiness of every source after the first (Snap on Linux), in
+    /// their order: known with the first's, shown in the band beside it.
+    /// One not ready is absent from this PC, which is not an error: its
+    /// searches and lists are empty.
+    pub others: Vec<Readiness>,
     pub catalogs: Catalogs,
     /// The catalogs a source serves that are removed or disabled on this
     /// PC (known once the catalogs were updated).
@@ -933,13 +940,21 @@ impl PackageManager {
         }
     }
 
-    /// Checks winget again in the background.
+    /// Checks every source again in the background: the first (winget,
+    /// Homebrew, Flatpak), then the others beside it.
     fn begin_check(&mut self) {
         let sources = self.sources();
         self.spawn(Check::Checking, move |context, stop, job| {
-            if let Some(r) = sources.primary().availability(context, stop) {
-                job.publish(|s| s.check = Check::Known(r));
+            let Some(r) = sources.primary().availability(context, stop) else { return };
+            let mut others = Vec::new();
+            for source in &sources.all()[1..] {
+                let Some(other) = source.availability(context, stop) else { return };
+                others.push(other);
             }
+            job.publish(|s| {
+                s.check = Check::Known(r);
+                s.others = others;
+            });
         });
     }
 
@@ -1358,6 +1373,88 @@ mod tests {
         assert_eq!((found[0].catalog.as_str(), found[0].remote.as_str(), found[0].installed), ("flatpak", "flathub", true));
         let text = page_text(|ui, pc| host.ui(ID, ui, pc));
         assert!(text.contains("flatpak \u{b7} flathub"), "the result names its source and remote: {text}");
+    }
+
+    /// `snap --version` with snapd running.
+    const SNAP_VERSION: &str = "snap    2.66.1\nsnapd   2.66.1\nseries  16\n";
+
+    /// On Linux the band shows every source's readiness: Flatpak's and
+    /// Snap's. A source that is not on the PC is explained in plain words
+    /// (what it would add, how to get it), never shown as an error, and the
+    /// page stays usable with the other.
+    #[test]
+    fn on_linux_the_band_shows_every_sources_readiness_and_explains_an_absent_one() {
+        let logs = scratch("linux-band");
+        let (mut host, runner, view, _) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        runner.prepare(When::Arg("--version".into()), 0, SNAP_VERSION);
+        open_page(&mut host);
+        until("checked", || matches!(check_of(&view), Check::Known(_)));
+        assert_eq!(lock_state(&view).others, [Readiness::SnapReady("2.66.1".into())]);
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        for words in ["Flatpak 1.14.4 is ready", "Snap 2.66.1 is ready"] {
+            assert!(text.contains(words), "the band says {words:?}: {text}");
+        }
+
+        // Without snap: Snap is explained, the page is still ready.
+        let logs = scratch("linux-band-no-snap");
+        let (mut host, runner, view, _) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("checked", || matches!(check_of(&view), Check::Known(_)));
+        assert_eq!(lock_state(&view).others, [Readiness::SnapMissing]);
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        for words in ["Flatpak 1.14.4 is ready", "Snap is not installed", "Snap apps are not offered", "\"snapd\" package"] {
+            assert!(text.contains(words), "the band says {words:?}: {text}");
+        }
+        assert!(!text.contains("Not available on this system"), "an absent Snap is not an error: {text}");
+        assert!(!text.contains(&page::waiting_note("Flatpak")), "the page is usable: {text}");
+    }
+
+    /// On Linux a search shows Snap's results beside Flatpak's, each marked
+    /// with its source (a classic snap says so), and installing a snap goes
+    /// through the install queue with snap run as root by pkexec.
+    #[test]
+    fn on_linux_snaps_are_found_beside_flatpaks_and_installed_through_the_install_queue() {
+        let logs = scratch("linux-snap");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        runner.prepare(When::Arg("--version".into()), 0, SNAP_VERSION);
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("search".into()), 0, "jq\tio.github.jq\t1.7\tflathub\n");
+        runner.prepare(When::Arg("find".into()), 0, "Name  Version  Publisher  Notes    Summary\njq    1.5      mvo*       -        Command-line JSON processor\ncode  e170252f vscode**  classic  Code editing. Redefined.\n");
+        runner.prepare(When::Arg("--app".into()), 0, "");
+        runner.prepare(When::Arg("list".into()), 0, "No snaps are installed yet.\n");
+        act(&mut host, &commands, Command::Search("jq".into()));
+        until("found", || found_of(&view).is_some());
+        let found = found_of(&view).unwrap();
+        let rows: Vec<(String, String)> = found.iter().map(|f| (f.id.clone(), f.origin())).collect();
+        let row = |id: &str, origin: &str| (id.to_string(), origin.to_string());
+        assert_eq!(rows.len(), 3, "{rows:?}");
+        for expected in [row("io.github.jq", "flatpak \u{b7} flathub"), row("jq", "snap"), row("code", "snap \u{b7} classic confinement")] {
+            assert!(rows.contains(&expected), "{expected:?} in {rows:?}");
+        }
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        assert!(text.contains("snap \u{b7} classic confinement"), "a classic snap says so: {text}");
+
+        let jq = found.iter().find(|f| f.catalog == "snap" && f.id == "jq").cloned().unwrap();
+        let before = runner.launches().len();
+        act(&mut host, &commands, Command::Install(jq));
+        until("installed", || outcome_of(&view).is_some());
+        let runs: Vec<(String, Vec<String>)> = runner.launches()[before..]
+            .iter()
+            .filter_map(|l| match l {
+                Launch::Run { program, args, .. } => Some((program.clone(), args.clone())),
+                _ => None,
+            })
+            .collect();
+        // pkexec may pass the session's display variables on through `env` first.
+        let (program, args) = runs.first().cloned().unwrap_or_default();
+        assert_eq!(program, "/usr/bin/pkexec", "{runs:?}");
+        assert!(args.ends_with(&strings(&["/usr/bin/snap", "install", "--", "jq"])), "{runs:?}");
+        let Some(Outcome::NotStarted(_)) = outcome_of(&view) else { panic!("the test executor starts nothing: {:?}", outcome_of(&view)) };
+        let _ = std::fs::remove_dir_all(&logs);
     }
 
     #[test]
@@ -2525,6 +2622,38 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
     const EXPORT_TWO: &str = r#"{ "Sources": [
         { "Packages": [ { "PackageIdentifier": "Git.Git", "Version": "2.47.0" } ], "SourceDetails": { "Name": "winget" } },
         { "Packages": [ { "PackageIdentifier": "9NBLGGH4VVNH", "Version": "1.0" } ], "SourceDetails": { "Name": "msstore" } } ] }"#;
+
+    /// On Linux a source that fails to list its apps does not stop the
+    /// bundle: the others' apps are in the draft, and its note names the
+    /// failing source and why. Only when every source fails is the bundle
+    /// not made.
+    #[test]
+    fn on_linux_a_failing_source_does_not_stop_the_bundle_and_is_named() {
+        let logs = scratch("bundle-linux-one-fails");
+        let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        runner.prepare(When::Arg("--version".into()), 0, SNAP_VERSION);
+        open_page(&mut host);
+        until("ready", || matches!(check_of(&view), Check::Known(Readiness::FlatpakReady(_))));
+        runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
+        runner.prepare(When::Arg("list".into()), 0, "Name  Version  Rev  Tracking       Publisher  Notes\njq    1.5      6    latest/stable  mvo*       -\n");
+        act(&mut host, &commands, Command::CreateBundle);
+        until("the draft", || matches!(bundle_of(&view), Some(BundleView::Draft { .. })));
+        assert_eq!(bundle_rows(&view), [("jq".to_string(), true)]);
+        let Some(BundleView::Draft { note, .. }) = bundle_of(&view) else { unreachable!() };
+        assert_eq!(note.as_deref(), Some("Flatpak's apps are not in the bundle: Flatpak could not list the installed apps (exit code 1). error: boom"));
+        assert!(page_text(|ui, pc| host.ui(ID, ui, pc)).contains("Flatpak's apps are not in the bundle"));
+
+        // Every source failing: no bundle, each failure named.
+        act(&mut host, &commands, Command::CloseBundle);
+        runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
+        runner.prepare(When::Arg("list".into()), 1, "error: snapd broke\n");
+        act(&mut host, &commands, Command::CreateBundle);
+        until("failed", || matches!(bundle_of(&view), Some(BundleView::Failed(_))));
+        let Some(BundleView::Failed(why)) = bundle_of(&view) else { unreachable!() };
+        assert_eq!(why, "Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom\nSnap: Snap could not list the installed snaps (exit code 1). error: snapd broke");
+        let _ = std::fs::remove_dir_all(&logs);
+    }
 
     #[test]
     fn a_bundle_is_made_from_the_installed_apps_with_a_manual_entry_and_saved() {
