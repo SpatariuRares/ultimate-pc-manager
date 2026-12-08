@@ -13,7 +13,7 @@ use super::store::StorePackage;
 use super::DriversAdapter;
 use crate::availability::{declares, not_read_on_this_system, SystemFacility};
 use crate::fs_root::FsRoot;
-use crate::system_info::linux::IdLists;
+use crate::system_info::linux::{hex_id, uevent, IdLists, PciDevice};
 
 /// The system facilities the Drivers adapter implements on Linux: none yet
 /// (no driver store nor filter drivers).
@@ -454,16 +454,6 @@ fn bound_driver(root: &FsRoot, dir: &str) -> String {
     linked.or_else(|| uevent(root, dir, "DRIVER")).unwrap_or_default()
 }
 
-/// The value of `key` in the device folder `dir`'s uevent.
-fn uevent(root: &FsRoot, dir: &str, key: &str) -> Option<String> {
-    let text = root.read(&format!("{dir}/uevent"))?;
-    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(str::to_string).filter(|v| !v.is_empty())
-}
-
-/// A hex ID file ("0x8086") in the form the ID lists use ("8086").
-fn hex_id(root: &FsRoot, rel: &str) -> Option<String> {
-    root.read(rel).map(|v| v.trim_start_matches("0x").to_ascii_lowercase())
-}
 
 /// The device `name` of `bus` (`names` are all of the bus's entries), with
 /// the driver bound to it, or None when the entry is no device of its own
@@ -475,12 +465,12 @@ fn bus_device(root: &FsRoot, ids: &IdLists<'_>, bus: &Bus, name: &str, names: &[
     let attribute = |file: &str| root.read(&format!("{dir}/{file}"));
     let (driver, maker, model) = match bus.dir {
         "pci" => {
-            let (vendor, device) = (hex_id(root, &format!("{dir}/vendor"))?, hex_id(root, &format!("{dir}/device"))?);
-            let (v, d) = ids.pci(&vendor, &device);
+            let PciDevice { vendor, device: Some(device) } = PciDevice::read(root, &dir)? else { return None };
+            let (v, d) = ids.pci(vendor, device);
             let model = match (d, &v) {
                 (Some(d), _) => d,
-                (None, Some(v)) => format!("{v} device {device}"),
-                (None, None) => format!("PCI device {vendor}:{device}"),
+                (None, Some(v)) => format!("{v} device {device:04x}"),
+                (None, None) => format!("PCI device {vendor:04x}:{device:04x}"),
             };
             (bound_driver(root, &dir), v, Some(model))
         }
@@ -492,12 +482,13 @@ fn bus_device(root: &FsRoot, ids: &IdLists<'_>, bus: &Bus, name: &str, names: &[
             let prefix = name.strip_prefix("usb").map_or_else(|| format!("{name}:"), |n| format!("{n}-0:"));
             let interfaces: Vec<&String> = names.iter().filter(|n| n.starts_with(&prefix)).collect();
             let (vendor, product) = (hex_id(root, &format!("{dir}/idVendor")), hex_id(root, &format!("{dir}/idProduct")));
-            let (v, d) = match (&vendor, &product) {
+            let (v, d) = match (vendor, product) {
                 (Some(v), Some(p)) => ids.usb(v, p),
                 _ => (None, None),
             };
+            let hex = |id: Option<u32>| id.map(|i| format!("{i:04x}")).unwrap_or_default();
             let maker = attribute("manufacturer").or(v);
-            let model = attribute("product").or(d).unwrap_or_else(|| format!("USB device {}:{}", vendor.unwrap_or_default(), product.unwrap_or_default()));
+            let model = attribute("product").or(d).unwrap_or_else(|| format!("USB device {}:{}", hex(vendor), hex(product)));
             let driver = if interfaces.is_empty() {
                 bound_driver(root, &dir)
             } else {

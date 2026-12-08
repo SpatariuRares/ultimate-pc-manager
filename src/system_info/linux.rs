@@ -7,6 +7,7 @@
 //! used (no serial numbers, no `product_uuid`).
 
 use crate::fs_root::FsRoot;
+use crate::sensors::gpu::{AMD, INTEL, NVIDIA};
 
 /// System Info's name for the swap space, as Linux names it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -127,27 +128,13 @@ pub fn graphics(root: &FsRoot) -> Option<String> {
     let ids = IdLists::new(root);
     let mut cards: Vec<(bool, String)> = Vec::new();
     for card in names {
-        let device = |file: &str| root.read(&format!("sys/class/drm/{card}/device/{file}"));
-        let Some(vendor) = device("vendor").map(|v| v.trim_start_matches("0x").to_ascii_lowercase()) else { continue };
-        let uevent = device("uevent").unwrap_or_default();
-        let event = |key: &str| uevent.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(str::to_string);
-        let driver = event("DRIVER").unwrap_or_default();
-        let maker = match vendor.as_str() {
-            "10de" => "NVIDIA",
-            "1002" => "AMD",
-            "8086" => "Intel",
-            _ => "",
-        };
-        let by_driver = event("PCI_SLOT_NAME").and_then(|slot| root.read(&format!("proc/driver/nvidia/gpus/{slot}/information"))).and_then(|info| info.lines().find_map(|l| l.strip_prefix("Model:")).map(|m| m.trim().to_string()));
-        let by_list = || {
-            let id = device("device")?.trim_start_matches("0x").to_ascii_lowercase();
-            let (Some(vendor_name), Some(model)) = ids.pci(&vendor, &id) else { return None };
-            // "Raphael [Radeon 610M]": the bracket holds the name it is sold by.
-            let sold = model.rsplit_once('[').and_then(|(_, b)| b.strip_suffix(']')).unwrap_or(&model).to_string();
-            let maker = if maker.is_empty() { vendor_name } else { maker.to_string() };
-            Some(if sold.starts_with(&maker) { sold } else { format!("{maker} {sold}") })
-        };
-        let name = by_driver.or_else(by_list).unwrap_or_else(|| if maker.is_empty() { "Graphics".to_string() } else { format!("{maker} graphics") });
+        let dir = format!("sys/class/drm/{card}/device");
+        let device = |file: &str| root.read(&format!("{dir}/{file}"));
+        let Some(pci) = PciDevice::read(root, &dir) else { continue };
+        let driver = uevent(root, &dir, "DRIVER").unwrap_or_default();
+        let maker = maker(pci.vendor);
+        let by_driver = uevent(root, &dir, "PCI_SLOT_NAME").and_then(|slot| root.read(&format!("proc/driver/nvidia/gpus/{slot}/information"))).and_then(|info| info.lines().find_map(|l| l.strip_prefix("Model:")).map(|m| m.trim().to_string()));
+        let name = by_driver.or_else(|| card_name(&ids, &pci)).unwrap_or_else(|| if maker.is_empty() { "Graphics".to_string() } else { format!("{maker} graphics") });
         let vram: u64 = device("mem_info_vram_total").and_then(|v| v.parse().ok()).unwrap_or(0);
         let version = if driver == "nvidia" { root.read("sys/module/nvidia/version") } else { None };
         let driver = match (version, driver.is_empty()) {
@@ -157,11 +144,58 @@ pub fn graphics(root: &FsRoot) -> Option<String> {
         };
         let size = if vram > 0 { crate::widgets::fmt_bytes(vram) } else { String::new() };
         let line = [name, size, driver].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
-        cards.push((vendor == "10de" || vram >= 2 << 30, line));
+        cards.push((pci.vendor == NVIDIA || vram >= 2 << 30, line));
     }
     // Separate cards first, each group in card order.
     cards.sort_by_key(|(separate, _)| !separate);
     (!cards.is_empty()).then(|| cards.into_iter().map(|(_, l)| l).collect::<Vec<_>>().join("\n"))
+}
+
+/// The value of `key` in the device folder `dir`'s uevent ("DRIVER=i915");
+/// None when it is missing or empty.
+pub(crate) fn uevent(root: &FsRoot, dir: &str, key: &str) -> Option<String> {
+    let text = root.read(&format!("{dir}/uevent"))?;
+    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(str::to_string).filter(|v| !v.is_empty())
+}
+
+/// A hex ID file ("0x8086", "046d") as its number.
+pub(crate) fn hex_id(root: &FsRoot, rel: &str) -> Option<u32> {
+    u32::from_str_radix(root.read(rel)?.trim().trim_start_matches("0x"), 16).ok()
+}
+
+/// A PCI device's vendor and device IDs, from its sysfs folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PciDevice {
+    pub vendor: u32,
+    /// None when the folder has no readable `device` file.
+    pub device: Option<u32>,
+}
+
+impl PciDevice {
+    /// The IDs in the device folder `dir`; None without a vendor ID.
+    pub(crate) fn read(root: &FsRoot, dir: &str) -> Option<Self> {
+        Some(PciDevice { vendor: hex_id(root, &format!("{dir}/vendor"))?, device: hex_id(root, &format!("{dir}/device")) })
+    }
+}
+
+/// The maker a card's vendor ID names ("" for one this app does not name).
+fn maker(vendor: u32) -> &'static str {
+    match vendor {
+        NVIDIA => "NVIDIA",
+        AMD => "AMD",
+        INTEL => "Intel",
+        _ => "",
+    }
+}
+
+/// A graphics card's name in the PCI ID list, as it is sold ("AMD Radeon
+/// 610M"); None when the list does not name the model.
+pub(crate) fn card_name(ids: &IdLists<'_>, pci: &PciDevice) -> Option<String> {
+    let (Some(vendor_name), Some(model)) = ids.pci(pci.vendor, pci.device?) else { return None };
+    // "Raphael [Radeon 610M]": the bracket holds the name it is sold by.
+    let sold = model.rsplit_once('[').and_then(|(_, b)| b.strip_suffix(']')).unwrap_or(&model).to_string();
+    let maker = Some(maker(pci.vendor)).filter(|m| !m.is_empty()).map_or(vendor_name, str::to_string);
+    Some(if sold.starts_with(&maker) { sold } else { format!("{maker} {sold}") })
 }
 
 /// The PCI and USB ID lists (`hwdata`'s `pci.ids` and `usb.ids`) under a
@@ -179,14 +213,14 @@ impl<'a> IdLists<'a> {
     }
 
     /// The vendor's and the device's names in the PCI ID list.
-    pub(crate) fn pci(&self, vendor: &str, device: &str) -> (Option<String>, Option<String>) {
-        id_names(self.list(&self.pci, "pci.ids"), vendor, device)
+    pub(crate) fn pci(&self, vendor: u32, device: u32) -> (Option<String>, Option<String>) {
+        id_names(self.list(&self.pci, "pci.ids"), &format!("{vendor:04x}"), &format!("{device:04x}"))
     }
 
     /// The vendor's and the device's names in the USB ID list.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // the Drivers add-on's, Linux only
-    pub(crate) fn usb(&self, vendor: &str, product: &str) -> (Option<String>, Option<String>) {
-        id_names(self.list(&self.usb, "usb.ids"), vendor, product)
+    pub(crate) fn usb(&self, vendor: u32, product: u32) -> (Option<String>, Option<String>) {
+        id_names(self.list(&self.usb, "usb.ids"), &format!("{vendor:04x}"), &format!("{product:04x}"))
     }
 
     fn list<'c>(&self, cell: &'c std::cell::OnceCell<String>, file: &str) -> &'c str {

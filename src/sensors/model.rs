@@ -200,6 +200,17 @@ pub enum Kind {
     Counter,
 }
 
+/// What kind of gap a reading without a value is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gap {
+    /// Not read, for the reason it gives.
+    #[default]
+    Other,
+    /// Readable once the user grants a permission (Linux's root-only
+    /// energy counters).
+    NeedsPermission,
+}
+
 /// One reading of one metric.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reading {
@@ -213,6 +224,9 @@ pub struct Reading {
     pub value: Option<f64>,
     /// Why the value is missing ("needs administrator", ...).
     pub unavailable: Option<String>,
+    /// What kind of gap a missing value is, for whoever offers a way to
+    /// fill it (the CPU Power tile's "needs permission").
+    pub gap: Gap,
     /// The provider it came from ("Windows counters", ...).
     pub source: &'static str,
     pub kind: Kind,
@@ -225,7 +239,16 @@ pub struct Reading {
 impl Reading {
     /// A measure (with Min/Max) and no value yet.
     pub fn measure(id: &str, device: Device, group: Group, name: &str, unit: Unit, source: &'static str, at: Instant) -> Self {
-        Reading { id: id.into(), device, group, name: name.into(), unit, value: None, unavailable: None, source, kind: Kind::Measure, at, words: None }
+        Reading { id: id.into(), device, group, name: name.into(), unit, value: None, unavailable: None, gap: Gap::Other, source, kind: Kind::Measure, at, words: None }
+    }
+
+    /// The same reading, its missing value marked as one the user can
+    /// read by granting a permission (nothing changes while it has one).
+    pub fn needing_permission(mut self) -> Self {
+        if self.value.is_none() {
+            self.gap = Gap::NeedsPermission;
+        }
+        self
     }
 
     /// A state shown in words (no Min/Max) and no words yet.

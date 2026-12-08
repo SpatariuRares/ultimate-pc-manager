@@ -134,7 +134,7 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
         let mut lines = vec!["CPU package".to_string()];
         // Linux: a root-only energy counter gives the row's "needs
         // permission" state, never a gap or a zero.
-        let needs_permission = frame.and_then(|f| f.reading(crate::sensors::cpu::PACKAGE_POWER)).is_some_and(|r| r.value.is_none() && r.unavailable.as_deref() == Some(crate::sensors::rapl::NEEDS_PERMISSION));
+        let needs_permission = frame.and_then(|f| f.reading(crate::sensors::cpu::PACKAGE_POWER)).is_some_and(|r| r.value.is_none() && r.gap == crate::sensors::model::Gap::NeedsPermission);
         let power = match power {
             None if needs_permission => {
                 lines.push(crate::sensors::rapl::HOW_TO_GRANT.to_string());
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn a_package_power_that_needs_permission_shows_it_on_the_cpu_power_tile_never_a_gap_or_zero() {
         use crate::sensors::rapl;
-        let package = Reading::measure(crate::sensors::cpu::PACKAGE_POWER, Device::cpu("CPU"), Group::Powers, "CPU Package", crate::sensors::model::Unit::Watt, rapl::SOURCE, Instant::now()).with(None, rapl::NEEDS_PERMISSION);
+        let package = Reading::measure(crate::sensors::cpu::PACKAGE_POWER, Device::cpu("CPU"), Group::Powers, "CPU Package", crate::sensors::model::Unit::Watt, rapl::SOURCE, Instant::now()).with(None, rapl::NEEDS_PERMISSION).needing_permission();
         let view = view_of(sample(None), Some(Frame::build(1, &[vec![package]], Vec::new())));
         let power = view.tiles.last().expect("tiles");
         assert_eq!(power.kind, TileKind::CpuPower);

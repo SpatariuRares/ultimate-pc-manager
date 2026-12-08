@@ -23,6 +23,7 @@ use super::hwmon::{self, Kind};
 use super::model::{Device, Reading};
 use super::provider::Provider;
 use crate::fs_root::FsRoot;
+use crate::system_info::linux::{card_name, IdLists, PciDevice};
 
 /// The provider's name in "Sources on this PC" / "Read from".
 pub const SOURCE: &str = "Graphics drivers (Linux)";
@@ -36,13 +37,14 @@ const DRM: &str = "sys/class/drm";
 struct Card {
     /// `card1`.
     name: String,
-    vendor_id: u32,
+    /// What the card is called: its model in the PCI ID list, as System
+    /// Info names it, else its maker and number ("AMD graphics (card1)").
+    shown: String,
 }
 
 impl Card {
     fn device(&self) -> Device {
-        let maker = if self.vendor_id == AMD { "AMD" } else { "Intel" };
-        Device::gpu(&self.name, &format!("{maker} graphics ({})", self.name))
+        Device::gpu(&self.name, &self.shown)
     }
 }
 
@@ -51,12 +53,18 @@ impl Card {
 fn cards(root: &FsRoot) -> Vec<Card> {
     let mut names: Vec<String> = root.list_dir(DRM).into_iter().filter(|n| n.strip_prefix("card").is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))).collect();
     names.sort_by_key(|n| n[4..].parse::<u32>().unwrap_or(u32::MAX));
+    let ids = IdLists::new(root);
     names
         .into_iter()
         .filter_map(|name| {
-            let vendor = root.read(&format!("{DRM}/{name}/device/vendor"))?;
-            let vendor_id = u32::from_str_radix(vendor.trim().trim_start_matches("0x"), 16).ok()?;
-            [AMD, INTEL].contains(&vendor_id).then_some(Card { name, vendor_id })
+            let pci = PciDevice::read(root, &format!("{DRM}/{name}/device"))?;
+            let maker = match pci.vendor {
+                AMD => "AMD",
+                INTEL => "Intel",
+                _ => return None,
+            };
+            let shown = card_name(&ids, &pci).unwrap_or_else(|| format!("{maker} graphics ({name})"));
+            Some(Card { name, shown })
         })
         .collect()
 }
@@ -243,6 +251,14 @@ mod tests {
         let clock = frame.reading(&metric(&card, GRAPHICS_CLOCK)).unwrap();
         assert_eq!(clock.source, SOURCE);
         assert_eq!(frame.reading(&metric(&card, "utilization.encoder_percent")).unwrap().text(), NOT_REPORTED, "what the driver does not give is grey with the reason");
+    }
+
+    #[test]
+    fn a_card_the_pci_id_list_names_is_shown_by_the_name_it_is_sold_by() {
+        let ids = "1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t744c  Navi 31 [Radeon RX 7900 XT/7900 XTX/7900M]\n8086  Intel Corporation\n";
+        let frame = frame_of(&amd().file("usr/share/hwdata/pci.ids", ids));
+        let names: Vec<String> = frame.devices.iter().filter(|d| d.device.kind == DeviceKind::Gpu).map(|d| d.device.name.clone()).collect();
+        assert_eq!(names, ["AMD Radeon RX 7900 XT/7900 XTX/7900M"], "the PCI ID list's name, as System Info shows it");
     }
 
     #[test]

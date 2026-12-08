@@ -196,7 +196,8 @@ impl Provider for Rapl {
         // when each of them has one, else the first package's reason.
         let total: Result<f64, &'static str> = powers.iter().map(|(_, p)| *p).sum();
         let why = powers.iter().find_map(|(_, p)| p.err()).unwrap_or(first.1.err().unwrap_or(MEASURING));
-        let mut out = vec![row(PACKAGE, "CPU Package").with(total.ok(), why)];
+        let package = row(PACKAGE, "CPU Package").with(total.ok(), why);
+        let mut out = vec![if why == NEEDS_PERMISSION { package.needing_permission() } else { package }];
         if powers.len() > 1 {
             for (n, p) in &powers {
                 out.push(row(&format!("cpu.package{n}.power_w"), &format!("Package {n}")).with(p.ok(), p.err().unwrap_or("")));
@@ -301,6 +302,7 @@ mod tests {
         let row = frame.reading(PACKAGE).expect("the package row is shown, never left out");
         assert_eq!(row.value, None, "never an empty or wrong value");
         assert_eq!(row.text(), NEEDS_PERMISSION);
+        assert_eq!(row.gap, crate::sensors::model::Gap::NeedsPermission, "the tile offers how to grant it");
         assert!(row.text().contains("needs permission") && row.text().contains("udev rule"), "{}", row.text());
         let mut provider = Rapl::at(tree.root());
         let t = Instant::now();
