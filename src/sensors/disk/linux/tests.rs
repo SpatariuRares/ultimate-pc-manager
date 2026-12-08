@@ -130,6 +130,27 @@ fn the_health_is_read_once_per_request_with_smartctl_through_pkexec() {
 }
 
 #[test]
+fn a_disk_status_bit_with_valid_output_still_shows_the_readings_and_words_the_status() {
+    // smartctl's exit status is a bit mask: 64 (bit 6) says the disk's
+    // error log holds errors, 4 (bit 2) a command failed; its JSON still
+    // holds the readings.
+    let tree = three_disks();
+    let runner = Arc::new(RecordingRunner::default());
+    runner.prepare(When::Arg("/dev/nvme0n1".into()), 64 | 4, NVME_JSON);
+    runner.prepare(When::Arg("/dev/sda".into()), 8, ATA_JSON);
+    runner.prepare(When::Arg("/dev/sdb".into()), 0, ATA_JSON);
+    let asked = requests();
+    let mut p = provider(&tree, &runner, asked);
+    asked.fetch_add(1, Ordering::SeqCst);
+    let f = frame_after_probe(&mut p, 2);
+    assert_eq!(f.reading("disk0.smart.power_on_hours").unwrap().value, Some(12345.0), "the readings are shown");
+    assert_eq!(text(&f, "disk0.smart.health"), "Warning: the disk's error log holds errors");
+    assert_eq!(f.reading("disk1.smart.reallocated_sectors").unwrap().value, Some(2.0));
+    assert_eq!(text(&f, "disk1.smart.health"), "Warning: the disk reports that it is failing");
+    assert_eq!(text(&f, "disk2.smart.health"), "Healthy", "no bit set: nothing added");
+}
+
+#[test]
 fn a_disk_that_cannot_be_read_does_not_hide_the_others() {
     let tree = three_disks();
     let runner = Arc::new(RecordingRunner::default());

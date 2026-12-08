@@ -34,6 +34,9 @@ pub struct Attribute {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AtaSmart {
     pub attributes: Vec<Attribute>,
+    /// What the tool that read the attributes said of the disk besides
+    /// them ([`super::DiskStatus`]; Linux's smartctl).
+    pub status: super::DiskStatus,
 }
 
 impl AtaSmart {
@@ -59,7 +62,7 @@ impl AtaSmart {
                 Attribute { id, current: data[at + 3], worst: data[at + 4], raw: u64::from_le_bytes(raw), threshold: threshold(id) }
             })
             .collect();
-        Some(AtaSmart { attributes })
+        Some(AtaSmart { attributes, status: Default::default() })
     }
 }
 
@@ -78,11 +81,8 @@ impl AtaSmart {
             .filter(|a| a.threshold.is_some_and(|t| t > 0 && a.current <= t))
             .map(|a| COUNTERS.iter().find(|c| c.0 == a.id).map_or_else(|| format!("attribute {}", a.id), |c| c.2.to_string()))
             .collect();
-        if failing.is_empty() {
-            "Healthy".into()
-        } else {
-            format!("Warning: SMART threshold exceeded ({})", failing.join(", "))
-        }
+        let health = if failing.is_empty() { "Healthy".into() } else { format!("Warning: SMART threshold exceeded ({})", failing.join(", ")) };
+        self.status.added_to(health)
     }
 }
 

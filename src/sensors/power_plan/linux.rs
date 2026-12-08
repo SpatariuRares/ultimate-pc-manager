@@ -38,7 +38,9 @@ pub struct Profiles {
 /// answer names no active profile.
 pub fn parse(text: &str) -> Option<Profiles> {
     let active = string_after(text, "'ActiveProfile': <")?;
-    let degraded = string_after(text, "'PerformanceDegraded': <").unwrap_or_default();
+    // Before version 0.9 the service gave the reason as PerformanceInhibited
+    // (deprecated since, and empty); the current name is read first.
+    let degraded = ["'PerformanceDegraded': <", "'PerformanceInhibited': <"].iter().filter_map(|key| string_after(text, key)).find(|r| !r.is_empty()).unwrap_or_default();
     // Only the "Profiles" list: the holds ("ActiveProfileHolds") name profiles too.
     let listed = list_after(text, "'Profiles': <[").unwrap_or_default();
     let mut offered = Vec::new();
@@ -318,6 +320,17 @@ mod tests {
         assert_eq!(laptop.active, "balanced");
         assert_eq!(laptop.offered, names(&["power-saver", "balanced"]), "a hold's profile is not a listed profile");
         assert_eq!(laptop.degraded, "lap-detected");
+    }
+
+    #[test]
+    fn the_older_name_of_the_held_back_reason_is_read_the_same() {
+        // power-profiles-daemon before 0.9 (net.hadess.PowerProfiles) gave
+        // the reason as PerformanceInhibited, deprecated since.
+        let older = "({'ActiveProfile': <'balanced'>, 'PerformanceInhibited': <'lap-detected'>, 'Profiles': <[{'Profile': <'power-saver'>}, {'Profile': <'balanced'>}, {'Profile': <'performance'>}]>},)\n";
+        assert_eq!(parse(older).expect("an answer").degraded, "lap-detected");
+        let both = "({'ActiveProfile': <'balanced'>, 'PerformanceInhibited': <''>, 'PerformanceDegraded': <'high-operating-temperature'>},)\n";
+        assert_eq!(parse(both).expect("an answer").degraded, "high-operating-temperature", "the current name first");
+        assert_eq!(parse(GET_ALL).expect("an answer").degraded, "", "both empty: not held back");
     }
 
     #[test]

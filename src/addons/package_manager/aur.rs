@@ -398,12 +398,48 @@ impl Aur {
         let mut aur_only = Vec::new();
         for dep in &missing {
             let Some(name) = dependency_name(dep) else { return Some(Err(format!("its dependency \u{201c}{dep}\u{201d} can't be checked."))) };
-            // In the repositories: the helper installs it with pacman.
-            if !matches!(Self::ask(ctx, "pacman", &["-Si", "--", name], stop)?, Ok((0, _))) && !aur_only.iter().any(|n| n == name) {
-                aur_only.push(name.to_string());
+            // In the repositories, in a version its bound allows: the helper
+            // installs it with pacman.
+            match Self::ask(ctx, "pacman", &["-Si", "--", name], stop)? {
+                Ok((0, text)) => {
+                    if let Some(why) = Self::bound_unmet(ctx, dep, name, &text, stop)? {
+                        return Some(Err(why));
+                    }
+                }
+                _ if !aur_only.iter().any(|n| n == name) => aur_only.push(name.to_string()),
+                _ => {}
             }
         }
         Some(Ok(aur_only))
+    }
+
+    /// Why the repositories' `name` (its `pacman -Si` output, `info`)
+    /// does not meet the version bound of `dep` ("foo>=2"); None when it
+    /// does or `dep` has no bound. Fail-closed: a version that can't be
+    /// read or compared is not met. `None` outside: stopped.
+    fn bound_unmet(ctx: &AddonContext, dep: &str, name: &str, info: &str, stop: &AtomicBool) -> Option<Option<String>> {
+        let bound = &dep[name.len()..];
+        let Some((op, wanted)) = ["<=", ">=", "=", "<", ">"].iter().find_map(|op| bound.strip_prefix(op).map(|v| (*op, v))) else { return Some(None) };
+        let unmet = |have: &str| Some(Some(format!("its dependency \u{201c}{dep}\u{201d} is not met: the repositories have {name} {have}.")));
+        let Some(have) = info_field(info, "Version").filter(|v| !v.is_empty()) else { return Some(Some(format!("its dependency \u{201c}{dep}\u{201d} can't be checked: the repositories name no version of {name}."))) };
+        // pacman's own version comparison: -1, 0 or 1.
+        let order = match Self::ask(ctx, "vercmp", &[have.as_str(), wanted], stop)? {
+            Ok((0, text)) => text.trim().parse::<i32>().ok(),
+            _ => None,
+        };
+        let met = match (op, order.map(i32::signum)) {
+            (">=", Some(o)) => o >= 0,
+            ("<=", Some(o)) => o <= 0,
+            ("=", Some(o)) => o == 0,
+            (">", Some(o)) => o > 0,
+            ("<", Some(o)) => o < 0,
+            _ => false,
+        };
+        if met {
+            Some(None)
+        } else {
+            unmet(&have)
+        }
     }
 
     /// Why the helper's own settings would break a build through pkexec,
@@ -838,7 +874,8 @@ Last Modified                 : {modified}\nPackage Base                  : {bas
         runner.prepare(When::Arg("-Siia".into()), 0, &text);
         runner.prepare(When::Arg("-T".into()), 127, "aurdep-only>=1.0\ngo>=1.26\n");
         runner.prepare(When::Arg("aurdep-only".into()), 1, "error: package 'aurdep-only' was not found\n");
-        runner.prepare(When::Arg("go".into()), 0, "Repository : extra\nName : go\n");
+        runner.prepare(When::Arg("go".into()), 0, "Repository : extra\nName : go\nVersion : 2:1.26.1-1\n");
+        runner.prepare(When::Arg("2:1.26.1-1".into()), 0, "1\n");
         let review = Review { name: "aurtest-deps".into(), version: "1.0-1".into(), last_modified: "Mon 02 Nov 2026 10:00:00 AM CET".into(), base: "aurtest-deps".into() };
         let ran = confirmed(&review, || Aur.install(&ctx, &target("aurtest-deps", &log, &Pin::default()), &never(), &mut |_| {}));
         assert_eq!(
@@ -851,9 +888,28 @@ Last Modified                 : {modified}\nPackage Base                  : {bas
             [
                 ("pacman".to_string(), strings(&["-T", "--", "git", "aurdep-only>=1.0", "go>=1.26"]), true),
                 ("pacman".to_string(), strings(&["-Si", "--", "aurdep-only"]), true),
-                ("pacman".to_string(), strings(&["-Si", "--", "go"]), true)
+                ("pacman".to_string(), strings(&["-Si", "--", "go"]), true),
+                ("vercmp".to_string(), strings(&["2:1.26.1-1", "1.26"]), true)
             ]
         );
+    }
+
+    /// A dependency whose version bound the repositories can't meet (they
+    /// have an older one) is not met: nothing is built, and it is named.
+    #[test]
+    fn a_dependency_bound_the_repositories_cannot_meet_refuses_the_build_and_names_it() {
+        let (ctx, runner) = with_helpers("deps-bound", &["yay"]);
+        let log = std::env::temp_dir().join("upcm-aur-deps-bound.log");
+        let text = info("aurtest-bound", "aurtest-bound", "1.0-1", "Mon 02 Nov 2026 10:00:00 AM CET", "foo>=2", "None");
+        runner.prepare(When::Arg("-Siia".into()), 0, &text);
+        runner.prepare(When::Arg("-T".into()), 127, "foo>=2\n");
+        runner.prepare(When::Arg("foo".into()), 0, "Repository      : extra\nName            : foo\nVersion         : 1.4-1\n");
+        runner.prepare(When::Arg("1.4-1".into()), 0, "-1\n");
+        let review = Review { name: "aurtest-bound".into(), version: "1.0-1".into(), last_modified: "Mon 02 Nov 2026 10:00:00 AM CET".into(), base: "aurtest-bound".into() };
+        let ran = confirmed(&review, || Aur.install(&ctx, &target("aurtest-bound", &log, &Pin::default()), &never(), &mut |_| {}));
+        assert_eq!(ran, Ran::NotStarted("its dependency \u{201c}foo>=2\u{201d} is not met: the repositories have foo 1.4-1.".into()));
+        assert!(!built(&runner));
+        assert_eq!(runs(&runner).last(), Some(&("vercmp".to_string(), strings(&["1.4-1", "2"]), true)));
     }
 
     /// paru adds its configured SudoFlags to pkexec's: with some set, the

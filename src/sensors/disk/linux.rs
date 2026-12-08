@@ -18,7 +18,7 @@ use crate::fs_root::FsRoot;
 use crate::platform::{uninstaller, ProcessRunner};
 use crate::sensors::disk::ata::{AtaSmart, Attribute};
 use crate::sensors::disk::nvme::NvmeHealth;
-use crate::sensors::disk::{DiskSample, DiskSmart, DriveTemperature, Probe};
+use crate::sensors::disk::{DiskSample, DiskSmart, DiskStatus, DriveTemperature, Probe};
 use crate::sensors::disk_tally::{counter_sets, DiskSpan, Tally};
 use crate::sensors::hwmon::{self, Kind};
 use crate::sensors::model::{CounterSet, Instance};
@@ -181,11 +181,21 @@ fn probe(runner: &dyn ProcessRunner, command: &[String], name: &str, kind: DiskK
     let argv: Vec<&str> = command[1..].iter().chain(&args).map(String::as_str).collect();
     match ask_through(runner, &command[0], &argv, &AtomicBool::new(false), Locale::Fixed) {
         Some(Answer::Exited(code, text)) => match (parse(&text, kind), PkexecRefusal::of(code, &text)) {
-            (Some(smart), _) => (smart, None),
+            // Valid output with a disk-status bit set: the readings, the status worded.
+            (Some(smart), _) => (with_status(smart, DiskStatus::of_exit_code(code)), None),
             (None, Some(refusal)) => (failed(kind, refusal.words().into()), Some(refusal)),
             (None, None) => (failed(kind, said(&text).unwrap_or_else(|| format!("smartctl could not read the disk (exit code {code})"))), None),
         },
         Some(Answer::NotStarted) | None => (failed(kind, "pkexec did not start".into()), None),
+    }
+}
+
+/// `smart` read, with what smartctl's exit status said of the disk.
+fn with_status(smart: DiskSmart, status: DiskStatus) -> DiskSmart {
+    match smart {
+        DiskSmart::Nvme(Probe::Read(h)) => DiskSmart::Nvme(Probe::Read(NvmeHealth { status, ..h })),
+        DiskSmart::Ata(Probe::Read(s)) => DiskSmart::Ata(Probe::Read(AtaSmart { status, ..s })),
+        other => other,
     }
 }
 
@@ -235,6 +245,7 @@ fn nvme_health(log: &serde_json::Value) -> Option<NvmeHealth> {
         media_errors: big("media_errors"),
         error_log_entries: big("num_err_log_entries"),
         sensors_kelvin,
+        status: Default::default(),
     })
 }
 
@@ -249,7 +260,7 @@ fn ata_smart(attributes: &serde_json::Value) -> Option<AtaSmart> {
             Some(Attribute { id: byte("id")?, current: byte("value")?, worst: byte("worst").unwrap_or(0), raw: a.pointer("/raw/value").and_then(serde_json::Value::as_u64).unwrap_or(0), threshold: byte("thresh") })
         })
         .collect();
-    Some(AtaSmart { attributes })
+    Some(AtaSmart { attributes, status: Default::default() })
 }
 
 /// The temperatures of the hardware-monitoring chip of `disk`: the

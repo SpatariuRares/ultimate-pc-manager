@@ -37,6 +37,43 @@ pub const NEEDS_ADMIN: &str = "needs administrator";
 /// Why the S.M.A.R.T. rows are empty before the user ran the Manual SMART Probe.
 pub const PROBE_OFF: &str = "Manual SMART Probe not run";
 
+/// What smartctl's exit status says of a disk besides its readings: its
+/// bits 3 to 7 (the disk is failing, attributes at or below their
+/// threshold now or in the past, errors in its error or self-test log).
+/// Empty where nothing says more (Windows reads the disk itself).
+#[cfg(any(windows, target_os = "linux", test))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DiskStatus(pub u8);
+
+#[cfg(any(windows, target_os = "linux", test))]
+impl DiskStatus {
+    /// The words of each status bit, from bit 3.
+    const WORDS: [&'static str; 5] = [
+        "the disk reports that it is failing",
+        "some attributes are at or below their threshold",
+        "some attributes were at or below their threshold in the past",
+        "the disk's error log holds errors",
+        "the disk's self-test log holds errors",
+    ];
+
+    /// The status of smartctl's exit `code` (its other bits say how the
+    /// command ran, not how the disk is).
+    pub fn of_exit_code(code: i32) -> Self {
+        DiskStatus((code & 0xF8) as u8)
+    }
+
+    /// `health` ("Healthy" or "Warning: …") with what the status says
+    /// added to it.
+    pub fn added_to(self, health: String) -> String {
+        let said: Vec<&str> = Self::WORDS.iter().enumerate().filter(|(i, _)| self.0 & (1 << (i + 3)) != 0).map(|(_, w)| *w).collect();
+        match (said.is_empty(), health == "Healthy") {
+            (true, _) => health,
+            (false, true) => format!("Warning: {}", said.join(", ")),
+            (false, false) => format!("{health}; {}", said.join(", ")),
+        }
+    }
+}
+
 #[cfg(any(windows, target_os = "linux", test))]
 /// What the last direct S.M.A.R.T. query of a disk gave.
 #[derive(Clone, Debug, PartialEq)]
