@@ -42,6 +42,10 @@ pub struct SystemReport {
     given: Prefs,
     /// Why the last save failed; the preview stays.
     failure: Option<String>,
+    /// Where the last report was saved.
+    saved: Option<String>,
+    /// The text last copied: Copy reads "Copied" while the report is still it.
+    copied: Option<String>,
 }
 
 impl Addon for SystemReport {
@@ -88,47 +92,122 @@ impl Addon for SystemReport {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, page: &mut PageContext) {
+        use crate::widgets::parts::{check_row, link_button, neutral_note, primary_button, secondary_button, text_well, titled_card, BandArea, Mark, StatusBand};
+        let t = crate::theme::of_ui(ui);
         let parts = page.report_parts();
         let mut sections = vec![self.system_info(page), sensors(page)];
         sections.extend(parts.sections);
-        let sub = page.sub_text();
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.label(RichText::new("Sections").strong());
-            for section in &sections {
-                let mut on = !self.prefs.left_out.contains(&section.title);
-                if ui.checkbox(&mut on, &section.title).changed() {
-                    self.choose(&section.title, on);
-                }
-            }
-            for u in &parts.unavailable {
+        let made_at = crate::platform::local_secs();
+        let text = self.text(&sections, &parts.unavailable, made_at);
+        let chosen: Vec<&Section> = sections.iter().filter(|s| !self.prefs.left_out.contains(&s.title)).collect();
+        let any = !chosen.is_empty();
+        let (mark, headline) = match chosen.len() {
+            0 => (Mark::Dot(t.amber), "Pick at least one section".to_string()),
+            1 => (Mark::Dot(t.primary), "Report ready: 1 section".to_string()),
+            n => (Mark::Dot(t.primary), format!("Report ready: {n} sections")),
+        };
+        let sub = band_sub(removed(&chosen, self.prefs.redaction));
+        let copied = self.copied.as_deref() == Some(text.as_str());
+        StatusBand::new(mark, &headline).sub(&sub).actions_width(300.0).show(ui, |ui, area| match area {
+            BandArea::Body | BandArea::Below => {}
+            BandArea::Actions => {
                 ui.horizontal(|ui| {
-                    ui.add_enabled(false, egui::Checkbox::new(&mut false, &u.title));
-                    ui.label(RichText::new(&u.reason).color(sub));
+                    if primary_button(ui, "Save report…", any).clicked() {
+                        self.save(&text, made_at, &mut page.actions);
+                    }
+                    if secondary_button(ui, if copied { "Copied" } else { "Copy" }, any).clicked() {
+                        page.actions.push(Action::Copy(text.clone()));
+                        self.copied = Some(text.clone());
+                    }
                 });
             }
-            ui.add_space(8.0);
-            ui.label(RichText::new("Remove personal data").strong());
-            for kind in Personal::ALL {
-                ui.checkbox(self.prefs.redaction.flag_mut(kind), kind.label());
-            }
-            let made_at = crate::platform::local_secs();
-            let text = self.text(&sections, &parts.unavailable, made_at);
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Save…").clicked() {
-                    self.save(&text, made_at, &mut page.actions);
-                }
-                if ui.button("Copy").clicked() {
-                    page.actions.push(Action::Copy(text.clone()));
-                }
-            });
-            if let Some(why) = &self.failure {
-                ui.label(RichText::new(why).color(crate::theme::of_ui(ui).red));
-            }
-            ui.add_space(8.0);
-            ui.label(RichText::new("Preview").strong());
-            ui.label(RichText::new(&text).monospace());
         });
+        if let Some(why) = &self.failure {
+            ui.add_space(8.0);
+            ui.label(RichText::new(why).color(t.red));
+        } else if let Some(path) = &self.saved {
+            ui.add_space(8.0);
+            neutral_note(ui, &format!("Saved to {path}"));
+        }
+        ui.add_space(16.0);
+        ui.horizontal_top(|ui| {
+            let left = (ui.available_width() * 0.4).clamp(280.0, 420.0);
+            ui.vertical(|ui| {
+                ui.set_width(left);
+                titled_card(ui, "What goes in", |ui| {
+                    for section in &sections {
+                        let mut on = !self.prefs.left_out.contains(&section.title);
+                        let ink = if section.failure.is_some() { t.amber } else { t.label };
+                        if check_row(ui, &mut on, &section.title, section.summary(), ink, true).changed() {
+                            self.choose(&section.title, on);
+                        }
+                    }
+                    for u in &parts.unavailable {
+                        check_row(ui, &mut false, &u.title, &u.reason, t.faint, false);
+                        ui.horizontal(|ui| {
+                            ui.add_space(26.0);
+                            if link_button(ui, "Turn it on").clicked() {
+                                page.actions.push(Action::ManageAddon(u.addon));
+                            }
+                        });
+                    }
+                });
+                ui.add_space(16.0);
+                titled_card(ui, "Remove personal data", |ui| {
+                    for kind in Personal::ALL {
+                        let n: usize = chosen.iter().map(|s| s.count(kind)).sum();
+                        let on = self.prefs.redaction.flag_mut(kind);
+                        let (line, ink) = kind_line(n, *on);
+                        let ink = match ink {
+                            Ink::Faint => t.faint,
+                            Ink::Label => t.label,
+                            Ink::Amber => t.amber,
+                        };
+                        check_row(ui, on, kind.label(), &line, ink, true);
+                    }
+                });
+            });
+            ui.add_space(24.0);
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Preview").font(egui::FontId::new(17.0, crate::theme::display())).color(t.text));
+                ui.label(RichText::new("Exactly what is saved and copied").font(t.fonts.label.clone()).color(t.label));
+                ui.add_space(8.0);
+                text_well(ui, "system-report-preview", &text, 760.0);
+            });
+        });
+    }
+}
+
+/// How a personal data kind's line is inked.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Ink {
+    Faint,
+    Label,
+    Amber,
+}
+
+/// The line under a personal data kind: how many of its values the chosen
+/// sections hold and whether they are removed (`on`) or shown.
+fn kind_line(n: usize, on: bool) -> (String, Ink) {
+    let values = if n == 1 { "1 value".to_string() } else { format!("{n} values") };
+    match (n, on) {
+        (0, _) => ("None in this report".into(), Ink::Faint),
+        (_, true) => (format!("{values} removed"), Ink::Label),
+        (_, false) => (format!("{values} shown"), Ink::Amber),
+    }
+}
+
+/// How many personal values the chosen sections hold that are removed.
+fn removed(chosen: &[&Section], redaction: Redaction) -> usize {
+    Personal::ALL.into_iter().filter(|&k| redaction.removes(k)).map(|k| chosen.iter().map(|s| s.count(k)).sum::<usize>()).sum()
+}
+
+/// The status band's sub-line: how many personal values are removed.
+fn band_sub(removed: usize) -> String {
+    match removed {
+        0 => "No personal data is removed. Read the preview before you share it.".into(),
+        1 => "1 personal value is removed. Read the preview before you share it.".into(),
+        n => format!("{n} personal values are removed. Read the preview before you share it."),
     }
 }
 
@@ -165,9 +244,13 @@ impl SystemReport {
         match std::fs::write(path, text) {
             Ok(()) => {
                 self.failure = None;
+                self.saved = Some(path.to_string());
                 actions.push(Action::Say(format!("Saved {path}")));
             }
-            Err(e) => self.failure = Some(format!("Could not save the report: {e}")),
+            Err(e) => {
+                self.saved = None;
+                self.failure = Some(format!("Could not save the report: {e}"));
+            }
         }
     }
 
@@ -177,7 +260,9 @@ impl SystemReport {
         let Some(context) = &self.context else {
             return Section::failed(SYSTEM_INFO, "The add-on has not started.");
         };
-        Section::new(SYSTEM_INFO, system_info_rows(crate::page_system::facts(page.sample, context.availability())))
+        let rows = system_info_rows(crate::page_system::facts(page.sample, context.availability()));
+        let about = format!("{} facts about the hardware and the system", rows.len());
+        Section::new(SYSTEM_INFO, rows).about(about)
     }
 }
 
@@ -212,7 +297,7 @@ fn sensors(page: &PageContext) -> Section {
     if let Some(frame) = page.sensors().and_then(|sensors| sensors.latest()) {
         rows.extend(sensor_rows(&frame, page.settings.fahrenheit));
     }
-    Section::new(SENSORS, rows)
+    Section::new(SENSORS, rows).about("Usage, temperatures, power and disk health now")
 }
 
 /// The main readings of `frame` that have a value, as "Device Reading" rows.
@@ -291,5 +376,33 @@ mod tests {
     fn before_the_first_sample_the_sensors_say_they_have_not_reported() {
         let (settings, snap) = (Settings::default(), Snapshot::default());
         assert_eq!(sensors(&PageContext::new(&settings, &snap)), Section::failed(SENSORS, SENSORS_WAITING));
+    }
+
+    #[test]
+    fn each_personal_kind_says_how_many_values_it_removes_or_shows() {
+        assert_eq!(kind_line(0, true), ("None in this report".into(), Ink::Faint));
+        assert_eq!(kind_line(1, true), ("1 value removed".into(), Ink::Label));
+        assert_eq!(kind_line(2, false), ("2 values shown".into(), Ink::Amber));
+    }
+
+    #[test]
+    fn the_band_says_how_many_personal_values_are_removed() {
+        let info = Section::new(SYSTEM_INFO, system_info_rows(vec![("Computer name", "pc".into()), ("Local IP", "10.0.0.2".into())]));
+        let mut redaction = Redaction::default();
+        assert_eq!(band_sub(removed(&[&info], redaction)), "2 personal values are removed. Read the preview before you share it.");
+        *redaction.flag_mut(Personal::IpAddress) = false;
+        assert_eq!(band_sub(removed(&[&info], redaction)), "1 personal value is removed. Read the preview before you share it.");
+        assert_eq!(band_sub(removed(&[], redaction)), "No personal data is removed. Read the preview before you share it.");
+    }
+
+    #[test]
+    fn with_no_section_chosen_the_band_asks_for_one() {
+        let (mut r, _, _) = started();
+        r.choose(SYSTEM_INFO, false);
+        r.choose(SENSORS, false);
+        let (settings, snap) = (Settings::default(), Snapshot::default());
+        let mut page = PageContext::new(&settings, &snap);
+        let shown = words(&mut r, &mut page);
+        assert!(shown.iter().any(|w| w == "Pick at least one section"), "{shown:?}");
     }
 }

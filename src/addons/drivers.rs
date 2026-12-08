@@ -338,6 +338,9 @@ impl Drivers {
 /// The title of its section in the system report.
 const REPORT_TITLE: &str = "Drivers with problems";
 
+/// What the report says when no device has a problem.
+pub const NO_PROBLEM: &str = "No device has a problem.";
+
 /// Said in the report while the devices are first read.
 pub const REPORT_READING: &str = "Still reading the devices; the report updates when they are read.";
 
@@ -362,8 +365,12 @@ impl crate::addons::ReportSection for Drivers {
         if !read {
             return Section::failed(REPORT_TITLE, REPORT_READING);
         }
-        let rows = devices.iter().filter(|d| problems::is_problem(d)).map(|d| Row::plain(d.name.clone(), problems::row_text(d))).collect();
-        Section::new(REPORT_TITLE, rows)
+        let rows: Vec<Row> = devices.iter().filter(|d| problems::is_problem(d)).map(|d| Row::plain(d.name.clone(), problems::row_text(d))).collect();
+        let about = match rows.len() {
+            0 => String::new(),
+            n => problems::band_text(n),
+        };
+        Section::new(REPORT_TITLE, rows).about(about).empty(NO_PROBLEM)
     }
 }
 

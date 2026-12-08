@@ -31,6 +31,9 @@ pub enum Action {
     /// Opens the page of the add-on with this id (e.g. from its Summary
     /// tile); nothing when that add-on is off.
     OpenPage(&'static str),
+    /// Opens Settings › Add-ons with the add-on of this id selected, to
+    /// turn it on (e.g. the system report's section of an add-on that is off).
+    ManageAddon(&'static str),
     /// Opens one of the core pages (e.g. Processes from Summary's "See
     /// every process").
     OpenCore(crate::addons::Core),

@@ -262,8 +262,12 @@ impl crate::addons::ReportSection for InstalledApps {
                 let details = [a.version.as_str(), a.publisher.as_str(), a.source.label()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
                 Row::plain(a.name.clone(), details)
             })
-            .collect();
-        Section::new(REPORT_TITLE, rows)
+            .collect::<Vec<Row>>();
+        let about = match rows.len() {
+            1 => "1 app with version and source".to_string(),
+            n => format!("{n} apps with version and source"),
+        };
+        Section::new(REPORT_TITLE, rows).about(about).empty("No app is listed.")
     }
 }
 

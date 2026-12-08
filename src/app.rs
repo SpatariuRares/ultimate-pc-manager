@@ -1354,6 +1354,10 @@ impl TaskApp {
                     self.page = Page::of(addon);
                 }
             }
+            Action::ManageAddon(addon) => {
+                self.page = Page::Core(Core::Settings);
+                self.pages.settings.open_addons(Some(addon));
+            }
             Action::RecordSensors(on) => {
                 // Another add-on's page asked; the host reaches the add-on
                 // that records sensors, whose own Stop may queue actions.

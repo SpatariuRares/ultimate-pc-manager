@@ -70,16 +70,55 @@ pub struct Section {
     pub rows: Vec<Row>,
     /// Why the section could not be read; its rows are then not shown.
     pub failure: Option<String>,
+    /// One line saying what it holds, beside its choice ("216 apps with
+    /// version and source"); empty when it says nothing more.
+    pub about: String,
+    /// What the report says when it has no rows ("No device has a problem.").
+    pub empty: String,
 }
+
+/// What a section with no rows says, unless it says something better.
+pub const NOTHING: &str = "Nothing to report.";
 
 impl Section {
     pub fn new(title: impl Into<String>, rows: Vec<Row>) -> Self {
-        Section { title: title.into(), rows, failure: None }
+        Section { title: title.into(), rows, failure: None, about: String::new(), empty: NOTHING.into() }
     }
 
     /// A section that could not be read, saying why.
     pub fn failed(title: impl Into<String>, why: impl Into<String>) -> Self {
-        Section { title: title.into(), rows: Vec::new(), failure: Some(why.into()) }
+        Section { failure: Some(why.into()), ..Section::new(title, Vec::new()) }
+    }
+
+    /// With the line saying what it holds.
+    pub fn about(mut self, about: impl Into<String>) -> Self {
+        self.about = about.into();
+        self
+    }
+
+    /// With what it says when it has no rows.
+    pub fn empty(mut self, empty: impl Into<String>) -> Self {
+        self.empty = empty.into();
+        self
+    }
+
+    /// The line beside its choice: why it could not be read, else what it
+    /// holds, else what it says when empty.
+    pub fn summary(&self) -> &str {
+        match &self.failure {
+            Some(why) => why,
+            None if !self.about.is_empty() => &self.about,
+            None if self.rows.is_empty() => &self.empty,
+            None => "",
+        }
+    }
+
+    /// How many of its rows are personal data of kind `personal`.
+    pub fn count(&self, personal: Personal) -> usize {
+        if self.failure.is_some() {
+            return 0;
+        }
+        self.rows.iter().filter(|r| r.personal == Some(personal)).count()
     }
 }
 
@@ -132,6 +171,8 @@ impl Redaction {
 /// A section the report cannot have now, and why ("The Drivers add-on is off.").
 #[derive(Clone, Debug, PartialEq)]
 pub struct Unavailable {
+    /// The add-on that would give it, to turn it on.
+    pub addon: &'static str,
     pub title: String,
     pub reason: String,
 }
@@ -160,7 +201,7 @@ pub fn build(input: &Input) -> String {
             continue;
         }
         if section.rows.is_empty() {
-            out.push_str("Nothing to report.\n");
+            out.push_str(&format!("{}\n", section.empty));
         }
         for row in &section.rows {
             let value = match row.personal {
@@ -270,13 +311,28 @@ mod tests {
     #[test]
     fn only_the_sections_given_appear_in_their_order_and_the_unavailable_ones_are_listed() {
         let sections = [Section::new("Sensors", vec![]), Section::new("System Info", vec![Row::plain("OS", "Linux")])];
-        let unavailable = [Unavailable { title: "Installed apps".into(), reason: "The Installed Apps add-on is off.".into() }];
+        let unavailable = [Unavailable { addon: "installed-apps", title: "Installed apps".into(), reason: "The Installed Apps add-on is off.".into() }];
         let text = report(&sections, &unavailable, Redaction::default());
         let at = |s: &str| text.find(s).unwrap_or(usize::MAX);
         assert!(at("== Sensors ==") < at("== System Info ==") && at("== System Info ==") < at("== Not available =="), "{text}");
         assert!(text.contains("== Sensors ==\nNothing to report.\n"), "{text}");
         assert!(text.ends_with("== Not available ==\nInstalled apps: The Installed Apps add-on is off.\n"), "{text}");
         assert!(!text.contains("Drivers"), "an unchosen section is absent: {text}");
+    }
+
+    #[test]
+    fn an_empty_section_says_its_own_words_and_its_summary_is_what_it_holds() {
+        let none = Section::new("Drivers with problems", vec![]).empty("No device has a problem.");
+        assert!(report(&[none.clone()], &[], Redaction::default()).contains("== Drivers with problems ==\nNo device has a problem.\n"));
+        assert_eq!(none.summary(), "No device has a problem.");
+        assert_eq!(Section::new("Apps", vec![Row::plain("A", "1")]).about("1 app").summary(), "1 app");
+        assert_eq!(Section::failed("Apps", "Still reading").about("1 app").summary(), "Still reading");
+    }
+
+    #[test]
+    fn a_section_counts_its_personal_values_of_each_kind() {
+        assert_eq!(info().count(Personal::ComputerName), 1);
+        assert_eq!(Section::new("Sensors", vec![Row::plain("CPU", "1")]).count(Personal::IpAddress), 0);
     }
 
     #[test]

@@ -654,7 +654,7 @@ fn report_parts<'s>(slots: impl Iterator<Item = &'s mut Slot>) -> crate::platfor
         .iter()
         .filter(|s| !s.enabled || s.stopping)
         .filter_map(|s| match &s.entry {
-            Entry::Addon(a) => a.report_section_title().map(|title| report::Unavailable { title: title.into(), reason: format!("The {} add-on is off.", a.name()) }),
+            Entry::Addon(a) => a.report_section_title().map(|title| report::Unavailable { addon: a.id(), title: title.into(), reason: format!("The {} add-on is off.", a.name()) }),
             Entry::Core(_) => None,
         })
         .collect();
@@ -1717,7 +1717,7 @@ mod tests {
         });
         let off = parts.lock().unwrap().clone();
         assert!(off.sections.is_empty(), "no section from an add-on that is off");
-        assert_eq!(off.unavailable, [report::Unavailable { title: "Things".into(), reason: "The Reports add-on is off.".into() }]);
+        assert_eq!(off.unavailable, [report::Unavailable { addon: "reports", title: "Things".into(), reason: "The Reports add-on is off.".into() }]);
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1, "an add-on that is off is not asked");
     }
 
