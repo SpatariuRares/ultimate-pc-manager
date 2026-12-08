@@ -317,19 +317,70 @@ fn is_device_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f' | 'A'..='F' | '-')) && !id.starts_with('-')
 }
 
+// fwupd's update states (FwupdUpdateState) that show an install took.
+/// FWUPD_UPDATE_STATE_PENDING: it will apply on the next start.
+const UPDATE_PENDING: i64 = 1;
+/// FWUPD_UPDATE_STATE_SUCCESS.
+const UPDATE_SUCCESS: i64 = 2;
+/// FWUPD_UPDATE_STATE_NEEDS_REBOOT.
+const UPDATE_NEEDS_REBOOT: i64 = 4;
+
+/// Each device's update state in fwupdmgr's `--json` output (None when it
+/// has none).
+fn update_states(said: &str) -> std::collections::HashMap<String, Option<i64>> {
+    fwupd_devices(said).iter().filter_map(|d| Some((d.get("DeviceId")?.as_str()?.to_string(), d.get("UpdateState").and_then(|s| s.as_i64())))).collect()
+}
+
+/// The strings of the array `key` of the JSON object `v` (none when absent).
+fn strings<'a>(v: &'a serde_json::Value, key: &str) -> Vec<&'a str> {
+    v.get(key).and_then(|f| f.as_array()).map(|f| f.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default()
+}
+
+/// The devices of fwupdmgr's `--json` output (`get-updates`, `get-devices`).
+fn fwupd_devices(said: &str) -> Vec<serde_json::Value> {
+    fwupd_json(said).and_then(|j| j.get("Devices").and_then(|d| d.as_array()).cloned()).unwrap_or_default()
+}
+
+/// What the user can do about a problem fwupd reports for a device (its
+/// FwupdDeviceProblem names), which keeps its update from installing now.
+fn problem_reason(problem: &str) -> String {
+    let why = match problem {
+        "require-ac-power" => "connect the computer to AC power",
+        "system-power-too-low" | "power-too-low" => "charge the battery first",
+        "lid-is-closed" => "open the laptop's lid",
+        "update-pending" => "an update already waits for the computer to restart",
+        "update-in-progress" => "another update of it is in progress",
+        "in-use" => "the device is in use",
+        "display-required" => "connect a display",
+        "unreachable" => "the device cannot be reached",
+        "firmware-locked" => "its firmware is locked",
+        "insecure-platform" => "the system's firmware settings are not secure",
+        "lower-priority" => "another device installs this update",
+        "missing-license" => "the device has no license for it",
+        "is-emulated" => "the device is emulated",
+        other => return format!("Not offered now: fwupd reports \"{other}\"."),
+    };
+    format!("Not offered now: {why}.")
+}
+
 /// The devices with a firmware update in `fwupdmgr get-updates --json`'s
 /// output, each with its newest release (fwupd lists the newest first):
 /// device, vendor, installed and new version, notes, date, size and what
-/// the computer must do to finish. A device without a release is left out.
+/// the computer must do to finish. That output also lists devices that are
+/// only supported: a device without a release or not updatable is left
+/// out, and one with a problem is kept with the reason it cannot install
+/// now (`fwupdmgr update` would skip it and still end well).
 fn firmware_updates(said: &str) -> Vec<DriverUpdate> {
-    let Some(json) = fwupd_json(said) else { return Vec::new() };
     let text = |v: &serde_json::Value, key: &str| v.get(key).and_then(|t| t.as_str()).unwrap_or_default().trim().to_string();
-    let devices = json.get("Devices").and_then(|d| d.as_array()).cloned().unwrap_or_default();
-    devices
+    fwupd_devices(said)
         .iter()
         .filter_map(|device| {
             let release = device.get("Releases")?.as_array()?.first()?;
-            let flags: Vec<&str> = device.get("Flags").and_then(|f| f.as_array()).map(|f| f.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+            let flags = strings(device, "Flags");
+            if !flags.contains(&"updatable") {
+                return None;
+            }
+            let blocked = strings(device, "Problems").first().map(|p| problem_reason(p));
             let after = if flags.contains(&"needs-shutdown") {
                 AfterInstall::Shutdown
             } else if flags.contains(&"needs-reboot") {
@@ -350,6 +401,7 @@ fn firmware_updates(said: &str) -> Vec<DriverUpdate> {
                 current_version: text(device, "Version"),
                 notes: plain_notes(&text(release, "Description")),
                 after,
+                blocked,
                 ..Default::default()
             })
         })
@@ -542,55 +594,82 @@ impl DriversAdapter for SystemAdapter {
         if let Some(bad) = ids.iter().find(|id| !is_device_id(id)) {
             return Outcome::Failed(format!("\"{bad}\" is no firmware device id: nothing was installed."));
         }
-        // The offers read again name each device and tell what it needs to finish.
+        // The offers read again name each device, tell what it needs to
+        // finish, whether it can install now, and its update state before.
         let never = AtomicBool::new(false);
         let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["get-updates", "--json"], &never, Locale::Fixed);
-        let offers = if matches!(fwupd_end(ran, &said), Ok(true)) { firmware_updates(&said) } else { Vec::new() };
-        let mut installed: Vec<String> = Vec::new();
-        let mut after = Vec::new();
-        let mut failure = None;
+        let offers = match fwupd_end(ran, &said) {
+            Ok(true) => firmware_updates(&said),
+            Ok(false) => Vec::new(),
+            Err(why) => return Outcome::Failed(format!("The firmware updates could not be read again: {why} Nothing was installed.")),
+        };
+        let states_before = update_states(&said);
+        // Ran without error, to confirm; and what kept the others back.
+        let mut ran_ok: Vec<&DriverUpdate> = Vec::new();
+        let mut problems: Vec<String> = Vec::new();
         for id in ids {
-            let offer = offers.iter().find(|u| &u.id == id);
-            let name = offer.map_or(id.as_str(), |u| u.model.as_str());
-            // The daemon asks for permission (polkit) itself; the install
+            let Some(offer) = offers.iter().find(|u| &u.id == id) else {
+                problems.push(format!("Device {id} was not updated: fwupd no longer offers an update for it."));
+                continue;
+            };
+            let name = &offer.model;
+            // `fwupdmgr update` skips a device with a problem and still ends well.
+            if let Some(why) = &offer.blocked {
+                problems.push(format!("{name} was not updated. {why}"));
+                continue;
+            }
+            // The daemon asks for permission (polkit) itself; `--json`
             // asks nothing in the terminal and leaves the restart to the user.
-            let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["update", id, "--json", "--assume-yes", "--no-reboot-check"], &never, Locale::Fixed);
-            match ran {
+            let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["update", id, "--json", "--assume-yes"], &never, Locale::Fixed);
+            let failure = match ran {
                 RunEnd::Exited(0) => {
-                    installed.push(id.clone());
-                    after.push((name.to_string(), offer.map_or(AfterInstall::Nothing, |u| u.after)));
+                    ran_ok.push(offer);
+                    continue;
                 }
                 RunEnd::Exited(_) if permission_dismissed(&said) => {
-                    if installed.is_empty() {
+                    if ran_ok.is_empty() {
                         return Outcome::Cancelled("The permission prompt was closed: nothing was installed.".into());
                     }
-                    failure = Some(format!("The permission prompt was closed for {name}: it was not updated."));
-                    break;
+                    format!("The permission prompt was closed for {name}: it was not updated.")
                 }
-                RunEnd::Exited(code) => {
-                    failure = Some(format!("{name} was not updated: {}", fwupd_message(&said).unwrap_or_else(|| format!("fwupdmgr exit code {code}."))));
-                    break;
-                }
-                RunEnd::NotStarted(why) => {
-                    failure = Some(format!("{name} was not updated: fwupdmgr did not start ({why})."));
-                    break;
-                }
-                RunEnd::Stopped => {
-                    failure = Some(format!("{name} was not updated: it was stopped."));
-                    break;
+                RunEnd::Exited(code) => format!("{name} was not updated: {}", fwupd_message(&said).unwrap_or_else(|| format!("fwupdmgr exit code {code}."))),
+                RunEnd::NotStarted(why) => format!("{name} was not updated: fwupdmgr did not start ({why})."),
+                RunEnd::Stopped => format!("{name} was not updated: it was stopped."),
+            };
+            problems.push(failure);
+            break;
+        }
+        // An install counts only once the device shows it: its new version,
+        // or an update state this install set (waiting for the restart).
+        let mut confirmed: Vec<&DriverUpdate> = Vec::new();
+        if !ran_ok.is_empty() {
+            let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["get-devices", "--json"], &never, Locale::Fixed);
+            let now = if matches!(ran, RunEnd::Exited(0)) { fwupd_devices(&said) } else { Vec::new() };
+            for offer in ran_ok {
+                let Some(device) = now.iter().find(|d| d.get("DeviceId").and_then(|i| i.as_str()) == Some(offer.id.as_str())) else {
+                    problems.push(format!("{} may not be updated: fwupd's devices could not be read again.", offer.model));
+                    continue;
+                };
+                let version = device.get("Version").and_then(|v| v.as_str()).unwrap_or_default().trim();
+                let state = device.get("UpdateState").and_then(|s| s.as_i64());
+                let state_set = state != states_before.get(&offer.id).copied().flatten() && matches!(state, Some(UPDATE_PENDING | UPDATE_SUCCESS | UPDATE_NEEDS_REBOOT));
+                if version == offer.version || state_set {
+                    confirmed.push(offer);
+                } else {
+                    problems.push(format!("{} was not updated: fwupd left it at version {version}.", offer.model));
                 }
             }
         }
-        let mut message = if installed.is_empty() { String::new() } else { format!("Installed {}.", crate::addons::plural(installed.len(), "firmware update")) };
-        for (name, _) in after.iter().filter(|(_, a)| *a == AfterInstall::Shutdown) {
-            message = format!("{message} Shut the computer down and start it again to finish {name}.");
+        let mut message = if confirmed.is_empty() { String::new() } else { format!("Installed {}.", crate::addons::plural(confirmed.len(), "firmware update")) };
+        for offer in confirmed.iter().filter(|u| u.after == AfterInstall::Shutdown) {
+            message = format!("{message} Shut the computer down and start it again to finish {}.", offer.model);
         }
-        let error = failure.is_some();
-        if let Some(failure) = failure {
-            message = format!("{message} {failure}");
+        for problem in &problems {
+            message = format!("{message} {problem}");
         }
-        let restart = after.iter().any(|(_, a)| *a != AfterInstall::Nothing);
-        Outcome::Ran(Ran { restore_note: None, restart, value: UpdatesInstalled { installed, message: message.trim().to_string(), error } })
+        let restart = confirmed.iter().any(|u| u.after != AfterInstall::Nothing);
+        let installed = confirmed.iter().map(|u| u.id.clone()).collect();
+        Outcome::Ran(Ran { restore_note: None, restart, value: UpdatesInstalled { installed, message: message.trim().to_string(), error: !problems.is_empty() } })
     }
     fn install_package(&self, _path: &str, _restore_point: bool) -> Outcome<Told> {
         Outcome::Unsupported
@@ -1197,16 +1276,18 @@ mod tests {
         runner.prepare(crate::platform::When::Nth(1), 0, &fwupd_updates());
         let list = found(adapter.search_updates(&AtomicBool::new(false)));
         assert_eq!(commands(&runner), [words(&REFRESH), words(&GET_UPDATES)]);
-        let rows: Vec<(&str, &str, &str, &str, AfterInstall)> = list.iter().map(|u| (u.id.as_str(), u.model.as_str(), u.current_version.as_str(), u.version.as_str(), u.after)).collect();
+        let rows: Vec<(&str, &str, &str, &str, AfterInstall, bool)> = list.iter().map(|u| (u.id.as_str(), u.model.as_str(), u.current_version.as_str(), u.version.as_str(), u.after, u.worth_installing())).collect();
         assert_eq!(
             rows,
             [
-                ("04e17fcf7d3de91da49a163ffe4907855c3648be", "SSD 980 PRO 2TB", "5B2QGXA7", "5B2QGXA7.1", AfterInstall::Restart),
-                ("b11f5b87c4d5e36ea6eb4a30e4fe62bf6ce5aa55", "Bolt Receiver", "MPR05.03_B0020", "MPR05.03_B0021", AfterInstall::Nothing),
-                ("372d7802dc313600c7112c8db3842d29dd8ef30d", "System Firmware", "12375", "12401", AfterInstall::Shutdown),
+                ("04e17fcf7d3de91da49a163ffe4907855c3648be", "SSD 980 PRO 2TB", "5B2QGXA7", "5B2QGXA7.1", AfterInstall::Restart, true),
+                ("b11f5b87c4d5e36ea6eb4a30e4fe62bf6ce5aa55", "Bolt Receiver", "MPR05.03_B0020", "MPR05.03_B0021", AfterInstall::Nothing, true),
+                ("372d7802dc313600c7112c8db3842d29dd8ef30d", "System Firmware", "12375", "12401", AfterInstall::Shutdown, true),
+                ("a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "Touchpad", "1.2", "1.3", AfterInstall::Nothing, false),
             ],
-            "the newest release of each device; a device without one is left out"
+            "the newest release of each updatable device; a device without one, or not updatable, is left out"
         );
+        assert_eq!(list.iter().map(|u| u.blocked.as_deref()).collect::<Vec<_>>(), [None, None, None, Some("Not offered now: connect the computer to AC power.")], "a device with a problem says why it cannot be installed now");
         let ssd = &list[0];
         assert_eq!((ssd.provider.as_str(), ssd.date.as_str(), ssd.size), ("Samsung", "2025-01-01", 2_097_152.0));
         assert_eq!(ssd.notes, "This release fixes a wear-levelling problem.\n\u{2022} Lowers the temperature reported at idle — 5 °C\n\u{2022} Fixes \"read-only\" mode after power loss & resume");
@@ -1255,20 +1336,39 @@ mod tests {
 
     /// `fwupdmgr update` for the device `id`, non-interactively.
     fn update_command(id: &str) -> Vec<String> {
-        words(&["/usr/bin/fwupdmgr", "update", id, "--json", "--assume-yes", "--no-reboot-check"])
+        words(&["/usr/bin/fwupdmgr", "update", id, "--json", "--assume-yes"])
+    }
+
+    const GET_DEVICES: [&str; 3] = ["/usr/bin/fwupdmgr", "get-devices", "--json"];
+
+    /// `fwupdmgr get-devices --json`'s reply after an install: each device
+    /// with its version and update state (fwupd's number, None when unset).
+    fn devices_now(devices: &[(&str, &str, Option<u8>)]) -> String {
+        let list: Vec<String> = devices
+            .iter()
+            .map(|(id, version, state)| {
+                let state = state.map(|s| format!(",\n      \"UpdateState\": {s}")).unwrap_or_default();
+                format!("    {{\n      \"DeviceId\": \"{id}\",\n      \"Version\": \"{version}\"{state}\n    }}")
+            })
+            .collect();
+        format!("{{\n  \"Devices\": [\n{}\n  ]\n}}\n", list.join(",\n"))
     }
 
     const SSD: &str = "04e17fcf7d3de91da49a163ffe4907855c3648be";
     const BOLT: &str = "b11f5b87c4d5e36ea6eb4a30e4fe62bf6ce5aa55";
+    const SYSTEM: &str = "372d7802dc313600c7112c8db3842d29dd8ef30d";
+    const TOUCHPAD: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
     #[test]
-    fn installing_updates_each_selected_device_and_tells_a_restart_is_needed() {
+    fn installing_updates_each_selected_device_confirms_it_changed_and_tells_a_restart_is_needed() {
         let (_tree, adapter, runner) = firmware(true);
         runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
         runner.prepare(crate::platform::When::Nth(1), 0, "");
         runner.prepare(crate::platform::When::Nth(2), 0, "");
+        // The SSD waits for the restart to apply; the receiver has its new version.
+        runner.prepare(crate::platform::When::Nth(3), 0, &devices_now(&[(SSD, "5B2QGXA7", Some(4)), (BOLT, "MPR05.03_B0021", Some(2))]));
         let outcome = adapter.install_updates(&[SSD.to_string(), BOLT.to_string()], true);
-        assert_eq!(commands(&runner), [words(&GET_UPDATES), update_command(SSD), update_command(BOLT)], "the fwupd daemon asks for permission itself: no pkexec");
+        assert_eq!(commands(&runner), [words(&GET_UPDATES), update_command(SSD), update_command(BOLT), words(&GET_DEVICES)], "the fwupd daemon asks for permission itself: no pkexec");
         let Outcome::Ran(ran) = outcome else { panic!("ran: {outcome:?}") };
         assert_eq!(ran.value, UpdatesInstalled { installed: vec![SSD.into(), BOLT.into()], message: "Installed 2 firmware updates.".into(), error: false });
         assert!(ran.restart, "the SSD needs a restart");
@@ -1276,13 +1376,36 @@ mod tests {
     }
 
     #[test]
+    fn a_run_that_ends_well_but_leaves_the_old_version_reports_not_installed_and_asks_no_restart() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
+        runner.prepare(crate::platform::When::Nth(1), 0, "");
+        // A success left from an earlier update is not this one.
+        runner.prepare(crate::platform::When::Nth(2), 0, &devices_now(&[(SYSTEM, "12375", Some(2))]));
+        let Outcome::Ran(ran) = adapter.install_updates(&[SYSTEM.to_string()], false) else { panic!("ran") };
+        assert_eq!(ran.value, UpdatesInstalled { installed: vec![], message: "System Firmware was not updated: fwupd left it at version 12375.".into(), error: true });
+        assert!(!ran.restart, "nothing was installed");
+    }
+
+    #[test]
     fn a_firmware_update_that_needs_a_shutdown_says_so() {
         let (_tree, adapter, runner) = firmware(true);
         runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
         runner.prepare(crate::platform::When::Nth(1), 0, "");
-        let Outcome::Ran(ran) = adapter.install_updates(&["372d7802dc313600c7112c8db3842d29dd8ef30d".to_string()], false) else { panic!("ran") };
+        runner.prepare(crate::platform::When::Nth(2), 0, &devices_now(&[(SYSTEM, "12375", Some(4))]));
+        let Outcome::Ran(ran) = adapter.install_updates(&[SYSTEM.to_string()], false) else { panic!("ran") };
         assert_eq!(ran.value.message, "Installed 1 firmware update. Shut the computer down and start it again to finish System Firmware.");
         assert!(ran.restart);
+    }
+
+    #[test]
+    fn a_device_with_a_problem_is_not_installed_and_says_why() {
+        let (_tree, adapter, runner) = firmware(true);
+        runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
+        let Outcome::Ran(ran) = adapter.install_updates(&[TOUCHPAD.to_string()], false) else { panic!("ran") };
+        assert_eq!(ran.value, UpdatesInstalled { installed: vec![], message: "Touchpad was not updated. Not offered now: connect the computer to AC power.".into(), error: true });
+        assert!(!ran.restart);
+        assert_eq!(commands(&runner), [words(&GET_UPDATES)], "no update is run for it");
     }
 
     #[test]
@@ -1300,6 +1423,7 @@ mod tests {
         runner.prepare(crate::platform::When::Nth(0), 0, &fwupd_updates());
         runner.prepare(crate::platform::When::Nth(1), 0, "");
         runner.prepare(crate::platform::When::Nth(2), 1, "{\n  \"Error\": {\n    \"Domain\": \"FwupdError\",\n    \"Code\": 12,\n    \"Message\": \"Cannot install update when not on AC power unless forced\"\n  }\n}\n");
+        runner.prepare(crate::platform::When::Nth(3), 0, &devices_now(&[(BOLT, "MPR05.03_B0021", None), (SSD, "5B2QGXA7", None)]));
         let Outcome::Ran(ran) = adapter.install_updates(&[BOLT.to_string(), SSD.to_string()], false) else { panic!("ran") };
         assert_eq!(ran.value, UpdatesInstalled { installed: vec![BOLT.into()], message: "Installed 1 firmware update. SSD 980 PRO 2TB was not updated: Cannot install update when not on AC power unless forced.".into(), error: true });
         assert!(!ran.restart, "the Bolt Receiver needs no restart");

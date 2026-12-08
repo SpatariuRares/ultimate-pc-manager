@@ -379,6 +379,10 @@ pub struct DriverUpdate {
     /// What the computer must do for the update to finish.
     #[serde(skip)]
     pub after: AfterInstall,
+    /// Why it cannot be installed now (a firmware device's problem, such
+    /// as running on battery): shown, never offered.
+    #[serde(skip)]
+    pub blocked: Option<String>,
 }
 
 /// What the computer must do for an installed update to finish.
@@ -396,9 +400,10 @@ pub enum AfterInstall {
 }
 
 impl DriverUpdate {
-    /// Worth installing: newer than what is installed, or not comparable.
+    /// Worth installing: newer than what is installed, or not comparable,
+    /// and nothing keeps it from installing now.
     pub fn worth_installing(&self) -> bool {
-        self.newer != Some(false)
+        self.newer != Some(false) && self.blocked.is_none()
     }
 }
 

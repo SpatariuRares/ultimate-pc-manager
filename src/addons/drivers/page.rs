@@ -1170,7 +1170,8 @@ impl DriversPage {
     ) {
         let th = theme::of_ui(ui);
         let newer: Vec<&DriverUpdate> = updates.map(|u| u.iter().filter(|x| x.worth_installing()).collect()).unwrap_or_default();
-        let older: Vec<&DriverUpdate> = updates.map(|u| u.iter().filter(|x| !x.worth_installing()).collect()).unwrap_or_default();
+        let older: Vec<&DriverUpdate> = updates.map(|u| u.iter().filter(|x| !x.worth_installing() && x.blocked.is_none()).collect()).unwrap_or_default();
+        let blocked: Vec<&DriverUpdate> = updates.map(|u| u.iter().filter(|x| x.blocked.is_some()).collect()).unwrap_or_default();
         let device = |u: &DriverUpdate| u.device.as_ref().and_then(|id| devices.iter().find(|d| &d.instance_id == id));
         let mut select: Option<String> = None;
         let mut show_problems = false;
@@ -1246,6 +1247,13 @@ impl DriversPage {
                 // While a job runs only the refusal of another one is told; the last outcome comes back when the page is free.
                 let told = if idle { message.map(|(m, err)| (m.as_str(), *err)) } else { refused.then_some((BUSY_TEXT, true)) };
                 job_lines(ui, told, reboot);
+                // Updates that cannot install now (a firmware device's problem): why, never offered.
+                if idle {
+                    for u in &blocked {
+                        let why = u.blocked.as_deref().unwrap_or_default();
+                        ui.label(RichText::new(format!("{} {}: {why}", u.model, u.version)).size(12.5).color(th.soft));
+                    }
+                }
                 if !older.is_empty() && idle {
                     ui.add_space(4.0);
                     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
@@ -4427,6 +4435,24 @@ mod store_tests {
         for text in ["SSD 980 PRO 2TB", "5B2QGXA7", "5B2QGXA7.1", "This release fixes a wear-levelling problem.\n\u{2022} Lowers the idle temperature", "Needs a restart to finish."] {
             assert!(drawn(&t, text), "{text:?} is drawn: {t:?}");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_a_firmware_update_that_cannot_install_now_says_why_and_is_not_offered() {
+        let (mut page, _, _) = page_with_fake();
+        page.drv_ui.scope = Scope::Hardware;
+        let blocked = DriverUpdate { id: "a1b2".into(), model: "Touchpad".into(), version: "1.3".into(), current_version: "1.2".into(), blocked: Some("Not offered now: connect the computer to AC power.".into()), ..Default::default() };
+        {
+            let mut st = page.drv.lock();
+            st.updates = Some(vec![firmware_update(), blocked].into());
+            st.checked_at = "09:00".into();
+        }
+        let t = Screen::new().settle(&mut page);
+        assert!(drawn(&t, "1 firmware update is ready for this PC"), "{t:?}");
+        assert!(drawn(&t, "Touchpad 1.3: Not offered now: connect the computer to AC power."), "{t:?}");
+        assert!(!drawn(&t, "Install it anyway"), "never offered");
+        assert!(drawn(&t, "      Install update"), "only the other update is installed: {t:?}");
     }
 
     #[cfg(target_os = "linux")]
