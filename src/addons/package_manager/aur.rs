@@ -316,23 +316,60 @@ fn dependency_name(dep: &str) -> Option<&str> {
     (valid_name(name) && bound_ok).then_some(name)
 }
 
-/// Whether paru's effective settings (`paru -Pg`) set SudoFlags, which it
-/// would add to pkexec's arguments.
-pub fn paru_sets_sudo_flags(config: &str) -> bool {
-    plain(config).lines().any(|line| {
-        let Some(at) = line.find([':', '=']) else { return false };
-        let key: String = line[..at].chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
-        let value = line[at + 1..].trim().trim_end_matches(',').trim();
-        key == "sudoflags" && !["", "[]", "\"\"", "None", "Some([])"].contains(&value)
-    })
+/// Why the helper's settings (`<helper> -Pg`, `config`) do not allow a
+/// build through pkexec; `None` only when they were read and are clearly
+/// safe. Fail-closed: empty or unrecognised settings refuse.
+fn settings_refusal(kind: HelperKind, config: &str) -> Option<String> {
+    match kind {
+        HelperKind::Yay => yay_refusal(config),
+        HelperKind::Paru => paru_refusal(config),
+    }
 }
 
-/// Whether yay's settings (`yay -Pg`, JSON) turn its sudo loop on.
-pub fn yay_sudo_loop(config: &str) -> bool {
-    plain(config).lines().any(|line| {
-        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-        compact.starts_with("\"sudoloop\":true")
-    })
+/// yay's settings are JSON: a build needs "sudoloop" there and false (its
+/// loop runs `pkexec -v`, which fails, and no flag turns it off).
+fn yay_refusal(config: &str) -> Option<String> {
+    let value: serde_json::Value = match serde_json::from_str(config.trim()) {
+        Ok(value) => value,
+        Err(_) => return Some("yay's settings could not be read, so it is not known whether its sudoloop is off.".into()),
+    };
+    match value.get("sudoloop") {
+        Some(serde_json::Value::Bool(false)) => None,
+        Some(serde_json::Value::Bool(true)) => Some(
+            "yay's settings turn sudoloop on, which runs \u{201c}pkexec -v\u{201d} and fails. Set \u{201c}sudoloop\u{201d} to false in yay's config.json, then build it again.".into(),
+        ),
+        _ => Some("yay's settings do not say whether its sudoloop is off.".into()),
+    }
+}
+
+/// paru's settings, as an ini (`SudoFlags = …`) or its own listing
+/// (`sudo_flags: […]`): recognised by a line naming one of its sudo
+/// settings, and a build needs SudoFlags empty or absent (paru adds them
+/// to pkexec's arguments).
+fn paru_refusal(config: &str) -> Option<String> {
+    const UNREADABLE: &str = "paru's settings could not be read, so it is not known whether SudoFlags is empty.";
+    const EMPTY: [&str; 5] = ["", "[]", "\"\"", "None", "Some([])"];
+    let (mut recognised, mut flags_set) = (false, false);
+    for line in plain(config).lines() {
+        let line = line.trim();
+        if line == "[options]" {
+            recognised = true;
+            continue;
+        }
+        let at = line.find([':', '=']).unwrap_or(line.len());
+        let key: String = line[..at].chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        if ["sudo", "sudobin", "sudoflags", "sudoloop"].contains(&key.as_str()) {
+            recognised = true;
+        }
+        if key == "sudoflags" {
+            let value = line.get(at + 1..).unwrap_or_default().trim().trim_end_matches(',').trim();
+            flags_set |= !EMPTY.contains(&value);
+        }
+    }
+    if !recognised {
+        return Some(UNREADABLE.into());
+    }
+    flags_set.then(|| "paru's settings set SudoFlags, which paru would pass to pkexec. Clear SudoFlags in your paru.conf, then build it again.".into())
 }
 
 /// The helper and version `paru --version` or `yay --version` printed
@@ -412,16 +449,7 @@ impl Aur {
             Ok((code, _)) => return Some(Some(format!("{} could not show its settings (exit code {code}).", helper.kind.program()))),
             Err(e) => return Some(Some(e)),
         };
-        Some(match helper.kind {
-            HelperKind::Paru if paru_sets_sudo_flags(&config) => {
-                Some("paru's settings set SudoFlags, which paru would pass to pkexec. Clear SudoFlags in your paru.conf, then build it again.".into())
-            }
-            HelperKind::Yay if yay_sudo_loop(&config) => Some(
-                "yay's settings turn sudoloop on, which runs \u{201c}pkexec -v\u{201d} and fails. Set \u{201c}sudoloop\u{201d} to false in yay's config.json, then build it again."
-                    .into(),
-            ),
-            _ => None,
-        })
+        Some(settings_refusal(helper.kind, &config))
     }
 
     /// Builds and installs (or updates) `target` with the helper, only
@@ -898,16 +926,48 @@ Last Modified                 : {modified}\nPackage Base                  : {bas
         let ran = confirmed(&review, || Aur.install(&ctx, &target("aurtest-loop", &log, &Pin::default()), &never(), &mut |_| {}));
         assert!(matches!(&ran, Ran::NotStarted(why) if why.contains("sudoloop")), "{ran:?}");
         assert!(!built(&runner));
+        // On one line, empty or unreadable: refused all the same.
+        for config in ["{\"sudoloop\":true}", "", "not json at all"] {
+            runner.prepare(When::Arg("-Siia".into()), 0, &info("aurtest-loop", "aurtest-loop", "1-1", "Mon 02 Nov 2026 10:00:00 AM CET", "None", "None"));
+            runner.prepare(When::Arg("-Pg".into()), 0, config);
+            runner.prepare(When::Arg("-S".into()), 0, "");
+            let ran = confirmed(&review, || Aur.install(&ctx, &target("aurtest-loop", &log, &Pin::default()), &never(), &mut |_| {}));
+            assert!(matches!(ran, Ran::NotStarted(_)), "{config:?}: {ran:?}");
+            assert!(!built(&runner), "{config:?}");
+        }
+    }
+
+    /// paru's settings empty or not recognisable: the build is refused.
+    #[test]
+    fn paru_with_unreadable_settings_refuses_the_build() {
+        let (ctx, runner) = with_helpers("paru-unreadable", &["paru"]);
+        let log = std::env::temp_dir().join("upcm-aur-paru-unreadable.log");
+        let review = Review { name: "aurtest-pu".into(), version: "1-1".into(), last_modified: "Mon 02 Nov 2026 10:00:00 AM CET".into(), base: "aurtest-pu".into() };
+        for config in ["", "garbage\n"] {
+            runner.prepare(When::Arg("-Siia".into()), 0, &info("aurtest-pu", "aurtest-pu", "1-1", "Mon 02 Nov 2026 10:00:00 AM CET", "None", "None"));
+            runner.prepare(When::Arg("-Pg".into()), 0, config);
+            runner.prepare(When::Arg("-S".into()), 0, "");
+            let ran = confirmed(&review, || Aur.install(&ctx, &target("aurtest-pu", &log, &Pin::default()), &never(), &mut |_| {}));
+            assert!(matches!(&ran, Ran::NotStarted(why) if why.contains("paru")), "{config:?}: {ran:?}");
+            assert!(!built(&runner), "{config:?}");
+        }
     }
 
     #[test]
     fn helper_settings_and_dependencies_are_read_in_their_own_words() {
-        assert!(paru_sets_sudo_flags("SudoFlags = -E\n"));
-        assert!(paru_sets_sudo_flags("sudo_flags: [\"-E\"],\n"));
-        assert!(!paru_sets_sudo_flags("sudo_flags: [],\nsudo: \"sudo\",\n"));
-        assert!(!paru_sets_sudo_flags("[options]\nSudo = sudo\nSudoLoop\n"));
-        assert!(yay_sudo_loop("{\n\t\"sudoloop\": true,\n}"));
-        assert!(!yay_sudo_loop("{\n\t\"sudoloop\": false,\n}"));
+        // Fail-closed: only settings read clearly as safe let a build go on.
+        let refuses = |kind: HelperKind, config: &str| settings_refusal(kind, config).is_some();
+        assert!(!refuses(HelperKind::Yay, "{\n\t\"sudoflags\": \"\",\n\t\"sudoloop\": false\n}\n"));
+        assert!(!refuses(HelperKind::Yay, "{\"sudoloop\":false}"));
+        for bad in ["{\"sudoloop\":true}", "{\n\t\"sudoloop\": true\n}", "", "garbage \"sudoloop\": false", "{\"sudobin\":\"sudo\"}", "{\"sudoloop\":\"false\"}", "[]"] {
+            assert!(refuses(HelperKind::Yay, bad), "yay {bad:?}");
+        }
+        assert!(!refuses(HelperKind::Paru, "[options]\nSudo = sudo\nSudoLoop\n"));
+        assert!(!refuses(HelperKind::Paru, "[options]\nSudoFlags =\n"));
+        assert!(!refuses(HelperKind::Paru, "Config {\n    sudo_bin: \"sudo\",\n    sudo_flags: [],\n}\n"));
+        for bad in ["SudoFlags = -E\n", "[options]\nSudoFlags = -E\n", "Config {\n    sudo_flags: [\"-E\"],\n}\n", "", "   \n", "garbage", "error: unknown option -g\n"] {
+            assert!(refuses(HelperKind::Paru, bad), "paru {bad:?}");
+        }
         assert_eq!(dependency_name("go>=1.26"), Some("go"));
         assert_eq!(dependency_name("pacman>6.1"), Some("pacman"));
         assert_eq!(dependency_name("x;rm"), None);
