@@ -329,6 +329,9 @@ pub enum Command {
     /// "Open the site" beside a package of the series to install by hand
     /// (its index).
     OpenItemSite(usize),
+    /// "I have read the PKGBUILD — build …" under an AUR package waiting
+    /// for review: builds that package, at that review, alone.
+    BuildAur(Found, aur::Review),
 }
 
 /// A column of the search results.
@@ -680,6 +683,7 @@ impl PackageManager {
                 Command::SetBundleScope(i, scope) => self.set_bundle_scope(i, scope),
                 Command::ExportWinget(path) => self.export_winget(&path),
                 Command::OpenItemSite(i) => self.open_item_site(i),
+                Command::BuildAur(package, review) => self.build_aur(package, review),
             }
         }
     }
@@ -766,6 +770,39 @@ impl PackageManager {
         });
     }
 
+    /// Builds the AUR package `package` once the user confirmed, for it
+    /// alone, that they read the PKGBUILD `review` names: through the
+    /// install queue like an install, the confirmation held only by this
+    /// action ([`aur::confirmed`]). An install or update (single or in a
+    /// series) never confirms one.
+    pub fn build_aur(&mut self, package: Found, review: aur::Review) {
+        if package.catalog != aur::CATALOG || package.id != review.name {
+            return;
+        }
+        let (Some(context), Some(series)) = (self.context.clone(), self.series.clone()) else { return };
+        let (logs, accept) = (self.logs.clone(), self.prefs.accept_agreements);
+        let busy = format!("Building {}\u{2026}", package.name);
+        series.start(Some(busy), true, move |run| {
+            let request = Request { addon: ID, name: "Package Manager", work: Work::Install, items: vec![(package.catalog.clone(), package.id.clone())] };
+            let Some(turn) = run.queue(context.install_queue(), request) else { return };
+            let log = log_path(&logs, "install", &package.catalog, &package.id);
+            run.follow().install = Some(Install { package: package.clone(), lines: Vec::new(), log: log.clone(), outcome: None });
+            let outcome = aur::confirmed(&review, || {
+                install_package(&context, &aur::Aur, &package, &Pin::default(), &log, &logs, accept, &mut |line| {
+                    if let Some(i) = run.follow().install.as_mut() {
+                        i.lines.push(line.to_string());
+                    }
+                })
+            });
+            drop(turn);
+            let mut st = run.follow();
+            mark_installed(&mut st, &package, &outcome);
+            if let Some(i) = st.install.as_mut() {
+                i.outcome = Some(outcome);
+            }
+        });
+    }
+
     /// Installs `packages` one after another in the background, through the
     /// app's install queue (one request for the whole series): those whose
     /// catalog declares that they need administrator rights first, then the
@@ -793,7 +830,7 @@ impl PackageManager {
         if items.is_empty() {
             return;
         }
-        let items = batch::order(items);
+        let items = batch::order(batch::without_repeated_aur(items));
         let pending: Vec<usize> = (0..items.len()).filter(|&i| items[i].status == Status::Pending).collect();
         if pending.is_empty() {
             lock_state(&self.state).batch = Some(Batch { items, kind, done: true, ..Batch::default() });
@@ -1354,12 +1391,17 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn on_linux_its_requirements_name_flatpak_packagekit_the_internet_and_pkexec_for_system_changes() {
+    fn on_linux_its_requirements_name_every_source_the_internet_and_pkexec_for_system_changes() {
         let d = listed_requirements();
-        assert_eq!(d.requirements, ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs PackageKit", "Runs pkexec"]);
-        assert!(words::DESCRIPTION.contains("distribution's packages"), "{}", words::DESCRIPTION);
+        assert_eq!(
+            d.requirements,
+            ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs PackageKit", "Runs Snap", "Runs paru or yay (AUR)", "Runs pkexec"]
+        );
+        for words in ["Flatpak", "distribution's packages", "Snap", "AUR"] {
+            assert!(words::DESCRIPTION.contains(words), "{words:?}: {}", words::DESCRIPTION);
+        }
         let note = d.note.expect("a note under the requirements");
-        for words in ["internet", "Flatpak", "pkexec", "your own", "PackageKit", "the system asks"] {
+        for words in ["internet", "Flatpak", "pkexec", "your own", "PackageKit", "the system asks", "Snap", "paru or yay", "PKGBUILD"] {
             assert!(note.contains(words), "the note says {words:?}: {note}");
         }
     }
@@ -1464,6 +1506,55 @@ mod tests {
         assert!(args.ends_with(&strings(&["/usr/bin/snap", "install", "--", "jq"])), "{runs:?}");
         let Some(Outcome::NotStarted(_)) = outcome_of(&view) else { panic!("the test executor starts nothing: {:?}", outcome_of(&view)) };
         let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// A series never lists the same AUR package twice (a bundle naming it
+    /// twice, "Update all" given it twice): it is asked about once.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_a_series_lists_an_aur_package_once_however_often_it_is_asked() {
+        let logs = scratch("linux-aur-twice");
+        let (mut host, _runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        let aur = |id: &str| found(id, id, "1.0-1", "aur", false);
+        act(&mut host, &commands, Command::InstallAll(vec![aur("aurtest-a"), aur("aurtest-a"), aur("aurtest-b"), aur("aurtest-a")]));
+        until("the series ends", || series_done(&view));
+        assert_eq!(batch_of(&view).unwrap().items.iter().map(|i| i.package.id.clone()).collect::<Vec<_>>(), ["aurtest-a", "aurtest-b"]);
+        act(&mut host, &commands, Command::UpdateAll(vec![aur("aurtest-a"), aur("aurtest-a")]));
+        until("the update ends", || batch_of(&view).is_some_and(|b| b.done && b.kind == Kind::Update));
+        assert_eq!(batch_of(&view).unwrap().items.len(), 1);
+        let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// The explicit confirmation of an AUR package's review is a single
+    /// action of its own: it enters the install queue with that package
+    /// and goes to the AUR (on the test system, which has no helper, it
+    /// says so).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_confirming_an_aur_review_builds_that_package_through_the_install_queue() {
+        let logs = scratch("linux-aur-confirm");
+        let (mut host, _runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        let package = found("aurtest-confirm", "aurtest-confirm", "1.0-1", "aur", false);
+        let review = aur::Review { name: "aurtest-confirm".into(), version: "1.0-1".into(), last_modified: "Mon 02 Nov 2026".into(), base: "aurtest-confirm".into() };
+        act(&mut host, &commands, Command::BuildAur(package, review));
+        until("built", || outcome_of(&view).is_some());
+        assert_eq!(outcome_of(&view), Some(Outcome::NotStarted("no AUR helper (paru or yay) is installed.".into())));
+        assert_eq!(host.context().install_queue().take_finished(), [ID]);
+        let _ = std::fs::remove_dir_all(&logs);
+    }
+
+    /// The page offers the confirmation only for an AUR package whose
+    /// install or update stopped for review, with the review it asked for.
+    #[test]
+    fn the_page_offers_the_confirmation_only_for_an_aur_package_waiting_for_review() {
+        let review = aur::Review { name: "aurtest-offer".into(), version: "3-1".into(), last_modified: "Mon 02 Nov 2026".into(), base: "aurtest-offer".into() };
+        aur::ask_review(&review);
+        let package = found("aurtest-offer", "aurtest-offer", "3-1", "aur", false);
+        assert_eq!(page::review_offer(&package, &review.text()), Some(review.clone()));
+        assert_eq!(review.confirm_label(), "I have read the PKGBUILD \u{2014} build aurtest-offer 3-1");
+        assert_eq!(page::review_offer(&package, "it was stopped."), None, "another reason offers nothing");
+        assert_eq!(page::review_offer(&found("aurtest-offer", "aurtest-offer", "3-1", "flatpak", false), &review.text()), None);
+        assert_eq!(page::review_offer(&found("other", "other", "1", "aur", false), "needs review: x"), None, "no review was asked for it");
     }
 
     /// On Linux a failing source does not hide what the other found: the

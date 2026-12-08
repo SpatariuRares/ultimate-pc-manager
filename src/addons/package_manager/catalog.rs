@@ -243,6 +243,20 @@ pub fn gathered<T>(answers: Vec<(&'static str, Result<Vec<T>, String>)>) -> Resu
     }
 }
 
+/// Leaves out the PackageKit rows of packages the AUR also lists (pacman's
+/// foreign packages, which PackageKit's pacman backend shows too): each is
+/// one row, the AUR's. `key` gives a row's catalog and package name.
+pub fn one_row_per_aur_package<T>(rows: &mut Vec<T>, key: impl Fn(&T) -> (&str, &str)) {
+    let aur: Vec<String> = rows.iter().map(&key).filter(|(catalog, _)| *catalog == super::aur::CATALOG).map(|(_, name)| name.to_string()).collect();
+    if aur.is_empty() {
+        return;
+    }
+    rows.retain(|row| {
+        let (catalog, name) = key(row);
+        catalog != super::packagekit::CATALOG || !aur.iter().any(|a| a == name)
+    });
+}
+
 /// The registry of catalog sources the add-on uses: those of one system,
 /// the running one unless a test picks another ([`Sources::on`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -730,6 +744,18 @@ mod tests {
         assert_eq!(mac[0].name(), "Homebrew");
         assert_eq!(mac[0].catalogs(), ["formula", "cask"]);
         assert_eq!(sources_on(System::Windows).iter().map(|s| s.name()).collect::<Vec<_>>(), ["winget"]);
+    }
+
+    #[test]
+    fn an_aur_package_packagekit_lists_too_is_one_row_marked_aur() {
+        let row = |name: &str, catalog: &str| Package { name: name.into(), id: if catalog == "packagekit" { format!("{name};1-1;x86_64;installed") } else { name.into() }, version: "1-1".into(), available: String::new(), catalog: catalog.into() };
+        let mut rows = vec![row("google-chrome", "packagekit"), row("htop", "packagekit"), row("google-chrome", "aur"), row("org.vlc", "flatpak")];
+        one_row_per_aur_package(&mut rows, |p| (p.catalog.as_str(), p.name.as_str()));
+        assert_eq!(rows.iter().map(|p| (p.name.as_str(), p.catalog.as_str())).collect::<Vec<_>>(), [("htop", "packagekit"), ("google-chrome", "aur"), ("org.vlc", "flatpak")]);
+        let installed = |id: &str, catalog: &str| InstalledPackage { catalog: catalog.into(), id: id.into(), version: "1".into() };
+        let mut bundle = vec![installed("yay", "packagekit"), installed("yay", "aur"), installed("git", "packagekit")];
+        one_row_per_aur_package(&mut bundle, |p| (p.catalog.as_str(), p.id.as_str()));
+        assert_eq!(bundle, [installed("yay", "aur"), installed("git", "packagekit")]);
     }
 
     #[test]

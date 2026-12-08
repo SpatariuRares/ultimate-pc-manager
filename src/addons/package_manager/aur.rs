@@ -11,12 +11,16 @@
 //! A package name is checked against Arch's rules and always follows `--`.
 //!
 //! An AUR package is a build script its maintainer wrote and nobody checked.
-//! The first install or update of a package at a version only says where to
-//! review its script and builds nothing; choosing it again in the same
-//! session, at the same version, builds it. The helper then runs as the
-//! user (never as root), without its own questions, and calls pkexec for
-//! the pacman steps only. Removal is pacman's, as root through pkexec, and
-//! never takes the packages that depend on it.
+//! An install or update (single or in a series) never builds it: it ends as
+//! "needs review" with its PKGBUILD (by package base) and AUR page. Only
+//! the explicit confirmation of that package's review ([`confirmed`],
+//! bound to its version and "Last Modified") builds it; a dependency only
+//! the AUR has and not installed refuses the build instead of being built
+//! unreviewed with it. The helper then runs as the user (never as root),
+//! without its own questions (which also imports the PGP keys the PKGBUILD
+//! names), its sudo loop off, and calls pkexec for the pacman steps only.
+//! Removal is pacman's, as root through pkexec, and never takes the
+//! packages that depend on it.
 
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
@@ -216,9 +220,129 @@ fn info_field(text: &str, key: &str) -> Option<String> {
     })
 }
 
-/// The packages whose build script was pointed to for review, with the
-/// version it builds: choosing one again at that version builds it.
-static REVIEWED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// What the user must have read before a package is built: its PKGBUILD as
+/// the AUR has it now, told apart by version and "Last Modified" (a script
+/// changed without a new version needs a new confirmation).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Review {
+    pub name: String,
+    pub version: String,
+    pub last_modified: String,
+    /// Its package base, whose PKGBUILD it is (split packages share one).
+    pub base: String,
+}
+
+impl Review {
+    /// Its PKGBUILD on the AUR.
+    pub fn pkgbuild_link(&self) -> String {
+        format!("{PKGBUILD_PAGE}{}", self.base)
+    }
+
+    /// Its page on the AUR.
+    pub fn page_link(&self) -> String {
+        format!("{PACKAGE_PAGE}{}", self.name)
+    }
+
+    /// The only action that confirms it.
+    pub fn confirm_label(&self) -> String {
+        format!("I have read the PKGBUILD \u{2014} build {} {}", self.name, self.version)
+    }
+
+    /// Why it was not built, and how to build it.
+    pub fn text(&self) -> String {
+        format!(
+            "needs review: AUR packages are build scripts written by their maintainers, which nobody checks. Read its PKGBUILD at {} \
+             (its page: {}). Building it also imports the PGP keys its PKGBUILD names. Then choose \u{201c}{}\u{201d}; \
+             installs and updates in a series never build it.",
+            self.pkgbuild_link(),
+            self.page_link(),
+            self.confirm_label()
+        )
+    }
+}
+
+/// The reviews last asked for, one per package: what the page offers to
+/// confirm. Holding one here never confirms it.
+static PENDING: Mutex<Vec<Review>> = Mutex::new(Vec::new());
+
+/// The review last asked for `name`, if any.
+pub fn pending_review(name: &str) -> Option<Review> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.name == name).cloned()
+}
+
+/// Records `review` as the one asked for its package.
+pub(crate) fn ask_review(review: &Review) {
+    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    pending.retain(|r| r.name != review.name);
+    pending.push(review.clone());
+}
+
+std::thread_local! {
+    /// The review the user confirmed for the action running on this thread.
+    static CONFIRMED: std::cell::RefCell<Option<Review>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `work` (one explicit, per-package action) with `review` confirmed
+/// on this thread: an install or update of exactly that package, at that
+/// version and "Last Modified", builds it. Nothing else ever confirms.
+pub fn confirmed<R>(review: &Review, work: impl FnOnce() -> R) -> R {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            CONFIRMED.with(|c| c.borrow_mut().take());
+        }
+    }
+    CONFIRMED.with(|c| *c.borrow_mut() = Some(review.clone()));
+    let _clear = Clear;
+    work()
+}
+
+/// Whether `review` is the one confirmed on this thread.
+fn is_confirmed(review: &Review) -> bool {
+    CONFIRMED.with(|c| c.borrow().as_ref() == Some(review))
+}
+
+/// The packages a `-Si` dependency field lists ("None": none).
+fn dependencies(text: &str, key: &str) -> Vec<String> {
+    info_field(text, key).map(|v| v.split_whitespace().filter(|d| *d != "None").map(String::from).collect()).unwrap_or_default()
+}
+
+/// The package name of a dependency ("go>=1.26" gives "go"), when both it
+/// and its version bound are well-formed.
+fn dependency_name(dep: &str) -> Option<&str> {
+    let at = dep.find(['<', '>', '=']).unwrap_or(dep.len());
+    let (name, bound) = dep.split_at(at);
+    let bound_ok = bound.chars().all(|c| c.is_ascii_alphanumeric() || "<>=.:~+_-".contains(c));
+    (valid_name(name) && bound_ok).then_some(name)
+}
+
+/// Whether paru's effective settings (`paru -Pg`) set SudoFlags, which it
+/// would add to pkexec's arguments.
+pub fn paru_sets_sudo_flags(config: &str) -> bool {
+    plain(config).lines().any(|line| {
+        let Some(at) = line.find([':', '=']) else { return false };
+        let key: String = line[..at].chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        let value = line[at + 1..].trim().trim_end_matches(',').trim();
+        key == "sudoflags" && !["", "[]", "\"\"", "None", "Some([])"].contains(&value)
+    })
+}
+
+/// Whether yay's settings (`yay -Pg`, JSON) turn its sudo loop on.
+pub fn yay_sudo_loop(config: &str) -> bool {
+    plain(config).lines().any(|line| {
+        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        compact.starts_with("\"sudoloop\":true")
+    })
+}
+
+/// The helper and version `paru --version` or `yay --version` printed
+/// ("yay v13.1.0 - libalpm v16.0.1" gives "yay 13.1.0").
+pub fn parse_helper_version(text: &str) -> Option<String> {
+    let plain = plain(text);
+    let mut words = plain.lines().next()?.split_whitespace();
+    let (name, version) = (words.next()?, words.next()?);
+    Some(format!("{name} {}", version.trim_start_matches('v')))
+}
 
 /// The AUR, through the installed helper.
 pub struct Aur;
@@ -248,8 +372,61 @@ impl Aur {
         })
     }
 
-    /// Builds and installs (or updates) `target` with the helper, once its
-    /// build script was pointed to for review at the version it builds.
+    /// The dependencies of a package (`info`, its `-Siia`) that only the
+    /// AUR has and are not installed: they would be built unreviewed with
+    /// it. `Err`: they could not be checked.
+    fn aur_only_dependencies(ctx: &AddonContext, info: &str, stop: &AtomicBool) -> Option<Result<Vec<String>, String>> {
+        let deps: Vec<String> = ["Depends On", "Make Deps", "Check Deps"].iter().flat_map(|key| dependencies(info, key)).collect();
+        if deps.is_empty() {
+            return Some(Ok(Vec::new()));
+        }
+        if let Some(bad) = deps.iter().find(|d| dependency_name(d).is_none()) {
+            return Some(Err(format!("its dependency \u{201c}{bad}\u{201d} can't be checked.")));
+        }
+        // pacman -T prints the dependencies nothing installed satisfies
+        // (versions and provided names included).
+        let mut args = vec!["-T", "--"];
+        args.extend(deps.iter().map(String::as_str));
+        let missing: Vec<String> = match Self::ask(ctx, "pacman", &args, stop)? {
+            Ok((0, _)) => return Some(Ok(Vec::new())),
+            Ok((127, text)) => plain(&text).lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect(),
+            Ok((code, text)) => return Some(Err(format!("pacman could not check its dependencies (exit code {code}). {}", text.trim()))),
+            Err(e) => return Some(Err(e)),
+        };
+        let mut aur_only = Vec::new();
+        for dep in &missing {
+            let Some(name) = dependency_name(dep) else { return Some(Err(format!("its dependency \u{201c}{dep}\u{201d} can't be checked."))) };
+            // In the repositories: the helper installs it with pacman.
+            if !matches!(Self::ask(ctx, "pacman", &["-Si", "--", name], stop)?, Ok((0, _))) && !aur_only.iter().any(|n| n == name) {
+                aur_only.push(name.to_string());
+            }
+        }
+        Some(Ok(aur_only))
+    }
+
+    /// Why the helper's own settings would break a build through pkexec,
+    /// if they would. `None`: stopped.
+    fn settings_problem(ctx: &AddonContext, helper: &Helper, stop: &AtomicBool) -> Option<Option<String>> {
+        let config = match Self::ask(ctx, &helper.path, &["-Pg"], stop)? {
+            Ok((0, text)) => text,
+            Ok((code, _)) => return Some(Some(format!("{} could not show its settings (exit code {code}).", helper.kind.program()))),
+            Err(e) => return Some(Some(e)),
+        };
+        Some(match helper.kind {
+            HelperKind::Paru if paru_sets_sudo_flags(&config) => {
+                Some("paru's settings set SudoFlags, which paru would pass to pkexec. Clear SudoFlags in your paru.conf, then build it again.".into())
+            }
+            HelperKind::Yay if yay_sudo_loop(&config) => Some(
+                "yay's settings turn sudoloop on, which runs \u{201c}pkexec -v\u{201d} and fails. Set \u{201c}sudoloop\u{201d} to false in yay's config.json, then build it again."
+                    .into(),
+            ),
+            _ => None,
+        })
+    }
+
+    /// Builds and installs (or updates) `target` with the helper, only
+    /// inside the explicit confirmation of its review ([`confirmed`]) and
+    /// only when no dependency would be built unreviewed with it.
     fn build(&self, ctx: &AddonContext, target: &Target, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
         let name = target.id;
         if !valid_name(name) {
@@ -259,47 +436,55 @@ impl Aur {
         let Some(pkexec) = root_programs(ctx).0 else {
             return Ran::NotStarted(crate::action_elevation::PKEXEC_MISSING.into());
         };
-        let version = match Self::ask(ctx, &helper.path, &["-Sia", "--", name], stop) {
+        let info = match Self::ask(ctx, &helper.path, &["-Siia", "--", name], stop) {
             None => return Ran::Stopped,
             Some(Err(e)) => return Ran::NotStarted(e),
-            Some(Ok((0, text))) => info_field(&text, "Version").filter(|v| !v.is_empty()),
-            Some(Ok(_)) => None,
+            Some(Ok((0, text))) => text,
+            Some(Ok(_)) => String::new(),
         };
-        let Some(version) = version else { return Ran::NotStarted(format!("{name} is not in the AUR.")) };
-        if !take_review(name, &version) {
-            on_line(&format!("Review the build script of {name} {version} before it is built: {PKGBUILD_PAGE}{name}"));
-            return Ran::NotStarted(format!(
-                "AUR packages are build scripts written by their maintainers, which nobody checks. Review it at {PACKAGE_PAGE}{name} \
-                 (its build script: {PKGBUILD_PAGE}{name}), then choose it again to build version {version}."
-            ));
+        let Some(version) = info_field(&info, "Version").filter(|v| !v.is_empty()) else { return Ran::NotStarted(format!("{name} is not in the AUR.")) };
+        match Self::aur_only_dependencies(ctx, &info, stop) {
+            None => return Ran::Stopped,
+            Some(Err(why)) => return Ran::NotStarted(why),
+            Some(Ok(aur_only)) if !aur_only.is_empty() => {
+                return Ran::NotStarted(format!(
+                    "it needs these AUR packages, which are not installed: {}. Install each first through its own AUR install, then this one.",
+                    crate::platform::winget::join_names(&aur_only)
+                ))
+            }
+            Some(Ok(_)) => {}
+        }
+        let review = Review {
+            name: name.to_string(),
+            version: version.clone(),
+            last_modified: info_field(&info, "Last Modified").unwrap_or_default(),
+            base: info_field(&info, "Package Base").filter(|b| valid_name(b)).unwrap_or_else(|| name.to_string()),
+        };
+        if !is_confirmed(&review) {
+            ask_review(&review);
+            on_line(&format!("Read the PKGBUILD of {name} {version} before it is built: {}", review.pkgbuild_link()));
+            return Ran::NotStarted(review.text());
+        }
+        match Self::settings_problem(ctx, &helper, stop) {
+            None => return Ran::Stopped,
+            Some(Some(why)) => return Ran::NotStarted(why),
+            Some(None) => {}
         }
         if let Some(pinned) = &target.pin.version {
             on_line(&format!("The AUR builds its current version {version}: the bundle's version {pinned} is not applied."));
         }
+        // The prompts are off only here, for the PKGBUILD the user confirmed.
         let mut args = vec!["-S", "--aur", "--needed"];
         match helper.kind {
-            HelperKind::Paru => args.extend(["--skipreview", "--noconfirm"]),
-            HelperKind::Yay => args.extend(["--noconfirm", "--answerclean", "None", "--answerdiff", "None", "--answeredit", "None"]),
+            HelperKind::Paru => args.extend(["--skipreview", "--noconfirm", "--nosudoloop", "--sudo", pkexec.as_str()]),
+            HelperKind::Yay => args.extend(["--noconfirm", "--answerclean", "None", "--answerdiff", "None", "--answeredit", "None", "--sudo", pkexec.as_str(), "--sudoflags="]),
         }
-        args.extend(["--sudo", pkexec.as_str(), "--sudoflags=", "--", name]);
-        ctx.run(&helper.path, &args, target.log, stop, on_line)
-    }
-}
-
-/// Whether `name` at `version` was pointed to for review: then it is
-/// cleared (one review, one build) and true; else it is recorded and false.
-fn take_review(name: &str, version: &str) -> bool {
-    let mut reviewed = REVIEWED.lock().unwrap_or_else(|e| e.into_inner());
-    match reviewed.iter().position(|(n, v)| n == name && v == version) {
-        Some(at) => {
-            reviewed.remove(at);
-            true
+        args.extend(["--", name]);
+        let ran = ctx.run(&helper.path, &args, target.log, stop, on_line);
+        if matches!(ran, Ran::Exited(_)) {
+            PENDING.lock().unwrap_or_else(|e| e.into_inner()).retain(|r| r != &review);
         }
-        None => {
-            reviewed.retain(|(n, _)| n != name);
-            reviewed.push((name.to_string(), version.to_string()));
-            false
-        }
+        ran
     }
 }
 
@@ -314,9 +499,14 @@ impl PackageSource for Aur {
         None
     }
     fn availability(&self, ctx: &AddonContext, stop: &AtomicBool) -> Option<Readiness> {
-        // Interim until the AUR has readiness states of its own: its
-        // packages are pacman's, ready when the native source is.
-        super::packagekit::PackageKit.availability(ctx, stop)
+        // Only asked while a helper is installed (the AUR is absent
+        // otherwise); one whose version can't be read is named alone.
+        let Some(helper) = helper(ctx) else { return Some(Readiness::AurMissing) };
+        let named = match Self::ask(ctx, &helper.path, &["--version"], stop)? {
+            Ok((0, text)) => parse_helper_version(&text),
+            _ => None,
+        };
+        Some(Readiness::AurReady(named.unwrap_or_else(|| helper.kind.program().to_string())))
     }
     fn register(&self, _ctx: &AddonContext, _stop: &AtomicBool) -> Option<Result<(), String>> {
         Some(Ok(()))
@@ -559,53 +749,180 @@ aur/lookout-bin 0.2.1-1 (+0 0.00) [9d22h] \n    A fast system monitor\n";
         assert_eq!(Aur.list_installed(&ctx, true, &never()), Some(Ok(Vec::new())));
     }
 
-    /// The first install points to the build script and builds nothing; the
-    /// second, at the same version, builds with the helper as the user, its
-    /// pacman steps through pkexec.
-    #[test]
-    fn install_builds_only_after_its_build_script_was_pointed_to_and_never_as_root() {
-        let (ctx, runner) = with_helpers("install-yay", &["yay"]);
-        let log = std::env::temp_dir().join("upcm-aur-install-yay.log");
-        let pin = Pin::default();
-        let info = "Repository : aur\nName : aurtest-yay\nVersion : 1.2-1\n";
-        runner.prepare(When::Nth(0), 0, info);
-        let mut lines = Vec::new();
-        let first = Aur.install(&ctx, &target("aurtest-yay", &log, &pin), &never(), &mut |l| lines.push(l.to_string()));
-        let Ran::NotStarted(why) = first else { panic!("the first install builds nothing: {first:?}") };
-        assert!(why.contains("https://aur.archlinux.org/packages/aurtest-yay") && why.contains("1.2-1"), "{why}");
-        assert_eq!(lines, ["Review the build script of aurtest-yay 1.2-1 before it is built: https://aur.archlinux.org/cgit/aur.git/tree/PKGBUILD?h=aurtest-yay"]);
+    /// What `-Siia` prints for a package (`deps` and `make` "None" when empty).
+    fn info(name: &str, base: &str, version: &str, modified: &str, deps: &str, make: &str) -> String {
+        format!(
+            "Repository                    : aur\nName                          : {name}\nVersion                       : {version}\n\
+Depends On                    : {deps}\nMake Deps                     : {make}\nCheck Deps                    : None\n\
+Last Modified                 : {modified}\nPackage Base                  : {base}\n"
+        )
+    }
 
-        runner.prepare(When::Nth(1), 0, info);
-        runner.prepare(When::Nth(2), 0, "");
-        assert_eq!(Aur.install(&ctx, &target("aurtest-yay", &log, &pin), &never(), &mut |_| {}), Ran::Exited(0));
-        let info_run = ("/usr/bin/yay".to_string(), strings(&["-Sia", "--", "aurtest-yay"]), true);
-        let build = (
-            "/usr/bin/yay".to_string(),
-            strings(&["-S", "--aur", "--needed", "--noconfirm", "--answerclean", "None", "--answerdiff", "None", "--answeredit", "None", "--sudo", "/usr/bin/pkexec", "--sudoflags=", "--", "aurtest-yay"]),
-            false,
+    /// Whether any run was a build (`-S` first).
+    fn built(runner: &crate::platform::RecordingRunner) -> bool {
+        runs(runner).iter().any(|(_, args, _)| args.first().map(String::as_str) == Some("-S"))
+    }
+
+    /// Install, update, install again and update again (a bundle listing it
+    /// twice, "Update all" twice, "Retry the failed ones"): none of them is
+    /// a confirmation, so nothing is ever built; each says it needs review,
+    /// with its PKGBUILD by its package base.
+    #[test]
+    fn unconfirmed_installs_and_updates_never_build_however_often_they_run() {
+        let (ctx, runner) = with_helpers("unconfirmed", &["yay"]);
+        let log = std::env::temp_dir().join("upcm-aur-unconfirmed.log");
+        let pin = Pin::default();
+        for attempt in 0..4 {
+            runner.prepare(When::Arg("-Siia".into()), 0, &info("aurtest-unconfirmed", "aurtest-base", "1.2-1", "Wed 28 Oct 2026 03:15:22 PM CET", "None", "None"));
+            let t = target("aurtest-unconfirmed", &log, &pin);
+            let ran = if attempt % 2 == 0 { Aur.install(&ctx, &t, &never(), &mut |_| {}) } else { Aur.update(&ctx, &t, &never(), &mut |_| {}) };
+            let Ran::NotStarted(why) = ran else { panic!("attempt {attempt} built: {ran:?}") };
+            assert!(why.starts_with("needs review"), "{why}");
+            assert!(why.contains("https://aur.archlinux.org/cgit/aur.git/tree/PKGBUILD?h=aurtest-base") && why.contains("PGP keys"), "{why}");
+        }
+        assert!(!built(&runner), "an unconfirmed package is never built");
+        assert_eq!(
+            pending_review("aurtest-unconfirmed"),
+            Some(Review { name: "aurtest-unconfirmed".into(), version: "1.2-1".into(), last_modified: "Wed 28 Oct 2026 03:15:22 PM CET".into(), base: "aurtest-base".into() })
         );
-        assert_eq!(runs(&runner), [info_run.clone(), info_run, build]);
+    }
+
+    /// Only the explicit confirmation of a package's review builds it: the
+    /// helper as the user, its pacman steps through pkexec, its sudo loop
+    /// checked off first.
+    #[test]
+    fn only_the_explicit_confirmation_builds_and_never_as_root() {
+        let (ctx, runner) = with_helpers("confirmed", &["yay"]);
+        let log = std::env::temp_dir().join("upcm-aur-confirmed.log");
+        let pin = Pin::default();
+        let text = info("aurtest-confirmed", "aurtest-confirmed", "1.2-1", "Mon 02 Nov 2026 10:00:00 AM CET", "None", "None");
+        runner.prepare(When::Arg("-Siia".into()), 0, &text);
+        assert!(matches!(Aur.install(&ctx, &target("aurtest-confirmed", &log, &pin), &never(), &mut |_| {}), Ran::NotStarted(_)));
+        let review = pending_review("aurtest-confirmed").expect("a review to confirm");
+        runner.prepare(When::Arg("-Siia".into()), 0, &text);
+        runner.prepare(When::Arg("-Pg".into()), 0, "{\n\t\"sudoflags\": \"\",\n\t\"sudoloop\": false\n}\n");
+        runner.prepare(When::Arg("-S".into()), 0, "");
+        assert_eq!(confirmed(&review, || Aur.install(&ctx, &target("aurtest-confirmed", &log, &pin), &never(), &mut |_| {})), Ran::Exited(0));
+        let all = runs(&runner);
+        assert_eq!(all[2], ("/usr/bin/yay".to_string(), strings(&["-Pg"]), true));
+        assert_eq!(
+            all.last().unwrap(),
+            &(
+                "/usr/bin/yay".to_string(),
+                strings(&["-S", "--aur", "--needed", "--noconfirm", "--answerclean", "None", "--answerdiff", "None", "--answeredit", "None", "--sudo", "/usr/bin/pkexec", "--sudoflags=", "--", "aurtest-confirmed"]),
+                false
+            )
+        );
         assert!(runner.launches().iter().all(|l| matches!(l, Launch::Run { .. })), "nothing runs elevated: the helper calls pkexec itself");
+        // Outside the confirmation, the same package is not built again.
+        runner.prepare(When::Arg("-Siia".into()), 0, &text);
+        assert!(matches!(Aur.update(&ctx, &target("aurtest-confirmed", &log, &pin), &never(), &mut |_| {}), Ran::NotStarted(_)));
+        assert_eq!(runs(&runner).iter().filter(|(_, a, _)| a.first().map(String::as_str) == Some("-S")).count(), 1);
+    }
+
+    /// A PKGBUILD changed since it was read (same version, new "Last
+    /// Modified") needs a new confirmation.
+    #[test]
+    fn a_confirmation_is_bound_to_the_version_and_the_last_modified_time() {
+        let (ctx, runner) = with_helpers("stale", &["paru"]);
+        let log = std::env::temp_dir().join("upcm-aur-stale.log");
+        let read = Review { name: "aurtest-stale".into(), version: "1.0-1".into(), last_modified: "Mon 02 Nov 2026 10:00:00 AM CET".into(), base: "aurtest-stale".into() };
+        runner.prepare(When::Arg("-Siia".into()), 0, &info("aurtest-stale", "aurtest-stale", "1.0-1", "Tue 03 Nov 2026 09:00:00 AM CET", "None", "None"));
+        let ran = confirmed(&read, || Aur.install(&ctx, &target("aurtest-stale", &log, &Pin::default()), &never(), &mut |_| {}));
+        assert!(matches!(&ran, Ran::NotStarted(why) if why.starts_with("needs review")), "{ran:?}");
+        assert!(!built(&runner));
+        assert_eq!(pending_review("aurtest-stale").map(|r| r.last_modified), Some("Tue 03 Nov 2026 09:00:00 AM CET".into()));
+    }
+
+    /// A dependency only the AUR has, not installed, is never built
+    /// unreviewed with the package: the build is refused and names it.
+    #[test]
+    fn an_aur_only_dependency_not_installed_refuses_the_build_and_names_it() {
+        let (ctx, runner) = with_helpers("deps", &["yay"]);
+        let log = std::env::temp_dir().join("upcm-aur-deps.log");
+        let text = info("aurtest-deps", "aurtest-deps", "1.0-1", "Mon 02 Nov 2026 10:00:00 AM CET", "git  aurdep-only>=1.0", "go>=1.26");
+        runner.prepare(When::Arg("-Siia".into()), 0, &text);
+        runner.prepare(When::Arg("-T".into()), 127, "aurdep-only>=1.0\ngo>=1.26\n");
+        runner.prepare(When::Arg("aurdep-only".into()), 1, "error: package 'aurdep-only' was not found\n");
+        runner.prepare(When::Arg("go".into()), 0, "Repository : extra\nName : go\n");
+        let review = Review { name: "aurtest-deps".into(), version: "1.0-1".into(), last_modified: "Mon 02 Nov 2026 10:00:00 AM CET".into(), base: "aurtest-deps".into() };
+        let ran = confirmed(&review, || Aur.install(&ctx, &target("aurtest-deps", &log, &Pin::default()), &never(), &mut |_| {}));
+        assert_eq!(
+            ran,
+            Ran::NotStarted("it needs these AUR packages, which are not installed: aurdep-only. Install each first through its own AUR install, then this one.".into())
+        );
+        assert!(!built(&runner));
+        assert_eq!(
+            runs(&runner)[1..],
+            [
+                ("pacman".to_string(), strings(&["-T", "--", "git", "aurdep-only>=1.0", "go>=1.26"]), true),
+                ("pacman".to_string(), strings(&["-Si", "--", "aurdep-only"]), true),
+                ("pacman".to_string(), strings(&["-Si", "--", "go"]), true)
+            ]
+        );
+    }
+
+    /// paru adds its configured SudoFlags to pkexec's: with some set, the
+    /// build is refused; without, paru builds with its sudo loop off.
+    #[test]
+    fn paru_refuses_with_sudoflags_configured_and_builds_with_its_sudo_loop_off() {
+        let (ctx, runner) = with_helpers("paru-config", &["paru"]);
+        let log = std::env::temp_dir().join("upcm-aur-paru-config.log");
+        let text = info("aurtest-paru", "aurtest-paru", "2.0-1", "Mon 02 Nov 2026 10:00:00 AM CET", "None", "None");
+        let review = Review { name: "aurtest-paru".into(), version: "2.0-1".into(), last_modified: "Mon 02 Nov 2026 10:00:00 AM CET".into(), base: "aurtest-paru".into() };
+        runner.prepare(When::Arg("-Siia".into()), 0, &text);
+        runner.prepare(When::Arg("-Pg".into()), 0, "[options]\nSudo = sudo\nSudoFlags = -E\nSudoLoop\n");
+        let ran = confirmed(&review, || Aur.install(&ctx, &target("aurtest-paru", &log, &Pin::default()), &never(), &mut |_| {}));
+        assert!(matches!(&ran, Ran::NotStarted(why) if why.contains("SudoFlags") && why.contains("paru.conf")), "{ran:?}");
+        assert!(!built(&runner));
+
+        runner.prepare(When::Arg("-Siia".into()), 0, &text);
+        runner.prepare(When::Arg("-Pg".into()), 0, "[options]\nSudo = sudo\n");
+        runner.prepare(When::Arg("-S".into()), 0, "");
+        assert_eq!(confirmed(&review, || Aur.install(&ctx, &target("aurtest-paru", &log, &Pin::default()), &never(), &mut |_| {})), Ran::Exited(0));
+        assert_eq!(
+            runs(&runner).last().unwrap(),
+            &("/usr/bin/paru".to_string(), strings(&["-S", "--aur", "--needed", "--skipreview", "--noconfirm", "--nosudoloop", "--sudo", "/usr/bin/pkexec", "--", "aurtest-paru"]), false)
+        );
+    }
+
+    /// yay has no flag to turn a configured sudo loop off (it would run
+    /// `pkexec -v`, which fails): the build is refused while it is on.
+    #[test]
+    fn yay_with_its_sudo_loop_on_refuses_the_build() {
+        let (ctx, runner) = with_helpers("yay-sudoloop", &["yay"]);
+        let log = std::env::temp_dir().join("upcm-aur-yay-sudoloop.log");
+        let review = Review { name: "aurtest-loop".into(), version: "1-1".into(), last_modified: "Mon 02 Nov 2026 10:00:00 AM CET".into(), base: "aurtest-loop".into() };
+        runner.prepare(When::Arg("-Siia".into()), 0, &info("aurtest-loop", "aurtest-loop", "1-1", "Mon 02 Nov 2026 10:00:00 AM CET", "None", "None"));
+        runner.prepare(When::Arg("-Pg".into()), 0, "{\n\t\"sudoflags\": \"\",\n\t\"sudoloop\": true\n}\n");
+        let ran = confirmed(&review, || Aur.install(&ctx, &target("aurtest-loop", &log, &Pin::default()), &never(), &mut |_| {}));
+        assert!(matches!(&ran, Ran::NotStarted(why) if why.contains("sudoloop")), "{ran:?}");
+        assert!(!built(&runner));
     }
 
     #[test]
-    fn a_new_version_since_the_review_asks_for_a_review_again() {
-        let (ctx, runner) = with_helpers("install-newer", &["paru"]);
-        let log = std::env::temp_dir().join("upcm-aur-install-newer.log");
-        let pin = Pin::default();
-        runner.prepare(When::Nth(0), 0, "Version : 1.0-1\n");
-        runner.prepare(When::Nth(1), 0, "Version : 1.1-1\n");
-        runner.prepare(When::Nth(2), 0, "Version : 1.1-1\n");
-        runner.prepare(When::Nth(3), 0, "");
-        assert!(matches!(Aur.install(&ctx, &target("aurtest-newer", &log, &pin), &never(), &mut |_| {}), Ran::NotStarted(_)));
-        let second = Aur.update(&ctx, &target("aurtest-newer", &log, &pin), &never(), &mut |_| {});
-        assert!(matches!(&second, Ran::NotStarted(why) if why.contains("1.1-1")), "a newer script is reviewed first: {second:?}");
-        assert_eq!(Aur.update(&ctx, &target("aurtest-newer", &log, &pin), &never(), &mut |_| {}), Ran::Exited(0));
-        let last = runs(&runner).pop().unwrap();
-        assert_eq!(
-            (last.0.as_str(), last.1),
-            ("/usr/bin/paru", strings(&["-S", "--aur", "--needed", "--skipreview", "--noconfirm", "--sudo", "/usr/bin/pkexec", "--sudoflags=", "--", "aurtest-newer"]))
-        );
+    fn helper_settings_and_dependencies_are_read_in_their_own_words() {
+        assert!(paru_sets_sudo_flags("SudoFlags = -E\n"));
+        assert!(paru_sets_sudo_flags("sudo_flags: [\"-E\"],\n"));
+        assert!(!paru_sets_sudo_flags("sudo_flags: [],\nsudo: \"sudo\",\n"));
+        assert!(!paru_sets_sudo_flags("[options]\nSudo = sudo\nSudoLoop\n"));
+        assert!(yay_sudo_loop("{\n\t\"sudoloop\": true,\n}"));
+        assert!(!yay_sudo_loop("{\n\t\"sudoloop\": false,\n}"));
+        assert_eq!(dependency_name("go>=1.26"), Some("go"));
+        assert_eq!(dependency_name("pacman>6.1"), Some("pacman"));
+        assert_eq!(dependency_name("x;rm"), None);
+        assert_eq!(parse_helper_version("paru v2.0.4 - libalpm v15.0.0\n").as_deref(), Some("paru 2.0.4"));
+    }
+
+    #[test]
+    fn the_band_shows_the_aur_through_its_helper_and_version() {
+        let (ctx, runner) = with_helpers("version", &["yay"]);
+        runner.prepare(When::Arg("--version".into()), 0, "yay v13.1.0 - libalpm v16.0.1\n");
+        let r = Aur.availability(&ctx, &never()).unwrap();
+        assert_eq!(r, Readiness::AurReady("yay 13.1.0".into()));
+        assert_eq!(r.headline(), "AUR through yay 13.1.0 is ready");
+        assert!(r.is_ready() && r.repair().is_none());
+        assert_eq!(runs(&runner), [("/usr/bin/yay".to_string(), strings(&["--version"]), true)]);
     }
 
     #[test]

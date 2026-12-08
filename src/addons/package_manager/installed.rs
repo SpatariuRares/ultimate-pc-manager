@@ -171,10 +171,11 @@ fn read_list(sources: catalog::Sources, context: &AddonContext, accept: bool, st
         });
         answers.push((source.name(), answer));
     }
-    let (packages, failed) = match catalog::gathered(answers) {
+    let (mut packages, failed) = match catalog::gathered(answers) {
         Ok(gathered) => gathered,
         Err(why) => return Some(Listing::Failed(why)),
     };
+    catalog::one_row_per_aur_package(&mut packages, |p| (p.catalog.as_str(), p.name.as_str()));
     let left_out = (shortened > 0).then(|| format!("{shortened} packages are not shown: winget shortened their id."));
     let note = match (failed, left_out) {
         (Some(failed), Some(left_out)) => Some(format!("{failed}\n{left_out}")),
