@@ -2694,6 +2694,16 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
         until("failed", || matches!(bundle_of(&view), Some(BundleView::Failed(_))));
         let Some(BundleView::Failed(why)) = bundle_of(&view) else { unreachable!() };
         assert_eq!(why, "Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom\nSnap: Snap could not list the installed snaps (exit code 1). error: snapd broke");
+
+        // Nothing installed anywhere, nothing failing: an empty draft, not a
+        // failure with no reason.
+        act(&mut host, &commands, Command::CloseBundle);
+        runner.prepare(When::Arg("--app".into()), 0, "");
+        runner.prepare(When::Arg("list".into()), 0, "");
+        act(&mut host, &commands, Command::CreateBundle);
+        until("the empty draft", || matches!(bundle_of(&view), Some(BundleView::Draft { .. }) | Some(BundleView::Failed(_))));
+        assert!(matches!(bundle_of(&view), Some(BundleView::Draft { note: None, .. })), "{:?}", bundle_of(&view));
+        assert!(bundle_rows(&view).is_empty());
         let _ = std::fs::remove_dir_all(&logs);
     }
 

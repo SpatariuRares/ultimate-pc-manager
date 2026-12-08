@@ -352,7 +352,7 @@ impl PackageManager {
                     Some(Err(e)) => failed.push((source.name(), e)),
                 }
             }
-            if !answered {
+            if !answered && !failed.is_empty() {
                 let why = match &failed[..] {
                     [(_, e)] => e.clone(),
                     _ => failed.iter().map(|(name, e)| format!("{name}: {e}")).collect::<Vec<_>>().join("\n"),
