@@ -169,7 +169,7 @@ const DRIVERS_OWN_KERNEL: &str = "kbdclass";
 
 /// The app as on this system, over fixed data where a page would read the
 /// machine: the hand-built snapshot, System Info's facts, Connections'
-/// inventory and the Drivers listing, whose page view `steer` changes. The
+/// inventory, the System report's facts and the Drivers listing, whose page view `steer` changes. The
 /// sensors are this system's own providers: their names and problems are
 /// the app's words (see [`texts_once`]). Its pages and add-ons are given
 /// this system's availability, so what it lacks is hidden as for its users.
@@ -180,6 +180,7 @@ fn native_app(steer: &crate::addons::drivers::Steer) -> TaskApp {
         .map(|entry| match entry.id() {
             connections::ID => Entry::Addon(Box::new(connections::Connections::with_reader(native_connections))),
             "drivers" => Entry::Addon(Box::new(drivers::Drivers::steered(std::sync::Arc::new(native_drivers()), steer.clone()))),
+            crate::addons::system_report::ID => Entry::Addon(Box::new(crate::addons::system_report::SystemReport::over((NATIVE.facts)()))),
             _ => entry,
         })
         .collect();

@@ -1494,6 +1494,7 @@ mod tests {
     /// with its source (a classic snap says so), and installing a snap goes
     /// through the install queue with snap run as root by pkexec.
     #[test]
+    #[cfg(target_os = "linux")]
     fn on_linux_snaps_are_found_beside_flatpaks_and_installed_through_the_install_queue() {
         let logs = scratch("linux-snap");
         let (mut host, runner, view, commands) = host_with_logs_for(&logs, System::Linux, Availability::everything());

@@ -507,6 +507,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn update_and_uninstall_act_on_the_apps_installation_asking_through_pkexec_only_for_the_systems() {
         let (ctx, runner) = AddonContext::recording();
         runner.prepare(When::Nth(0), 0, LIST);
@@ -552,12 +553,14 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn an_install_from_a_remote_only_the_system_has_asks_through_pkexec() {
         let run = install_run("org.gnome.TextEditor", "fedora", &Pin::default());
         assert_eq!(run, ("/usr/bin/pkexec".into(), strings(&["/usr/bin/flatpak", "install", "--system", "--noninteractive", "--", "fedora", "org.gnome.TextEditor"])));
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_machine_pin_installs_in_the_system_installation() {
         let machine = Pin { scope: Some(Scope::Machine), ..Default::default() };
         let run = install_run("org.videolan.VLC", "flathub", &machine);
@@ -574,6 +577,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn pkexec_passes_the_display_on() {
         let (ctx, runner) = AddonContext::recording();
         runner.prepare(When::Arg("list".into()), 0, LIST);
@@ -622,6 +626,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn pkexec_without_an_authentication_agent_is_told_apart_from_a_refusal() {
         let update = |said: &str| {
             let (ctx, runner) = AddonContext::recording();
