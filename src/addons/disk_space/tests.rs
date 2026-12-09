@@ -1485,8 +1485,12 @@ fn opening_a_saved_scan_keeps_the_page_until_it_is_read() {
     let id = wait_saved(&d, 1).entries[0].id.clone();
     let measured = d.view();
     d.scan_with(host("Q:\\"), None, |job| deliver(job, vec![file(host("Q:\\x"), 1)]));
-    let shown = wait_idle(&d);
+    wait_idle(&d);
+    // The Q: scan is saved in the background too: what the page shows is
+    // taken once that is done, not while it is still being saved.
+    wait_saved(&d, 2);
     wait_no_thread(&d);
+    let shown = d.view();
 
     let (loading, wait_loading) = channel();
     let (release, held) = channel::<()>();

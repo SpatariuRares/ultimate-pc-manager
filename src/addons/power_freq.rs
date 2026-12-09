@@ -1699,6 +1699,7 @@ mod tests {
         }
 
         #[test]
+        #[cfg(target_os = "linux")]
         fn a_root_only_powercap_counter_shows_the_cpu_package_row_needing_permission() {
             use crate::sensors::provider::Provider;
             let zone = "sys/class/powercap/intel-rapl:0";

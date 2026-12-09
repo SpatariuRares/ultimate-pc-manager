@@ -46,6 +46,17 @@ pub struct SystemReport {
     saved: Option<String>,
     /// The text last copied: Copy reads "Copied" while the report is still it.
     copied: Option<String>,
+    /// Stands in for this system's own facts in tests, as System Info's
+    /// `extra` does, so no test reports the machine it runs on.
+    extra: Option<Vec<(&'static str, String)>>,
+}
+
+impl SystemReport {
+    /// The report over `facts` in place of this system's own, field by field.
+    #[cfg(test)]
+    pub(crate) fn over(facts: Vec<(&'static str, String)>) -> Self {
+        SystemReport { extra: Some(facts), ..Default::default() }
+    }
 }
 
 impl Addon for SystemReport {
@@ -260,7 +271,7 @@ impl SystemReport {
         let Some(context) = &self.context else {
             return Section::failed(SYSTEM_INFO, "The add-on has not started.");
         };
-        let rows = system_info_rows(crate::page_system::facts(page.sample, context.availability()));
+        let rows = system_info_rows(crate::page_system::facts(page.sample, context.availability(), self.extra.clone()));
         let about = format!("{} facts about the hardware and the system", rows.len());
         Section::new(SYSTEM_INFO, rows).about(about)
     }

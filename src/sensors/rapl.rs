@@ -207,7 +207,9 @@ impl Provider for Rapl {
     }
 }
 
-#[cfg(test)]
+// RAPL is read from Linux's powercap folders, whose names (`intel-rapl:0`)
+// are not file names Windows allows: its tests run where it is read.
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use std::sync::Arc;
     use std::time::Duration;

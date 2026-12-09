@@ -471,6 +471,7 @@ snapd     2.66.1         23258  latest/stable    canonical**   snapd
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn install_update_and_remove_run_snap_as_root_through_pkexec_by_full_paths() {
         let (ctx, runner) = AddonContext::recording();
         let (log, pin) = (test_log(), Pin::default());
@@ -490,6 +491,7 @@ snapd     2.66.1         23258  latest/stable    canonical**   snapd
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn pkexec_passes_the_display_on() {
         let (ctx, runner) = AddonContext::recording();
         let with_display = Snap::with_env(|name| (name == "DISPLAY").then(|| ":0".to_string()));
@@ -499,6 +501,7 @@ snapd     2.66.1         23258  latest/stable    canonical**   snapd
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_classic_snap_is_never_installed_with_classic_confinement_and_says_why() {
         let (ctx, runner) = AddonContext::recording();
         runner.prepare(
@@ -530,6 +533,7 @@ snapd     2.66.1         23258  latest/stable    canonical**   snapd
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn pkexec_without_an_authentication_agent_is_told_apart_from_a_refusal() {
         let remove = |said: &str| {
             let (ctx, runner) = AddonContext::recording();
@@ -557,6 +561,7 @@ snapd     2.66.1         23258  latest/stable    canonical**   snapd
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn a_version_pin_snap_cannot_apply_is_said_not_ignored() {
         let (ctx, runner) = AddonContext::recording();
         let pinned = Pin { version: Some("133.0".into()), ..Default::default() };
