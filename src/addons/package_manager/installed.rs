@@ -57,7 +57,7 @@ impl Package {
 
     /// The package to update, at the version it goes to.
     pub fn update(&self) -> Found {
-        Found { name: self.name.clone(), id: self.id.clone(), version: self.available.clone(), catalog: self.catalog.clone(), installed: false }
+        Found { name: self.name.clone(), id: self.id.clone(), version: self.available.clone(), catalog: self.catalog.clone(), installed: false, remote: String::new() }
     }
 
     /// Its item in the app's install queue: (catalog, id), or the shared
@@ -159,19 +159,28 @@ pub fn registry_key(id: &str) -> Option<String> {
     (!sub.is_empty()).then(|| format!("{hive}\\{sub}"))
 }
 
-/// Lists the installed packages of every source. None when `stop` ended it.
-fn read_list(context: &AddonContext, accept: bool, stop: &AtomicBool) -> Option<Listing> {
-    let (mut packages, mut shortened) = (Vec::new(), 0);
-    for source in catalog::SOURCES {
-        match source.list_packages(context, accept, stop)? {
-            Err(why) => return Some(Listing::Failed(why)),
-            Ok((found, left_out)) => {
-                packages.extend(found);
-                shortened += left_out;
-            }
-        }
+/// Lists the installed packages of every one of `sources`. None when
+/// `stop` ended it.
+fn read_list(sources: catalog::Sources, context: &AddonContext, accept: bool, stop: &AtomicBool) -> Option<Listing> {
+    // A failing source does not hide the others' packages.
+    let (mut answers, mut shortened) = (Vec::new(), 0);
+    for source in sources.all() {
+        let answer = source.list_packages(context, accept, stop)?.map(|(found, left_out)| {
+            shortened += left_out;
+            found
+        });
+        answers.push((source.name(), answer));
     }
-    let note = (shortened > 0).then(|| format!("{shortened} packages are not shown: winget shortened their id."));
+    let (mut packages, failed) = match catalog::gathered(answers) {
+        Ok(gathered) => gathered,
+        Err(why) => return Some(Listing::Failed(why)),
+    };
+    catalog::one_row_per_aur_package(&mut packages, |p| (p.catalog.as_str(), p.name.as_str()));
+    let left_out = (shortened > 0).then(|| format!("{shortened} packages are not shown: winget shortened their id."));
+    let note = match (failed, left_out) {
+        (Some(failed), Some(left_out)) => Some(format!("{failed}\n{left_out}")),
+        (failed, left_out) => failed.or(left_out),
+    };
     Some(Listing::Read { packages, note })
 }
 
@@ -275,9 +284,9 @@ impl PackageManager {
             return;
         }
         lock_state(&self.state).installed.listing = Listing::Reading;
-        let (job, stop, accept) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements);
+        let (job, stop, accept, sources) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements, self.sources());
         std::thread::spawn(move || {
-            if let Some(listing) = read_list(&context, accept, &stop) {
+            if let Some(listing) = read_list(sources, &context, accept, &stop) {
                 job.publish(|s| s.installed.listing = listing);
             }
         });
@@ -308,6 +317,7 @@ impl PackageManager {
         let uninstaller = Uninstaller::new(context.clone());
         self.fallback.uninstaller = Some(uninstaller.clone());
         let busy = format!("Uninstalling {}\u{2026}", package.name);
+        let sources = self.sources();
         series.start(Some(busy), true, move |run| {
             let request = Request { addon: ID, name: "Package Manager", work: Work::Uninstall, items: vec![package.queue_item()] };
             let Some(turn) = run.queue(context.install_queue(), request) else { return };
@@ -319,7 +329,7 @@ impl PackageManager {
                     }
                 })
             };
-            let outcome = match catalog::source_of(&package.catalog) {
+            let outcome = match sources.of(&package.catalog) {
                 Some(source) => {
                     let elevating = (!admin).then(|| Elevating { entry_of, uninstall: &mut shared });
                     uninstall_with(&context, source, &package, &logs, accept, elevating)
@@ -484,7 +494,37 @@ mod tests {
     use crate::test_ui::page_text;
     use serde_json::json;
 
+    /// The sources the page tests run on.
+    const WINDOWS: catalog::Sources = catalog::Sources::on(crate::system::System::Windows);
+
     use crate::platform::winget::{describe, NO_PACKAGE_FOUND, UNINSTALL_COMMAND_FAILED};
+
+    #[test]
+    fn on_linux_one_failing_source_does_not_hide_the_others_installed_packages() {
+        let linux = catalog::Sources::on(crate::system::System::Linux);
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
+        runner.prepare(When::Arg("GetPackages".into()), 0, "Package\t1\thtop;3.3.0-4.fc41;x86_64;installed:updates\tInteractive process viewer\n");
+        let Some(Listing::Read { packages, note }) = read_list(linux, &ctx, true, &AtomicBool::new(false)) else { panic!("expected a listing") };
+        assert_eq!(packages.iter().map(|p| (p.name.as_str(), p.catalog.as_str())).collect::<Vec<_>>(), [("htop", "packagekit")]);
+        assert_eq!(note.as_deref(), Some("Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom"));
+        // Without PackageKit, Flatpak's apps alone, and no note.
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("--app".into()), 0, "VLC\torg.videolan.VLC\t3.0.21\tsystem\n");
+        let Some(Listing::Read { packages, note }) = read_list(linux, &ctx, true, &AtomicBool::new(false)) else { panic!("expected a listing") };
+        assert_eq!(packages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["org.videolan.VLC"]);
+        assert_eq!(note, None);
+        // Every source failing: the listing failed.
+        let (ctx, runner) = AddonContext::recording();
+        runner.prepare(When::Arg("--app".into()), 1, "error: boom\n");
+        runner.prepare(When::Arg("GetPackages".into()), 1, "org.freedesktop.DBus.Error.NoReply: PackageKit did not answer");
+        assert_eq!(
+            read_list(linux, &ctx, true, &AtomicBool::new(false)),
+            Some(Listing::Failed(
+                "Flatpak: Flatpak could not list the installed apps (exit code 1). error: boom\nPackageKit: PackageKit could not list the installed packages: org.freedesktop.DBus.Error.NoReply: PackageKit did not answer".into()
+            ))
+        );
+    }
 
     /// A `winget list` table with these rows (name, id, version, available,
     /// source), padded the way winget pads it.
@@ -542,7 +582,7 @@ mod tests {
         fn with(tag: &str, entry_of: fn(&str) -> Option<uninstaller::Target>, admin: bool) -> Page {
             let logs = std::env::temp_dir().join(format!("upcm-pm118-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&logs);
-            let mut pm = PackageManager::default();
+            let mut pm = PackageManager::on(crate::system::System::Windows);
             pm.logs = logs.clone();
             pm.fallback.entry_of = entry_of;
             pm.fallback.admin = if admin { |_| true } else { |_| false };
@@ -660,7 +700,7 @@ mod tests {
         assert!(!upgrades[0].contains(&"--no-upgrade".to_string()));
         let b = page.state().batch.unwrap();
         assert!(b.items[0].log.as_ref().is_some_and(|l| l.starts_with(&page.logs)), "it has its log");
-        assert_eq!(b.summary(), ["VLC media player was updated."]);
+        assert_eq!(b.summary(WINDOWS), ["VLC media player was updated."]);
         assert_eq!(b.items[0].status.text(b.kind), "Updated");
         assert_eq!(page.finished_jobs(), [ID], "the queue noted the job: the packages changed");
     }
@@ -675,7 +715,7 @@ mod tests {
         page.act(Command::UpdateAll(vec![pkg("A"), pkg("B"), pkg("C")]));
         until("the series ends", || page.series_done());
         assert_eq!(page.winget("upgrade").iter().map(|a| a[2].as_str()).collect::<Vec<_>>(), ["Vendor.A", "Vendor.B", "Vendor.C"]);
-        assert_eq!(page.state().batch.unwrap().summary(), ["Updated: A.", "Updated, restart Windows to finish: C.", "Failed: B (exit code 1603)."]);
+        assert_eq!(page.state().batch.unwrap().summary(WINDOWS), ["Updated: A.", "Updated, restart Windows to finish: C.", "Failed: B (exit code 1603)."]);
         assert_eq!(page.finished_jobs(), [ID], "one queue job for the whole series");
 
         page.runner.prepare(When::Arg("Vendor.B".into()), 0, "");
@@ -683,7 +723,7 @@ mod tests {
         until("the retry ends", || page.series_done() && page.state().batch.unwrap().items.len() == 1);
         assert_eq!(page.winget("upgrade").len(), 4, "retried with upgrade");
         assert!(page.winget("install").is_empty(), "never installed");
-        assert_eq!(page.state().batch.unwrap().summary(), ["B was updated."]);
+        assert_eq!(page.state().batch.unwrap().summary(WINDOWS), ["B was updated."]);
     }
 
     #[test]
@@ -697,7 +737,7 @@ mod tests {
         assert_eq!(page.winget("list"), [["list", "--id", "VideoLAN.VLC", "--exact", "--disable-interactivity", "--accept-source-agreements"]]);
         let b = page.state().batch.unwrap();
         assert_eq!(
-            b.summary(),
+            b.summary(WINDOWS),
             ["VLC media player failed: updated according to winget (exit code 0), but version 3.0.21 is not found among the installed packages."]
         );
 
@@ -705,7 +745,7 @@ mod tests {
         page.runner.prepare(When::Arg("list".into()), 0, &row("3.0.21"));
         page.act(Command::Update(vlc().update()));
         until("the second series ends", || page.series_done() && page.winget("list").len() == 2);
-        assert_eq!(page.state().batch.unwrap().summary(), ["VLC media player was updated."]);
+        assert_eq!(page.state().batch.unwrap().summary(WINDOWS), ["VLC media player was updated."]);
     }
 
     #[test]
@@ -1000,7 +1040,7 @@ mod tests {
     fn real_page_uninstall_of_a_machine_wide_msi_falls_back_on_its_prompt() {
         let context = AddonContext::system(crate::availability::Availability::this_system());
         let never = AtomicBool::new(false);
-        let source = catalog::source_of("winget").expect("winget is registered");
+        let source = catalog::Sources::on(crate::system::System::Windows).of("winget").expect("winget is registered");
         let id = "junegunn.fzf";
         if source.is_installed(&context, "winget", id, true, &never) != Some(false) {
             eprintln!("{id} was already installed (or winget did not answer): not touched");

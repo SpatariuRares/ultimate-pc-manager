@@ -296,11 +296,11 @@ mod tests {
     #[test]
     fn the_band_counts_the_add_ons_that_are_on_and_follows_the_switches() {
         let (mut host, _) = AddonHost::for_tests(&json!({ "drivers": { "enabled": false } }));
-        assert_eq!(Overview::of(&host, None).banner(), "7 of 8 add-ons on");
+        assert_eq!(Overview::of(&host, None).banner(), "8 of 9 add-ons on");
         host.set_enabled("benchmarks", false);
-        assert_eq!(Overview::of(&host, None).banner(), "6 of 8 add-ons on");
+        assert_eq!(Overview::of(&host, None).banner(), "7 of 9 add-ons on");
         host.set_enabled("drivers", true);
-        assert_eq!(Overview::of(&host, None).banner(), "7 of 8 add-ons on");
+        assert_eq!(Overview::of(&host, None).banner(), "8 of 9 add-ons on");
     }
 
     #[test]
@@ -308,7 +308,7 @@ mod tests {
         let (host, _) = AddonHost::for_tests(&json!({ "drivers": { "enabled": false } }));
         let view = Overview::of(&host, None);
         let names: Vec<_> = view.rows.iter().map(|r| r.name).collect();
-        assert_eq!(names, ["Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Drivers", "Disk Space", "Benchmarks", "Package Manager"]);
+        assert_eq!(names, ["Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Drivers", "Disk Space", "Benchmarks", "Package Manager", "System report"]);
         let drivers = view.rows.iter().find(|r| r.id == "drivers").unwrap();
         assert_eq!(drivers.switch, Switch::Off);
         assert_eq!(drivers.tier, "Free");

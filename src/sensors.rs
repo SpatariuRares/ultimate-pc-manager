@@ -16,13 +16,10 @@ pub mod cpu;
 /// Package, core and system power (Windows Energy Meter).
 #[cfg(windows)]
 pub mod energy;
-/// Off Windows no Energy Meter is built, so nothing reads CPU power through it.
+/// Off Windows no Energy Meter is built, so nothing reads CPU power through
+/// it (Linux reads it with [`rapl`], which declares the facility there).
 #[cfg(not(windows))]
 pub mod energy {
-    /// The system facilities the Energy Meter implements here: none.
-    pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
-    /// The reasons it names for a missing system facility: none.
-    pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
     /// The provider list does not build it here.
     pub fn factory() -> Option<super::provider::Factory> {
         None
@@ -52,6 +49,18 @@ pub mod proc_stat;
 pub mod disk_tally;
 /// Power source, battery, thermal state and ACPI thermal zones.
 pub mod power;
+/// The kernel's hardware-monitoring chips (temperatures, fans, voltages;
+/// read on Linux, compiled and tested everywhere).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod hwmon;
+/// AMD and Intel cards' clocks, power and temperature from their kernel
+/// drivers (read on Linux, compiled and tested everywhere).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod drm_gpu;
+/// The CPU package power from the kernel's powercap energy counters (RAPL;
+/// read on Linux, compiled and tested everywhere).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub mod rapl;
 /// Video cards (pure): readings, heading line, card matching.
 pub mod gpu;
 /// NVIDIA cards (NVML, `nvml.dll` loaded only while the service runs).

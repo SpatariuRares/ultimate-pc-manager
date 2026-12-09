@@ -72,17 +72,22 @@ impl CorePage for StartupPage {
             });
         });
         ui.add_space(GAP);
+        // A system without startup apps is not an error: no red mark.
         if let Some(why) = ctx.availability.unavailable_text(SystemFacility::StartupEntries) {
-            let t = theme::of_ui(ui);
-            summary_band(ui, Mark::Dot(t.red), "The startup apps could not be read", &why);
+            summary_band(ui, Mark::None, "Startup apps are not listed on this system", &why);
             return;
         }
         let off = list.iter().filter(|r| !r.enabled).count();
-        let sub = format!("{off} of them are turned off. {}, read when the page opens and on Refresh.", crate::startup_entries::sources_note());
+        let off = match off {
+            0 => String::new(),
+            1 => "1 of them is turned off. ".to_string(),
+            n => format!("{n} of them are turned off. "),
+        };
+        let sub = format!("{off}{}, read when the page opens and on Refresh.", crate::startup_entries::sources_note());
         summary_band(ui, Mark::None, &startup_headline(&list), &sub);
         for notice in &self.notices {
             let t = theme::of_ui(ui);
-            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).size(12.5));
+            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).font(t.fonts.label.clone()));
         }
         let selected = self.selected;
         // The rows by the column last clicked; a row keeps its place in
@@ -216,8 +221,10 @@ fn status_word(r: &StartupRow) -> &'static str {
 /// them) and its toggle ([`toggle_word`]). True when that was clicked.
 fn startup_detail(ui: &mut Ui, r: &StartupRow) -> bool {
     panel_title(ui, &r.name);
-    let values = [status_word(r), r.location.as_str(), r.command.as_str()];
-    facts(ui, &["Status", "Location", "Command"], |ui, i| fact_values(ui, &values, i));
+    // A field the entry has not is left out, not shown empty.
+    let (labels, values): (Vec<&str>, Vec<&str>) =
+        [("Status", status_word(r)), ("Location", r.location.as_str()), ("Command", r.command.as_str())].into_iter().filter(|(_, v)| !v.is_empty()).unzip();
+    facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
     ui.add_space(8.0);
     parts::outline_button(ui, toggle_word(r), true).clicked()
 }
@@ -232,8 +239,12 @@ fn location_target(r: &StartupRow) -> String {
     }
 }
 
-/// "9 of 32 startup apps are enabled".
+/// "9 of 32 startup apps are enabled"; "No startup apps were found" for
+/// an empty list.
 fn startup_headline(rows: &[StartupRow]) -> String {
+    if rows.is_empty() {
+        return "No startup apps were found".to_string();
+    }
     let on = rows.iter().filter(|r| r.enabled).count();
     let verb = if on == 1 { "is" } else { "are" };
     format!("{on} of {} startup apps {verb} enabled", rows.len())
@@ -357,6 +368,7 @@ mod tests {
         let shown = texts(&ui, &mut page, &env.ctx());
         assert!(has(&shown, "Startup apps"), "the page stays: {shown:?}");
         assert!(has(&shown, "Not available on this system."), "{shown:?}");
+        assert!(!shown.iter().any(|w| w.contains("could not be read")), "a missing facility is not an error: {shown:?}");
         assert!(!has(&shown, "Steam") && !shown.iter().any(|w| w.contains("startup apps are enabled")), "not an empty or a real list: {shown:?}");
         assert_eq!(env.system.startup_reads(), 0, "nothing is read");
     }
@@ -393,6 +405,38 @@ mod tests {
         let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
         let note = crate::startup_entries::sources_note();
         assert!(shown.iter().any(|w| w.contains(note)), "{note} in {shown:?}");
+    }
+
+    #[test]
+    fn an_empty_startup_list_says_so_without_zero_counts() {
+        let env = Env::new();
+        env.system.script_startup(vec![]);
+        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
+        assert!(has(&shown, "No startup apps were found"), "{shown:?}");
+        assert!(!shown.iter().any(|w| w.contains("0 of")), "{shown:?}");
+    }
+
+    #[test]
+    fn the_band_tells_how_many_are_off_only_when_some_are() {
+        let env = Env::new();
+        env.system.script_startup(vec![entry("a", "Steam", true)]);
+        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
+        assert!(!shown.iter().any(|w| w.contains("turned off")), "{shown:?}");
+        env.system.script_startup(vec![entry("a", "Steam", true), entry("b", "Zoom", false)]);
+        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
+        assert!(shown.iter().any(|w| w.starts_with("1 of them is turned off.")), "{shown:?}");
+    }
+
+    #[test]
+    fn the_startup_panel_leaves_out_an_empty_field() {
+        let r = StartupRow { name: "Notes".into(), enabled: true, location: "Autostart".into(), ..Default::default() };
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let out = crate::test_ui::run(&ctx, (400.0, 400.0), vec![], |ui| {
+            startup_detail(ui, &r);
+        });
+        let shown = crate::test_ui::texts(&out);
+        assert!(has(&shown, "Location") && has(&shown, "Autostart"), "{shown:?}");
+        assert!(!has(&shown, "Command"), "no command, no row: {shown:?}");
     }
 
     #[test]

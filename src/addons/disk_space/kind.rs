@@ -62,18 +62,12 @@ impl Category {
         }
     }
 
-    /// Its fixed colour (r, g, b) in the legend and the drawings, the
-    /// capture's hues; the same in both themes since the canvas stays dark.
+    /// Its fixed colour (r, g, b) in the legend and the drawings: the
+    /// theme's canvas fill for it ([`crate::theme::PIECES`]), the same in
+    /// both themes since the canvas stays dark.
     pub fn colour(self) -> (u8, u8, u8) {
-        match self {
-            Category::Media => (0xd9, 0x60, 0x5a),
-            Category::Documents => (0x4c, 0xaf, 0x78),
-            Category::Code => (0x4f, 0x8f, 0xe6),
-            Category::Archives => (0xd4, 0xa6, 0x3a),
-            Category::Applications => (0x9a, 0x74, 0xdc),
-            Category::System => (0x3a, 0xae, 0xbb),
-            Category::Other => (0x7d, 0x85, 0x97),
-        }
+        let c = crate::theme::PIECES.categories[self.index()];
+        (c.r(), c.g(), c.b())
     }
 }
 
@@ -130,5 +124,16 @@ mod tests {
         let colours: std::collections::HashSet<_> = Category::ALL.iter().map(|c| c.colour()).collect();
         assert_eq!(colours.len(), 7);
         assert!(Category::ALL.iter().enumerate().all(|(i, c)| c.index() == i));
+    }
+
+    #[test]
+    fn the_canvas_fills_are_the_p14b_palette() {
+        let hex = |c: Category| {
+            let (r, g, b) = c.colour();
+            format!("#{r:02x}{g:02x}{b:02x}")
+        };
+        let fills: Vec<_> = Category::ALL.iter().map(|&c| (c.name(), hex(c))).collect();
+        let expected = [("Media", "#a33f6e"), ("Documents", "#636420"), ("Code", "#2f5fa8"), ("Archives", "#8a5230"), ("Applications", "#7445a8"), ("System", "#4f5d70"), ("Other", "#5e5852")];
+        assert_eq!(fills, expected.map(|(n, c)| (n, c.to_string())));
     }
 }

@@ -79,7 +79,7 @@ impl PowerFreq {
         ui.add_space(8.0);
         ui.label(RichText::new("Alerts").strong());
         ui.label(
-            RichText::new("A Windows notification when a sensor stays past a value for the time set, and another once it is back for the same time. While an alert exists, the sensors are read in the background.")
+            RichText::new("A system notification when a sensor stays past a value for the time set, and another once it is back for the same time. While an alert exists, the sensors are read in the background.")
                 .size(11.0)
                 .color(sub),
         );
@@ -90,6 +90,12 @@ impl PowerFreq {
         if let Some(why) = self.watcher.as_ref().and_then(|w| w.problem()) {
             ui.label(RichText::new(why).size(11.0).color(t.red));
         }
+        // The alerts still trigger and show here when the system could not
+        // show their notification: say why it did not.
+        if let Some(why) = self.notification_problem() {
+            ui.label(RichText::new(why).size(11.0).color(t.amber));
+        }
+        let now = crate::platform::local_secs();
         let frame = self.watcher.as_ref().and_then(|w| w.frame());
         let tracked = self.watcher.as_ref().map(|w| w.tracked()).unwrap_or_default();
         let mut delete = None;
@@ -139,8 +145,11 @@ impl PowerFreq {
                 Some(alerts::Status { quiet: Some(why), .. }) => {
                     ui.label(RichText::new(format!("Quiet: {why}")).size(11.0).color(t.amber));
                 }
-                Some(alerts::Status { active: true, .. }) => {
-                    ui.label(RichText::new("Triggered").size(11.0).color(t.red));
+                Some(alerts::Status { active: true, last_triggered, .. }) => {
+                    ui.label(RichText::new(alerts::triggered_text(*last_triggered, now)).size(11.0).color(t.red));
+                }
+                Some(alerts::Status { last_triggered: Some(at), .. }) => {
+                    ui.label(RichText::new(alerts::last_triggered_text(*at, now)).size(11.0).color(sub));
                 }
                 _ => {}
             }
@@ -153,6 +162,14 @@ impl PowerFreq {
             self.add_alert();
         }
         self.sync_alerts();
+    }
+
+    /// Why the last notification could not be shown, while alerts exist.
+    pub(super) fn notification_problem(&self) -> Option<String> {
+        if self.alerts.is_empty() {
+            return None;
+        }
+        self.context.as_ref().and_then(|c| c.notify_problem())
     }
 
     /// This system shows notifications, so it has alerts at all; where it

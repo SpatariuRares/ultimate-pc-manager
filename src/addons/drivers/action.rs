@@ -71,9 +71,10 @@ impl Offered {
 }
 
 // Answers by system. Each system's adapter builds only the answers it gives,
-// so outside tests some are never built on a given system: macOS and Linux
-// answer every action `Unsupported` and offer `Offered::NONE`, so the other
-// answers and `Offered::ALL` are Windows-only today; the Windows adapter
+// so outside tests some are never built on a given system: macOS answers
+// every action `Unsupported` and offers `Offered::NONE`, Linux answers every
+// action but Unload and the update search and install `Unsupported`, so most other answers and `Offered::ALL`
+// are Windows-only today; the Windows adapter
 // offers every action, so `Unsupported` and `Offered::NONE` are never built
 // there. The allows below are tied to those systems, so a Windows build
 // still warns about any other answer nobody builds, and the other systems
@@ -147,8 +148,8 @@ pub type PackageRuns = Result<Vec<PackageRun>, String>;
 
 /// Asks `adapter` for every action and checks each one answers
 /// "unsupported" and that none is offered (a system without driver actions:
-/// macOS and Linux).
-#[cfg(all(test, not(windows)))]
+/// macOS).
+#[cfg(all(test, target_os = "macos"))]
 pub fn assert_every_action_unsupported(adapter: &dyn super::DriversAdapter) {
     use super::engine::DeviceAction;
     assert_eq!(adapter.offers(), Offered::NONE, "no family, no store and no filters are offered");

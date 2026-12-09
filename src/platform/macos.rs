@@ -133,9 +133,9 @@ fn allow_types(panel: &objc2_app_kit::NSSavePanel, kinds: &[FileType]) {
 /// is added to a saved name typed without one; `default_name` may be a
 /// whole path, whose folder the save panel opens in; the open panel opens
 /// in `folder` when given.
-pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name: &str, folder: &str) -> Option<String> {
-    let mtm = objc2::MainThreadMarker::new()?;
-    if save {
+pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name: &str, folder: &str) -> Picked {
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return Ok(None) };
+    Ok(if save {
         let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
         allow_types(&panel, kinds);
         panel.setCanCreateDirectories(true);
@@ -145,12 +145,12 @@ pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name
         }
         panel.setNameFieldStringValue(&objc2_foundation::NSString::from_str(&name));
         if panel.runModal() != objc2_app_kit::NSModalResponseOK {
-            return None;
+            return Ok(None);
         }
         panel.URL().and_then(|u| url_path(&u)).map(|p| with_extension(p, extension))
     } else {
         open_panel(mtm, "", "", kinds, folder, false)
-    }
+    })
 }
 
 /// The native open panel titled `title`, its button saying `prompt` (the
@@ -185,16 +185,16 @@ fn open_panel(mtm: objc2::MainThreadMarker, title: &str, prompt: &str, kinds: &[
 
 /// The native folder panel, its message `title` and its button `ok`: the
 /// chosen folder, or None when cancelled (or off the UI thread).
-pub fn folder_dialog(title: &str, ok: &str) -> Option<String> {
-    let mtm = objc2::MainThreadMarker::new()?;
-    open_panel(mtm, title, ok, &[], "", true)
+pub fn folder_dialog(title: &str, ok: &str) -> Picked {
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return Ok(None) };
+    Ok(open_panel(mtm, title, ok, &[], "", true))
 }
 
 /// The native open panel titled `title`, listing files of the types `kinds`, opened
 /// in `initial_dir` when given: Ok(None) when cancelled, Err off the UI
 /// thread (it cannot be shown there).
-pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Result<Option<String>, ()> {
-    let mtm = objc2::MainThreadMarker::new().ok_or(())?;
+pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Picked {
+    let mtm = objc2::MainThreadMarker::new().ok_or_else(|| "it can only open from the app's window".to_string())?;
     Ok(open_panel(mtm, title, "", kinds, initial_dir, false))
 }
 
@@ -337,6 +337,6 @@ mod tests {
         let answers = std::thread::spawn(|| (file_dialog(true, &[CSV_FILE], "csv", "a.csv", ""), folder_dialog("Choose", "Choose"), open_dialog("Open", &[], "")))
             .join()
             .unwrap();
-        assert_eq!(answers, (None, None, Err(())), "AppKit panels live on the main thread only");
+        assert_eq!(answers, (Ok(None), Ok(None), Err("it can only open from the app's window".to_string())), "AppKit panels live on the main thread only");
     }
 }

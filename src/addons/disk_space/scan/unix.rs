@@ -27,7 +27,8 @@ pub(super) fn hard_link_key(dev: u64, ino: u64) -> Option<FileKey> {
 /// bind mount of this one, or a pseudo one such as /proc) is reported as a
 /// link, which the walk does not enter; a folder of the same filesystem is
 /// entered whatever its device number (every btrfs subvolume has its own,
-/// and so has a macOS firmlink into the data volume).
+/// and so has a macOS firmlink into the data volume), except a `.snapshots`
+/// subvolume, whose snapshots share their blocks with the files.
 /// `through` follows `dir` when it is itself a link. `fail_after` makes the
 /// listing fail once that many entries were read (test seam).
 pub fn list(dir: &Path, through: bool, links: bool, _buf: &mut Vec<u64>, fail_after: Option<usize>, _no_ids: bool, mounts: &Mounts) -> Listing {
@@ -36,12 +37,13 @@ pub fn list(dir: &Path, through: bool, links: bool, _buf: &mut Vec<u64>, fail_af
 
 /// [`list`] where `device` tells which device a listed path is on (test seam
 /// for the fallback, which compares device numbers when the mount table is
-/// not known, and cannot be made to differ in a test).
+/// not known, and for snapshots subvolumes; device numbers cannot be made to
+/// differ in a test).
 pub(super) fn list_with(dir: &Path, through: bool, links: bool, fail_after: Option<usize>, mounts: &Mounts, device: &dyn Fn(&Path, &Metadata) -> u64) -> Listing {
     let Ok(read) = std::fs::read_dir(dir) else {
         return Listing::default();
     };
-    // Only the fallback needs the folder's own device.
+    // The folder's own device, for the fallback and snapshots subvolumes.
     let own = if through { std::fs::metadata(dir) } else { std::fs::symlink_metadata(dir) };
     let own = own.ok().map(|md| device(dir, &md));
     let mut entries = Vec::new();
@@ -62,8 +64,10 @@ pub(super) fn list_with(dir: &Path, through: bool, links: bool, fail_after: Opti
                 Some(is_mount) => is_mount,
                 None => md.as_ref().zip(own).is_some_and(|(md, own)| device(&e.path(), md) != own),
             };
+        // So is a snapshots subvolume (snapper's /.snapshots, not mounted): its snapshots share their blocks with the files.
+        let snapshots = kind.is_dir() && e.file_name() == ".snapshots" && md.as_ref().zip(own).is_some_and(|(md, own)| device(&e.path(), md) != own);
         let id = md.as_ref().filter(|md| links && !folder && md.nlink() > 1).and_then(|md| hard_link_key(md.dev(), md.ino()));
-        entries.push(Entry { name: e.file_name(), folder, link: symlink || mount, size: if folder { 0 } else { md.map_or(0, |md| md.blocks() * BLOCK) }, id });
+        entries.push(Entry { name: e.file_name(), folder, link: symlink || mount || snapshots, size: if folder { 0 } else { md.map_or(0, |md| md.blocks() * BLOCK) }, id });
     }
     Listing { entries, complete: true }
 }

@@ -170,7 +170,7 @@ Cool blue-grey neutrals with one mint accent and a fixed family of part colours;
 - **Part colours** (cpu-ink, memory-ink, gpu-ink, disk-ink): Processor periwinkle, Memory apricot, Graphics brass, Storage teal. In the dark mode they equal the graph palette; in the light mode they are darker inks of the same hue so the figures read on #f4f5f7. They colour a part's figure, its measure (ticks, slots) and its disk bars, and nothing else.
 
 ### Tertiary
-- **Status** (amber, red, and mint as green): a decision waiting, a problem or destructive action, fine. App-wide; System Info uses only green (the Security band's ink).
+- **Status** (amber, red, and mint as green): a decision waiting, a problem or destructive action, fine. App-wide; System Info uses only green (the Security band's ink). In tables, `CellInk::Good`, `Warn` and `Bad` carry them: a service Running is green, Starting, Stopping or Paused amber, Failed red. Something the system does not offer, or a process that has ended, is not a problem and is never red: it takes a neutral mark or the `neutral_note` tint.
 
 ### Neutral
 - **Ground** (ground / ground-light): the page itself; System Info's bands sit directly on it.
@@ -181,6 +181,16 @@ Cool blue-grey neutrals with one mint accent and a fixed family of part colours;
 - **Controls** (control, control-hover, control-line and their light values): egui's button fills and outlines; set in `theme::visuals`, not separate `Theme` fields.
 - **Inks** (ink-text, ink-soft, ink-label, ink-faint): names and values; secondary lines and detail labels; part names above figures; hints and disabled words.
 - **Bar Track** (bar-track): the empty part of a level bar in the dark mode; the light mode uses rule-light.
+
+### Disk Space canvas pieces
+The always-dark Disk Space canvas has its own palette, `Theme::pieces` (`PIECES` in `src/theme.rs`), the same in both modes:
+- **Category fills** (Media #a33f6e, Documents #636420, Code #2f5fa8, Archives #8a5230, Applications #7445a8, System #4f5d70, Other #5e5852): mid-dark, so none reads as the status red or amber, a part's ink or the mint selection; white words pass 4.5:1 on each. The legend's dots use the same fills.
+- **Frames** (#252a34, #1f232c, #1a1d25, #16191f, #13151b): a folder in the Block view that shows what it holds, one tone deeper per depth; border and name band #303644.
+- **Files here** (#3d4453 dashed border): the room of a folder's own files and of items too small to draw.
+- **Selection**: 2 px mint between 1 px dark rings, drawn over the block's contents; hover is a 1 px ink-text outline.
+- **Balls view**: the same pieces as circles. A folder ball of radius 40 or more opens (three levels at most) as a frame circle, one tone deeper per depth, its name ("a / b" for a merged chain) and size on a #303644 band at its top from radius 44; a smaller folder stays filled with its category colour and shaded, with a faint inner ring (from radius 9) saying there is more inside; a folder's loose files and items too small to draw are one "small items" circle with the #3d4453 dashed border. Selection and hover are the blocks' rings, round.
+- **What the balls show**: under the Balls view, a bar and three kinds (files, closed folders, small items) account for every byte of the level with size, share and ball count; pointing at a kind dims the other balls to the canvas, a click keeps it lit.
+- **While a scan runs**: no ball opens; the balls still growing turn a 2 px dashed mint rim.
 
 ### Named Rules
 **The One Part, One Colour Rule.** A part's colour appears only where that part is shown, the same hue on every page. Board and firmware have no part colour and use ink-text.
@@ -203,7 +213,7 @@ Cool blue-grey neutrals with one mint accent and a fixed family of part colours;
 - **Title** (Space Grotesk 500, 22 px): secondary figures (`fonts.figure_large`); on System Info, the Motherboard & firmware and System figures, a step below the four parts that make the PC.
 - **Figures, smaller** (Space Grotesk 500, 18 / 15 / 14 px): `figure`, `figure_small`, `section_title` on other pages.
 - **Band title** (Inter SemiBold 20 px): the status band's headline on other pages.
-- **Body lead** (Inter 400, 14 px): the identity line under the computer name (model or board, system, up time) in ink-soft.
+- **Body lead** (Inter 400, 14 px, `fonts.body_lead`): the identity line under the computer name (model or board, system, up time) in ink-soft; the word beside Processes' "Running now" figure.
 - **Body** (Inter 400, 13 px): rows, detail labels (ink-soft) and values (ink-text), a figure's sub-line (ink-soft), button words.
 - **Label** (Inter 400, 12 px): a band's part name above its figure, in ink-label; column headings.
 
@@ -215,6 +225,8 @@ Cool blue-grey neutrals with one mint accent and a fixed family of part colours;
 ## Layout
 
 A fixed left sidebar of pages, a status bar along the bottom, and a scrolling page area. egui spacing is set app-wide: item spacing 8 x 6 px, button padding 10 x 4 px. The page area leaves 16 px on its right for the floating scroll bar.
+
+The whole page scrolls, header included (`TaskApp::draw_page`): under the header a page's body gets the rest of the window but never less than 420 px (`MIN_PAGE_BODY`), so a header that takes much of a short window never hides the list below it; the page's own lists keep their inner scroll. Beside a side panel (`parts::list_with_panel`) a list keeps its column; a table wider than that scrolls sideways instead of pushing the panel out of the window.
 
 System Info stacks vertically: the header (name, identity line, and the Show as text / Copy all buttons aligned right), 14 px of air, a full-width rule, then the bands. Each band has 16 px above and below and a rule after it, except the last.
 

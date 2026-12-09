@@ -150,6 +150,8 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
     store_inbox_note: "Package of macOS: not offered for removal.",
     store_strip_note: "Read without administrator rights. Packages of macOS are never offered for removal.",
     shipped_with_system: None,
+    driver_row: "Service",
+    no_driver: None,
     update_column: "Updates",
     restart_to_finish: "Restart the Mac to finish installing drivers.",
     admin_prompt: "macOS asks for administrator permission",
@@ -173,6 +175,11 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
         older_confirm: "Offered: {0} ({1}).",
         install_confirm: "{0} will be downloaded and installed.",
         details_line: "Update offered: {0} ({1}, {2})",
+        not_checked: "Drivers have not been checked for updates yet",
+        ready_noun: "newer driver",
+        update_noun: "driver update",
+        install_title: "Install driver updates?",
+        install_warning: None,
     },
 };
 

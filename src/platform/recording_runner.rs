@@ -40,6 +40,9 @@ pub struct RecordingRunner {
     env: std::sync::Mutex<Vec<(String, String)>>,
     /// The file dialogs asked for, in order.
     dialogs: std::sync::Mutex<Vec<Dialog>>,
+    /// Why the last notification could not be shown (see
+    /// [`RecordingRunner::fail_notifications`]).
+    notify_problem: std::sync::Mutex<Option<String>>,
 }
 
 impl RecordingRunner {
@@ -51,6 +54,11 @@ impl RecordingRunner {
     /// Sets an environment variable elevated launches can read.
     pub fn set_env(&self, name: &str, value: &str) {
         self.env.lock().unwrap_or_else(|e| e.into_inner()).push((name.into(), value.into()));
+    }
+    /// From now on [`ProcessRunner::notify_problem`] answers `why`, as the
+    /// system does after a notification it could not show.
+    pub fn fail_notifications(&self, why: &str) {
+        *self.notify_problem.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.into());
     }
     /// The file dialogs asked for so far, in order.
     pub fn dialogs(&self) -> Vec<Dialog> {
@@ -251,6 +259,9 @@ impl ProcessRunner for RecordingRunner {
     }
     fn notify(&self, title: &str, body: &str) -> Result<(), String> {
         Err(self.record(Launch::Notify { title: title.into(), body: body.into() }))
+    }
+    fn notify_problem(&self) -> Option<String> {
+        self.notify_problem.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
     fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String> {
         match self.record_until(Launch::RunElevated { program: program.into(), args: args.iter().map(|a| a.to_string()).collect() }, &AtomicBool::new(false)) {

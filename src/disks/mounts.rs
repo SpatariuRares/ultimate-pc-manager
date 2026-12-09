@@ -56,15 +56,29 @@ pub fn drives_in(table: &str) -> Vec<Mount> {
     found.into_iter().map(|(_, _, _, m)| m).collect()
 }
 
-/// Every mount point in the mount table (pseudo filesystems and bind mounts
-/// too), unescaped; None when the table cannot be read.
-pub fn mount_points(root: &FsRoot) -> Option<Vec<String>> {
-    Some(mount_points_in(&root.read(MOUNTINFO)?))
+/// A mount point with the filesystem it comes from and the part of that
+/// filesystem it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MountPoint {
+    /// Where it is mounted, unescaped.
+    pub path: String,
+    /// The filesystem: the same for every mount of it (see [`drives_in`]).
+    pub key: String,
+    /// The folder of that filesystem it shows: "/" for the whole of it,
+    /// "/@home" for a btrfs subvolume, the folder of a bind mount.
+    pub part: String,
 }
 
-/// The mount points listed in the text of a mount table.
-pub fn mount_points_in(table: &str) -> Vec<String> {
-    table.lines().filter_map(parse).map(|p| p.mount.path).collect()
+/// Every mount in the mount table (pseudo filesystems and bind mounts too),
+/// in its order; None when the table
+/// cannot be read.
+pub fn mount_table(root: &FsRoot) -> Option<Vec<MountPoint>> {
+    Some(mount_table_in(&root.read(MOUNTINFO)?))
+}
+
+/// The mounts listed in the text of a mount table.
+pub fn mount_table_in(table: &str) -> Vec<MountPoint> {
+    table.lines().filter_map(parse).map(|p| MountPoint { path: p.mount.path, key: p.key, part: p.part }).collect()
 }
 
 /// A mount path as the table writes it or as another reader gives it, in one
@@ -89,6 +103,8 @@ struct Parsed {
     /// (so the subvolumes of one btrfs filesystem share it), else the
     /// kernel's device number.
     key: String,
+    /// The folder of the filesystem the mount shows (see [`MountPoint::part`]).
+    part: String,
     mount: Mount,
 }
 
@@ -98,14 +114,14 @@ fn parse(line: &str) -> Option<Parsed> {
     let id = words.next()?.parse().ok()?;
     let _parent = words.next()?;
     let device = words.next()?;
-    let _root = words.next()?;
+    let part = unescape(words.next()?);
     let path = unescape(words.next()?);
     let mut rest = words.skip_while(|w| *w != "-");
     rest.next()?;
     let fs = rest.next()?.to_string();
     let source = unescape(rest.next()?);
     let key = if source.starts_with("/dev/") { source.clone() } else { device.to_string() };
-    Some(Parsed { id, key, mount: Mount { path, fs, source } })
+    Some(Parsed { id, key, part, mount: Mount { path, fs, source } })
 }
 
 /// The table writes a space, tab, newline or backslash in a name as a
@@ -169,11 +185,21 @@ mod tests {
 
     #[test]
     fn every_mount_point_is_listed_with_its_escapes_undone() {
-        let all = mount_points(&fixture("disk-mounts")).unwrap();
+        let all: Vec<String> = mount_table(&fixture("disk-mounts")).unwrap().into_iter().map(|m| m.path).collect();
         for p in ["/", "/proc", "/srv", "/home/user/.snapshots", "/mnt/data space", "/var/lib/docker/overlay2/x/merged"] {
             assert!(all.iter().any(|m| m == p), "{p}: {all:?}");
         }
-        assert_eq!(mount_points(&fixture("memory")), None, "no table, no answer");
+    }
+
+    #[test]
+    fn the_table_tells_which_filesystem_and_which_part_of_it_each_mount_shows() {
+        let table = mount_table(&fixture("disk-mounts")).unwrap();
+        let at = |p: &str| table.iter().find(|m| m.path == p).unwrap();
+        assert_eq!((at("/").key.as_str(), at("/").part.as_str()), ("/dev/nvme0n1p2", "/"));
+        assert_eq!((at("/home/user/.snapshots").key.as_str(), at("/home/user/.snapshots").part.as_str()), ("/dev/nvme0n1p2", "/@snapshots"), "a further subvolume of the root filesystem");
+        assert_eq!((at("/srv").key.as_str(), at("/srv").part.as_str()), ("/dev/sda1", "/shared"), "a bind mount shows a folder of its filesystem");
+        assert_eq!(at("/proc").key, "0:20", "no device: the kernel's device number");
+        assert_eq!(mount_table(&fixture("memory")), None, "no table, no answer");
     }
 
     #[test]

@@ -9,10 +9,11 @@ use std::sync::atomic::AtomicBool;
 use super::{assemble, Inventory, Proto, Row, TableError, TcpState, UNKNOWN_PID};
 use crate::platform::{ProcessRunner, Ran};
 
-/// Why the Local IPC scope is disabled, shown beside it.
-pub const LOCAL_IPC_NOTE: &str = "not available on this system";
-/// The last sentence of the screen-reader summary, on the same gap.
-pub const LOCAL_IPC_SUMMARY: &str = "Local IPC inventory is not available on this system.";
+/// Why the Local IPC scope is disabled (the note shown beside it, the
+/// last sentence of the screen-reader summary).
+pub const LOCAL_IPC_GAP: Option<(&str, &str)> = Some(("not available on this system", "Local IPC inventory is not available on this system."));
+/// No services are read here; the rule is Windows's.
+pub const SERVICES_OF_HOSTS_ONLY: bool = true;
 
 /// A reading of the four tables (TCP4, TCP6, UDP4, UDP6).
 pub type Tables = [Result<Vec<Row>, TableError>; 4];
@@ -23,6 +24,16 @@ const NETSTAT_TABLES: [(&str, &str); 4] = [("tcp", "inet"), ("tcp", "inet6"), ("
 /// Reads the four tables of this Mac.
 pub fn read() -> Inventory {
     read_with(&crate::platform::SystemRunner, &socket_tables)
+}
+
+/// Every owner is read here: owners granted elsewhere add nothing.
+pub fn read_granted(_: &super::GrantedOwners) -> Inventory {
+    read()
+}
+
+/// Nothing is read with administrator permission on this system.
+pub fn read_owners_elevated(_: &crate::platform::AddonContext) -> Result<super::GrantedOwners, String> {
+    Err(crate::availability::not_read_on_this_system())
 }
 
 /// Reads the four tables through `runner`; a table netstat does not give

@@ -33,6 +33,11 @@ pub mod overview;
 pub mod package_manager;
 /// Hardware sensors: CPU, GPU, NPU, disks, power and battery.
 pub mod power_freq;
+/// A report's sections and the one builder of its text (shared by the
+/// add-ons that offer a section and the one that makes the report).
+pub mod report;
+/// A plain-text report of the system for support.
+pub mod system_report;
 
 /// Whether an add-on is free or will be sold (only declared for now).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -215,6 +220,12 @@ pub trait Addon {
     fn offers(&mut self, _asked: Asked) -> Option<Capability<'_>> {
         None
     }
+    /// The title of the report section it offers while on (optional; none
+    /// by default): a fixed declaration, never a reading, so the report can
+    /// list the section as not available while the add-on is off.
+    fn report_section_title(&self) -> Option<&'static str> {
+        None
+    }
     /// Its own settings, opaque to the host (optional). `Null`, the
     /// default, means it keeps none of its own and the host keeps the value
     /// last given to it. Saved with the add-on's entry, kept while it is off.
@@ -264,6 +275,17 @@ capabilities! {
     /// A reason to wait before the app closes (Package Manager's series of
     /// installs).
     CloseWait(CloseWait),
+    /// A section of the system report (Drivers, Installed Apps).
+    ReportSection(ReportSection),
+}
+
+/// The report-section capability: what the system report asks an add-on
+/// that is on for its section.
+pub trait ReportSection {
+    /// Its section now, from what it already holds; it may start reading
+    /// (off the window's thread) and say so in the section's failure text
+    /// until it has read. Keep it cheap.
+    fn report_section(&mut self) -> report::Section;
 }
 
 /// The Processes column capability: a column in the Processes table and an
@@ -553,6 +575,7 @@ const ADDONS: &[(&str, Tier, fn() -> Box<dyn Addon>)] = &[
     ("disk-space", Tier::Free, || Box::<disk_space::DiskSpace>::default()),
     ("benchmarks", Tier::Free, || Box::<benchmarks::Benchmarks>::default()),
     ("package-manager", Tier::Free, || Box::<package_manager::PackageManager>::default()),
+    ("system-report", Tier::Free, || Box::<system_report::SystemReport>::default()),
 ];
 
 /// The ordered registry of every page: the core, then the add-ons.
@@ -620,6 +643,28 @@ fn offering<'s>(slots: impl IntoIterator<Item = &'s mut Slot>, asked: Asked, unt
         }
         Entry::Core(_) => None,
     })
+}
+
+/// The report sections of the add-ons among `slots`: asked of the ones
+/// that are on (through [`providers`]), listed as not available for the
+/// ones that are off and declare a section.
+fn report_parts<'s>(slots: impl Iterator<Item = &'s mut Slot>) -> crate::platform::ReportParts {
+    let slots: Vec<&mut Slot> = slots.collect();
+    let unavailable = slots
+        .iter()
+        .filter(|s| !s.enabled || s.stopping)
+        .filter_map(|s| match &s.entry {
+            Entry::Addon(a) => a.report_section_title().map(|title| report::Unavailable { addon: a.id(), title: title.into(), reason: format!("The {} add-on is off.", a.name()) }),
+            Entry::Core(_) => None,
+        })
+        .collect();
+    let sections = providers(slots, Asked::ReportSection)
+        .filter_map(|p| match p.capability {
+            Capability::ReportSection(r) => Some(r.report_section()),
+            _ => None,
+        })
+        .collect();
+    crate::platform::ReportParts { sections, unavailable }
 }
 
 /// The one other exception: asks an add-on that is off whatever its state,
@@ -1245,15 +1290,28 @@ impl AddonHost {
             Some(Provider { capability: Capability::SensorRecorder(recorder), .. }) => recorder.sensor_recording(interval_ms),
             _ => Recording::Off,
         };
-        // And it may ask the other add-ons that are on who owns a path.
+        // The other add-ons, shared by the lookups below (each borrows them
+        // only while it is asked).
+        let slots = std::cell::RefCell::new((before, after));
+        // It may ask the other add-ons that are on who owns a path.
         let others = std::cell::RefCell::new(|path: &std::path::Path| {
-            providers(before.iter_mut().chain(after.iter_mut()), Asked::PathOwner).find_map(|p| match p.capability {
+            let mut slots = slots.borrow_mut();
+            let (before, after) = &mut *slots;
+            let owner = providers(before.iter_mut().chain(after.iter_mut()), Asked::PathOwner).find_map(|p| match p.capability {
                 Capability::PathOwner(owner) => owner.owner_of(path).map(|label| crate::platform::Owner { addon: p.id, page: p.name, label }),
                 _ => None,
-            })
+            });
+            owner
+        });
+        // And the add-ons that are on for their report sections; the ones
+        // that are off are listed as not available.
+        let reports = std::cell::RefCell::new(|| {
+            let mut slots = slots.borrow_mut();
+            let (before, after) = &mut *slots;
+            report_parts(before.iter_mut().chain(after.iter_mut()))
         });
         let id = addon.id();
-        let mut inner = PageContext { settings: page.settings, sample: page.sample, actions: std::mem::take(&mut page.actions), owners: Some(&others), lease: None, recording };
+        let mut inner = PageContext { settings: page.settings, sample: page.sample, actions: std::mem::take(&mut page.actions), owners: Some(&others), reports: Some(&reports), lease: None, recording };
         // A stopping add-on is off: its page reads no sensors.
         inner.lease = (!slot.stopping).then(|| self.context.leases().lease(leases::Surface::Page(id)));
         addon.ui(ui, &mut inner);
@@ -1609,6 +1667,68 @@ mod tests {
         assert_eq!(*asked.lock().unwrap(), None, "no link to an add-on that is off");
         assert!(!host.reveal("owns", file), "nor a reveal");
         assert_eq!(revealed.lock().unwrap().len(), 1);
+    }
+
+    /// Offers a report section and counts how often it is asked for it.
+    struct Reports(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl Addon for Reports {
+        test_addon!("reports", "Reports", "Offers a report section.");
+        fn ui(&mut self, _: &mut egui::Ui, _: &mut PageContext) {}
+        fn offers(&mut self, asked: Asked) -> Option<Capability<'_>> {
+            (asked == Asked::ReportSection).then_some(Capability::ReportSection(self))
+        }
+        fn report_section_title(&self) -> Option<&'static str> {
+            Some("Things")
+        }
+    }
+    impl ReportSection for Reports {
+        fn report_section(&mut self) -> report::Section {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            report::Section::new("Things", vec![report::Row::plain("A thing", "fine")])
+        }
+    }
+
+    /// Asks the other add-ons for their report parts while it draws.
+    struct AsksReports(std::sync::Arc<std::sync::Mutex<crate::platform::ReportParts>>);
+    impl Addon for AsksReports {
+        test_addon!("asks-reports", "Asks reports", "Asks for report sections.");
+        fn ui(&mut self, _: &mut egui::Ui, page: &mut PageContext) {
+            *self.0.lock().unwrap() = page.report_parts();
+        }
+    }
+
+    #[test]
+    fn a_report_section_is_asked_only_of_an_addon_that_is_on_and_listed_not_available_while_off() {
+        use std::sync::Arc;
+        let (asked, parts) = (Arc::new(std::sync::atomic::AtomicUsize::new(0)), Arc::default());
+        let entries = vec![Entry::Addon(Box::new(AsksReports(Arc::clone(&parts)))), Entry::Addon(Box::new(Reports(Arc::clone(&asked))))];
+        let (mut host, _) = AddonHost::for_tests_with(entries, &json!({}));
+        frame(|ui, page| {
+            host.ui("asks-reports", ui, page);
+        });
+        let on = parts.lock().unwrap().clone();
+        assert_eq!(on.sections, [report::Section::new("Things", vec![report::Row::plain("A thing", "fine")])]);
+        assert!(on.unavailable.is_empty());
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        host.set_enabled("reports", false);
+        frame(|ui, page| {
+            host.ui("asks-reports", ui, page);
+        });
+        let off = parts.lock().unwrap().clone();
+        assert!(off.sections.is_empty(), "no section from an add-on that is off");
+        assert_eq!(off.unavailable, [report::Unavailable { addon: "reports", title: "Things".into(), reason: "The Reports add-on is off.".into() }]);
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1, "an add-on that is off is not asked");
+    }
+
+    #[test]
+    fn the_drivers_and_installed_apps_offer_a_section_named_for_the_report() {
+        let host = AddonHost::standard();
+        let titles: Vec<_> = host.slots.iter().filter_map(|s| match &s.entry {
+            Entry::Addon(a) => a.report_section_title().map(|t| (a.id(), t)),
+            Entry::Core(_) => None,
+        }).collect();
+        assert_eq!(titles, [("installed-apps", "Installed apps"), ("drivers", "Drivers with problems")]);
     }
 
     /// The sensors' update interval of the tests that look at what a read
@@ -2337,7 +2457,7 @@ mod tests {
     fn ids_are_non_empty_and_unique() {
         let host = AddonHost::standard();
         let ids = host.ids();
-        assert_eq!(ids.len(), 18);
+        assert_eq!(ids.len(), 19);
         let mut seen = std::collections::HashSet::new();
         for id in ids {
             assert!(!id.is_empty());
@@ -2372,7 +2492,7 @@ mod tests {
             assert!(host.is_enabled(id));
             assert!(host.visible().contains(&id));
         }
-        assert_eq!(host.addons().count(), 8);
+        assert_eq!(host.addons().count(), 9);
     }
 
     #[test]
@@ -2407,7 +2527,7 @@ mod tests {
     fn the_existing_addons_are_listed_on_all_three_systems() {
         for system in System::ALL {
             let (host, _) = AddonHost::for_tests_on(registry(), system);
-            assert_eq!(host.addons().count(), 8, "{system:?}");
+            assert_eq!(host.addons().count(), 9, "{system:?}");
             assert_eq!(host.visible(), host.ids(), "{system:?}");
         }
         for entry in registry() {

@@ -41,5 +41,10 @@ greyed out.
 - A hardware maker's library (Energy Meter, Ryzen Master, ADLX, IGCL, DXCore, Intel DTT)
   is a mechanism, not a concern: it is a sensor provider that only Windows builds and
   lists. The concern is "sensor providers", and each system lists the providers it has.
+- Gate only items (functions, constants, structs) that a single backend uses. Never
+  gate an enum variant that shared code or the UI matches on, nor the types its
+  payload carries: compile them on every system with
+  `#[cfg_attr(not(windows), allow(dead_code))]` (or the matching system) so the
+  shared type, and every `match` on it, is the same everywhere.
 - CI must build and test on all three systems.
 - Windows 10 is not supported.

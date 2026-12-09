@@ -45,10 +45,14 @@ pub struct NvmeHealth {
     pub error_log_entries: u128,
     /// Temperature Sensors 1-8, Kelvin; 0 = not implemented.
     pub sensors_kelvin: [u16; 8],
+    /// What the tool that read the log said of the disk besides it
+    /// ([`super::DiskStatus`]; Linux's smartctl).
+    pub status: super::DiskStatus,
 }
 
 impl NvmeHealth {
     /// Decodes the 512-byte health log; `None` when the buffer is too short.
+    #[cfg(any(windows, test))]
     pub fn decode(log: &[u8]) -> Option<Self> {
         if log.len() < 512 {
             return None;
@@ -76,17 +80,19 @@ impl NvmeHealth {
             media_errors: u128_at(160),
             error_log_entries: u128_at(176),
             sensors_kelvin,
+            status: Default::default(),
         })
     }
 
     /// "Healthy", or "Warning: " and what the critical warning says.
     pub fn health(&self) -> String {
         let set: Vec<&str> = WARNINGS.iter().enumerate().filter(|(bit, _)| self.critical_warning & (1 << bit) != 0).map(|(_, w)| *w).collect();
-        match (set.is_empty(), self.critical_warning) {
+        let health = match (set.is_empty(), self.critical_warning) {
             (true, 0) => "Healthy".into(),
             (true, _) => "Warning: unknown critical warning".into(),
             (false, _) => format!("Warning: {}", set.join(", ")),
-        }
+        };
+        self.status.added_to(health)
     }
 }
 

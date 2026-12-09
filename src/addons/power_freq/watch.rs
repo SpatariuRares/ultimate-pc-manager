@@ -1,7 +1,7 @@
 //! The alerts' watcher: one thread, alive only while at least one alert
 //! exists, that holds an interest in the sensor service (page open or
 //! not, window minimized or not), evaluates every new frame with
-//! [`alerts::evaluate`] and raises a Windows notification on each
+//! [`alerts::evaluate`] and raises a system notification on each
 //! transition.
 
 use super::alerts::{self, Rule, Tracked};
@@ -116,6 +116,16 @@ fn step(rules: &[Rule], before: &[Tracked], frame: &Frame) -> (Vec<Tracked>, Vec
     alerts::evaluate(rules, before, frame, frame.read_at().unwrap_or_else(Instant::now))
 }
 
+/// Notes `now` (local seconds) as the last trigger of each alert that
+/// triggered in `changes`.
+fn stamp(tracked: &mut [Tracked], changes: &[alerts::Transition], now: i64) {
+    for change in changes.iter().filter(|c| c.change == alerts::Change::Triggered) {
+        if let Some(t) = tracked.get_mut(change.index) {
+            t.status.last_triggered = Some(now);
+        }
+    }
+}
+
 /// The thread: reads the latest frame every [`POLL`], evaluates the
 /// alerts on each new one and notifies their transitions, until stopped.
 fn watch(shared: &Shared, context: &AddonContext) {
@@ -128,7 +138,8 @@ fn watch(shared: &Shared, context: &AddonContext) {
             // frame, never in the middle.
             let rules = shared.rules.lock().unwrap_or_else(|e| e.into_inner());
             let mut tracked = shared.tracked.lock().unwrap_or_else(|e| e.into_inner());
-            let (next, changes) = step(&rules, &tracked, &frame);
+            let (mut next, changes) = step(&rules, &tracked, &frame);
+            stamp(&mut next, &changes, crate::platform::local_secs());
             *tracked = next;
             drop((tracked, rules));
             *shared.frame.lock().unwrap_or_else(|e| e.into_inner()) = Some(frame.clone());
@@ -236,5 +247,27 @@ mod tests {
         assert!(changes.is_empty());
         let (_, changes) = step(&rules, &tracked, &frame(2, "clock", 2.0, t0 + Duration::from_secs(10)));
         assert_eq!(changes.iter().map(|c| c.change).collect::<Vec<_>>(), [Change::Triggered], "10 s apart by their readings, at once by the clock");
+    }
+
+    #[test]
+    fn a_trigger_is_stamped_with_its_time_and_a_clear_keeps_it() {
+        let rules = [above("clock", 1.0, 0), above("other", 1.0, 0)];
+        let t0 = Instant::now();
+        let (mut tracked, changes) = step(&rules, &[], &frame(1, "clock", 2.0, t0));
+        stamp(&mut tracked, &changes, 1_000);
+        assert_eq!(tracked.iter().map(|t| t.status.last_triggered).collect::<Vec<_>>(), [Some(1_000), None], "only the alert that triggered");
+        let (mut tracked, changes) = step(&rules, &tracked, &frame(2, "clock", 0.5, t0 + Duration::from_secs(1)));
+        assert_eq!(changes.iter().map(|c| c.change).collect::<Vec<_>>(), [Change::Cleared]);
+        stamp(&mut tracked, &changes, 2_000);
+        assert_eq!(tracked[0].status.last_triggered, Some(1_000), "cleared: it still says when it last triggered");
+    }
+
+    #[test]
+    fn two_identical_alerts_are_each_stamped() {
+        let rules = [above("clock", 1.0, 0), above("clock", 1.0, 0)];
+        let (mut tracked, changes) = step(&rules, &[], &frame(1, "clock", 2.0, Instant::now()));
+        assert_eq!(changes.len(), 2);
+        stamp(&mut tracked, &changes, 1_000);
+        assert_eq!(tracked.iter().map(|t| t.status.last_triggered).collect::<Vec<_>>(), [Some(1_000), Some(1_000)]);
     }
 }

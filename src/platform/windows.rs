@@ -360,7 +360,7 @@ fn win32_filter(kinds: &[FileType]) -> String {
 /// a saved name gets when it has none, a suggested name (or path) and the
 /// folder it starts in ("" for Windows' choice); the chosen path, or
 /// None when cancelled.
-pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name: &str, folder: &str) -> Option<String> {
+pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name: &str, folder: &str) -> Picked {
     unsafe {
         let filter: Vec<u16> = win32_filter(kinds).encode_utf16().collect();
         let mut file = vec![0u16; 1024];
@@ -383,13 +383,13 @@ pub fn file_dialog(save: bool, kinds: &[FileType], extension: &str, default_name
             ofn.lpstrDefExt = ext.as_ptr();
         }
         let ok = if save { GetSaveFileNameW(&mut ofn) } else { GetOpenFileNameW(&mut ofn) };
-        (ok != 0).then(|| from_wide(&file))
+        Ok((ok != 0).then(|| from_wide(&file)))
     }
 }
 
 /// The shell's folder picker titled `title`, its OK button saying `ok`;
 /// the chosen folder, or None when cancelled.
-pub fn folder_dialog(title: &str, ok: &str) -> Option<String> {
+pub fn folder_dialog(title: &str, ok: &str) -> Picked {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::UI::Shell::{
         ILFree, SHBrowseForFolderW, SHGetPathFromIDListW, BFFM_INITIALIZED, BFFM_SETOKTEXT, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
@@ -422,19 +422,19 @@ pub fn folder_dialog(title: &str, ok: &str) -> Option<String> {
         bi.lParam = ok.as_ptr() as LPARAM;
         let pidl = SHBrowseForFolderW(&bi);
         if pidl.is_null() {
-            return None;
+            return Ok(None);
         }
         let mut path = vec![0u16; 32_768];
         let got = SHGetPathFromIDListW(pidl, path.as_mut_ptr());
         ILFree(pidl);
-        (got != 0).then(|| from_wide(&path)).filter(|p| !p.is_empty())
+        Ok((got != 0).then(|| from_wide(&path)).filter(|p| !p.is_empty()))
     }
 }
 
 /// An Open dialog titled `title` listing the file types `kinds`, opened
 /// in `initial_dir` (Windows' choice when empty): the chosen file, None
 /// when cancelled, Err when the dialog itself failed.
-pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Result<Option<String>, ()> {
+pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Picked {
     use windows_sys::Win32::UI::Controls::Dialogs::CommDlgExtendedError;
     let filter: Vec<u16> = win32_filter(kinds).encode_utf16().collect();
     let title = wide(title);
@@ -461,7 +461,7 @@ pub fn open_dialog(title: &str, kinds: &[FileType], initial_dir: &str) -> Result
         if CommDlgExtendedError() == 0 {
             Ok(None)
         } else {
-            Err(())
+            Err("the dialog failed to open".into())
         }
     }
 }

@@ -27,6 +27,11 @@ pub fn shutdown() {
     TOASTS.shutdown(SHUTDOWN_WAIT)
 }
 
+/// Not known after the post: the notification area does not say.
+pub fn problem() -> Option<String> {
+    None
+}
+
 /// One hidden message-only window owns the icon.
 struct Icon {
     hwnd: HWND,

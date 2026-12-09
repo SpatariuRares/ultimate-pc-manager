@@ -119,6 +119,12 @@ pub trait ProcessRunner: Send + Sync {
     /// Shows a system notification with `title` and `body` without waiting
     /// for it.
     fn notify(&self, title: &str, body: &str) -> Result<(), String>;
+    /// Why the last notification could not be shown, when the system found
+    /// out only after [`ProcessRunner::notify`] returned (Linux: no
+    /// notification service on this desktop).
+    fn notify_problem(&self) -> Option<String> {
+        None
+    }
     /// Runs `program` with `args` (each passed as is) as administrator, the
     /// system's administrator prompt asking first, and waits for it to end:
     /// its exit code, or [`ELEVATION_CANCELLED`] when the prompt was
@@ -155,6 +161,9 @@ impl ProcessRunner for SystemRunner {
     }
     fn notify(&self, title: &str, body: &str) -> Result<(), String> {
         toast::show(title, body)
+    }
+    fn notify_problem(&self) -> Option<String> {
+        toast::problem()
     }
     #[cfg(windows)]
     fn run_elevated(&self, program: &str, args: &[&str]) -> Result<i32, String> {

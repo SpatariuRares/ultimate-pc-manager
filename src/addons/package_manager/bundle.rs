@@ -20,7 +20,12 @@
 //! - `id` and `version` hold only `A-Z a-z 0-9 . _ + -`, never start with
 //!   `-` and have at most [`MAX_TOKEN_LEN`] characters; `scope` is `user` or
 //!   `machine`; `url` is an `http` or `https` link.
-//! - A catalog no source serves leaves the entry "catalog not available".
+//! - An entry of another system's catalog (a bundle made on Windows, macOS
+//!   or Linux, opened on another of them) is matched through the curated
+//!   table in [`super::equivalents`]: it installs as its equivalent here
+//!   (latest version, default scope), or has "no equivalent on this system"
+//!   and is not installed. A catalog no system serves leaves the entry
+//!   "catalog not available". The file is unchanged.
 //! - An invalid entry is reported and skipped; the rest of the file opens.
 //! - Fields this version does not know are kept, in the file and in each
 //!   entry, and written back.
@@ -35,9 +40,10 @@ use serde_json::Value;
 use crate::platform::{lock_state, FileType, Job, JSON_FILE};
 
 use super::batch::{Item, Status};
-use super::catalog::{self, Found, InstalledPackage, Pin, Scope};
+use super::catalog::{Found, InstalledPackage, Pin, Scope, Sources};
+use super::equivalents;
 use super::page::{cell_text, BUNDLE_COLS};
-use super::{busy_line, winget_file, Command, PackageManager, State};
+use super::{busy_line, on_picked, winget_file, Command, PackageManager, State};
 use crate::theme::Theme;
 use crate::widgets::{note, note_text, row_button, table_line, Tone};
 
@@ -270,15 +276,40 @@ pub fn now() -> String {
 }
 
 impl Entry {
-    /// Why it cannot be installed from its catalog, if it cannot: no
-    /// source serves its catalog, or the catalog is among `inactive` (removed
-    /// or disabled on this PC). A manual entry says nothing: it is
-    /// installed by hand.
-    pub fn problem(&self, inactive: &[String]) -> Option<String> {
+    /// Why it cannot be installed from its catalog, if it cannot: none of
+    /// `sources` serves its catalog, or the catalog is among `inactive`
+    /// (removed or disabled on this PC). An entry of another
+    /// system's catalog is installed through its curated equivalent
+    /// ([`equivalents`]); without one it has "no equivalent on this system".
+    /// A manual entry says nothing: it is installed by hand.
+    pub fn problem(&self, sources: Sources, inactive: &[String]) -> Option<String> {
         match self {
-            Entry::Package { catalog, .. } if catalog::source_of(catalog).is_none() || inactive.iter().any(|c| c.eq_ignore_ascii_case(catalog)) => {
+            Entry::Package { catalog, id, .. } if sources.of(catalog).is_none() && equivalents::of_a_system(catalog) => {
+                equivalents::equivalent(catalog, id, sources, inactive).is_none().then(|| "no equivalent on this system".into())
+            }
+            Entry::Package { catalog, .. } if sources.of(catalog).is_none() || inactive.iter().any(|c| c.eq_ignore_ascii_case(catalog)) => {
                 Some("catalog not available".into())
             }
+            _ => None,
+        }
+    }
+
+    /// The catalog and id it is installed with on this PC: its own when a
+    /// source here serves its catalog, else its curated equivalent. None
+    /// for a manual entry or one nothing here installs.
+    pub fn installs_as(&self, sources: Sources, inactive: &[String]) -> Option<(&str, &str)> {
+        match self {
+            Entry::Package { catalog, id, .. } if sources.of(catalog).is_some() => Some((catalog, id)),
+            Entry::Package { catalog, id, .. } => equivalents::equivalent(catalog, id, sources, inactive),
+            Entry::Manual { .. } => None,
+        }
+    }
+
+    /// The curated equivalent it is installed through, when that is not its
+    /// own catalog and id.
+    fn equivalent(&self, sources: Sources, inactive: &[String]) -> Option<(&str, &str)> {
+        match self {
+            Entry::Package { catalog, .. } if sources.of(catalog).is_none() => self.installs_as(sources, inactive),
             _ => None,
         }
     }
@@ -296,26 +327,43 @@ impl Entry {
 // ------------------------------------------------------- the page's bundle
 
 impl PackageManager {
-    /// Lists the installed packages in the background into a new bundle,
-    /// every entry ticked.
+    /// Lists the installed packages of every source in the background into
+    /// a new bundle, every entry ticked (a failing source is named, see below).
     pub(super) fn create_bundle(&mut self) {
         let Some(context) = self.context.clone() else { return };
         if matches!(self.state().bundle, Some(BundleView::Listing)) {
             return;
         }
         lock_state(&self.state).bundle = Some(BundleView::Listing);
-        let (job, stop, accept) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements);
+        let (job, stop, accept, sources) = (Job::new(&self.state, &self.generation), self.stop.clone(), self.prefs.accept_agreements, self.sources());
         std::thread::spawn(move || {
-            let mut installed = Vec::new();
-            for source in catalog::SOURCES {
+            // A source that fails does not stop the others: the draft holds
+            // their apps and names it. Only when no source found anything
+            // and some failed is no bundle made; with one source its error
+            // reads as before.
+            let (mut installed, mut failed, mut answered) = (Vec::new(), Vec::new(), false);
+            for source in sources.all() {
                 match source.list_installed(&context, accept, &stop) {
                     None => return,
-                    Some(Ok(found)) => installed.extend(found),
-                    Some(Err(e)) => return job.publish(|s| s.bundle = Some(BundleView::Failed(e))),
+                    Some(Ok(found)) => {
+                        // A source absent from this PC answers with nothing.
+                        answered |= !found.is_empty();
+                        installed.extend(found);
+                    }
+                    Some(Err(e)) => failed.push((source.name(), e)),
                 }
             }
+            if !answered && !failed.is_empty() {
+                let why = match &failed[..] {
+                    [(_, e)] => e.clone(),
+                    _ => failed.iter().map(|(name, e)| format!("{name}: {e}")).collect::<Vec<_>>().join("\n"),
+                };
+                return job.publish(|s| s.bundle = Some(BundleView::Failed(why)));
+            }
+            let note = (!failed.is_empty()).then(|| failed.iter().map(|(name, e)| format!("{name}'s apps are not in the bundle: {e}")).collect::<Vec<_>>().join("\n"));
+            super::catalog::one_row_per_aur_package(&mut installed, |p| (p.catalog.as_str(), p.id.as_str()));
             let rows = from_installed(&installed).into_iter().map(|entry| Row { entry, ticked: true }).collect();
-            job.publish(|s| s.bundle = Some(BundleView::Draft { rows, note: None }));
+            job.publish(|s| s.bundle = Some(BundleView::Draft { rows, note }));
         });
     }
 
@@ -337,10 +385,10 @@ impl PackageManager {
     /// unticked).
     pub(super) fn tick_bundle_entry(&mut self, index: usize, on: bool) {
         let mut st = lock_state(&self.state);
-        let State { bundle, inactive_catalogs, .. } = &mut *st;
+        let State { bundle, inactive_catalogs, sources, .. } = &mut *st;
         if let Some(BundleView::Draft { rows, .. } | BundleView::Opened { rows, .. }) = bundle {
             if let Some(row) = rows.get_mut(index) {
-                row.ticked = on && row.entry.problem(inactive_catalogs).is_none();
+                row.ticked = on && row.entry.problem(*sources, inactive_catalogs).is_none();
             }
         }
     }
@@ -402,8 +450,8 @@ impl PackageManager {
                     notes.push("A newer version of the app made this bundle: only the entries this version knows are shown.".to_string());
                 }
                 notes.extend(opened.skipped);
-                let inactive = self.state().inactive_catalogs;
-                let rows = opened.bundle.entries.into_iter().map(|entry| Row { ticked: entry.problem(&inactive).is_none(), entry }).collect();
+                let (inactive, sources) = (self.state().inactive_catalogs, self.sources());
+                let rows = opened.bundle.entries.into_iter().map(|entry| Row { ticked: entry.problem(sources, &inactive).is_none(), entry }).collect();
                 BundleView::Opened { path: path.to_path_buf(), rows, notes }
             }
         };
@@ -414,18 +462,24 @@ impl PackageManager {
     /// entries are listed in the summary with their link.
     pub(super) fn install_bundle(&mut self) {
         let Some(BundleView::Opened { rows, .. }) = self.state().bundle else { return };
-        let needs_admin = self.needs_admin;
+        let (needs_admin, sources, inactive) = (self.needs_admin, self.sources(), self.state().inactive_catalogs);
         let items: Vec<Item> = rows
             .into_iter()
             .filter(|r| r.ticked)
             .map(|r| {
                 let name = r.entry.name().to_string();
-                match r.entry {
+                // Another system's entry installs through its equivalent,
+                // at its latest version and default scope.
+                let entry = match r.entry.equivalent(sources, &inactive) {
+                    Some((catalog, id)) => Entry::Package { catalog: catalog.into(), id: id.into(), pin: Pin::default(), name: None, rest: Rest::new() },
+                    None => r.entry,
+                };
+                match entry {
                     Entry::Package { catalog, id, pin, .. } => {
                         // A machine-wide install needs administrator rights.
-                        let admin = pin.scope == Some(Scope::Machine) || needs_admin(&catalog, &id) == Some(true);
+                        let admin = pin.scope == Some(Scope::Machine) || needs_admin(sources, &catalog, &id) == Some(true);
                         let version = pin.version.clone().unwrap_or_default();
-                        Item { pin, ..Item::new(Found { name, id, version, catalog, installed: false }, admin) }
+                        Item { pin, ..Item::new(Found { name, id, version, catalog, installed: false, remote: String::new() }, admin) }
                     }
                     Entry::Manual { url, .. } => Item { status: Status::Manual(url), ..Item::new(Found { name, ..Found::default() }, false) },
                 }
@@ -448,9 +502,7 @@ impl PackageManager {
                 }
                 if ui.add(egui::Button::new(RichText::new("Open a bundle\u{2026}").size(13.0)).min_size(size)).clicked() {
                     let folder = me.bundle_folder();
-                    if let Some(path) = me.context.as_ref().and_then(|c| c.pick_open_file(&[BUNDLE_FILE, JSON_FILE], Some(&folder))) {
-                        asked.push(Command::OpenBundle(path.into()));
-                    }
+                    asked.extend(me.context.as_ref().and_then(|c| on_picked(c.pick_open_file(&[BUNDLE_FILE, JSON_FILE], Some(&folder)), |path| Command::OpenBundle(path.into()))));
                 }
             });
         };
@@ -472,15 +524,13 @@ impl PackageManager {
                 self.bundle_title(ui, &pal, "New bundle from this PC", rows.len(), ticked, &mut asked, |me, ui, asked| {
                     if crate::widgets::parts::primary_button(ui, "Save the bundle\u{2026}", ticked > 0).clicked() {
                         let default = me.bundle_folder().join(format!("bundle.{}", BUNDLE_FILE.extension));
-                        if let Some(path) = me.context.as_ref().and_then(|c| c.pick_save_as(&BUNDLE_FILE, &default.to_string_lossy())) {
-                            asked.push(Command::SaveBundle(path.into()));
-                        }
+                        asked.extend(me.context.as_ref().and_then(|c| on_picked(c.pick_save_as(&BUNDLE_FILE, &default.to_string_lossy()), |path| Command::SaveBundle(path.into()))));
                     }
                 });
                 if let Some(said) = said {
                     note_text(ui, Tone::Neutral, said);
                 }
-                draw_rows(ui, &pal, rows, &st.inactive_catalogs, &mut asked);
+                draw_rows(ui, &pal, rows, st.sources, &st.inactive_catalogs, &mut asked);
                 egui::Frame::new().fill(pal.panel).stroke(egui::Stroke::new(1.0, pal.line)).corner_radius(egui::CornerRadius::same(5)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.label(RichText::new("Add a program winget does not have; it is listed to install by hand, with its link.").size(12.0).color(pal.label));
@@ -513,7 +563,7 @@ impl PackageManager {
                         ui.add(egui::Label::new(RichText::new(said).size(12.5).color(pal.label)).wrap());
                     }
                 });
-                draw_rows(ui, &pal, rows, &st.inactive_catalogs, &mut asked);
+                draw_rows(ui, &pal, rows, st.sources, &st.inactive_catalogs, &mut asked);
             }
         }
         self.ask(ui, asked);
@@ -541,9 +591,7 @@ impl PackageManager {
     fn export_button(&self, ui: &mut Ui, ticked: usize, asked: &mut Vec<Command>) {
         if ui.add_enabled(ticked > 0, egui::Button::new(RichText::new("Export for winget\u{2026}").size(12.5)).min_size(egui::vec2(0.0, 26.0))).clicked() {
             let default = self.bundle_folder().join(format!("winget-packages.{}", JSON_FILE.extension));
-            if let Some(path) = self.context.as_ref().and_then(|c| c.pick_save_as(&JSON_FILE, &default.to_string_lossy())) {
-                asked.push(Command::ExportWinget(path.into()));
-            }
+            asked.extend(self.context.as_ref().and_then(|c| on_picked(c.pick_save_as(&JSON_FILE, &default.to_string_lossy()), |path| Command::ExportWinget(path.into()))));
         }
     }
 }
@@ -559,9 +607,9 @@ pub(super) fn rows_of(view: &mut BundleView) -> Option<&mut Vec<Row>> {
 /// Unticks the entries of the bundle shown that cannot be installed (the
 /// catalogs active on this PC became known after it was opened).
 pub(super) fn untick_problems(st: &mut State) {
-    let State { bundle, inactive_catalogs, .. } = st;
+    let State { bundle, inactive_catalogs, sources, .. } = st;
     if let Some(rows) = bundle.as_mut().and_then(rows_of) {
-        for row in rows.iter_mut().filter(|r| r.entry.problem(inactive_catalogs).is_some()) {
+        for row in rows.iter_mut().filter(|r| r.entry.problem(*sources, inactive_catalogs).is_some()) {
             row.ticked = false;
         }
     }
@@ -576,18 +624,19 @@ pub(super) fn say(view: &mut BundleView, text: String) {
     }
 }
 
-//// The entries of a bundle, a row each: the tick, the name (and why its
-/// catalog cannot install it), then the catalog, id, version and scope, or
-/// the link of a manual entry.
-fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], inactive: &[String], asked: &mut Vec<Command>) {
+/// The entries of a bundle, a row each: the tick, the name (and why its
+/// catalog cannot install it, or the equivalent it installs as), then the
+/// catalog, id, version and scope, or the link of a manual entry.
+fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], sources: Sources, inactive: &[String], asked: &mut Vec<Command>) {
     table_line(ui, &BUNDLE_COLS, 26.0, true, false, |i, ui| {
         if let Some(heading) = ["", "Name", "Catalog", "Id or link", "Version", "Scope"].get(i) {
             ui.label(RichText::new(*heading).size(12.0).color(pal.label));
         }
     });
     for (i, row) in rows.iter().enumerate() {
-        let problem = row.entry.problem(inactive);
-        let height = if problem.is_some() { 42.0 } else { 34.0 };
+        let problem = row.entry.problem(sources, inactive);
+        let matched = row.entry.equivalent(sources, inactive).map(|(catalog, id)| format!("installs as {catalog} {id}"));
+        let height = if problem.is_some() || matched.is_some() { 42.0 } else { 34.0 };
         table_line(ui, &BUNDLE_COLS, height, false, false, |col, ui| match (col, &row.entry) {
             (0, _) => {
                 let mut tick = row.ticked;
@@ -601,6 +650,8 @@ fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], inactive: &[String], asked:
                     cell_text(ui, entry.name(), pal.text, false);
                     if let Some(p) = &problem {
                         cell_text(ui, p, pal.amber, false);
+                    } else if let Some(m) = &matched {
+                        cell_text(ui, m, pal.label, false);
                     }
                 });
             }
@@ -780,9 +831,12 @@ mod tests {
     fn a_catalog_no_source_serves_leaves_the_entry_not_available() {
         let o = opened(json!({ "schema_version": 1, "created": "", "entries": [ { "catalog": "scoop", "id": "git" }, { "catalog": "winget", "id": "Git.Git" } ] }));
         assert_eq!(o.bundle.entries.len(), 2, "the entry is kept");
-        assert_eq!(o.bundle.entries[0].problem(&[]), Some("catalog not available".to_string()));
-        assert_eq!(o.bundle.entries[1].problem(&[]), None);
-        assert_eq!(o.bundle.entries[1].problem(&["winget".to_string()]), Some("catalog not available".to_string()), "a catalog removed on this PC");
+        let windows = Sources::on(crate::system::System::Windows);
+        assert_eq!(o.bundle.entries[0].problem(windows, &[]), Some("catalog not available".to_string()));
+        assert_eq!(o.bundle.entries[1].problem(windows, &[]), None);
+        assert_eq!(o.bundle.entries[0].problem(Sources::on(crate::system::System::Linux), &[]), Some("catalog not available".to_string()), "no system serves scoop");
+        assert_eq!(o.bundle.entries[1].problem(Sources::on(crate::system::System::MacOs), &[]), Some("no equivalent on this system".to_string()), "no Mac source serves winget, and Git is not in the table");
+        assert_eq!(o.bundle.entries[1].problem(windows, &["winget".to_string()]), Some("catalog not available".to_string()), "a catalog removed on this PC");
     }
 
     #[test]
@@ -793,6 +847,75 @@ mod tests {
             InstalledPackage { catalog: "winget".into(), id: "Bad Id".into(), version: "1".into() },
         ];
         assert_eq!(from_installed(&installed), [package("winget", "Git.Git"), package("msstore", "9NBLGGH4VVNH")]);
+    }
+
+    #[test]
+    fn a_bundle_saved_on_linux_records_each_app_with_its_flatpak_source_and_reloads_the_same() {
+        let installed = [
+            InstalledPackage { catalog: "flatpak".into(), id: "org.mozilla.firefox".into(), version: "134.0".into() },
+            InstalledPackage { catalog: "flatpak".into(), id: "org.gimp.GIMP".into(), version: "2.10.38".into() },
+        ];
+        let entries = from_installed(&installed);
+        assert_eq!(entries, [package("flatpak", "org.mozilla.firefox"), package("flatpak", "org.gimp.GIMP")]);
+        let bundle = Bundle { schema_version: SCHEMA_VERSION, created: "2026-12-08T10:00:00Z".into(), entries, rest: Rest::new() };
+        let text = write(&bundle);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["entries"][0], json!({ "catalog": "flatpak", "id": "org.mozilla.firefox" }));
+        assert_eq!(read(&text).unwrap(), Opened { bundle, skipped: vec![], newer: false });
+        let linux = Sources::on(crate::system::System::Linux);
+        let reloaded = read(&text).unwrap().bundle.entries;
+        assert!(reloaded.iter().all(|e| e.problem(linux, &[]).is_none()), "Flatpak installs them on Linux");
+        assert_eq!(reloaded[0].installs_as(linux, &[]), Some(("flatpak", "org.mozilla.firefox")), "its own source and id");
+    }
+
+    /// A bundle written by the Windows (winget) and macOS (Homebrew) code
+    /// paths, opened with Linux's sources: pure data, so it runs on every
+    /// system.
+    #[test]
+    fn a_bundle_from_windows_or_macos_opens_on_linux_with_each_entry_matched_or_without_equivalent() {
+        let windows = [
+            InstalledPackage { catalog: "winget".into(), id: "Mozilla.Firefox".into(), version: "134.0".into() },
+            InstalledPackage { catalog: "winget".into(), id: "Vendor.Unknown".into(), version: "1.0".into() },
+            InstalledPackage { catalog: "msstore".into(), id: "9NBLGGH4VVNH".into(), version: "1.0".into() },
+        ];
+        let mac = [
+            InstalledPackage { catalog: "cask".into(), id: "vlc".into(), version: "3.0.21".into() },
+            InstalledPackage { catalog: "formula".into(), id: "wget".into(), version: "1.24.5".into() },
+        ];
+        let mut entries = from_installed(&windows);
+        entries.extend(from_installed(&mac));
+        entries.push(manual("Tool", "https://example.com/tool").unwrap());
+        let text = write(&Bundle { schema_version: SCHEMA_VERSION, created: String::new(), entries, rest: Rest::new() });
+        let opened = read(&text).unwrap().bundle.entries;
+        let linux = Sources::on(crate::system::System::Linux);
+        let marks: Vec<_> = opened.iter().map(|e| (e.problem(linux, &[]), e.installs_as(linux, &[]))).collect();
+        let none = Some("no equivalent on this system".to_string());
+        assert_eq!(
+            marks,
+            [
+                (None, Some(("flatpak", "org.mozilla.firefox"))),
+                (none.clone(), None),
+                (none.clone(), None),
+                (None, Some(("flatpak", "org.videolan.VLC"))),
+                (none, None),
+                (None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn windows_and_macos_match_another_systems_entries_through_the_same_table() {
+        let (windows, mac) = (Sources::on(crate::system::System::Windows), Sources::on(crate::system::System::MacOs));
+        let cask = package("cask", "firefox");
+        assert_eq!((cask.problem(windows, &[]), cask.installs_as(windows, &[])), (None, Some(("winget", "Mozilla.Firefox"))));
+        let flatpak = package("flatpak", "org.gimp.GIMP");
+        assert_eq!((flatpak.problem(mac, &[]), flatpak.installs_as(mac, &[])), (None, Some(("cask", "gimp"))));
+        let native = package("packagekit", "vlc");
+        assert_eq!((native.problem(windows, &[]), native.installs_as(windows, &[])), (None, Some(("winget", "VideoLAN.VLC"))));
+        let unknown = package("flatpak", "org.example.Tool");
+        assert_eq!((unknown.problem(mac, &[]), unknown.installs_as(mac, &[])), (Some("no equivalent on this system".to_string()), None));
+        let winget = package("winget", "Mozilla.Firefox");
+        assert_eq!(winget.installs_as(windows, &[]), Some(("winget", "Mozilla.Firefox")), "its own catalog first");
     }
 
     #[test]

@@ -59,6 +59,60 @@ pub const PERMISSION_DISMISSED: &str = "Administrator permission was not granted
 /// What it says when permission was refused or could not be asked for.
 pub const PERMISSION_REFUSED: &str = "Administrator permission was refused. You are not allowed to run programs as administrator, the password was wrong, no authentication agent is running, or the program was not found.";
 
+/// pkexec's exit code when its password prompt was dismissed.
+pub const PKEXEC_PROMPT_CLOSED: i32 = 126;
+/// pkexec's exit code when permission was not granted, or no
+/// authentication agent could ask for it.
+pub const PKEXEC_NOT_AUTHORISED: i32 = 127;
+
+/// Why pkexec did not run the program it was given, as its exit code and
+/// what it said tell. Any other exit code is the program's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PkexecRefusal {
+    /// The password prompt was dismissed (126).
+    PromptClosed,
+    /// No authentication agent could ask for the password (127, pkexec's
+    /// own words saying so).
+    NoAgent,
+    /// Permission was not granted (127).
+    NotGranted,
+}
+
+impl PkexecRefusal {
+    /// The refusal pkexec's exit `code` and its output `said` tell; None
+    /// for any other exit code (the program's own).
+    pub fn of(code: i32, said: &str) -> Option<Self> {
+        match code {
+            PKEXEC_PROMPT_CLOSED => Some(PkexecRefusal::PromptClosed),
+            PKEXEC_NOT_AUTHORISED if no_authentication_agent(said) => Some(PkexecRefusal::NoAgent),
+            PKEXEC_NOT_AUTHORISED => Some(PkexecRefusal::NotGranted),
+            _ => None,
+        }
+    }
+
+    /// What a message says of it: lowercase, without a full stop.
+    pub fn words(self) -> &'static str {
+        match self {
+            PkexecRefusal::PromptClosed => "the password prompt was closed",
+            PkexecRefusal::NoAgent => "no authentication agent could ask for the password",
+            PkexecRefusal::NotGranted => "permission was not granted",
+        }
+    }
+}
+
+/// Whether pkexec's exit code 127 came from no authentication agent able
+/// to ask for the password (none in the session, and no terminal for its
+/// own text agent) rather than from a refusal. pkexec prints these lines
+/// untranslated (polkit's src/programs/pkexec.c).
+pub fn no_authentication_agent(said: &str) -> bool {
+    const NO_AGENT: [&str; 3] = [
+        "Error executing command as another user: No authentication agent found.",
+        "Error creating textual authentication agent:",
+        "Error registering local authentication agent:",
+    ];
+    said.lines().any(|line| NO_AGENT.iter().any(|words| line.trim_start().starts_with(words)))
+}
+
 /// Environment variables a graphical program needs to show its window
 /// again once `pkexec` has cleaned the environment.
 const DISPLAY_VARIABLES: [&str; 3] = ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"];
@@ -386,6 +440,16 @@ mod tests {
         assert_eq!(interpret(System::Linux, exit(126)), Err(PERMISSION_DISMISSED.into()));
         assert_eq!(interpret(System::Linux, exit(127)), Err(PERMISSION_REFUSED.into()));
         assert_eq!(interpret(System::Linux, Spawned::NotFound), Err(PKEXEC_MISSING.into()));
+    }
+
+    #[test]
+    fn pkexec_refusals_are_told_apart_by_code_and_by_what_pkexec_said() {
+        let no_agent = "Error executing command as another user: No authentication agent found.\n";
+        assert_eq!(PkexecRefusal::of(126, ""), Some(PkexecRefusal::PromptClosed));
+        assert_eq!(PkexecRefusal::of(127, no_agent), Some(PkexecRefusal::NoAgent));
+        assert_eq!(PkexecRefusal::of(127, "Error executing command as another user: Not authorized\n"), Some(PkexecRefusal::NotGranted));
+        assert_eq!(PkexecRefusal::of(1, no_agent), None, "the program's own exit code");
+        assert_eq!(PkexecRefusal::NoAgent.words(), "no authentication agent could ask for the password");
     }
 
     #[test]

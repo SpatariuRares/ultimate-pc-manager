@@ -45,6 +45,11 @@ pub fn show(title: &str, body: &str) -> Result<(), String> {
 /// Nothing to remove: Notification Center keeps the notifications.
 pub fn shutdown() {}
 
+/// Not known after the post: `osascript`'s outcome is not kept.
+pub fn problem() -> Option<String> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -612,6 +612,15 @@ pub fn replay_panels(replay: &Replay, at_ms: u64, fahrenheit: bool) -> Vec<Panel
         .collect()
 }
 
+/// The pressure stall figures (Linux) of the sample nearest `at_ms`, as the
+/// REPLAY card shows them; `None` when that sample holds none (a trace from
+/// Windows or macOS, or one written before they were kept).
+pub fn replay_pressure(replay: &Replay, at_ms: u64) -> Option<String> {
+    let figures = &replay.sample_at(at_ms).figures;
+    let read: Vec<String> = figures.pressures().iter().filter_map(|(name, v)| v.map(|v| format!("{name} {v:.1}%"))).collect();
+    (!read.is_empty()).then(|| format!("Pressure stall, last 10 s: {}", read.join(" \u{b7} ")))
+}
+
 /// A panel with no data yet.
 fn empty(slot: Slot) -> PanelView {
     PanelView { slot, value: NO_VALUE.into(), series: Vec::new(), cells: Vec::new(), names: Vec::new(), sub: String::new(), note: String::new() }
@@ -687,11 +696,10 @@ mod tests {
         }
         #[cfg(target_os = "linux")]
         {
-            // The app reads no GPU engines or NPUs here and its file dialog always cancels.
             assert_eq!(engines, Some("the system reports."));
             assert_eq!(NPU_NOTE, "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.");
             assert_eq!(NO_NPU_NOTE, "No NPU reported by the system: the panel stays empty, not at 0%.");
-            assert_eq!(SAVE_HINT, "Stop keeps the trace here as unsaved: no Save dialog opens on this system yet.");
+            assert_eq!(SAVE_HINT, "Stop opens the Save dialog on a dated name. Cancel it and the trace waits here as unsaved.");
             assert_eq!(gpu_note(14, false, false), "All 14 engines the system reports.");
         }
     }
@@ -1136,6 +1144,22 @@ mod tests {
         assert_eq!(memory.series[0].values, [12.5, 25.0]);
         assert_eq!(memory.cells, [25.0]);
         assert_eq!(view(&panels, Slot::GpuCores).value, "\u{2013}", "not in the trace");
+    }
+
+    #[test]
+    fn a_replay_of_a_linux_trace_shows_its_pressure_figures_at_the_position() {
+        let mut trace = three_core_trace();
+        let f = &mut trace.samples[1].figures;
+        (f.pressure_cpu_some, f.pressure_memory_some, f.pressure_memory_full, f.pressure_io_some, f.pressure_io_full) = (Some(1.5), Some(3.3), Some(0.1), Some(7.5), Some(1.0));
+        let replay = Replay::new(trace);
+        assert_eq!(replay_pressure(&replay, 0), None, "none recorded at 00:00: no line");
+        assert_eq!(
+            replay_pressure(&replay, 1000).as_deref(),
+            Some("Pressure stall, last 10 s: CPU some 1.5% \u{b7} Memory some 3.3% \u{b7} Memory full 0.1% \u{b7} I/O some 7.5% \u{b7} I/O full 1.0%")
+        );
+        let mut only = three_core_trace();
+        only.samples[1].figures.pressure_cpu_some = Some(2.0);
+        assert_eq!(replay_pressure(&Replay::new(only), 1000).as_deref(), Some("Pressure stall, last 10 s: CPU some 2.0%"), "a figure not read is left out");
     }
 
     #[test]

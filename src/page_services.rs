@@ -141,7 +141,7 @@ impl CorePage for ServicesPage {
         summary_band(ui, Mark::None, &services_headline(&list), crate::services::SOURCE_NOTE);
         for notice in &self.notices {
             let t = theme::of_ui(ui);
-            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).size(12.5));
+            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).font(t.fonts.label.clone()));
         }
         let q = self.search.trim().to_lowercase();
         // By name or display name, or by the PID of the host (Go to
@@ -165,11 +165,11 @@ impl CorePage for ServicesPage {
                         .resizable(true)
                         .sense(Sense::click())
                         .cell_layout(Layout::left_to_right(Align::Center))
-                        .column(Column::initial(180.0).clip(true))
+                        .column(Column::initial(160.0).clip(true))
                         .column(Column::initial(60.0))
-                        .column(Column::remainder().at_least(120.0).clip(true))
+                        .column(Column::remainder().at_least(100.0).clip(true))
                         .column(Column::initial(90.0))
-                        .column(Column::initial(100.0).clip(true));
+                        .column(Column::initial(90.0).clip(true));
                     let mut headings = vec!["Name", "PID", "Description", "Status", "Start type"];
                     if scoped {
                         table = table.column(Column::initial(70.0)).column(Column::initial(70.0));
@@ -201,8 +201,7 @@ impl CorePage for ServicesPage {
                                     cell_text(ui, &s.display, CellInk::Soft, on);
                                 });
                                 row.col(|ui| {
-                                    let ink = if s.status == "Running" { CellInk::Good } else { CellInk::Soft };
-                                    cell_text(ui, &s.status, ink, on);
+                                    cell_text(ui, &s.status, status_ink(&s.status), on);
                                 });
                                 row.col(|ui| {
                                     cell_text(ui, &s.start_type, CellInk::Soft, on);
@@ -291,17 +290,25 @@ fn service_order(a: &ServiceRow, b: &ServiceRow, column: &str) -> std::cmp::Orde
 fn service_detail(ui: &mut Ui, s: &ServiceRow, availability: Availability) -> Option<&'static str> {
     panel_title(ui, &s.name);
     let pid = if s.pid > 0 { s.pid.to_string() } else { String::new() };
-    let mut labels = vec!["Description", "PID", "Status", "Start type"];
-    let mut values = vec![s.display.as_str(), pid.as_str(), s.status.as_str(), s.start_type.as_str()];
-    if !s.scope.is_empty() {
-        labels.push("Scope");
-        values.push(s.scope.as_str());
-    }
-    if !s.source.is_empty() {
-        labels.push("Source");
-        values.push(s.source.as_str());
-    }
-    facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
+    // A field the service has not is left out, not shown empty.
+    let (labels, values): (Vec<&str>, Vec<&str>) = [
+        ("Description", s.display.as_str()),
+        ("PID", pid.as_str()),
+        ("Status", s.status.as_str()),
+        ("Start type", s.start_type.as_str()),
+        ("Scope", s.scope.as_str()),
+        ("Source", s.source.as_str()),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !v.is_empty())
+    .unzip();
+    facts(ui, &labels, |ui, i| {
+        if labels[i] == "Status" {
+            cell_text(ui, values[i], status_ink(values[i]), false);
+        } else {
+            fact_values(ui, &values, i);
+        }
+    });
     if !s.read_only.is_empty() {
         ui.add_space(4.0);
         ui.label(egui::RichText::new(s.read_only).color(theme::of_ui(ui).soft));
@@ -333,12 +340,32 @@ fn has_process_jump(s: &ServiceRow) -> bool {
     s.pid > 0 && !s.source.is_empty()
 }
 
-/// "339 services (152 running, 187 stopped)".
+/// The colour a service's status is read in: running is fine, failed is
+/// a problem, a state on its way (starting, stopping, paused) waits.
+fn status_ink(status: &str) -> CellInk {
+    match status {
+        "Running" => CellInk::Good,
+        "Failed" => CellInk::Bad,
+        "Starting" | "Stopping" | "Pausing" | "Paused" => CellInk::Warn,
+        _ => CellInk::Soft,
+    }
+}
+
+/// "339 services (152 running, 187 stopped, 2 failed)"; a part with
+/// nothing in it is left out.
 fn services_headline(rows: &[ServiceRow]) -> String {
-    let running = rows.iter().filter(|s| s.status == "Running").count();
-    let stopped = rows.iter().filter(|s| s.status == "Stopped").count();
     let noun = if rows.len() == 1 { "service" } else { "services" };
-    format!("{} {noun} ({running} running, {stopped} stopped)", rows.len())
+    let parts: Vec<String> = [("Running", "running"), ("Stopped", "stopped"), ("Failed", "failed")]
+        .into_iter()
+        .map(|(status, word)| (rows.iter().filter(|s| s.status == status).count(), word))
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, word)| format!("{n} {word}"))
+        .collect();
+    if parts.is_empty() {
+        format!("{} {noun}", rows.len())
+    } else {
+        format!("{} {noun} ({})", rows.len(), parts.join(", "))
+    }
 }
 
 #[cfg(test)]
@@ -472,6 +499,30 @@ mod tests {
     }
 
     #[test]
+    fn the_side_panel_stays_whole_beside_a_list_with_every_column() {
+        // The page area of the window at its first size (1335 wide, less
+        // the sidebar and the margins).
+        let width = 1085.0;
+        let env = Env::new();
+        env.system.script_services(vec![systemd_row("ssh.service", "System", 812), systemd_row("pipewire.service", "User", 2210)]);
+        let mut page = ServicesPage::default();
+        let ctx = ui_ctx();
+        let page_ctx = env.ctx();
+        let out = crate::test_ui::run(&ctx, (width, 800.0), vec![], |ui| page.draw(ui, &page_ctx, &mut Vec::new()));
+        let left_of = |s: &str| {
+            crate::test_ui::flat_shapes(&out).iter().find_map(|sh| match sh {
+                egui::Shape::Text(g) if g.galley.text().trim() == s => Some(g.visual_bounding_rect()),
+                _ => None,
+            })
+        };
+        let panel = left_of(EMPTY_DETAIL).expect("the panel's words");
+        assert!(panel.left() <= width - crate::widgets::parts::SIDE_PANEL_WIDTH, "the panel fits in the page: {panel:?}");
+        let source = left_of("Source").expect("the Source heading");
+        // The panel's words sit 20 inside its frame, the frame 16 after the list.
+        assert!(source.right() <= panel.left() - 36.0, "every column fits beside the panel: {source:?} {panel:?}");
+    }
+
+    #[test]
     fn rows_with_a_scope_show_it_in_the_list_and_the_panel_with_their_source() {
         let env = Env::new();
         env.system.script_services(vec![systemd_row("ssh.service", "System", 812), systemd_row("pipewire.service", "User", 2210)]);
@@ -601,7 +652,34 @@ mod tests {
     fn the_services_band_counts_running_and_stopped_services() {
         let rows = [service("Running"), service("Stopped"), service("Stopped"), service("Paused")];
         assert_eq!(services_headline(&rows), "4 services (1 running, 2 stopped)");
-        assert_eq!(services_headline(&rows[..1]), "1 service (1 running, 0 stopped)");
+        assert_eq!(services_headline(&rows[..1]), "1 service (1 running)", "no zero part");
+        let failing = [service("Running"), service("Failed"), service("Failed")];
+        assert_eq!(services_headline(&failing), "3 services (1 running, 2 failed)");
+        assert_eq!(services_headline(&[service("Paused")]), "1 service");
+    }
+
+    #[test]
+    fn a_status_wears_the_colour_of_what_it_means() {
+        assert_eq!(status_ink("Running"), CellInk::Good);
+        assert_eq!(status_ink("Failed"), CellInk::Bad);
+        for waiting in ["Starting", "Stopping", "Pausing", "Paused"] {
+            assert_eq!(status_ink(waiting), CellInk::Warn, "{waiting}");
+        }
+        for quiet in ["Stopped", "Inactive", "Exited"] {
+            assert_eq!(status_ink(quiet), CellInk::Soft, "{quiet}");
+        }
+    }
+
+    #[test]
+    fn the_services_panel_leaves_out_the_fields_the_service_has_not() {
+        let s = ServiceRow { name: "cups".into(), status: "Stopped".into(), start_type: "Manual".into(), ..Default::default() };
+        let shown = words(|ui| {
+            service_detail(ui, &s, Availability::everything());
+        });
+        assert!(has(&shown, "Status") && has(&shown, "Start type"), "{shown:?}");
+        for empty in ["Description", "PID"] {
+            assert!(!has(&shown, empty), "{empty} without a value: {shown:?}");
+        }
     }
 
     #[test]
@@ -614,7 +692,7 @@ mod tests {
         let second = texts(&ui, &mut page, &env.ctx());
         assert_eq!(env.system.service_reads(), 1, "drawn twice, read once");
         assert!(has(&first, "WSearch") && has(&second, "Spooler"), "{first:?}");
-        assert!(has(&first, "2 services (2 running, 0 stopped)"), "{first:?}");
+        assert!(has(&first, "2 services (2 running)"), "{first:?}");
     }
 
     #[test]

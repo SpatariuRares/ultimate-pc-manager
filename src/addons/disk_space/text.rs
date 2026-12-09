@@ -102,6 +102,14 @@ pub fn where_it_goes(name: &str, bytes: u64, total: u64, root: &str) -> String {
     format!("{name} holds {}, {part} what the scan counted on {root}.", size(bytes))
 }
 
+/// The line under a finished drive scan when it counted clearly less than
+/// the space in use on the drive (2% or more): "432 GB of the 457 GB in use
+/// on / was not measured: …". None otherwise.
+pub fn unmeasured(in_use: u64, counted: u64, root: &str) -> Option<String> {
+    let gap = in_use.checked_sub(counted).filter(|gap| *gap > 0 && gap.saturating_mul(50) >= in_use)?;
+    Some(format!("{} of the {} in use on {root} was not measured: snapshots, the filesystem's own data, or folders the scan could not read.", size(gap), size(in_use)))
+}
+
 /// The note when folders could not be read.
 pub fn unreadable(folders: u64) -> String {
     let n = if folders == 1 { "1 folder".to_string() } else { format!("{} folders", thousands(folders as f64)) };
@@ -234,6 +242,18 @@ mod tests {
         assert_eq!(where_it_goes("Users", 75, 100, "D:\\"), "Users holds 75 B, most of what the scan counted on D:\\.");
         assert_eq!(where_it_goes("Users", 55, 100, "D:\\"), "Users holds 55 B, more than half of what the scan counted on D:\\.");
         assert_eq!(where_it_goes("Users", 30, 100, "D:\\"), "Users holds 30 B, 30% of what the scan counted on D:\\.");
+    }
+
+    #[test]
+    fn the_space_in_use_the_scan_did_not_count() {
+        assert_eq!(
+            unmeasured(457 * GIB, 25 * GIB, "/").as_deref(),
+            Some("432 GB of the 457 GB in use on / was not measured: snapshots, the filesystem's own data, or folders the scan could not read.")
+        );
+        assert_eq!(unmeasured(1000, 981, "D:\\"), None, "a gap under 2% is the filesystem's own bookkeeping");
+        assert!(unmeasured(1000, 980, "D:\\").is_some(), "2% or more is shown");
+        assert_eq!(unmeasured(1000, 1200, "D:\\"), None, "counted more than in use (compressed files): nothing missing");
+        assert_eq!(unmeasured(0, 0, "D:\\"), None);
     }
 
     #[test]

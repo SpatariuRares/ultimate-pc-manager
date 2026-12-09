@@ -68,7 +68,7 @@ impl View {
             Command::Search(_) => self.scope = Scope::Results,
             Command::ListInstalled => self.scope = Scope::Installed,
             Command::CreateBundle | Command::OpenBundle(_) => self.scope = Scope::Bundles,
-            Command::Install(_) => self.started(Latest::Single),
+            Command::Install(_) | Command::BuildAur(..) => self.started(Latest::Single),
             Command::InstallAll(_) | Command::InstallBundle | Command::RetryFailed | Command::Update(_) | Command::UpdateAll(_) | Command::ContinueInterrupted => {
                 self.started(Latest::Series)
             }
@@ -136,6 +136,40 @@ fn job<'a>(st: &'a State, view: &View) -> Option<Job<'a>> {
 }
 
 /// A round dot of `color`, `size` across, centred on the line.
+/// The review the page offers to confirm for `package`, which was not
+/// started for `why`: only an AUR package stopped for review, with the
+/// review asked for it.
+pub(super) fn review_offer(package: &super::catalog::Found, why: &str) -> Option<super::aur::Review> {
+    if package.catalog != super::aur::CATALOG || !why.trim_start().starts_with("needs review") {
+        return None;
+    }
+    super::aur::pending_review(&package.id)
+}
+
+/// The confirmation of `review` for `package`: its PKGBUILD and page, what
+/// building does, and the one button that builds it (`enabled` when no
+/// other job runs).
+fn review_confirmation(ui: &mut Ui, pal: &Theme, package: &super::catalog::Found, review: &super::aur::Review, enabled: bool, asked: &mut Vec<Command>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.hyperlink_to(RichText::new("Read the PKGBUILD").size(12.5), review.pkgbuild_link());
+        ui.hyperlink_to(RichText::new("AUR page").size(12.5), review.page_link());
+    });
+    ui.add(
+        egui::Label::new(
+            RichText::new(format!(
+                "Version {}, last changed {}. Building runs its script as you and imports the PGP keys it names.",
+                review.version, review.last_modified
+            ))
+            .size(12.0)
+            .color(pal.label),
+        )
+        .wrap(),
+    );
+    if crate::widgets::parts::outline_button(ui, &review.confirm_label(), enabled).clicked() {
+        asked.push(Command::BuildAur(package.clone(), review.clone()));
+    }
+}
+
 fn dot(ui: &mut Ui, color: egui::Color32, size: f32) {
     // As tall as the band's headline, so that the dot sits on its middle.
     let (r, _) = ui.allocate_exact_size(vec2(size + 2.0, 27.0), egui::Sense::hover());
@@ -233,7 +267,7 @@ impl PackageManager {
                 }
                 self.draw_toolbar(ui, st);
             } else {
-                note_text(ui, Tone::Neutral, &waiting_note(super::primary_source().name()));
+                note_text(ui, Tone::Neutral, &waiting_note(st.sources.primary().name()));
             }
             ui.add_space(2.0);
         });
@@ -292,7 +326,7 @@ impl PackageManager {
     fn readiness_band(&mut self, ui: &mut Ui, pal: &Theme, st: &State, asked: &mut Vec<Command>) {
         match &st.check {
             Check::NotChecked | Check::Checking => {
-                busy_headline(ui, pal, &format!("Checking {}\u{2026}", super::primary_source().name()));
+                busy_headline(ui, pal, &format!("Checking {}\u{2026}", st.sources.primary().name()));
                 band_line(ui, pal.soft, "The check runs when this page opens, never when the app starts.");
             }
             Check::Repairing => {
@@ -326,6 +360,22 @@ impl PackageManager {
                 });
                 if !ready {
                     band_line(ui, pal.soft, &r.detail());
+                }
+                // The other sources beside it: one absent from this PC is
+                // explained in plain words, never shown as an error.
+                // One that is missing offers its setup, as the first does.
+                for (index, other) in st.others.iter().enumerate() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        dot(ui, if other.is_ready() { pal.green } else { pal.label }, 8.0);
+                        ui.label(RichText::new(other.headline()).size(13.0).color(pal.text));
+                        ui.label(RichText::new(other.detail()).size(12.0).color(pal.label));
+                        if let Some((_, label)) = other.repair() {
+                            if crate::widgets::parts::outline_button(ui, label, true).clicked() {
+                                self.set_up_other(index);
+                            }
+                        }
+                    });
                 }
             }
         }
@@ -393,7 +443,7 @@ impl PackageManager {
                     band_line(ui, pal.soft, "Install buttons wait until this one ends.");
                 }
                 Some(outcome) => {
-                    let source = super::source_for(&install.package.catalog);
+                    let source = st.sources.serving(&install.package.catalog);
                     let color = match outcome.status(source) {
                         Status::Ok => pal.green,
                         Status::OkRestart | Status::Skipped(_) | Status::Cancelled => pal.amber,
@@ -510,7 +560,7 @@ impl PackageManager {
                 1 => cell_text(ui, &p.name, pal.text, false),
                 2 => cell_text(ui, &p.id, pal.label, true),
                 3 => cell_text(ui, &p.version, pal.text, false),
-                4 => cell_text(ui, &p.catalog, pal.label, false),
+                4 => cell_text(ui, &p.origin(), pal.label, false),
                 _ => {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if p.installed {
@@ -580,20 +630,27 @@ impl PackageManager {
                             if item.admin {
                                 ui.label(RichText::new("needs administrator").size(12.0).color(pal.label));
                             }
+                            // A series never builds an AUR package: each one
+                            // waiting for review is confirmed on its own.
+                            if let (true, Status::NotStarted(why)) = (b.done, &item.status) {
+                                if let Some(review) = review_offer(&item.package, why) {
+                                    review_confirmation(ui, &pal, &item.package, &review, st.busy.is_none(), &mut asked);
+                                }
+                            }
                         });
                     });
                     crate::widgets::separator(ui);
                 }
                 if !b.done {
                     let running = b.items.iter().find(|i| i.status == Status::Running);
-                    let lines = running.map_or_else(super::primary_source, |i| super::source_for(&i.package.catalog)).last_lines(&b.lines.join("\n"), 5);
+                    let lines = running.map_or_else(|| st.sources.primary(), |i| st.sources.serving(&i.package.catalog)).last_lines(&b.lines.join("\n"), 5);
                     if !lines.is_empty() {
                         let name = b.items.iter().find(|i| i.status == Status::Running).map(|i| i.package.name.as_str()).unwrap_or("the package");
                         ui.label(RichText::new(format!("Last lines from {name}")).size(12.0).color(pal.label));
                         output_box(ui, &lines);
                     }
                 } else {
-                    for line in b.summary() {
+                    for line in b.summary(st.sources) {
                         ui.add(egui::Label::new(RichText::new(line).color(pal.text)).wrap());
                     }
                     crate::widgets::separator(ui);
@@ -605,10 +662,16 @@ impl PackageManager {
             Job::Single(install) => {
                 ui.add(egui::Label::new(RichText::new(&install.package.name).font(display_font(ui, 20.0)).color(pal.text)).wrap());
                 ui.label(RichText::new(format!("{} \u{b7} {}", install.package.id, install.package.catalog)).size(12.0).color(pal.label));
-                let lines = install.last_lines();
+                let lines = install.last_lines(st.sources);
                 if !lines.is_empty() {
                     ui.label(RichText::new("Last lines").size(12.0).color(pal.label));
                     output_box(ui, &lines);
+                }
+                if let Some(super::Outcome::NotStarted(why)) = &install.outcome {
+                    if let Some(review) = review_offer(&install.package, why) {
+                        crate::widgets::separator(ui);
+                        review_confirmation(ui, &pal, &install.package, &review, st.busy.is_none(), &mut asked);
+                    }
                 }
                 if install.outcome.is_some() {
                     crate::widgets::separator(ui);
@@ -668,7 +731,7 @@ impl PackageManager {
                     ui.label(RichText::new("Version").size(12.0).color(pal.label));
                     ui.label(RichText::new(&p.version).font(display_font(ui, 20.0)).color(pal.text));
                     let on_pc = if p.installed { RichText::new("Installed").color(pal.green) } else { RichText::new("Not installed").color(pal.text) };
-                    key_values(ui, "package-manager-result", vec![("Id", RichText::new(&p.id).monospace()), ("Catalog", RichText::new(&p.catalog)), ("On this PC", on_pc)]);
+                    key_values(ui, "package-manager-result", vec![("Id", RichText::new(&p.id).monospace()), ("Catalog", RichText::new(p.origin())), ("On this PC", on_pc)]);
                     crate::widgets::separator(ui);
                     if p.installed {
                         ui.label(RichText::new("Already installed").color(pal.green));
@@ -708,7 +771,7 @@ impl PackageManager {
                 let Some(BundleView::Draft { rows, .. } | BundleView::Opened { rows, .. }) = &st.bundle else { return placeholder(ui) };
                 let ticked = rows.iter().filter(|r| r.ticked).count();
                 let manual = rows.iter().filter(|r| matches!(r.entry, super::bundle::Entry::Manual { .. })).count();
-                let problems = rows.iter().filter(|r| r.entry.problem(&st.inactive_catalogs).is_some()).count();
+                let problems = rows.iter().filter(|r| r.entry.problem(st.sources, &st.inactive_catalogs).is_some()).count();
                 ui.label(RichText::new("About this bundle").size(14.0).strong().color(pal.text));
                 let mut lines = vec![
                     ("Entries", RichText::new(format!("{} \u{b7} {ticked} ticked", rows.len()))),
@@ -753,7 +816,7 @@ pub(super) fn list_bar(ui: &mut Ui, pal: &Theme, add: impl FnOnce(&mut Ui)) {
 }
 
 /// Under the band until the source is ready: what appears then, and when.
-fn waiting_note(source: &str) -> String {
+pub(super) fn waiting_note(source: &str) -> String {
     format!("Search, bundles and the installed list appear when {source} is ready.")
 }
 

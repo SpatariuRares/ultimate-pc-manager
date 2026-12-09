@@ -278,6 +278,78 @@ fn the_status_strip_gives_the_last_scans_time_or_not_scanned() {
 }
 
 #[test]
+fn while_a_scan_runs_the_status_strip_does_not_say_not_scanned() {
+    for phase in [Phase::Running, Phase::PausePending, Phase::Paused, Phase::Stopping] {
+        let v = View { running: Some(host_owned("R:\\")), root: Some(host_owned("R:\\")), phase, ..View::default() };
+        assert_eq!(v.strip_last(), "", "{phase:?}");
+    }
+    assert_eq!(View::default().strip_last(), "Not scanned", "before any scan it still says so");
+}
+
+#[test]
+fn the_history_note_is_in_the_past_tense_once_the_scan_is_saved() {
+    assert_eq!(history::SAVED, "Saved to History");
+    assert_eq!(View::default().history_note(), Some(history::SAVED_NOTE), "before any scan: what will happen");
+    let running = View { running: Some(host_owned("R:\\")), phase: Phase::Running, ..View::default() };
+    assert_eq!(running.history_note(), None, "while measuring the strip says the scan keeps running instead");
+    let saving = View { root: Some(host_owned("R:\\")), phase: Phase::Finished, ..View::default() };
+    assert_eq!(saving.history_note(), None, "finished, not saved yet: no promise in the future tense");
+    let saved = View { saved: true, ..saving };
+    assert_eq!(saved.history_note(), Some(history::SAVED));
+    let stopped = View { root: Some(host_owned("R:\\")), phase: Phase::Stopped, ..View::default() };
+    assert_eq!(stopped.history_note(), None);
+
+    let store = TempStore::new("addon-saved-note");
+    let d = with_history(&store);
+    d.scan_with(host("R:\\"), None, r_scan);
+    wait_saved(&d, 1);
+    let v = d.view();
+    assert!(v.saved, "the finished scan is in History");
+    assert_eq!(v.history_note(), Some(history::SAVED));
+    let id = d.history().entries[0].id.clone();
+    d.scan_with(host("Q:\\"), None, |job| deliver(job, vec![file(host("Q:\\x"), 1)]));
+    wait_idle(&d);
+    d.open_saved(&id);
+    wait_no_thread(&d);
+    assert!(d.view().saved, "a scan opened from History is in History");
+}
+
+#[test]
+fn a_stopped_scan_is_not_said_to_be_saved() {
+    let store = TempStore::new("addon-stopped-note");
+    let d = with_history(&store);
+    let (stopped, wait_stopped) = channel();
+    d.scan_with(host("R:\\"), None, move |job| {
+        r_scan(job);
+        while !job.cancelled() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        stopped.send(()).unwrap();
+    });
+    d.stop_scan();
+    wait_stopped.recv().unwrap();
+    let v = wait_phase(&d, Phase::Stopped);
+    assert!(!v.saved);
+    assert_eq!(v.history_note(), None);
+}
+
+#[test]
+fn a_finished_scan_has_the_mint_dot_and_only_a_running_one_spins() {
+    let t = crate::theme::Theme::of(crate::theme::Mode::Dark);
+    use crate::widgets::parts::Mark;
+    assert_eq!(page::status_mark(Phase::Finished, &t), Mark::Dot(t.green), "finished: mint, never amber");
+    assert_ne!(t.green, t.amber);
+    assert_eq!(page::status_mark(Phase::Running, &t), Mark::Busy, "the one spinner");
+    for p in [Phase::PausePending, Phase::Paused, Phase::Stopping, Phase::Stopped] {
+        assert_eq!(page::status_mark(p, &t), Mark::Dot(t.amber), "{p:?}");
+    }
+    assert_eq!(page::status_mark(Phase::Idle, &t), Mark::None);
+    assert_eq!(page::strip_dot(Phase::Finished, &t), Some(t.green), "the strip's Finished has the same mint dot");
+    assert_eq!(page::strip_dot(Phase::Running, &t), None, "no second spinner in the strip");
+    assert_eq!(page::strip_dot(Phase::Idle, &t), None);
+}
+
+#[test]
 fn the_status_strip_names_each_state() {
     let v = View::default();
     assert_eq!((v.phase.label(), v.strip_last().as_str()), ("Idle", "Not scanned"), "before any scan");
@@ -489,6 +561,24 @@ fn a_drive_scan_shows_its_progress_against_the_used_space() {
     let v = wait_idle(&d);
     assert_eq!(v.progress, None);
     assert_eq!(v.where_it_goes.as_deref(), Some(format!("a holds 600 B, most of what the scan counted on {}.", host("C:\\")).as_str()));
+}
+
+#[test]
+fn a_finished_drive_scan_says_how_much_of_the_space_in_use_it_did_not_count() {
+    let d = DiskSpace::default();
+    let (go, wait_go) = channel::<()>();
+    d.scan_with(host("C:\\"), Some(1000), move |job| {
+        deliver(job, vec![file(host("C:\\a\\x"), 600), file(host("C:\\b\\y"), 40)]);
+        let _ = wait_go.recv();
+    });
+    assert_eq!(d.view().unmeasured, None, "not while running");
+    go.send(()).unwrap();
+    let v = wait_idle(&d);
+    assert_eq!(v.unmeasured, text::unmeasured(1000, 640, host("C:\\")));
+    assert!(v.unmeasured.is_some());
+    // A folder: no space in use to compare with.
+    let v = finished_scan(vec![file(host("R:\\a"), 10)]);
+    assert_eq!(v.unmeasured, None);
 }
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -1395,8 +1485,12 @@ fn opening_a_saved_scan_keeps_the_page_until_it_is_read() {
     let id = wait_saved(&d, 1).entries[0].id.clone();
     let measured = d.view();
     d.scan_with(host("Q:\\"), None, |job| deliver(job, vec![file(host("Q:\\x"), 1)]));
-    let shown = wait_idle(&d);
+    wait_idle(&d);
+    // The Q: scan is saved in the background too: what the page shows is
+    // taken once that is done, not while it is still being saved.
+    wait_saved(&d, 2);
     wait_no_thread(&d);
+    let shown = d.view();
 
     let (loading, wait_loading) = channel();
     let (release, held) = channel::<()>();

@@ -12,7 +12,10 @@ use crate::core_page::{page_title, CorePage, PageCtx, SampleSlot};
 use crate::list_pages::{summary_band, GAP};
 use crate::platform::Action;
 use crate::widgets::fmt_bytes;
-use crate::widgets::parts::{self, cell_text, column_heading, design_table, CellInk, Mark, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT};
+use crate::widgets::parts::{self, cell_text, column_heading, design_table, sort_heading, CellInk, Mark, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT};
+
+/// What Delete usage history asks before it wipes the totals.
+const DELETE_QUESTION: &str = "Delete the usage history? Every total counted so far is lost.";
 
 pub struct AppHistoryPage {
     /// Per program name, (CPU seconds, disk bytes).
@@ -22,11 +25,13 @@ pub struct AppHistoryPage {
     since: Instant,
     /// When the previous sample arrived; a sample counts the time since it.
     last_sample_at: Option<Instant>,
+    /// Delete usage history was clicked and waits for its answer.
+    asking_delete: bool,
 }
 
 impl Default for AppHistoryPage {
     fn default() -> Self {
-        AppHistoryPage { totals: BTreeMap::new(), since: Instant::now(), last_sample_at: None }
+        AppHistoryPage { totals: BTreeMap::new(), since: Instant::now(), last_sample_at: None, asking_delete: false }
     }
 }
 
@@ -57,11 +62,29 @@ impl CorePage for AppHistoryPage {
             page_title(ui, Core::AppHistory.id(), "App history");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if parts::header_button(ui, "Delete usage history", true).clicked() {
-                    self.totals.clear();
-                    self.since = Instant::now();
+                    self.asking_delete = true;
                 }
             });
         });
+        if self.asking_delete {
+            let (mut delete, mut cancel) = (false, false);
+            egui::Modal::new(egui::Id::new("delete-usage-history")).show(ui.ctx(), |ui| {
+                ui.set_max_width(420.0);
+                ui.label(DELETE_QUESTION);
+                ui.add_space(10.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    delete = parts::destructive_button(ui, "Delete", true).clicked();
+                    cancel = parts::outline_button(ui, "Cancel", true).clicked();
+                });
+            });
+            if delete {
+                self.totals.clear();
+                self.since = Instant::now();
+            }
+            if delete || cancel {
+                self.asking_delete = false;
+            }
+        }
         ui.add_space(GAP);
         let mins = self.since.elapsed().as_secs() / 60;
         summary_band(ui, Mark::None, &history_headline(mins), "Counted only while this app is open.");
@@ -76,9 +99,12 @@ impl CorePage for AppHistoryPage {
                 .column(Column::initial(140.0))
                 .column(Column::remainder())
                 .header(TABLE_HEADER_HEIGHT, |mut h| {
-                    for t in ["Name", "CPU time", "Disk read + write"] {
-                        h.col(|ui| column_heading(ui, t));
-                    }
+                    // Always by CPU time, most first: that column carries the mark.
+                    h.col(|ui| column_heading(ui, "Name"));
+                    h.col(|ui| {
+                        sort_heading(ui, "CPU time", Some(true));
+                    });
+                    h.col(|ui| column_heading(ui, "Disk read + write"));
                 })
                 .body(|body| {
                     body.rows(TABLE_ROW_HEIGHT, rows.len(), |mut row| {
@@ -87,11 +113,10 @@ impl CorePage for AppHistoryPage {
                             cell_text(ui, name, CellInk::Main, false);
                         });
                         row.col(|ui| {
-                            let s = *cpu as u64;
-                            cell_text(ui, &format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60), CellInk::Main, false);
+                            cell_text(ui, &cpu_time(*cpu), CellInk::Main, false);
                         });
                         row.col(|ui| {
-                            cell_text(ui, &fmt_bytes(*disk as u64), CellInk::Soft, false);
+                            cell_text(ui, &disk_traffic(*disk), CellInk::Main, false);
                         });
                     });
                 });
@@ -99,8 +124,30 @@ impl CorePage for AppHistoryPage {
     }
 }
 
-/// "Resource usage since 12 minutes ago".
+/// A program's CPU time as h:mm:ss; under a second is "< 0:00:01", not a
+/// zero, and none at all (a row kept for its disk traffic) is left blank.
+fn cpu_time(seconds: f64) -> String {
+    match seconds {
+        s if s < 0.01 => String::new(),
+        s if s < 1.0 => "< 0:00:01".to_string(),
+        s => {
+            let s = s as u64;
+            format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
+        }
+    }
+}
+
+/// A program's disk traffic; none is left blank rather than "0 B".
+fn disk_traffic(bytes: f64) -> String {
+    if bytes > 0.0 { fmt_bytes(bytes as u64) } else { String::new() }
+}
+
+/// "Resource usage since 12 minutes ago"; "since just now" in the first
+/// minute.
 fn history_headline(minutes: u64) -> String {
+    if minutes == 0 {
+        return "Resource usage since just now".to_string();
+    }
     let unit = if minutes == 1 { "minute" } else { "minutes" };
     format!("Resource usage since {minutes} {unit} ago")
 }
@@ -138,7 +185,7 @@ mod tests {
     fn an_empty_app_history_says_since_when_and_lists_nothing() {
         let env = Env::new();
         let shown = texts(&ui_ctx(), &mut AppHistoryPage::default(), &env.ctx());
-        for w in ["App history", "Resource usage since 0 minutes ago", "Counted only while this app is open.", "Name", "CPU time", "Disk read + write", "Delete usage history"] {
+        for w in ["App history", "Resource usage since just now", "Counted only while this app is open.", "Name", "CPU time", "Disk read + write", "Delete usage history"] {
             assert!(has(&shown, w), "{w} in {shown:?}");
         }
     }
@@ -154,7 +201,7 @@ mod tests {
         sample(&mut page, &mut env, busy("busy.exe"));
         let shown = texts(&ui, &mut page, &env.ctx());
         assert!(has(&shown, "busy.exe"), "{shown:?}");
-        assert!(has(&shown, "0:00:00"), "two cores at 100% for a moment: {shown:?}");
+        assert!(has(&shown, "< 0:00:01"), "two cores at 100% for a moment, not a zero: {shown:?}");
         assert!(shown.iter().any(|t| t.trim().ends_with("MB")), "the disk traffic of that moment (MB): {shown:?}");
     }
 
@@ -203,14 +250,31 @@ mod tests {
         sample(&mut page, &mut env, busy("busy.exe"));
         assert!(has(&texts(&ui, &mut page, &env.ctx()), "busy.exe"));
         click(&ui, &mut page, &env.ctx(), "Delete usage history");
+        let asked = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&asked, "busy.exe"), "nothing is deleted before the answer: {asked:?}");
+        assert!(has(&asked, DELETE_QUESTION), "{asked:?}");
+        click(&ui, &mut page, &env.ctx(), "Cancel");
+        let kept = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&kept, "busy.exe") && !has(&kept, DELETE_QUESTION), "Cancel keeps the totals: {kept:?}");
+        click(&ui, &mut page, &env.ctx(), "Delete usage history");
+        click(&ui, &mut page, &env.ctx(), "Delete");
         let shown = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&shown, "busy.exe"), "{shown:?}");
-        assert!(has(&shown, "Resource usage since 0 minutes ago"));
+        assert!(!has(&shown, "busy.exe") && !has(&shown, DELETE_QUESTION), "{shown:?}");
+        assert!(has(&shown, "Resource usage since just now"));
+    }
+
+    #[test]
+    fn a_row_kept_for_its_disk_traffic_shows_no_zero_cpu_time_and_no_traffic_shows_no_zero_bytes() {
+        assert_eq!(cpu_time(0.0), "");
+        assert_eq!(cpu_time(0.4), "< 0:00:01");
+        assert_eq!(cpu_time(3725.0), "1:02:05");
+        assert_eq!(disk_traffic(0.0), "");
+        assert_eq!(disk_traffic(2048.0), "2 KB");
     }
 
     #[test]
     fn the_history_band_says_since_when() {
-        assert_eq!(history_headline(0), "Resource usage since 0 minutes ago");
+        assert_eq!(history_headline(0), "Resource usage since just now");
         assert_eq!(history_headline(1), "Resource usage since 1 minute ago");
         assert_eq!(history_headline(12), "Resource usage since 12 minutes ago");
     }

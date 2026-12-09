@@ -60,13 +60,13 @@ mod runner;
 pub use addon_context::AddonContext;
 pub use clock::{clock_now, is_admin, iso_secs, iso_text, local_secs};
 pub use csv::{csv_field, csv_text_field};
-pub use dialogs::{pick_csv, FileType, ANY_FILE, CSV_FILE, JSON_FILE};
+pub use dialogs::{chosen, not_shown, pick_csv, FileType, Picked, ANY_FILE, CSV_FILE, JSON_FILE, TEXT_FILE};
 pub use jobs::{lock_state, Generation, Job, Waited};
 // Only the Windows helpers (PowerShell, winget) and tests end a run as stopped.
 #[cfg(any(windows, test))]
 pub use jobs::STOPPED;
 pub use page_actions::{Action, EXPLORER_NOT_ENDED, EXPLORER_NOT_RESTARTED, REVEAL_FAILED};
-pub use page_context::{Owner, PageContext};
+pub use page_context::{Owner, PageContext, ReportParts};
 #[cfg(test)]
 pub use recording_runner::{Dialog, RecordingRunner, When};
 pub use runner::{open_elevated, restart_elevated, ProcessRunner, Ran, SystemRunner, ELEVATION_CANCELLED};
