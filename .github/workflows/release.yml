@@ -33,7 +33,7 @@ jobs:
         run: |
           # The exe is named as the app, so a shortcut to it reads "Ultimate PC Manager".
           Copy-Item target/release/ultimate-pc-manager.exe "Ultimate PC Manager.exe"
-          Compress-Archive -Path "Ultimate PC Manager.exe", README.md, assets/Inter-OFL.txt, assets/SpaceGrotesk-OFL.txt -DestinationPath UltimatePCManager.zip
+          Compress-Archive -Path "Ultimate PC Manager.exe", README.md, LICENSE-MIT, LICENSE-APACHE, assets/Inter-OFL.txt, assets/SpaceGrotesk-OFL.txt -DestinationPath UltimatePCManager.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -70,7 +70,7 @@ jobs:
       - name: Package the tarball
         run: |
           mkdir -p pkg/UltimatePCManager
-          cp target/x86_64-unknown-linux-gnu/release/ultimate-pc-manager README.md assets/*-OFL.txt pkg/UltimatePCManager/
+          cp target/x86_64-unknown-linux-gnu/release/ultimate-pc-manager README.md LICENSE-MIT LICENSE-APACHE assets/*-OFL.txt pkg/UltimatePCManager/
           tar -C pkg -czf UltimatePCManager-linux-x86_64.tar.gz UltimatePCManager
       - name: Package the AppImage
         run: |
@@ -78,7 +78,7 @@ jobs:
           d=AppDir
           mkdir -p "$d/usr/bin" "$d/usr/share/doc/ultimate-pc-manager"
           cp target/x86_64-unknown-linux-gnu/release/ultimate-pc-manager "$d/usr/bin/"
-          cp README.md assets/*-OFL.txt "$d/usr/share/doc/ultimate-pc-manager/"
+          cp README.md LICENSE-MIT LICENSE-APACHE assets/*-OFL.txt "$d/usr/share/doc/ultimate-pc-manager/"
           cp assets/brand/icon-256.png "$d/ultimate-pc-manager.png"
           cat > "$d/ultimate-pc-manager.desktop" <<'DESKTOP'
           [Desktop Entry]
@@ -126,7 +126,7 @@ jobs:
           fi
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp target/release/ultimate-pc-manager "$app/Contents/MacOS/"
-          cp README.md assets/*-OFL.txt "$app/Contents/Resources/"
+          cp README.md LICENSE-MIT LICENSE-APACHE assets/*-OFL.txt "$app/Contents/Resources/"
 
           # Finder and the Dock read the icon from an .icns made of these sizes.
           iconset=AppIcon.iconset
