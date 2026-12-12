@@ -19,6 +19,11 @@ Colors pages, plus other features such as app and driver updates.
 > renames the old `MyTaskManager` data folders to `UltimatePCManager`, so settings
 > and histories are kept.
 
+The code is licensed under either of the [MIT License](LICENSE-MIT) or the
+[Apache License, Version 2.0](LICENSE-APACHE), at your option. Unless you say
+otherwise, any contribution you submit for inclusion is dual-licensed the same
+way, without any additional terms or conditions.
+
 The app's fonts, Inter and Space Grotesk (`assets/`), are licensed under the
 SIL Open Font License (`assets/Inter-OFL.txt`, `assets/SpaceGrotesk-OFL.txt`).
 
