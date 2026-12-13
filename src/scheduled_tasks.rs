@@ -9,7 +9,8 @@
 //! through the same rules as the startup entries
 //! ([`crate::startup_entries::gather`]).
 //!
-//! Linux reads the user's systemd timers and, read-only, the cron jobs; the
+//! Linux reads the user's systemd timers and, read-only, the cron jobs;
+//! macOS reads the launchd jobs that run on a calendar or an interval; the
 //! other systems have no source yet and do not offer the system facility.
 
 use crate::availability::SystemFacility;
@@ -21,12 +22,17 @@ mod systemd_timers;
 // Cron jobs, read-only (Linux; tested on every system).
 #[cfg(any(target_os = "linux", test))]
 mod cron;
+// The launchd jobs that run on a calendar or an interval (macOS; tested on
+// every system).
+#[cfg(any(target_os = "macos", test))]
+mod launchd_jobs;
 
 /// The system facilities the scheduled tasks implement: the user's systemd
-/// timers on Linux, nothing yet elsewhere.
-#[cfg(target_os = "linux")]
+/// timers on Linux, the calendar and interval launchd jobs on macOS,
+/// nothing yet elsewhere.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ScheduledTasks];
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub const FACILITIES: &[SystemFacility] = &[];
 /// The reasons it names for a missing system facility: none, on any system.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
@@ -60,7 +66,7 @@ pub struct ScheduledTask {
 }
 
 /// One way the system runs tasks on a schedule.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub trait ScheduledSource {
     /// Names this source in [`ScheduledTask::source`].
     fn id(&self) -> &'static str;
@@ -133,14 +139,32 @@ pub fn run_scheduled(id: &str) -> Result<(), String> {
 fn sources() -> Vec<Box<dyn ScheduledSource>> {
     #[cfg(target_os = "linux")]
     let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::system()), Box::new(cron::Cron::system())];
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    let sources: Vec<Box<dyn ScheduledSource>> = {
+        use crate::startup_entries::launch_jobs::{Kind, LaunchJobs};
+        let home = std::env::var("HOME").unwrap_or_default();
+        // SAFETY: getuid cannot fail and touches no memory.
+        let uid = unsafe { libc::getuid() };
+        [Kind::UserAgents, Kind::Agents, Kind::Daemons]
+            .into_iter()
+            .map(|kind| {
+                let jobs = LaunchJobs { kind, root: crate::fs_root::FsRoot::system(), home: home.clone(), uid, runner: std::sync::Arc::new(crate::platform::SystemRunner) };
+                Box::new(launchd_jobs::LaunchdJobs(jobs)) as Box<dyn ScheduledSource>
+            })
+            .collect()
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let sources = Vec::new();
     sources
 }
 
 /// Where the list comes from, as the tab's band says it.
 pub fn sources_note() -> &'static str {
-    "From the user's systemd timers and the cron tables the user can read"
+    if cfg!(target_os = "macos") {
+        "From your LaunchAgents and the Mac-wide LaunchAgents and LaunchDaemons that run on a calendar or an interval"
+    } else {
+        "From the user's systemd timers and the cron tables the user can read"
+    }
 }
 
 /// Why `task` can only be viewed here, as its side panel says it (a cron
@@ -160,6 +184,12 @@ fn label(id: &str) -> &str {
         systemd_timers::ID => "systemd user timers",
         #[cfg(any(target_os = "linux", test))]
         cron::ID => "cron tables",
+        #[cfg(any(target_os = "macos", test))]
+        crate::startup_entries::launch_jobs::USER_AGENTS => "your LaunchAgents",
+        #[cfg(any(target_os = "macos", test))]
+        crate::startup_entries::launch_jobs::AGENTS => "Mac-wide LaunchAgents",
+        #[cfg(any(target_os = "macos", test))]
+        crate::startup_entries::launch_jobs::DAEMONS => "LaunchDaemons",
         other => other,
     }
 }
@@ -178,6 +208,7 @@ fn noticed(sources: &[Box<dyn ScheduledSource>]) -> (Vec<ScheduledTask>, Vec<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fs_root::FsRoot;
     use crate::platform::{RecordingRunner, When};
     use std::sync::Arc;
 
@@ -251,6 +282,29 @@ mod tests {
         let (tasks, notices) = noticed(&sources);
         assert!(tasks.is_empty());
         assert_eq!(notices, ["systemd user timers: boom"]);
+    }
+
+    #[test]
+    fn a_launchd_folder_that_cannot_be_read_is_named_while_the_others_still_show() {
+        use crate::startup_entries::launch_jobs::{Kind, LaunchJobs};
+        let runner = Arc::new(RecordingRunner::default());
+        runner.prepare(When::Nth(0), 113, "Could not find domain for port identifier: gui/501\n");
+        runner.prepare(When::Nth(1), 0, "\n\tdisabled services = {\n\t}\n");
+        let root = FsRoot::at(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/macos/scheduled"));
+        let source = |kind| {
+            let jobs = LaunchJobs { kind, root: root.clone(), home: "/Users/me".into(), uid: 501, runner: runner.clone() };
+            Box::new(launchd_jobs::LaunchdJobs(jobs)) as Box<dyn ScheduledSource>
+        };
+        let (tasks, notices) = noticed(&[source(Kind::UserAgents), source(Kind::Daemons)]);
+        assert_eq!(tasks.iter().map(task_id).collect::<Vec<_>>(), ["launch-daemons|com.vendor.cleanup"]);
+        assert_eq!(notices, ["your LaunchAgents: Could not find domain for port identifier: gui/501"]);
+        assert_eq!(view_only(&tasks[0]), "", "a launchd job has its switch and Run now");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_scheduled_tasks_are_offered_on_macos() {
+        assert_eq!(FACILITIES, [SystemFacility::ScheduledTasks]);
     }
 
     #[test]
