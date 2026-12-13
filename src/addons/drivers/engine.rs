@@ -1722,7 +1722,7 @@ mod tests {
         for (name, start, elevated) in every_job().into_iter().filter(|j| j.2) {
             let (hub, runner, adapter) = store_hub();
             let before = reads(&adapter);
-            runner.answer(crate::platform::ELEVATION_CANCELLED);
+            runner.answer(crate::platform::elevation_cancelled());
             adapter.actions.answer_install_updates(Outcome::Cancelled(CANCELLED_TEXT.into()));
             adapter.actions.answer_remove_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
             adapter.actions.answer_export_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));

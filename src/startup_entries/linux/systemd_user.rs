@@ -25,7 +25,6 @@ use std::sync::Arc;
 /// Names this source in [`StartupEntry::source`].
 pub const ID: &str = "systemd-user";
 const LOCATION: &str = "User service";
-const GONE: &str = "That startup app is no longer in the list";
 
 /// The targets a session reaches: a unit wanted by one of them starts with it.
 const SESSION_TARGETS: [&str; 2] = ["default.target", "graphical-session.target"];
@@ -112,15 +111,15 @@ impl StartupSource for SystemdUser {
         let unit = entry.key.as_str();
         // A name from a listing is a unit file name; refuse anything that could be an option or a path.
         if !unit.ends_with(".service") || unit.starts_with('-') || unit.contains(['/', ' ']) {
-            return Err(GONE.to_string());
+            return Err(crate::i18n::t(crate::system_lists::STARTUP_GONE).to_string());
         }
         let verb = if enable { "enable" } else { "disable" };
         match run_text(&*self.runner, "systemctl", &["--user", verb, unit]) {
             Output::Exited(0, _) => Ok(()),
-            Output::NotStarted => Err("systemctl is not available.".to_string()),
+            Output::NotStarted => Err(crate::i18n::t("startup.errors.systemctlUnavailable").to_string()),
             Output::Exited(code, text) => match failure(code, &text) {
                 SourceError::Failed(why) => Err(why),
-                SourceError::Absent => Err("The user service manager is not running.".to_string()),
+                SourceError::Absent => Err(crate::i18n::t("startup.errors.userManagerNotRunning").to_string()),
             },
         }
     }
@@ -230,7 +229,7 @@ mod tests {
     fn a_name_that_is_not_a_unit_is_refused_without_running_anything() {
         let (runner, source) = source();
         for bad in ["", "--now", "-x.service", "../x.service", "a b.service", "x.timer"] {
-            assert_eq!(source.set_enabled(&entry(bad), true), Err(GONE.to_string()), "{bad:?}");
+            assert_eq!(source.set_enabled(&entry(bad), true), Err(crate::i18n::t(crate::system_lists::STARTUP_GONE).to_string()), "{bad:?}");
         }
         assert!(runner.launches().is_empty());
     }

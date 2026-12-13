@@ -8,6 +8,7 @@ use std::sync::Arc;
 use egui::{vec2, CornerRadius, Margin, RichText, Ui};
 
 use crate::addons::AddonHost;
+use crate::i18n::{t as tr, tf, tn};
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
 use crate::platform::{Action, PageContext};
 use crate::sensors::Frame;
@@ -36,8 +37,8 @@ impl SummaryPage {
         self.view = Some(SummaryView::build(ctx, self.frame.as_deref()));
     }
 
-    /// The view, rebuilt first if the pause, the network units or "Show Task
-    /// Manager in Reports" changed since it was built (the figures stay
+    /// The view, rebuilt first if the pause, the network units, "Show Task
+    /// Manager in Reports" or the language changed since it was built (the figures stay
     /// those of the last sample).
     pub fn view(&mut self, ctx: &PageCtx) -> &SummaryView {
         if self.view.as_ref().map(|v| v.built) != Some(Built::of(ctx.settings)) {
@@ -74,7 +75,7 @@ impl SummaryPage {
 
 impl CorePage for SummaryPage {
     fn title(&self) -> Option<&'static str> {
-        Some("Summary")
+        Some(tr("summary.title"))
     }
 
     fn sample_slot(&self) -> SampleSlot {
@@ -117,7 +118,7 @@ impl SummaryPage {
             verdict_panel(ui, &t, &view.verdict, &view.band.headline);
             ui.add_space(20.0);
             let mut resources = |ui: &mut Ui, actions: &mut Vec<Action>| {
-                heading(ui, &t, "Resources \u{b7} last minute");
+                heading(ui, &t, tr("summary.headings.resources"));
                 for c in view.cards() {
                     let detail = match c.metric {
                         Metric::Cpu => Some(view.cpu_footer.as_str()),
@@ -127,7 +128,7 @@ impl SummaryPage {
                     resource_row(ui, &t, c, colour(c.metric), detail);
                 }
                 ui.add_space(18.0);
-                heading(ui, &t, "Devices");
+                heading(ui, &t, tr("summary.headings.devices"));
                 // The devices' tiles, then the add-ons' after them.
                 crate::summary_tiles::tile_row(ui, &view.tiles);
                 if let Some(host) = host.as_deref_mut() {
@@ -208,10 +209,12 @@ fn verdict_panel(ui: &mut Ui, t: &Theme, v: &Verdict, sources: &str) {
 
 /// The verdict chip's words for a pressure; none while nothing is judged.
 fn verdict_chip(p: Option<Pressure>) -> Option<&'static str> {
-    p.map(|p| match p {
-        Pressure::Calm => "All good",
-        Pressure::Busy => "Busy",
-        Pressure::Saturated => "Under load",
+    p.map(|p| {
+        tr(match p {
+            Pressure::Calm => "summary.chip.calm",
+            Pressure::Busy => "summary.chip.busy",
+            Pressure::Saturated => "summary.chip.saturated",
+        })
     })
 }
 
@@ -237,11 +240,14 @@ fn pressure_ink(t: &Theme, p: Option<Pressure>) -> egui::Color32 {
     }
 }
 
+/// The width of a resource row's pressure word.
+const WORD_W: f32 = 96.0;
+
 /// One resource's row: its colour key and name with the line under it (and
 /// for the CPU and memory their details), the pressure word, the last
 /// minute and the figure, over a hairline.
 fn resource_row(ui: &mut Ui, t: &Theme, c: &Card, color: egui::Color32, detail: Option<&str>) {
-    let (name_w, word_w, value_w) = (170.0, 96.0, 120.0);
+    let (name_w, word_w, value_w) = (170.0, WORD_W, 120.0);
     let top = ui.cursor().top();
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -289,7 +295,7 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
     egui::Frame::new().fill(t.panel).corner_radius(CornerRadius::same(14)).inner_margin(Margin::symmetric(20, 18)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
-        ui.label(RichText::new("Who is using it").font(display_font(ui, 17.0)).color(t.text));
+        ui.label(RichText::new(tr("summary.consumers.title")).font(display_font(ui, 17.0)).color(t.text));
         ui.add_space(6.0);
         for g in groups {
             ui.horizontal(|ui| {
@@ -298,7 +304,7 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
                 // The disk group counts the processes' reads and writes,
                 // which can be more than the disks' own throughput.
                 let (title, note) = match g.metric {
-                    Metric::Disk => ("Disk & I/O", "process reads and writes"),
+                    Metric::Disk => (tr("summary.consumers.disk"), tr("summary.consumers.diskNote")),
                     m => (m.title(), ""),
                 };
                 ui.label(RichText::new(title).font(t.fonts.panel_heading.clone()).color(t.text));
@@ -307,7 +313,7 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
                 }
             });
             if g.top.is_empty() {
-                ui.label(RichText::new(format!("No process is using the {}", g.metric.noun())).font(t.fonts.label.clone()).color(t.label));
+                ui.label(RichText::new(g.metric.unused()).font(t.fonts.label.clone()).color(t.label));
             }
             // A process row: its name, its bar and its figure, with a gap
             // between each.
@@ -331,7 +337,7 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
             }
             ui.add_space(8.0);
         }
-        if ui.link(RichText::new("See every process \u{2192}").font(t.fonts.row.clone())).clicked() {
+        if ui.link(RichText::new(tr("summary.consumers.seeAll")).font(t.fonts.row.clone())).clicked() {
             actions.push(Action::OpenCore(crate::addons::Core::Processes));
         }
     });
@@ -376,9 +382,15 @@ impl crate::app::TaskApp {
 /// Summary's band line: "CPU 15.4% at 4.90 GHz · memory 40.5% · 389
 /// processes" (no speed without a reading).
 pub(crate) fn summary_sub(cpu: f32, freq_mhz: u64, memory: f64, procs: usize) -> String {
-    let speed = if freq_mhz > 0 { format!(" at {}", crate::metrics::fmt_ghz(freq_mhz as f32)) } else { String::new() };
-    let procs = if procs == 1 { "1 process".to_string() } else { format!("{procs} processes") };
-    format!("CPU {cpu:.1}%{speed} \u{b7} memory {memory:.1}% \u{b7} {procs}")
+    let processes = tn("summary.band.processes", procs as u64, &[]);
+    let f = crate::locale_format::Format::active();
+    let (cpu, memory) = (f.percent(cpu as f64, 1), f.percent(memory, 1));
+    if freq_mhz > 0 {
+        let speed = crate::metrics::fmt_ghz(freq_mhz as f32);
+        tf("summary.band.lineWithSpeed", &[("cpu", &cpu), ("speed", &speed), ("memory", &memory), ("processes", &processes)])
+    } else {
+        tf("summary.band.line", &[("cpu", &cpu), ("memory", &memory), ("processes", &processes)])
+    }
 }
 
 #[cfg(test)]
@@ -470,6 +482,77 @@ mod tests {
         let drawn = draw_in(&ctx, &mut page, &page_ctx);
         assert!(has(&drawn.texts, "99%"), "the new sample is drawn: {:?}", drawn.texts);
         assert!(!has(&drawn.texts, "15%"));
+    }
+
+    #[test]
+    fn switching_to_italian_redraws_the_figures_with_a_decimal_comma_without_a_new_sample() {
+        let settings = Settings::default();
+        let empty = Lent::default();
+        let snap = sample();
+        let mut page = SummaryPage::default();
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let page_ctx = empty.ctx(&settings, &snap);
+        page.on_sample(&page_ctx);
+        let drawn = draw_in(&ctx, &mut page, &page_ctx);
+        assert!(has(&drawn.texts, "8.0%") && has(&drawn.texts, "5.6 GB"), "English first: {:?}", drawn.texts);
+        crate::i18n::apply_choice("it");
+        let drawn = draw_in(&ctx, &mut page, &page_ctx);
+        crate::i18n::apply_choice("");
+        for wanted in ["8,0%", "5,6 GB", "25,0 GB / 64,0 GB"] {
+            assert!(has(&drawn.texts, wanted), "{wanted} is drawn in Italian: {:?}", drawn.texts);
+        }
+        assert!(!has(&drawn.texts, "8.0%"));
+    }
+
+    #[test]
+    fn switching_to_italian_redraws_every_word_of_summary_without_a_new_sample() {
+        let settings = Settings::default();
+        let empty = Lent::default();
+        let snap = sample();
+        let mut page = SummaryPage::default();
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let page_ctx = empty.ctx(&settings, &snap);
+        page.on_sample(&page_ctx);
+        draw_in(&ctx, &mut page, &page_ctx);
+        crate::i18n::apply_choice("it");
+        let drawn = draw_in(&ctx, &mut page, &page_ctx);
+        let title = page.title();
+        crate::i18n::apply_choice("");
+        assert_eq!(title, Some("Riepilogo"));
+        for wanted in ["RISORSE \u{b7} ULTIMO MINUTO", "DISPOSITIVI", "Memoria", "Disco", "Rete", "Nella norma", "Tutto bene", "Il PC funziona senza problemi", "Chi lo sta usando", "Disco e I/O", "letture e scritture dei processi", "Vedi tutti i processi \u{2192}", "1 scheda di rete", "Package della CPU"] {
+            assert!(has(&drawn.texts, wanted), "{wanted} is drawn in Italian: {:?}", drawn.texts);
+        }
+        for english in ["Who is using it", "Calm", "All good", "Memory", "1 adapter", "See every process \u{2192}"] {
+            assert!(!has(&drawn.texts, english), "{english} is left in English: {:?}", drawn.texts);
+        }
+    }
+
+    #[test]
+    fn the_italian_pressure_words_fit_their_column() {
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let t = Theme::of(theme::Mode::Dark);
+        crate::i18n::apply_choice("it");
+        let mut widths = Vec::new();
+        crate::test_ui::run(&ctx, (400.0, 300.0), vec![], |ui| {
+            for p in [Pressure::Calm, Pressure::Busy, Pressure::Saturated] {
+                widths.push((p.word(), ui.painter().layout_no_wrap(p.word().to_string(), t.fonts.row.clone(), egui::Color32::WHITE).size().x));
+            }
+        });
+        crate::i18n::apply_choice("");
+        for (word, width) in widths {
+            assert!(width <= WORD_W, "{word} is {width} px wide");
+        }
+    }
+
+    #[test]
+    fn the_verdict_names_the_resource_in_italian_with_its_own_article() {
+        crate::i18n::apply_choice("it");
+        let disk = Card { metric: Metric::Disk, value: Some("3,0 MB/s".into()), pressure: Some(Pressure::Saturated), ..Default::default() };
+        let busiest = [Consumers { metric: Metric::Disk, top: vec![crate::summary_view::Consumer { pid: 1, name: "a.exe".into(), figure: "3,0 MB/s".into(), share: 1.0 }] }];
+        let v = crate::summary_view::verdict(false, &[&disk], &busiest, "");
+        crate::i18n::apply_choice("");
+        assert_eq!(v.headline, "Il PC è sotto carico: il disco è saturo");
+        assert_eq!(v.reason, "La maggior parte dell'attività del disco va a a.exe (3,0 MB/s)");
     }
 
     #[test]

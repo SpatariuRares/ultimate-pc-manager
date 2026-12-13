@@ -204,7 +204,7 @@ fn elevated<T>(runner: &dyn ProcessRunner, change: &str, name: &str, args: &[(&s
             let (restart, value) = read(&v);
             Outcome::Ran(Ran { restore_note, restart, value })
         }
-        Err(e) if e == crate::platform::ELEVATION_CANCELLED => Outcome::Cancelled(CANCELLED_TEXT.into()),
+        Err(e) if e == crate::platform::elevation_cancelled() => Outcome::Cancelled(CANCELLED_TEXT.into()),
         Err(e) => Outcome::Failed(e),
     }
 }
@@ -677,7 +677,7 @@ mod tests {
     #[test]
     fn a_dismissed_administrator_prompt_is_cancelled_and_a_launch_failure_is_a_failure() {
         let runner = runner();
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        runner.answer(crate::platform::elevation_cancelled());
         assert_eq!(scan_hardware(runner.as_ref()), Outcome::Cancelled("Cancelled at the Windows prompt: nothing was changed.".into()));
         assert_eq!(install_updates(runner.as_ref(), &["u1".into()], true), Outcome::Cancelled(CANCELLED_TEXT.into()));
         let runner = super::tests::runner();
@@ -832,7 +832,7 @@ mod tests {
     #[test]
     fn on_windows_a_scan_runs_the_system_powershell_elevated_with_the_encoded_bootstrap() {
         let runner = runner();
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        runner.answer(crate::platform::elevation_cancelled());
         let outcome = super::test_powershell::production(|| scan_hardware(runner.as_ref()));
         assert_eq!(outcome, Outcome::Cancelled(CANCELLED_TEXT.into()), "a dismissed prompt cancels it");
         let launches = runner.launches();
@@ -941,7 +941,7 @@ mod tests {
     fn a_dismissed_prompt_cancels_a_removal_and_a_backup() {
         for job in [0, 1] {
             let runner = runner();
-            runner.answer(crate::platform::ELEVATION_CANCELLED);
+            runner.answer(crate::platform::elevation_cancelled());
             let outcome = if job == 0 { remove_packages(runner.as_ref(), &["oem1.inf".into()], false, true) } else { export_packages(runner.as_ref(), &["oem1.inf".into()], r"D:\B") };
             assert_eq!(outcome, Outcome::Cancelled(CANCELLED_TEXT.into()), "job {job}");
         }

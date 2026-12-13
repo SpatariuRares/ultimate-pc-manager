@@ -314,12 +314,12 @@ pub(crate) fn script_error(stderr: &str) -> Option<(i32, String)> {
 /// Starts the app at `exe` again with `args` through the macOS administrator
 /// authorisation prompt, without waiting for it (`launch` returns once the
 /// permission is answered). A dismissed prompt is
-/// [`crate::platform::ELEVATION_CANCELLED`], as on Windows.
+/// [`crate::platform::elevation_cancelled`], as on Windows.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 pub fn restart(exe: &str, args: &[&str], launch: &dyn Fn(&[String]) -> Spawned) -> Result<(), String> {
     let words: Vec<&str> = std::iter::once(exe).chain(args.iter().copied()).collect();
     match launch(&macos_prompt(format!("{} >/dev/null 2>&1 &", quoted(&words)))) {
-        Spawned::Exited { code, stderr } if code != 0 && script_error(&stderr).is_some_and(|(n, _)| n == -128) => Err(crate::platform::ELEVATION_CANCELLED.into()),
+        Spawned::Exited { code, stderr } if code != 0 && script_error(&stderr).is_some_and(|(n, _)| n == -128) => Err(crate::platform::elevation_cancelled().into()),
         other => interpret(System::MacOs, other),
     }
 }

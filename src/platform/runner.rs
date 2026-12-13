@@ -51,7 +51,7 @@ pub enum Launch {
 /// The error an elevated launch returns when the administrator prompt was
 /// dismissed (callers compare with it to tell "nothing was changed" from a
 /// failure), in the running system's words.
-pub use crate::action_elevation::words::ELEVATION_CANCELLED;
+pub use crate::action_elevation::words::elevation_cancelled;
 
 /// Launches external programs. The real one runs them; the test one records.
 pub trait ProcessRunner: Send + Sync {
@@ -127,7 +127,7 @@ pub trait ProcessRunner: Send + Sync {
     }
     /// Runs `program` with `args` (each passed as is) as administrator, the
     /// system's administrator prompt asking first, and waits for it to end:
-    /// its exit code, or [`ELEVATION_CANCELLED`] when the prompt was
+    /// its exit code, or [`elevation_cancelled`] when the prompt was
     /// dismissed. Call it from a worker thread.
     // Only the Windows PowerShell helper (Drivers' elevated jobs) and tests
     // run elevated this way: unused in the macOS and Linux builds.
@@ -323,7 +323,7 @@ mod tests {
         let (_, runner) = AddonContext::recording();
         runner.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:62: execution error: User canceled. (-128)\n".into() });
         let restarted = crate::action_elevation::restart("/Apps/pcm", &["--page", "Processes"], &|argv| runner.run_elevated_launcher(argv));
-        assert_eq!(restarted, Err(ELEVATION_CANCELLED.to_string()));
+        assert_eq!(restarted, Err(elevation_cancelled().to_string()));
     }
 
     #[test]

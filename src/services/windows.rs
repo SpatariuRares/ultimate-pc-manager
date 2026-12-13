@@ -6,11 +6,13 @@ pub const FACILITIES: &[crate::availability::SystemFacility] = &[crate::availabi
 
 use super::{RunningService, ServiceRow};
 use crate::win_ffi::{from_wide, wide};
+use crate::i18n::{t as tr, tf};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::System::Services::*;
 
-/// Where the Services page says the list comes from, and when it is read.
-pub const SOURCE_NOTE: &str = "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.";
+/// Where the Services page says the list comes from, and when it is read (a
+/// catalog key).
+pub const SOURCE_NOTE: &str = "services.sourceNote.windows";
 
 /// Whether the Windows service `name` runs; `None` when it is not
 /// installed (or the service manager cannot be opened).
@@ -144,7 +146,7 @@ pub fn list_services() -> Result<Vec<ServiceRow>, String> {
     unsafe {
         let scm = OpenSCManagerW(null(), null(), SC_MANAGER_ENUMERATE_SERVICE | SC_MANAGER_CONNECT);
         if scm.is_null() {
-            return Err("Can't open the service list.".into());
+            return Err(tr("services.errors.openList").into());
         }
         let mut needed = 0u32;
         let mut count = 0u32;
@@ -161,7 +163,7 @@ pub fn list_services() -> Result<Vec<ServiceRow>, String> {
         );
         if ok == 0 {
             CloseServiceHandle(scm);
-            return Err("Can't read the service list.".into());
+            return Err(tr("services.errors.readList").into());
         }
         let items = std::slice::from_raw_parts(
             buf.as_ptr() as *const ENUM_SERVICE_STATUS_PROCESSW,
@@ -205,13 +207,13 @@ pub fn control_service(service: &crate::system_lists::ServiceKey, action: &str) 
     unsafe {
         let scm = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
         if scm.is_null() {
-            return Err("Can't open the service list.".into());
+            return Err(tr("services.errors.openList").into());
         }
         let w = wide(name);
         let h = OpenServiceW(scm, w.as_ptr(), SERVICE_START | SERVICE_STOP | SERVICE_QUERY_STATUS);
         if h.is_null() {
             CloseServiceHandle(scm);
-            return Err(format!("Access denied for \"{}\". Run the app as administrator to change services.", name));
+            return Err(tf("services.errors.accessDenied", &[("name", &name)]));
         }
         let mut st: SERVICE_STATUS = std::mem::zeroed();
         let mut stop = |h| ControlService(h, SERVICE_CONTROL_STOP, &mut st) != 0;

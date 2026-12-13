@@ -142,7 +142,7 @@ pub mod stand_in {
 #[cfg(test)]
 mod stand_in_tests {
     use super::*;
-    use crate::platform::{Launch, RecordingRunner, When, ELEVATION_CANCELLED};
+    use crate::platform::{elevation_cancelled, Launch, RecordingRunner, When};
 
     #[test]
     fn the_stand_in_runs_an_elevated_script_as_the_powershell_program_through_the_elevated_run_and_reads_its_prepared_result() {
@@ -162,8 +162,8 @@ mod stand_in_tests {
     #[test]
     fn the_stand_in_passes_a_dismissed_administrator_prompt_on() {
         let runner = RecordingRunner::default();
-        runner.answer(ELEVATION_CANCELLED);
-        assert_eq!(stand_in::run_script_elevated(&runner, "exit", &[]), Err(ELEVATION_CANCELLED.into()));
+        runner.answer(elevation_cancelled());
+        assert_eq!(stand_in::run_script_elevated(&runner, "exit", &[]), Err(elevation_cancelled().into()));
     }
 }
 
@@ -258,7 +258,7 @@ mod tests {
 #[cfg(all(test, windows))]
 mod elevated_tests {
     use super::*;
-    use crate::platform::{Launch, RecordingRunner, When, ELEVATION_CANCELLED};
+    use crate::platform::{elevation_cancelled, Launch, RecordingRunner, When};
 
     fn jobs(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("upm-ps-elev-{}-{name}", std::process::id()));
@@ -287,10 +287,10 @@ mod elevated_tests {
     #[test]
     fn a_dismissed_administrator_prompt_says_it_was_cancelled() {
         let runner = RecordingRunner::default();
-        runner.answer(ELEVATION_CANCELLED);
+        runner.answer(elevation_cancelled());
         let dir = jobs("cancel");
         let result = run_script_elevated_in(&runner, &dir, &dir, "powershell.exe", "param([string]$Out)", &[], true);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(result, Err(ELEVATION_CANCELLED.into()));
+        assert_eq!(result, Err(elevation_cancelled().into()));
     }
 }

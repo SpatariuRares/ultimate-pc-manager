@@ -138,8 +138,8 @@ pub fn graphics(root: &FsRoot) -> Option<String> {
         let vram: u64 = device("mem_info_vram_total").and_then(|v| v.parse().ok()).unwrap_or(0);
         let version = if driver == "nvidia" { root.read("sys/module/nvidia/version") } else { None };
         let driver = match (version, driver.is_empty()) {
-            (Some(v), _) => format!("driver {v}"),
-            (None, false) => format!("driver {driver}"),
+            (Some(v), _) => crate::i18n::tf("systemInfo.values.driver", &[("version", &v)]),
+            (None, false) => crate::i18n::tf("systemInfo.values.driver", &[("version", &driver)]),
             (None, true) => String::new(),
         };
         let size = if vram > 0 { crate::widgets::fmt_bytes(vram) } else { String::new() };

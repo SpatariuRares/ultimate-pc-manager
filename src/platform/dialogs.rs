@@ -11,7 +11,7 @@ pub type Picked = Result<Option<String>, String>;
 
 /// What a caller shows when a file dialog could not be shown.
 pub fn not_shown(reason: &str) -> String {
-    format!("The file dialog could not be shown: {reason}.")
+    crate::i18n::tf("shell.errors.fileDialog", &[("reason", &reason)])
 }
 
 /// The path `picked` chose; None when cancelled, and when the dialog could

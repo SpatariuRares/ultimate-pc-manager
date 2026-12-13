@@ -784,8 +784,8 @@ pub enum OffAnswer {
     Cancel,
 }
 
-/// The buttons of an [`OffQuestion`], in order.
-pub const OFF_ANSWERS: [(OffAnswer, &str); 3] = [(OffAnswer::Save, "Save"), (OffAnswer::Discard, "Discard"), (OffAnswer::Cancel, "Cancel")];
+/// The buttons of an [`OffQuestion`], in order (their catalog keys).
+pub const OFF_ANSWERS: [(OffAnswer, &str); 3] = [(OffAnswer::Save, "shell.unsaved.save"), (OffAnswer::Discard, "shell.unsaved.discard"), (OffAnswer::Cancel, "shell.unsaved.cancel")];
 
 /// Owns the registry, the on/off state and the context shared with the
 /// add-ons. Works without a window.
