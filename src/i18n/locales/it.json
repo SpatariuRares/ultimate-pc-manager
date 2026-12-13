@@ -424,6 +424,207 @@
     "description": "Scopri quali porte il tuo computer espone a Internet",
     "use": {
       "when": "Solo mentre è visibile la pagina, il suo riquadro in Riepilogo o la sua colonna in Processi"
+    },
+    "page": {
+      "subtitle": "Gestione connessioni",
+      "unknown": "sconosciuto",
+      "addition": "Aggiunta",
+      "find": "Trova",
+      "findHint": "Trova applicazione, indirizzo, porta, stato o PID",
+      "noMatch": "Nessuna connessione corrisponde",
+      "groupingNote": "Le righe sono raggruppate in base a quanto è esposta ogni connessione.",
+      "sortHint": "Fai clic per ordinare (aggiunta)"
+    },
+    "scopes": {
+      "all": "Tutte",
+      "connected": "Connesse",
+      "listening": "In ascolto",
+      "public": "Pubbliche",
+      "udp": "UDP",
+      "localIpc": "IPC locale"
+    },
+    "columns": {
+      "application": "Applicazione",
+      "protocol": "Protocollo",
+      "state": "Stato",
+      "local": "Endpoint locale",
+      "remote": "Remoto / servizio",
+      "exposure": "Esposizione",
+      "type": "Tipo",
+      "pathOrName": "Percorso o nome",
+      "executable": "Eseguibile",
+      "user": "Utente"
+    },
+    "states": {
+      "closed": "Chiusa",
+      "listening": "In ascolto",
+      "synSent": "SYN inviato",
+      "synReceived": "SYN ricevuto",
+      "established": "Stabilita",
+      "finWait1": "FIN wait 1",
+      "finWait2": "FIN wait 2",
+      "closeWait": "Close wait",
+      "closing": "In chiusura",
+      "lastAck": "Last ACK",
+      "timeWait": "Time wait",
+      "deleteTcb": "Delete TCB",
+      "datagram": "Datagram",
+      "unconnected": "Non connesso",
+      "connecting": "In connessione",
+      "connected": "Connesso",
+      "disconnecting": "In disconnessione"
+    },
+    "ipc": {
+      "stream": "Stream",
+      "datagram": "Datagram",
+      "seqPacket": "Seq packet",
+      "unnamed": "(senza nome)",
+      "gap": {
+        "note": {
+          "windows": "non disponibile su Windows",
+          "macos": "non disponibile su questo sistema"
+        },
+        "summary": {
+          "windows": "L'inventario IPC locale non è disponibile su Windows.",
+          "macos": "L'inventario IPC locale non è disponibile su questo sistema."
+        }
+      }
+    },
+    "exposure": {
+      "internet": "Internet",
+      "allInterfaces": "Ogni interfaccia",
+      "localNetwork": "Rete locale",
+      "loopback": "Loopback",
+      "unspecified": "Non specificata",
+      "notes": {
+        "allInterfaces": "Questo socket accetta traffico su ogni interfaccia di rete corrispondente. Sono comunque le regole del firewall e del router a decidere se è raggiungibile.",
+        "loopback": "Questo socket è limitato al software in esecuzione su questo computer.",
+        "localNetwork": "Questo endpoint è su una rete privata, link-local o IPv6 locale.",
+        "internet": "L'endpoint remoto è fuori dagli intervalli di indirizzi locali. Un indirizzo condiviso o di una CDN può rappresentare più di un servizio.",
+        "unspecified": "I dati disponibili sul socket non bastano per classificarne l'esposizione.",
+        "localIpc": "I socket Unix-domain portano la comunicazione locale tra processi e non raggiungono la rete."
+      }
+    },
+    "status": {
+      "collecting": "Raccolta dell'inventario delle connessioni.",
+      "unavailable": "L'inventario delle connessioni al momento non è disponibile.",
+      "partialLimit": "Inventario parziale · limitato a 20.000 righe",
+      "partial": "L'inventario delle connessioni è parziale o limitato a 20.000 righe.",
+      "full": "Inventario completo: {rows} su un massimo di 20.000 righe"
+    },
+    "settings": {
+      "whenOpens": "All'apertura della pagina",
+      "scope": "Apri sull'ambito",
+      "group": "Raggruppa le righe per esposizione",
+      "sortBy": "Ordina per",
+      "descending": "Ordine decrescente",
+      "descendingHint": "Vale per Ordina per",
+      "traffic": "Mostra il traffico di sistema",
+      "summary": "Riepilogo",
+      "tile": "Mostra un riquadro in Riepilogo",
+      "tileHint": "Socket pubblici in ascolto e connessioni"
+    },
+    "summary": {
+      "publicListeners_one": "{count} socket pubblico in ascolto",
+      "publicListeners_other": "{count} socket pubblici in ascolto",
+      "connections_one": "{count} connessione",
+      "connections_other": "{count} connessioni",
+      "open": "Apri Connessioni"
+    },
+    "processColumn": {
+      "title": "Connessioni",
+      "menuItem": "Vai alle connessioni"
+    },
+    "grant": {
+      "offer": "Leggi tutti i proprietari…",
+      "asking": "Richiesta dei diritti di amministratore per leggere tutti i proprietari…",
+      "failed": "I proprietari non sono stati letti: {why}. Le tabelle non cambiano.",
+      "unowned_one": "{count} connessione appartiene al processo di un altro utente: puoi leggerne il proprietario con i diritti di amministratore, per una lettura.",
+      "unowned_other": "{count} connessioni appartengono a processi di altri utenti: puoi leggerne i proprietari con i diritti di amministratore, per una lettura."
+    },
+    "band": {
+      "headlineNone": "Nessun socket in ascolto su tutte le interfacce",
+      "headline_one": "{count} socket in ascolto su tutte le interfacce",
+      "headline_other": "{count} socket in ascolto su tutte le interfacce",
+      "subtitleNone": "Nessun programma accetta connessioni su ogni interfaccia di rete.",
+      "subtitle_one": "Su {ports}, da {processes}: {groups}. Sono comunque le regole del firewall e del router a decidere se è raggiungibile.",
+      "subtitle_other": "Su {ports}, da {processes}: {groups}. Sono comunque le regole del firewall e del router a decidere se sono raggiungibili.",
+      "ports_one": "{count} porta",
+      "ports_other": "{count} porte",
+      "processes_one": "{count} processo",
+      "processes_other": "{count} processi",
+      "windowsComponents_one": "{count} componente di Windows",
+      "windowsComponents_other": "{count} componenti di Windows",
+      "otherPrograms_one": "{count} altro programma",
+      "otherPrograms_other": "{count} altri programmi",
+      "group": "{group} ({names})",
+      "namesAndMore": "{names} e altri {more}",
+      "both": "{first} e {second}",
+      "showPublic": "Mostra le pubbliche",
+      "tiles": {
+        "connections": "Connessioni",
+        "listening": "In ascolto",
+        "public": "Pubbliche",
+        "processes": "Processi",
+        "traffic": "Traffico di sistema ↓/↑"
+      }
+    },
+    "groups": {
+      "show": "Mostra {hidden}",
+      "showMore": "Mostra altre {hidden}",
+      "public": "Pubbliche: {tcp} e {udp}",
+      "tcpListeners_one": "{count} socket TCP in ascolto",
+      "tcpListeners_other": "{count} socket TCP in ascolto",
+      "udpSockets_one": "{count} socket UDP",
+      "udpSockets_other": "{count} socket UDP",
+      "internet": "connessioni in uscita",
+      "home": "dispositivi di casa",
+      "homeSubnet": "dispositivi di casa, {subnet}.x",
+      "loopback": "programmi su questo PC che comunicano tra loro",
+      "unspecified": "dati sul socket insufficienti per classificare"
+    },
+    "panel": {
+      "empty": "Seleziona una riga per vederne il percorso e il proprietario",
+      "otherNotes": "Le altre note sull'esposizione",
+      "actions": "Azioni",
+      "local": "Locale",
+      "remote": "Remoto",
+      "observed": "Osservata",
+      "noOthers": "Nessun'altra connessione di questo processo",
+      "others_one": "{count} altra connessione di questo processo",
+      "others_other": "{count} altre connessioni di questo processo",
+      "seconds": "{seconds} s",
+      "hours": "{hours} h {minutes} min"
+    },
+    "actions": {
+      "end": "Termina processo…",
+      "goTo": "Vai al processo",
+      "copyDetails": "Copia i dettagli",
+      "copyAddress": "Copia l'indirizzo remoto",
+      "search": "Cerca online",
+      "systemReason": "System è Windows stesso e non può essere terminato.",
+      "confirmTitle": "Terminare il processo?",
+      "confirmQuestion": "Vuoi terminare \"{name}\" (PID {pid})?",
+      "confirmWarning": "Le sue connessioni si chiudono con lui. Il lavoro non salvato potrebbe andare perso.",
+      "confirmEnd": "Termina processo",
+      "cancel": "Annulla"
+    },
+    "globe": {
+      "title": "Connessioni globali",
+      "described": {
+        "unavailable": "Illustrazione delle connessioni globali. L'inventario delle connessioni al momento non è disponibile.",
+        "partial": "Illustrazione delle connessioni globali. L'inventario è parziale o limitato a 20.000 righe. Seleziona una connessione per vederne il percorso e il proprietario.",
+        "full": "Illustrazione delle connessioni globali. Seleziona una connessione per vederne il percorso e il proprietario."
+      },
+      "partial": "L'inventario è parziale o limitato a 20.000 righe."
+    },
+    "a11y": {
+      "ipcSummary": "Ambito {scope}. {sockets} socket IPC locali, {listening} in ascolto, in {processes} processi.",
+      "ipcCount": "{count} socket IPC locali.",
+      "summary": "Ambito {scope}. {connections} connessioni, {listening} in ascolto, {public} socket pubblici in ascolto, in {processes} processi. {ipc}",
+      "ipcRow": "{application}, PID {pid}. {type}, {state}. Percorso o nome {name}. Proprietario {owner}.",
+      "row": "{application}, PID {pid}. {protocol}, {state}. Locale {local}. Remoto {remote}. Esposizione {exposure}. Proprietario {owner}.",
+      "scope": "Ambito delle connessioni: {scope}"
     }
   },
   "installedApps": {

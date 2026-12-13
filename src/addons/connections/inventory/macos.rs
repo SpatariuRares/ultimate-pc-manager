@@ -10,8 +10,8 @@ use super::{assemble, Inventory, Proto, Row, TableError, TcpState, UNKNOWN_PID};
 use crate::platform::{ProcessRunner, Ran};
 
 /// Why the Local IPC scope is disabled (the note shown beside it, the
-/// last sentence of the screen-reader summary).
-pub const LOCAL_IPC_GAP: Option<(&str, &str)> = Some(("not available on this system", "Local IPC inventory is not available on this system."));
+/// last sentence of the screen-reader summary), as catalog keys.
+pub const LOCAL_IPC_GAP: Option<(&str, &str)> = Some(("connections.ipc.gap.note.macos", "connections.ipc.gap.summary.macos"));
 /// No services are read here; the rule is Windows's.
 pub const SERVICES_OF_HOSTS_ONLY: bool = true;
 

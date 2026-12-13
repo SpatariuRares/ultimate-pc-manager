@@ -9,20 +9,19 @@ use std::net::IpAddr;
 use egui::{pos2, vec2, Pos2, RichText, Sense, Shape, Stroke, Ui, WidgetInfo, WidgetType};
 
 use super::inventory::{Inventory, Row, Status};
+use crate::i18n::t as tr;
 
-/// The artwork's title.
-pub const TITLE: &str = "Global connections";
+/// The artwork's title (a catalog key).
+pub const TITLE: &str = "connections.globe.title";
 
 /// What a screen reader hears for the artwork: one text each for a full
 /// (or not yet read), partial and unavailable inventory.
 pub fn description(status: Option<Status>) -> &'static str {
-    match status {
-        Some(Status::Unavailable) => "Global connections artwork. Connection inventory is currently unavailable.",
-        Some(Status::Partial) => {
-            "Global connections artwork. Inventory is partial or limited to 20,000 rows. Select a connection to inspect its route and owner."
-        }
-        Some(Status::Full) | None => "Global connections artwork. Select a connection to inspect its route and owner.",
-    }
+    tr(match status {
+        Some(Status::Unavailable) => "connections.globe.described.unavailable",
+        Some(Status::Partial) => "connections.globe.described.partial",
+        Some(Status::Full) | None => "connections.globe.described.full",
+    })
 }
 
 /// The line shown under the globe when the drawing is not the whole
@@ -30,8 +29,8 @@ pub fn description(status: Option<Status>) -> &'static str {
 /// artwork texts. None for a full inventory.
 pub fn caption(status: Option<Status>) -> Option<&'static str> {
     match status {
-        Some(Status::Partial) => Some("Inventory is partial or limited to 20,000 rows."),
-        Some(Status::Unavailable) => Some("Connection inventory is currently unavailable."),
+        Some(Status::Partial) => Some(tr("connections.globe.partial")),
+        Some(Status::Unavailable) => Some(tr("connections.status.unavailable")),
         Some(Status::Full) | None => None,
     }
 }
@@ -102,7 +101,7 @@ pub fn draw(ui: &mut Ui, inventory: Option<&Inventory>, selected: Option<usize>)
     let status = inventory.map(|inv| inv.status);
     let t = crate::theme::of_ui(ui);
     let sub = t.label;
-    ui.label(RichText::new(TITLE).font(egui::FontId::new(13.0, crate::theme::semibold())).color(t.soft));
+    ui.label(RichText::new(tr(TITLE)).font(egui::FontId::new(13.0, crate::theme::semibold())).color(t.soft));
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Image, true, description(status)));
     let unavailable = status == Some(Status::Unavailable);
@@ -178,7 +177,7 @@ mod tests {
 
     #[test]
     fn the_artwork_speaks_one_text_for_each_inventory_state() {
-        assert_eq!(TITLE, "Global connections");
+        assert_eq!(tr(TITLE), "Global connections");
         assert_eq!(description(Some(Status::Full)), "Global connections artwork. Select a connection to inspect its route and owner.");
         assert_eq!(description(None), description(Some(Status::Full)));
         assert_eq!(

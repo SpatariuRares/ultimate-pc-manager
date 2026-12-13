@@ -298,7 +298,7 @@ fn violations_on_this_system() -> Vec<Violation> {
     for page in pages {
         app.page = page;
         let texts = match page.id() {
-            crate::addons::connections::ID => texts_once(&mut app, "the inventory's scopes", |t| t.iter().any(|t| t.contains(crate::addons::connections::scope::LOCAL_IPC))),
+            crate::addons::connections::ID => texts_once(&mut app, "the inventory's scopes", |t| t.iter().any(|t| t.contains(crate::i18n::t(crate::addons::connections::scope::LOCAL_IPC)))),
             "power-freq" => texts_once(&mut app, "the sensors", |t| !t.iter().any(|t| t == crate::i18n::t(crate::addons::power_freq::WAITING))),
             "drivers" => drivers_texts(&mut app, &steer),
             _ => page_texts(&mut app),

@@ -12,17 +12,22 @@ use super::actions;
 use super::inventory::{self, Exposure, Inventory, IpcSocket, Row, SYSTEM_IDLE_PID, SYSTEM_PID};
 use super::scope::{self, LOCAL_IPC, NO_MATCH};
 use super::{Prefs, Scope, SortColumn};
+use crate::i18n::t as tr;
 use crate::platform::PageContext;
 use crate::sampler::ProcRow;
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{self, cell_text, design_table, sort_heading, CellInk, ScopeGroup, TABLE_HEADER_HEIGHT};
 use crate::widgets::search_field;
 
-/// The line under the page title "Connections".
-pub const SUBTITLE: &str = "Connection Management";
+/// The line under the page title "Connections" (a catalog key).
+pub const SUBTITLE: &str = "connections.page.subtitle";
 
-/// Shown where Windows does not tell a process's name or user.
-pub const UNKNOWN: &str = "unknown";
+/// Shown where Windows does not tell a process's name or user (a catalog
+/// key).
+pub const UNKNOWN: &str = "connections.page.unknown";
+
+/// The faint word beside what this page adds to the design (a catalog key).
+pub const ADDITION: &str = "connections.page.addition";
 
 /// The process that owns a row, from the sampler's samples.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -37,16 +42,16 @@ pub struct Owner {
 
 /// The owner of `pid`: PID 0 and 4 are Windows itself.
 pub fn owner(pid: u32, procs: &HashMap<u32, &ProcRow>) -> Owner {
-    let known = |s: &str| if s.is_empty() { UNKNOWN.to_string() } else { s.to_string() };
+    let known = |s: &str| if s.is_empty() { tr(UNKNOWN).to_string() } else { s.to_string() };
     match procs.get(&pid) {
         Some(p) => Owner { name: known(&p.name), exe: p.exe.clone(), user: known(&p.user) },
         None => {
             let name = match pid {
                 SYSTEM_IDLE_PID => "System Idle Process",
                 SYSTEM_PID => "System",
-                _ => UNKNOWN,
+                _ => tr(UNKNOWN),
             };
-            Owner { name: name.into(), exe: String::new(), user: UNKNOWN.into() }
+            Owner { name: name.into(), exe: String::new(), user: tr(UNKNOWN).into() }
         }
     }
 }
@@ -140,8 +145,15 @@ pub fn cells(row: &Row, owner: &Owner, application: &str) -> Cells {
     }
 }
 
-/// The table's headers, in order.
-pub const COLUMNS: [&str; 6] = ["Application", "Protocol", "State", "Local endpoint", "Remote / service", "Exposure"];
+/// The table's headers, in order (catalog keys).
+pub const COLUMNS: [&str; 6] = [
+    "connections.columns.application",
+    "connections.columns.protocol",
+    "connections.columns.state",
+    "connections.columns.local",
+    "connections.columns.remote",
+    "connections.columns.exposure",
+];
 
 /// The room kept for the last column, Exposure ("All interfaces").
 const EXPOSURE_WIDTH: f32 = 110.0;
@@ -150,7 +162,8 @@ const EXPOSURE_WIDTH: f32 = 110.0;
 /// leaving `EXPOSURE_WIDTH` and the spacing for Exposure: Protocol and
 /// State fixed, the rest shared out, Application the widest.
 fn column_widths(width: f32) -> [f32; 5] {
-    let (proto, state, spacing) = (60.0, 95.0, 6.0 * 8.0);
+    // Protocol leaves room for its header in longer languages ("Protocollo").
+    let (proto, state, spacing) = (72.0, 95.0, 6.0 * 8.0);
     let shared = (width - EXPOSURE_WIDTH - proto - state - spacing).max(330.0);
     [shared * 0.36, proto, state, shared * 0.30, shared * 0.34]
 }
@@ -173,12 +186,13 @@ pub fn ipc_cells(socket: &IpcSocket, owner: &Owner, application: &str) -> Cells 
         state: socket.state.label(),
         local: inventory::ipc_name_text(&socket.name),
         remote: "\u{2014}".into(),
-        exposure: LOCAL_IPC,
+        exposure: tr(LOCAL_IPC),
     }
 }
 
-/// The Local IPC table's headers, in order.
-pub const IPC_COLUMNS: [&str; 4] = ["Application", "Type", "State", "Path or name"];
+/// The Local IPC table's headers, in order (catalog keys).
+pub const IPC_COLUMNS: [&str; 4] =
+    ["connections.columns.application", "connections.columns.type", "connections.columns.state", "connections.columns.pathOrName"];
 
 /// Draws the scopes with their counts (Local IPC disabled with its note
 /// where the system cannot fill it), and on the right Find (an addition).
@@ -189,7 +203,7 @@ pub fn draw_scopes(ui: &mut Ui, inv: &Inventory, chosen: &mut Scope, find: &mut 
         let items: Vec<(Scope, &str, usize)> = Scope::offered().into_iter().map(|s| (s, s.label(), count(s))).collect();
         let mut group = ScopeGroup::new(*chosen, &items).alert(Scope::Public);
         if let Some((note, _)) = inventory::LOCAL_IPC_GAP {
-            group = group.unavailable(LOCAL_IPC, note, note);
+            group = group.unavailable(tr(LOCAL_IPC), tr(note), tr(note));
         }
         let scopes = group.show(ui);
         if let Some(s) = scopes.clicked {
@@ -198,9 +212,9 @@ pub fn draw_scopes(ui: &mut Ui, inv: &Inventory, chosen: &mut Scope, find: &mut 
         let spoken = a11y::scope_text(*chosen);
         scopes.group.widget_info(|| WidgetInfo::labeled(WidgetType::RadioGroup, true, &spoken));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new("Addition").small().color(t.faint));
-            let field = search_field(ui, find, "Find application, address, port, state or PID", 300.0);
-            ui.label(RichText::new("Find").font(t.fonts.label.clone()).color(t.label)).labelled_by(field.id);
+            ui.label(RichText::new(tr(ADDITION)).small().color(t.faint));
+            let field = search_field(ui, find, tr("connections.page.findHint"), 300.0);
+            ui.label(RichText::new(tr("connections.page.find")).font(t.fonts.label.clone()).color(t.label)).labelled_by(field.id);
         });
     });
 }
@@ -221,10 +235,12 @@ pub fn exposure_color(exposure: Exposure, t: &Theme) -> Color32 {
 /// The ink of a row's state: green while established, the text colour
 /// while listening, faint otherwise.
 fn state_ink(state: &str) -> CellInk {
-    match state {
-        "Established" => CellInk::Good,
-        "Listening" => CellInk::Main,
-        _ => CellInk::Faint,
+    if state == tr("connections.states.established") {
+        CellInk::Good
+    } else if state == tr("connections.states.listening") {
+        CellInk::Main
+    } else {
+        CellInk::Faint
     }
 }
 
@@ -278,7 +294,7 @@ pub fn draw(
     }
     let shown = scope::shown(&inv.rows, prefs.scope, find, |r| cells(r, &owner(r.pid, &procs), &apps[&r.pid]));
     if shown.is_empty() {
-        ui.label(RichText::new(NO_MATCH).color(t.label));
+        ui.label(RichText::new(tr(NO_MATCH)).color(t.label));
         return;
     }
     let sub = t.faint;
@@ -286,7 +302,7 @@ pub fn draw(
         // The note sits under the table.
         egui::TopBottomPanel::bottom("connections-grouping-note").frame(egui::Frame::NONE).show_separator_line(false).show_inside(ui, |ui| {
             ui.add_space(6.0);
-            ui.label(RichText::new("Rows are grouped by how exposed each connection is.").small().color(sub));
+            ui.label(RichText::new(tr("connections.page.groupingNote")).small().color(sub));
         });
     }
     let arranged = groups::arrange(&inv.rows, shown, prefs.sort_by, prefs.sort_descending, prefs.group_by_exposure, |r| {
@@ -323,7 +339,7 @@ pub fn draw(
             for (column, name) in SortColumn::ALL.into_iter().zip(COLUMNS) {
                 h.col(|ui| {
                     let sort = (sort_by == column).then_some(descending);
-                    if sort_heading(ui, name, sort).on_hover_text("Click to sort (addition)").clicked() {
+                    if sort_heading(ui, tr(name), sort).on_hover_text(tr("connections.page.sortHint")).clicked() {
                         sort_on = Some(column);
                     }
                 });
@@ -394,7 +410,7 @@ pub fn draw(
                         clicked = Some(groups::key(row));
                     }
                     r.context_menu(|ui| {
-                        ui.label(RichText::new("Addition").small().color(sub));
+                        ui.label(RichText::new(tr(ADDITION)).small().color(sub));
                         actions::draw(ui, &actions::target(row, &c, own), true, page_actions, ending);
                     });
                 }
@@ -434,7 +450,7 @@ fn draw_ipc(
     let all: Vec<Cells> = ipc.iter().map(|s| ipc_cells(s, &apps[&s.pid].0, &apps[&s.pid].1)).collect();
     let shown = scope::shown_ipc(&all, find);
     if shown.is_empty() {
-        ui.label(RichText::new(NO_MATCH).color(t.label));
+        ui.label(RichText::new(tr(NO_MATCH)).color(t.label));
         return;
     }
     let [app_w, kind_w, state_w, ..] = column_widths(ui.available_width());
@@ -449,7 +465,7 @@ fn draw_ipc(
         .header(TABLE_HEADER_HEIGHT, |mut h| {
             for name in IPC_COLUMNS {
                 h.col(|ui| {
-                    ui.label(RichText::new(name).font(t.fonts.label.clone()).color(t.label));
+                    ui.label(RichText::new(tr(name)).font(t.fonts.label.clone()).color(t.label));
                 });
             }
         })
@@ -486,7 +502,7 @@ mod tests {
 
     #[test]
     fn the_page_subtitle_is_connection_management() {
-        assert_eq!(SUBTITLE, "Connection Management");
+        assert_eq!(tr(SUBTITLE), "Connection Management");
     }
 
     fn procs() -> Vec<ProcRow> {
@@ -508,8 +524,8 @@ mod tests {
             owner(1868, &m),
             Owner { name: "svchost.exe".into(), exe: r"C:\Windows\System32\svchost.exe".into(), user: "NETWORK SERVICE".into() }
         );
-        assert_eq!(owner(777, &m), Owner { name: "locked.exe".into(), exe: String::new(), user: UNKNOWN.into() });
-        assert_eq!(owner(4242, &m), Owner { name: UNKNOWN.into(), exe: String::new(), user: UNKNOWN.into() });
+        assert_eq!(owner(777, &m), Owner { name: "locked.exe".into(), exe: String::new(), user: tr(UNKNOWN).into() });
+        assert_eq!(owner(4242, &m), Owner { name: tr(UNKNOWN).into(), exe: String::new(), user: tr(UNKNOWN).into() });
         assert_eq!(owner(4, &m).name, "System");
         assert_eq!(owner(0, &m).name, "System Idle Process");
     }
@@ -540,7 +556,7 @@ mod tests {
                 exposure: "Local IPC",
             }
         );
-        let c = ipc_cells(&odd, &owner(odd.pid, &by_pid(&p)), UNKNOWN);
+        let c = ipc_cells(&odd, &owner(odd.pid, &by_pid(&p)), tr(UNKNOWN));
         assert_eq!((c.protocol, c.state, c.local.as_str(), c.detail.as_str()), ("Datagram", "Unconnected", "@evil\\nname\\xff", ""));
         let c = ipc_cells(&unnamed, &owner(1868, &by_pid(&p)), "Service Host");
         assert_eq!((c.protocol, c.state, c.local.as_str()), ("Seq packet", "Connected", "(unnamed)"));
@@ -639,8 +655,8 @@ mod tests {
     #[test]
     fn the_executable_name_stands_in_for_a_missing_description() {
         let (mut names, reads) = names_from(&[(r"C:\Tools\blank.exe", "  ")]);
-        let blank = Owner { name: "blank.exe".into(), exe: r"C:\Tools\blank.exe".into(), user: UNKNOWN.into() };
-        let pathless = Owner { name: "locked.exe".into(), exe: String::new(), user: UNKNOWN.into() };
+        let blank = Owner { name: "blank.exe".into(), exe: r"C:\Tools\blank.exe".into(), user: tr(UNKNOWN).into() };
+        let pathless = Owner { name: "locked.exe".into(), exe: String::new(), user: tr(UNKNOWN).into() };
         assert_eq!(names.name(&blank), "blank.exe");
         assert_eq!(names.name(&blank), "blank.exe");
         assert_eq!(names.name(&pathless), "locked.exe");
@@ -649,11 +665,11 @@ mod tests {
 
     #[test]
     fn a_service_host_names_the_services_it_runs() {
-        let svchost = Owner { name: "svchost.exe".into(), exe: r"C:\Windows\System32\svchost.exe".into(), user: UNKNOWN.into() };
+        let svchost = Owner { name: "svchost.exe".into(), exe: r"C:\Windows\System32\svchost.exe".into(), user: tr(UNKNOWN).into() };
         let services = vec!["RpcEptMapper".to_string(), "RpcSs".to_string()];
         assert_eq!(application_text("Service Host", &svchost, Some(&services), true), "Service Host (RpcEptMapper, RpcSs)");
         assert_eq!(application_text("Service Host", &svchost, None, true), "Service Host");
-        let vmms = Owner { name: "vmms.exe".into(), exe: r"C:\Windows\System32\vmms.exe".into(), user: UNKNOWN.into() };
+        let vmms = Owner { name: "vmms.exe".into(), exe: r"C:\Windows\System32\vmms.exe".into(), user: tr(UNKNOWN).into() };
         assert_eq!(
             application_text("Virtual Machine Management Service", &vmms, Some(&vec!["vmms".to_string()]), true),
             "Virtual Machine Management Service"
@@ -664,7 +680,7 @@ mod tests {
     fn a_process_in_a_systemd_unit_is_named_with_and_grouped_by_its_unit() {
         use super::super::groups::arrange;
         use super::super::inventory::{Proto, Row, TcpState};
-        let sshd = Owner { name: "sshd".into(), exe: "/usr/bin/sshd".into(), user: UNKNOWN.into() };
+        let sshd = Owner { name: "sshd".into(), exe: "/usr/bin/sshd".into(), user: tr(UNKNOWN).into() };
         let unit = vec!["sshd.service".to_string()];
         assert_eq!(application_text("sshd", &sshd, Some(&unit), false), "sshd (sshd.service)");
         assert_eq!(application_text("sshd", &sshd, None, false), "sshd", "outside a unit: the program alone");
@@ -688,7 +704,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn on_linux_every_process_is_named_with_its_unit() {
-        let sshd = Owner { name: "sshd".into(), exe: "/usr/bin/sshd".into(), user: UNKNOWN.into() };
+        let sshd = Owner { name: "sshd".into(), exe: "/usr/bin/sshd".into(), user: tr(UNKNOWN).into() };
         assert_eq!(application("sshd", &sshd, Some(&vec!["sshd.service".to_string()])), "sshd (sshd.service)");
     }
 
@@ -737,9 +753,9 @@ mod tests {
     fn a_udp_row_is_a_datagram_with_a_dash_for_remote() {
         let p = procs();
         let row = Row { proto: Proto::Udp, local: "0.0.0.0:5353".parse().unwrap(), remote: None, state: None, pid: 4242 };
-        let c = cells(&row, &owner(4242, &by_pid(&p)), UNKNOWN);
+        let c = cells(&row, &owner(4242, &by_pid(&p)), tr(UNKNOWN));
         assert_eq!((c.protocol, c.state, c.remote.as_str()), ("UDP4", "Datagram", "\u{2014}"));
-        assert_eq!((c.application.as_str(), c.detail.as_str()), (UNKNOWN, "PID 4242"));
+        assert_eq!((c.application.as_str(), c.detail.as_str()), (tr(UNKNOWN), "PID 4242"));
         assert_eq!(c.exposure, "All interfaces");
     }
 
@@ -748,6 +764,6 @@ mod tests {
         let row = Row { proto: Proto::Tcp, local: "10.0.0.2:22".parse().unwrap(), remote: None, state: Some(TcpState::Listening), pid: inventory::UNKNOWN_PID };
         let own = owner(row.pid, &HashMap::new());
         let c = cells(&row, &own, &own.name);
-        assert_eq!((c.application.as_str(), c.detail.as_str(), own.user.as_str()), (UNKNOWN, "", UNKNOWN));
+        assert_eq!((c.application.as_str(), c.detail.as_str(), own.user.as_str()), (tr(UNKNOWN), "", tr(UNKNOWN)));
     }
 }
