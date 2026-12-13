@@ -23,8 +23,11 @@ pub trait Readers {
     /// System Info's facts for the snapshot, as its page shows them
     /// ([`crate::page_system::facts`]).
     fn system_facts(&self, snapshot: &Snapshot) -> Vec<(&'static str, String)>;
+    /// App history's totals, as its page has them ([`crate::app_history`]).
+    fn app_history(&self) -> app_history::Totals;
 }
 
+mod app_history;
 mod system_summary;
 
 /// The arguments of a `tools/call`, by name.
@@ -52,7 +55,7 @@ pub struct Answer {
 }
 
 /// Every tool the server offers, in list order: the read-only set.
-const TOOLS: &[Tool] = &[system_summary::TOOL];
+const TOOLS: &[Tool] = &[system_summary::TOOL, app_history::TOOL];
 
 /// The input schema of a tool that takes no arguments.
 pub fn no_arguments_schema() -> Value {
@@ -208,7 +211,7 @@ pub(crate) mod tests {
     /// Every tool the server offers, all of them read-only. A ticket that
     /// adds a read-only tool adds its name here; nothing that changes the
     /// system is ever listed.
-    const READ_ONLY_TOOLS: &[&str] = &["system_summary"];
+    const READ_ONLY_TOOLS: &[&str] = &["system_summary", "app_history"];
 
     /// Fixed readers: a snapshot, the facts System Info would show for it
     /// and the system facilities the test gives.
@@ -216,6 +219,7 @@ pub(crate) mod tests {
         pub snapshot: Snapshot,
         pub availability: Availability,
         pub facts: Vec<(&'static str, String)>,
+        pub history: app_history::Totals,
     }
 
     impl Readers for Fixed {
@@ -228,11 +232,14 @@ pub(crate) mod tests {
         fn system_facts(&self, _: &Snapshot) -> Vec<(&'static str, String)> {
             self.facts.clone()
         }
+        fn app_history(&self) -> app_history::Totals {
+            self.history.clone()
+        }
     }
 
     /// Readers with an empty snapshot and every system facility.
     pub(crate) fn readers() -> Fixed {
-        Fixed { snapshot: Snapshot::default(), availability: Availability::everything(), facts: Vec::new() }
+        Fixed { snapshot: Snapshot::default(), availability: Availability::everything(), facts: Vec::new(), history: Default::default() }
     }
 
     /// The replies the loop writes for these messages, one per line.

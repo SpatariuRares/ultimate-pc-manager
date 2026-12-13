@@ -6,7 +6,7 @@ use egui::{Align, Layout, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::addons::Core;
-use crate::app_history::AppHistory;
+use crate::app_history::{AppHistory, ProgramUsage};
 use crate::core_page::{page_title, CorePage, PageCtx, SampleSlot};
 use crate::list_pages::{summary_band, GAP};
 use crate::platform::Action;
@@ -74,8 +74,7 @@ impl CorePage for AppHistoryPage {
         ui.add_space(GAP);
         let mins = self.history.since().elapsed().as_secs() / 60;
         summary_band(ui, Mark::None, &history_headline(mins), "Counted only while this app is open.");
-        let mut rows = self.history.usage();
-        rows.retain(|r| r.cpu_seconds >= 0.01 || r.disk_bytes > 0.0);
+        let rows = listed(self.history.usage());
         design_table(ui, |ui| {
             TableBuilder::new(ui)
                 .resizable(true)
@@ -109,9 +108,16 @@ impl CorePage for AppHistoryPage {
     }
 }
 
+/// The programs the page lists: those that used some CPU time or disk.
+/// The MCP `app_history` tool lists the same ones.
+pub(crate) fn listed(mut rows: Vec<ProgramUsage>) -> Vec<ProgramUsage> {
+    rows.retain(|r| r.cpu_seconds >= 0.01 || r.disk_bytes > 0.0);
+    rows
+}
+
 /// A program's CPU time as h:mm:ss; under a second is "< 0:00:01", not a
 /// zero, and none at all (a row kept for its disk traffic) is left blank.
-fn cpu_time(seconds: f64) -> String {
+pub(crate) fn cpu_time(seconds: f64) -> String {
     match seconds {
         s if s < 0.01 => String::new(),
         s if s < 1.0 => "< 0:00:01".to_string(),
@@ -123,13 +129,13 @@ fn cpu_time(seconds: f64) -> String {
 }
 
 /// A program's disk traffic; none is left blank rather than "0 B".
-fn disk_traffic(bytes: f64) -> String {
+pub(crate) fn disk_traffic(bytes: f64) -> String {
     if bytes > 0.0 { fmt_bytes(bytes as u64) } else { String::new() }
 }
 
 /// "Resource usage since 12 minutes ago"; "since just now" in the first
 /// minute.
-fn history_headline(minutes: u64) -> String {
+pub(crate) fn history_headline(minutes: u64) -> String {
     if minutes == 0 {
         return "Resource usage since just now".to_string();
     }
