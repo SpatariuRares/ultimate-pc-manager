@@ -1,13 +1,9 @@
 3238 src/addons/package_manager.rs
-2819 src/addons/power_freq.rs
-2295 src/addons/benchmarks.rs
 2010 src/addons/disk_space/tests.rs
-1925 src/addons/flight_recorder.rs
 1697 src/addons/disk_space/canvas.rs
 1498 src/addons/disk_space.rs
 1491 src/sensors/service.rs
 1242 src/sampler.rs
-1208 src/addons/flight_recorder/layout.rs
 1196 src/file_activity.rs
 1054 src/addons/package_manager/aur.rs
 997 src/proc_info/linux.rs
