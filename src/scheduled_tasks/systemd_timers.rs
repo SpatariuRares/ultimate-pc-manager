@@ -1,25 +1,29 @@
-//! The user's systemd timers: what the user's service manager starts on a
-//! schedule.
+//! The systemd timers: what the user's service manager, and the system's,
+//! start on a schedule. Each manager is its own source, so one that cannot
+//! be read does not hide the other's timers.
 //!
-//! Read with `systemctl --user list-timers --all`, JSON when this systemd
+//! Read with `systemctl [--user] list-timers --all`, JSON when this systemd
 //! has it, plain text when not (the reader the Services page and the
 //! startup sources use). Each JSON item carries `unit`, `activates`, `next`
 //! and `last`, the times in microseconds since 1970 (UTC), shown as local
 //! dates; the plain text gives the same times as local dates already.
-//! Whether a timer is on comes from one batched `systemctl --user show` of
+//! Whether a timer is on comes from one batched `systemctl [--user] show` of
 //! the timers' `UnitFileState`. Turning a timer off or on is `systemctl
-//! --user disable|enable --now <timer>`, and Run now is `systemctl --user
-//! start <unit it activates>`: user scope, so no password is asked.
+//! [--user] disable|enable --now <timer>`, and Run now is `systemctl [--user]
+//! start <unit it activates>`. The user's timers ask for no password; the
+//! system's go through `pkexec`, as the Services page's system units do.
 
 use super::{ScheduledSource, ScheduledTask};
 use crate::platform::{iso_text, ProcessRunner};
-use crate::services::sources::{run_text, Output, SourceError};
+use crate::services::sources::{check_name, run_elevated, run_text, ControlHost, Output, SourceError};
 use crate::services::systemd::{ask, failure};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Names this source in [`ScheduledTask::source`].
+/// Names the user timers' source in [`ScheduledTask::source`].
 pub const ID: &str = "systemd-user-timers";
+/// Names the system timers' source in [`ScheduledTask::source`].
+pub const SYSTEM_ID: &str = "systemd-system-timers";
 /// Said, without running anything, for a key that is not a timer's unit
 /// (or a unit that could be read as an option or a path).
 const NOT_A_TIMER: &str = "That is not a systemd timer";
@@ -28,6 +32,8 @@ const NO_SYSTEMD: &str = "systemd is not running here";
 
 pub struct SystemdTimers {
     runner: Arc<dyn ProcessRunner>,
+    /// The system's manager (changes through `pkexec`) rather than the user's.
+    system: bool,
     /// The local time's distance from UTC, in seconds: what a JSON time is
     /// shifted by to be shown.
     offset: i64,
@@ -54,14 +60,29 @@ struct Timer {
 impl SystemdTimers {
     /// The user timers `runner` lists, their times shown `offset` seconds from UTC.
     pub fn over(runner: Arc<dyn ProcessRunner>, offset: i64) -> Self {
-        SystemdTimers { runner, offset }
+        SystemdTimers { runner, system: false, offset }
+    }
+
+    /// The system timers `runner` lists, their times shown `offset` seconds from UTC.
+    pub fn over_system(runner: Arc<dyn ProcessRunner>, offset: i64) -> Self {
+        SystemdTimers { runner, system: true, offset }
     }
 
     /// The running system's user timers.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn system() -> Self {
-        let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        Self::over(Arc::new(crate::platform::SystemRunner), crate::platform::local_secs() - utc)
+        Self::over(Arc::new(crate::platform::SystemRunner), local_offset())
+    }
+
+    /// The running system's own timers.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn system_wide() -> Self {
+        Self::over_system(Arc::new(crate::platform::SystemRunner), local_offset())
+    }
+
+    /// `words` for this source's manager: after `--user` for the user's.
+    fn scoped<'a>(&self, words: &[&'a str]) -> Vec<&'a str> {
+        (!self.system).then_some("--user").into_iter().chain(words.iter().copied()).collect()
     }
 
     /// A time as the tab shows it ("2026-12-13 00:00"); empty when missing.
@@ -79,7 +100,7 @@ impl SystemdTimers {
         if units.is_empty() {
             return HashMap::new();
         }
-        let mut args = vec!["--user", "show", "--no-pager", "--property=Id,UnitFileState"];
+        let mut args = self.scoped(&["show", "--no-pager", "--property=Id,UnitFileState"]);
         args.extend(units.iter().copied());
         match run_text(&*self.runner, "systemctl", &args) {
             Output::Exited(0, text) => parse_states(&text),
@@ -90,19 +111,23 @@ impl SystemdTimers {
 
 impl ScheduledSource for SystemdTimers {
     fn id(&self) -> &'static str {
-        ID
+        if self.system {
+            SYSTEM_ID
+        } else {
+            ID
+        }
     }
 
     fn list(&self) -> Result<Vec<ScheduledTask>, String> {
         let timers = match ask(
             &*self.runner,
-            &["--user", "list-timers", "--all", "--no-pager", "--output=json"],
-            &["--user", "list-timers", "--all", "--no-pager"],
+            &self.scoped(&["list-timers", "--all", "--no-pager", "--output=json"]),
+            &self.scoped(&["list-timers", "--all", "--no-pager"]),
             parse_json,
             parse_text,
         ) {
             Ok(timers) => timers,
-            // No user manager (a container, another init): the tab names
+            // No manager (a container, another init): the tab names
             // this source as unreadable while the others still show.
             Err(SourceError::Absent) => return Err(NO_SYSTEMD.to_string()),
             Err(SourceError::Failed(why)) => return Err(why),
@@ -124,14 +149,14 @@ impl ScheduledSource for SystemdTimers {
     }
 
     fn set_enabled(&self, task: &ScheduledTask, enable: bool) -> Result<(), String> {
-        let timer = timer_key(task)?;
+        let timer = self.timer_key(task)?;
         self.ask_manager(&[if enable { "enable" } else { "disable" }, "--now", timer])
     }
 
     fn run_now(&self, task: &ScheduledTask) -> Result<(), String> {
-        timer_key(task)?;
+        self.timer_key(task)?;
         let unit = task.program.as_str();
-        if !is_unit_name(unit) {
+        if !self.is_unit_name(unit) {
             return Err(NOT_A_TIMER.to_string());
         }
         self.ask_manager(&["start", unit])
@@ -139,9 +164,16 @@ impl ScheduledSource for SystemdTimers {
 }
 
 impl SystemdTimers {
-    /// `systemctl --user <words>`: done, or what the manager said.
+    /// `systemctl [--user] <words>`: done, or what the manager said. The
+    /// system's manager is asked through `pkexec`, the Services page's route,
+    /// whose refusals keep their plain wording.
     fn ask_manager(&self, words: &[&str]) -> Result<(), String> {
-        let args: Vec<&str> = std::iter::once("--user").chain(words.iter().copied()).collect();
+        if self.system {
+            let launch = |argv: &[String]| self.runner.run_elevated_launcher(argv);
+            let env = |name: &str| self.runner.env_var(name);
+            return run_elevated(&ControlHost { launch: &launch, env: &env }, "systemctl", words);
+        }
+        let args = self.scoped(words);
         match run_text(&*self.runner, "systemctl", &args) {
             Output::Exited(0, _) => Ok(()),
             Output::NotStarted => Err("systemctl is not available.".to_string()),
@@ -151,17 +183,31 @@ impl SystemdTimers {
             },
         }
     }
+
+    /// The task's timer unit, when its key is one: it ends in `.timer` and
+    /// cannot be read as an option or a path. Nothing is run otherwise.
+    fn timer_key<'a>(&self, task: &'a ScheduledTask) -> Result<&'a str, String> {
+        let name = task.name.as_str();
+        if name.ends_with(".timer") && self.is_unit_name(name) {
+            Ok(name)
+        } else {
+            Err(NOT_A_TIMER.to_string())
+        }
+    }
+
+    /// A unit name fit for this source's manager. The system's goes in
+    /// single quotes on the `pkexec` command line, so it also holds no quote,
+    /// space or control character (the Services page's name check).
+    fn is_unit_name(&self, name: &str) -> bool {
+        is_unit_name(name) && (!self.system || check_name(name).is_ok())
+    }
 }
 
-/// The task's timer unit, when its key is one: it ends in `.timer` and
-/// cannot be read as an option or a path. Nothing is run otherwise.
-fn timer_key(task: &ScheduledTask) -> Result<&str, String> {
-    let name = task.name.as_str();
-    if name.ends_with(".timer") && is_unit_name(name) {
-        Ok(name)
-    } else {
-        Err(NOT_A_TIMER.to_string())
-    }
+/// The local time's distance from UTC, in seconds.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn local_offset() -> i64 {
+    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    crate::platform::local_secs() - utc
 }
 
 /// A unit name fit to go to systemctl as one argument: not empty, not an
@@ -241,7 +287,9 @@ fn parse_states(text: &str) -> HashMap<String, bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::action_elevation::{Spawned, PERMISSION_DISMISSED, PERMISSION_REFUSED, PKEXEC_MISSING};
     use crate::platform::{Launch, RecordingRunner, When};
+    use crate::system::System;
 
     /// systemd 262's answer: one timer that ran and runs again, one that
     /// never ran, one inactive with neither time.
@@ -274,6 +322,7 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
             .into_iter()
             .map(|l| match l {
                 Launch::Run { program, args, .. } => format!("{program} {}", args.join(" ")),
+                Launch::ElevatedProgram(argv) => format!("elevated {}", argv.join(" ")),
                 other => panic!("unexpected {other:?}"),
             })
             .collect()
@@ -402,6 +451,103 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
         for bad in ["", "--now", "-x.service", "../x.service", "a b.service"] {
             assert_eq!(source.run_now(&timer("x.timer", bad)), Err(NOT_A_TIMER.to_string()), "{bad:?}");
         }
+        assert!(runner.launches().is_empty());
+    }
+
+    // The system's timers.
+
+    const SYSTEM_JSON: &str = r#"[{"next":1765670400000000,"left":null,"last":1765584001000000,"passed":null,"unit":"apt-daily.timer","activates":"apt-daily.service"}]"#;
+    const SYSTEM_TEXT: &str = "\
+NEXT                        LEFT LAST                        PASSED UNIT            ACTIVATES
+Sun 2025-12-14 00:00:00 UTC   5h Sat 2025-12-13 00:00:01 UTC 18h ago apt-daily.timer apt-daily.service
+
+1 timers listed.
+";
+    const SYSTEM_STATES: &str = "Id=apt-daily.timer\nUnitFileState=enabled\n";
+    const SYSTEM_EXPECTED: [(&str, &str, &str, &str, Option<bool>); 1] = [("apt-daily.timer", "apt-daily.service", "2025-12-13 00:00", "2025-12-14 00:00", Some(true))];
+
+    fn system_source() -> (Arc<RecordingRunner>, SystemdTimers) {
+        let runner = Arc::new(RecordingRunner::default());
+        (runner.clone(), SystemdTimers::over_system(runner, 0))
+    }
+
+    fn system_timer() -> ScheduledTask {
+        ScheduledTask { source: SYSTEM_ID.into(), ..timer("apt-daily.timer", "apt-daily.service") }
+    }
+
+    #[test]
+    fn the_system_timers_are_read_as_json_from_the_system_manager_under_their_own_source() {
+        let (runner, source) = system_source();
+        runner.prepare(When::Nth(0), 0, SYSTEM_JSON);
+        runner.prepare(When::Nth(1), 0, SYSTEM_STATES);
+        assert_eq!(source.id(), SYSTEM_ID);
+        assert_ne!(SYSTEM_ID, ID, "a system timer is told apart from a user timer by its source");
+        assert_eq!(seen(&source.list().unwrap()), SYSTEM_EXPECTED);
+        assert_eq!(
+            asked(&runner),
+            ["systemctl list-timers --all --no-pager --output=json", "systemctl show --no-pager --property=Id,UnitFileState apt-daily.timer"],
+            "listing asks for no password"
+        );
+    }
+
+    #[test]
+    fn the_system_timers_fall_back_to_plain_text_and_read_the_same() {
+        let (runner, source) = system_source();
+        runner.prepare(When::Nth(0), 1, "unknown option --output");
+        runner.prepare(When::Nth(1), 0, SYSTEM_TEXT);
+        runner.prepare(When::Nth(2), 0, SYSTEM_STATES);
+        assert_eq!(seen(&source.list().unwrap()), SYSTEM_EXPECTED);
+        assert_eq!(asked(&runner)[1], "systemctl list-timers --all --no-pager");
+    }
+
+    #[test]
+    fn turning_a_system_timer_off_or_on_and_running_it_now_go_through_pkexec() {
+        let (runner, source) = system_source();
+        runner.elevate_as(System::Linux, Spawned::Exited { code: 0, stderr: String::new() });
+        source.set_enabled(&system_timer(), false).unwrap();
+        source.set_enabled(&system_timer(), true).unwrap();
+        source.run_now(&system_timer()).unwrap();
+        assert_eq!(
+            asked(&runner),
+            [
+                "elevated pkexec systemctl disable --now apt-daily.timer",
+                "elevated pkexec systemctl enable --now apt-daily.timer",
+                "elevated pkexec systemctl start apt-daily.service",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_refused_or_cancelled_pkexec_says_why() {
+        for (spawned, why) in [
+            (Spawned::Exited { code: 127, stderr: String::new() }, PERMISSION_REFUSED),
+            (Spawned::Exited { code: 126, stderr: String::new() }, PERMISSION_DISMISSED),
+            (Spawned::NotFound, PKEXEC_MISSING),
+        ] {
+            let (runner, source) = system_source();
+            runner.elevate_as(System::Linux, spawned);
+            assert_eq!(source.set_enabled(&system_timer(), false), Err(why.to_string()));
+            assert_eq!(source.run_now(&system_timer()), Err(why.to_string()));
+        }
+    }
+
+    #[test]
+    fn what_systemctl_says_through_pkexec_is_the_error() {
+        let (runner, source) = system_source();
+        runner.elevate_as(System::Linux, Spawned::Exited { code: 1, stderr: "Failed to start apt-daily.service: Unit apt-daily.service is masked.\n".into() });
+        assert_eq!(source.run_now(&system_timer()), Err("Failed to start apt-daily.service: Unit apt-daily.service is masked.".to_string()));
+    }
+
+    #[test]
+    fn a_system_key_that_is_not_a_timer_or_would_break_its_quoting_is_refused_without_running_anything() {
+        let (runner, source) = system_source();
+        for bad in ["--now", "x.service", "../x.timer", "it's.timer", "a\tb.timer"] {
+            let task = ScheduledTask { name: bad.into(), ..system_timer() };
+            assert_eq!(source.set_enabled(&task, true), Err(NOT_A_TIMER.to_string()), "{bad:?}");
+            assert_eq!(source.run_now(&task), Err(NOT_A_TIMER.to_string()), "{bad:?}");
+        }
+        let task = ScheduledTask { program: "it's.service".into(), ..system_timer() };
+        assert_eq!(source.run_now(&task), Err(NOT_A_TIMER.to_string()));
         assert!(runner.launches().is_empty());
     }
 }
