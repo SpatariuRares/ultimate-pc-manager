@@ -101,7 +101,7 @@ mod adapter_tests {
     fn the_adapter_runs_its_actions_through_the_add_on_contexts_runner() {
         let (ctx, runner) = AddonContext::recording();
         let adapter = SystemAdapter::from_context(&ctx);
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        runner.answer(crate::platform::elevation_cancelled());
         assert_eq!(adapter.unload("acme"), Outcome::Cancelled(actions::CANCELLED_TEXT.into()));
         assert!(matches!(&runner.launches()[..], [Launch::RunElevated { program, .. }] if program == "powershell.exe"));
     }

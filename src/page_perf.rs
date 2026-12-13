@@ -832,7 +832,7 @@ impl<'a> Frame<'a> {
                 }
                 st.section("System");
                 if self.availability.is_available(SystemFacility::ProcessHandleCounts) {
-                    st.row(words::HANDLES, pf.handles.to_string());
+                    st.row(crate::i18n::t(words::HANDLES), pf.handles.to_string());
                 }
                 pressure_row(&mut st, pf.cpu_pressure);
             }
@@ -1496,9 +1496,9 @@ mod tests {
     #[test]
     fn without_handle_counts_the_cpu_panel_has_no_handles_row() {
         let (_, table) = apple_m4_stats();
-        assert!(table.iter().any(|(k, _)| k == words::HANDLES), "kept where the system counts handles: {table:?}");
+        assert!(table.iter().any(|(k, _)| k == crate::i18n::t(words::HANDLES)), "kept where the system counts handles: {table:?}");
         let (_, table) = apple_m4_stats_as(Availability::everything_without(&[SystemFacility::ProcessHandleCounts]));
-        assert!(!table.iter().any(|(k, _)| k == words::HANDLES), "{table:?}");
+        assert!(!table.iter().any(|(k, _)| k == crate::i18n::t(words::HANDLES)), "{table:?}");
     }
 
     #[test]

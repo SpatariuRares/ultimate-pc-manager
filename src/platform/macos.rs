@@ -76,7 +76,7 @@ pub fn open(target: &str) -> Result<(), String> {
 
 /// Starts this app again with `args` through the administrator
 /// authorisation prompt, without waiting for it; a dismissed prompt is
-/// [`ELEVATION_CANCELLED`].
+/// [`elevation_cancelled`].
 pub fn restart_elevated(args: &[&str]) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| format!("Could not find this app's program file: {e}"))?;
     crate::action_elevation::restart(&exe.to_string_lossy(), args, &crate::action_elevation::spawn_and_wait)

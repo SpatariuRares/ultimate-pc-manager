@@ -78,7 +78,7 @@ impl RecordingRunner {
         *self.held.lock().unwrap_or_else(|e| e.into_inner()) = true;
     }
     /// From now on every request fails with `error` (e.g.
-    /// [`ELEVATION_CANCELLED`](super::ELEVATION_CANCELLED), as if the UAC prompt was dismissed).
+    /// [`elevation_cancelled`](super::elevation_cancelled), as if the UAC prompt was dismissed).
     pub fn answer(&self, error: &str) {
         *self.reply.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.into());
     }

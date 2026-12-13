@@ -80,5 +80,21 @@
       "state": "Add-on · {state}",
       "needs": "Needs"
     }
+  },
+  "performance": {
+    "cpu": {
+      "handles": {
+        "windows": "Handles:",
+        "linux": "File descriptors:",
+        "macos": "Handles:"
+      }
+    }
+  },
+  "elevation": {
+    "cancelled": {
+      "windows": "Cancelled: Windows did not get administrator permission.",
+      "linux": "Cancelled: Linux did not get administrator permission.",
+      "macos": "Cancelled: macOS did not get administrator permission."
+    }
   }
 }
