@@ -81,6 +81,112 @@
       "needs": "Needs"
     }
   },
+  "shell": {
+    "pages": {
+      "summary": "Summary",
+      "performance": "Performance",
+      "processes": "Processes",
+      "systemInfo": "System Info",
+      "appHistory": "App history",
+      "startup": "Startup apps",
+      "users": "Users",
+      "services": "Services",
+      "settings": "Settings",
+      "colors": "Colors"
+    },
+    "nav": {
+      "addons": "Add-ons"
+    },
+    "menu": {
+      "file": "File",
+      "exit": "Exit",
+      "view": "View",
+      "refreshNow": "Refresh now",
+      "updateSpeed": "Update speed",
+      "alwaysOnTop": "Always on top",
+      "darkMode": "Dark mode",
+      "help": "Help",
+      "tagline": "Your own task manager, built from scratch."
+    },
+    "header": {
+      "refresh": "Refresh",
+      "refreshTip": "Refresh now (F5)"
+    },
+    "status": {
+      "paused": "Updates paused",
+      "healthy": "Native providers healthy",
+      "degraded": "Native providers degraded",
+      "unavailable": "Native providers unavailable",
+      "starting": "Starting…",
+      "processes_one": "{count} process",
+      "processes_other": "{count} processes",
+      "ip": "IP {ip}",
+      "generation": "Generation {generation}"
+    },
+    "run": {
+      "title": "Run new task",
+      "prompt": "Type the name of a program, folder, document or Internet resource, and it will open for you.",
+      "admin": "Create this task with administrator privileges",
+      "ok": "OK",
+      "cancel": "Cancel",
+      "asking": "Asking for administrator permission to start \"{name}\"",
+      "started": "Started \"{name}\""
+    },
+    "close": {
+      "title": "Close the app?",
+      "closing": "Closing when the current step ends…",
+      "close": "Close",
+      "cancel": "Cancel"
+    },
+    "unsaved": {
+      "turnOff": "Turn off {name}?",
+      "title": "{name} has unsaved work",
+      "save": "Save",
+      "discard": "Discard",
+      "cancel": "Cancel"
+    },
+    "notify": {
+      "ended": "Ended {name}",
+      "endedMany_one": "Ended {count} process",
+      "endedMany_other": "Ended {count} processes",
+      "suspended": "Suspended {name}",
+      "suspendedMany_one": "Suspended {count} process",
+      "suspendedMany_other": "Suspended {count} processes",
+      "resumed": "Resumed {name}",
+      "resumedMany_one": "Resumed {count} process",
+      "resumedMany_other": "Resumed {count} processes",
+      "efficiency": "Efficiency mode on for {name}",
+      "efficiencyMany_one": "Efficiency mode on for {count} process",
+      "efficiencyMany_other": "Efficiency mode on for {count} processes",
+      "affinity": "Processor affinity set for {name}",
+      "affinityMany_one": "Processor affinity set for {count} process",
+      "affinityMany_other": "Processor affinity set for {count} processes",
+      "priority": "Priority set to {priority}",
+      "saved": "Saved {path}",
+      "notSaved": "Could not save: {error}",
+      "copied": "Copied \"{text}\"",
+      "serviceStarted": "Started {name}",
+      "serviceStopped": "Stopped {name}",
+      "serviceRestarted": "Restarted {name}",
+      "serviceAtBoot": "{name} will start at boot",
+      "serviceNotAtBoot": "{name} will not start at boot",
+      "startupEnabled": "{name} enabled",
+      "startupDisabled": "{name} disabled"
+    },
+    "errors": {
+      "fileDialog": "The file dialog could not be shown: {reason}.",
+      "reveal": "File Explorer could not reveal this item.",
+      "notificationQueue": "Could not queue the notification.",
+      "notificationThread": "Could not start the notification thread: {error}",
+      "notificationExit": "Could not show the notification ({tool} exit code {code}). {said}",
+      "notificationNotStarted": "Could not show the notification: {tool} did not start.",
+      "noNotificationService": "This desktop has no notification service."
+    },
+    "switch": {
+      "on": "On",
+      "off": "Off"
+    }
+  },
   "performance": {
     "cpu": {
       "handles": {

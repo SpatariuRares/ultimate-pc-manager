@@ -114,14 +114,14 @@ impl Toasts {
             None => note,
         };
         let (tx, rx) = channel();
-        tx.send(note).map_err(|_| "Could not queue the notification.".to_string())?;
+        tx.send(note).map_err(|_| crate::i18n::t("shell.errors.notificationQueue").to_string())?;
         let thread = std::thread::Builder::new()
             .name("toast".into())
             .spawn(move || match tray() {
                 Some(tray) => self.serve(rx, tray),
                 None => *self.lock() = None,
             })
-            .map_err(|e| format!("Could not start the notification thread: {e}"))?;
+            .map_err(|e| crate::i18n::tf("shell.errors.notificationThread", &[("error", &e)]))?;
         *running = Some(Running { inbox: tx, thread });
         Ok(())
     }
