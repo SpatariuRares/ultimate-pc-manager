@@ -106,7 +106,8 @@ impl Addon for SystemReport {
     fn ui(&mut self, ui: &mut egui::Ui, page: &mut PageContext) {
         use crate::widgets::parts::{check_row, link_button, neutral_note, primary_button, secondary_button, text_well, titled_card, BandArea, Mark, StatusBand};
         let t = crate::theme::of_ui(ui);
-        let parts = page.report_parts();
+        // The add-ons' sections are report text: read in English.
+        let parts = crate::i18n::in_english(|| page.report_parts());
         let mut sections = vec![self.system_info(page), sensors(page)];
         sections.extend(parts.sections);
         let made_at = crate::platform::local_secs();
@@ -248,7 +249,7 @@ impl SystemReport {
     /// `made_at`: what the preview shows, the file holds and Copy gives.
     fn text(&self, sections: &[Section], unavailable: &[report::Unavailable], made_at: i64) -> String {
         let chosen: Vec<Section> = sections.iter().filter(|s| !self.prefs.left_out.contains(&s.title)).cloned().collect();
-        report::build(&report::Input { sections: &chosen, unavailable, redaction: self.prefs.redaction, made_at, version: env!("CARGO_PKG_VERSION") })
+        crate::i18n::in_english(|| report::build(&report::Input { sections: &chosen, unavailable, redaction: self.prefs.redaction, made_at, version: env!("CARGO_PKG_VERSION") }))
     }
 
     /// Offers the Save dialog on a dated name and writes `text` there; a
@@ -283,7 +284,9 @@ impl SystemReport {
         let Some(context) = &self.context else {
             return Section::failed(SYSTEM_INFO, "The add-on has not started.");
         };
-        let rows = system_info_rows(crate::page_system::facts(page.sample, context.availability(), self.extra.clone()));
+        // System Info's values follow the language on its page; the report's
+        // are English.
+        let rows = crate::i18n::in_english(|| system_info_rows(crate::page_system::facts(page.sample, context.availability(), self.extra.clone())));
         let about = tn("systemReport.page.facts", rows.len() as u64, &[]);
         Section::new(SYSTEM_INFO, rows).about(about)
     }
@@ -316,10 +319,13 @@ fn sensors(page: &PageContext) -> Section {
     if s.seq == 0 {
         return Section::failed(SENSORS, SENSORS_WAITING);
     }
-    let mut rows = vec![Row::plain("CPU usage", format!("{:.0} %", s.cpu_total)), Row::plain("Memory in use", format!("{} of {}", crate::widgets::fmt_bytes(s.mem_used), crate::widgets::fmt_bytes(s.mem_total)))];
-    if let Some(frame) = page.sensors().and_then(|sensors| sensors.latest()) {
-        rows.extend(sensor_rows(&frame, page.settings.fahrenheit));
-    }
+    let rows = crate::i18n::in_english(|| {
+        let mut rows = vec![Row::plain("CPU usage", format!("{:.0} %", s.cpu_total)), Row::plain("Memory in use", format!("{} of {}", crate::widgets::fmt_bytes(s.mem_used), crate::widgets::fmt_bytes(s.mem_total)))];
+        if let Some(frame) = page.sensors().and_then(|sensors| sensors.latest()) {
+            rows.extend(sensor_rows(&frame, page.settings.fahrenheit));
+        }
+        rows
+    });
     Section::new(SENSORS, rows).about(tr("systemReport.page.sensorsAbout"))
 }
 
@@ -432,6 +438,30 @@ mod tests {
         }
         assert!(text.starts_with("System report\nMade "), "{text}");
         assert!(text.contains("== System Info ==") && text.contains("== Sensors ==\nCould not be read: The sensors have not reported yet."), "{text}");
+    }
+
+    #[test]
+    fn the_report_text_is_entirely_english_with_italian_active() {
+        use crate::perfdata::{CpuInfo, GpuInfo, MemInfo, StaticInfo};
+        let machine = StaticInfo {
+            cpu: CpuInfo { cores: 6, l2: 6 << 20, base_mhz: 4_700, virtualization: Some(true), ..Default::default() },
+            mem: MemInfo { speed_mts: Some(6_000), used_slots: 2, slots: 4, ..Default::default() },
+            gpus: vec![GpuInfo { name: "GPU".into(), dedicated: 12 << 30, driver: "560.35".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        let snap = Snapshot { machine: Some(std::sync::Arc::new(machine)), seq: 1, cpu_total: 12.5, mem_used: 3 << 30, mem_total: 16 << 30, ..Snapshot::default() };
+        let settings = Settings::default();
+        let (r, _, _) = started();
+        let report = |code: &str| {
+            crate::i18n::apply_choice(code);
+            let page = PageContext::new(&settings, &snap);
+            let text = r.text(&[r.system_info(&page), sensors(&page)], &[], 1_796_740_325);
+            crate::i18n::apply_choice("");
+            text
+        };
+        let english = report("en");
+        assert!(english.contains("Virtualization: Enabled") && english.contains("Slots: 2 of 4 used") && english.contains("driver 560.35"), "{english}");
+        assert_eq!(report("it"), english, "the same text whatever the language");
     }
 
     #[test]

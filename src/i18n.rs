@@ -251,9 +251,31 @@ mod active {
     }
 }
 
-/// The active language's code.
+/// The active language's code (English inside [`in_english`]).
 pub fn language() -> &'static str {
+    if ENGLISH_HERE.with(|e| e.get()) {
+        return ENGLISH;
+    }
     active::get()
+}
+
+thread_local! {
+    /// Set on this thread while [`in_english`] runs.
+    static ENGLISH_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with every text and figure in English on this thread only,
+/// whatever the active language: for output that must stay English (the
+/// system report, meant for support). Other threads are not affected.
+pub fn in_english<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ENGLISH_HERE.with(|e| e.set(self.0));
+        }
+    }
+    let _restore = Restore(ENGLISH_HERE.with(|e| e.replace(true)));
+    f()
 }
 
 /// Makes the language of the Settings `choice` (empty: the system's, see
