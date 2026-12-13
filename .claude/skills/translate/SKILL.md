@@ -50,6 +50,10 @@ sessions may share this working tree: touch only the language files, never
 | Code | Language | Notes |
 | --- | --- | --- |
 | it | Italian | Informal "tu", as the file already uses |
+| ro | Romanian | Comma-below ș ț (not cedilla ş ţ); informal "tu" |
+| zh | Simplified Chinese | Mainland terms (zh-CN); no spaces around Latin words is fine; keep full-width punctuation in sentences |
+| fr | French | "vous"; non-breaking space before : ; ? ! is not needed in UI labels |
+| es | Spanish | Neutral Spanish, informal "tú" |
 
 A new language needs only its catalog file (`docs/translating.md`) and a line
 in this table. A language file not in the table is still translated: use its
