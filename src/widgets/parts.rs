@@ -888,15 +888,24 @@ const SUB_SETTING_INDENT: f32 = 18.0;
 /// line on the left, its control (`add`, laid out right to left) on the
 /// right. `None` when the Settings search hides it.
 pub fn setting_row<R>(ui: &mut Ui, name: &str, sub: Option<&str>, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    setting_row_at(ui, 0.0, name, sub, add)
+    setting_row_at(ui, 0.0, None, name, sub, add)
 }
 
 /// A setting that depends on the one above it (drawn indented).
 pub fn sub_setting_row<R>(ui: &mut Ui, name: &str, sub: Option<&str>, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    setting_row_at(ui, SUB_SETTING_INDENT, name, sub, add)
+    setting_row_at(ui, SUB_SETTING_INDENT, None, name, sub, add)
 }
 
-fn setting_row_at<R>(ui: &mut Ui, indent: f32, name: &str, sub: Option<&str>, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+/// A setting whose words start with a thin bar in `mark` (the colour it
+/// sets, e.g. a graph's in Settings › Appearance).
+pub fn marked_setting_row<R>(ui: &mut Ui, mark: Color32, name: &str, sub: Option<&str>, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    setting_row_at(ui, 0.0, Some(mark), name, sub, add)
+}
+
+/// Width of a marked row's bar, and the room after it.
+const ROW_MARK: (f32, f32) = (4.0, 10.0);
+
+fn setting_row_at<R>(ui: &mut Ui, indent: f32, mark: Option<Color32>, name: &str, sub: Option<&str>, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     if !note_row(ui, name, sub) {
         return None;
     }
@@ -910,7 +919,13 @@ fn setting_row_at<R>(ui: &mut Ui, indent: f32, name: &str, sub: Option<&str>, ad
             ui.horizontal(|ui| {
                 ui.set_min_height(28.0);
                 let control_w = 300.0_f32.min(ui.available_width() * 0.5);
-                let words_w = (ui.available_width() - control_w - 16.0).max(80.0);
+                let mut words_w = (ui.available_width() - control_w - 16.0).max(80.0);
+                if let Some(mark) = mark {
+                    let (bar, _) = ui.allocate_exact_size(vec2(ROW_MARK.0, 30.0), egui::Sense::hover());
+                    ui.painter().rect_filled(bar, 2.0, mark);
+                    ui.add_space(ROW_MARK.1 - ui.spacing().item_spacing.x);
+                    words_w = (words_w - ROW_MARK.0 - ROW_MARK.1).max(80.0);
+                }
                 ui.vertical(|ui| {
                     ui.set_width(words_w);
                     ui.spacing_mut().item_spacing.y = 2.0;

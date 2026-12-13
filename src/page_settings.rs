@@ -16,7 +16,7 @@ use crate::settings::{GraphColor, Settings, MINIMIZED_PROCESS_RATES, SPEEDS};
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{
     category_heading, facts, group_heading, link_button, neutral_note, outline_button, panel, primary_button, row_fill, segmented,
-    set_settings_query, setting_combo, setting_note, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
+    marked_setting_row, set_settings_query, setting_combo, setting_note, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
     tag, warm_note, code_well, status_word, BandArea, Mark, SidePanel, StatusBand,
 };
 use crate::widgets::{graph, need_icon, rgb, tick};
@@ -620,16 +620,16 @@ fn graph_colour_rows(ui: &mut Ui, s: &mut Settings, cpu: &[f32]) {
             Some(key) => tf("colors.palette.subWithDefault", &[("sub", &tr(key)), ("color", &hex(original))]),
             None => tf("colors.palette.defaultIs", &[("color", &hex(original))]),
         };
-        setting_row(ui, c.label(), Some(&sub), |ui| {
+        marked_setting_row(ui, rgb(c.get(s)), c.label(), Some(&sub), |ui| {
             let same = c.is_original(s);
             if outline_button(ui, tr("colors.palette.useDefault"), !same).clicked() {
                 c.use_original(s);
             }
             let saved = c.get(s);
             if same {
-                ui.label(RichText::new(tr("colors.palette.same")).color(t.faint));
+                ui.label(RichText::new(tr("colors.palette.same")).font(egui::FontId::monospace(12.0)).color(t.faint));
             } else {
-                ui.label(RichText::new(hex(saved)).color(t.amber));
+                ui.label(RichText::new(hex(saved)).font(egui::FontId::monospace(12.0)).color(t.amber));
             }
             ui.color_edit_button_srgb(c.get_mut(s)).on_hover_text(tr("colors.palette.pick"));
         });
@@ -1174,5 +1174,22 @@ mod tests {
         let words = b.words();
         assert!(words.iter().any(|x| x == "Memory"), "{words:?}");
         assert!(!words.iter().any(|x| x == "GRAPH COLOURS"), "group headings hide while searching: {words:?}");
+    }
+
+    #[test]
+    fn each_graph_colour_row_is_marked_with_the_colour_saved_here() {
+        use crate::settings::GraphColor;
+        let mut b = Bench::new();
+        b.click("Appearance");
+        *GraphColor::Memory.get_mut(&mut b.settings) = [11, 22, 33];
+        let out = b.frame(vec![]).0;
+        let marks: Vec<egui::Rect> = crate::test_ui::flat_shapes(&out)
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r) if r.fill == egui::Color32::from_rgb(11, 22, 33) => Some(r.rect),
+                _ => None,
+            })
+            .collect();
+        assert!(marks.iter().any(|r| r.width() <= 4.5 && r.height() >= 20.0), "a thin bar in the saved colour: {marks:?}");
     }
 }
