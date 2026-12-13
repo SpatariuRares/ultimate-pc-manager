@@ -653,17 +653,23 @@ fn run(tx: Sender<Snapshot>, interval: Arc<AtomicU64>, refresh_requested: Arc<At
     }
 }
 
-/// Waits until the next sample is due: `interval` after `since`, or at once
-/// on Refresh. The setters unpark the thread, so a speed change or "Refresh
-/// now" acts at once; paused, it waits for one of them. An unpark that comes
-/// before the park is not lost (the park returns at once).
+/// Waits until the next sample is due: `interval` after `since`, at once on
+/// Refresh, and at once when updates resume after a pause. The setters
+/// unpark the thread, so a speed change or "Refresh now" acts at once;
+/// paused, it waits for one of them. An unpark that comes before the park is
+/// not lost (the park returns at once).
 fn wait_until_due(interval: &AtomicU64, refresh_requested: &AtomicBool, since: Instant) {
+    let mut paused = false;
     loop {
         if refresh_requested.load(Ordering::Relaxed) {
             return;
         }
         match interval.load(Ordering::Relaxed) {
-            0 => thread::park(),
+            0 => {
+                paused = true;
+                thread::park();
+            }
+            _ if paused => return,
             ms => match Duration::from_millis(ms).checked_sub(since.elapsed()) {
                 Some(left) if !left.is_zero() => thread::park_timeout(left),
                 _ => return,
