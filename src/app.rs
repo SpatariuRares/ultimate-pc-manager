@@ -142,16 +142,27 @@ pub fn next_repaint(interval_ms: u64, held_or_pending: bool) -> Duration {
     }
 }
 
-/// The parts of a sample something on screen reads, from what is shown:
-/// the `proc_info` facts and the services while Processes or a Process
-/// Inspector is shown (the inspectors float over every page), and none
-/// while the window is `hidden` (minimized or not visible).
-pub fn wanted_parts(page: Page, inspector_open: bool, hidden: bool) -> Wanted {
+/// The parts of a sample something reads, from what is shown: the
+/// `proc_info` facts and the services while Processes or a Process
+/// Inspector is shown (the inspectors float over every page); the mounted
+/// drives while System Info, a page or Summary tile of `disk_reads` is
+/// shown. Nothing shown reads them while the window is `hidden` (minimized
+/// or not visible), but the drives stay wanted while `mcp_on` (MCP's
+/// system summary and performance snapshot list them) or while an add-on
+/// reads them in the background (Disk Space's pending scan).
+pub fn wanted_parts(page: Page, inspector_open: bool, hidden: bool, mcp_on: bool, disk_reads: &crate::addons::DiskReads) -> Wanted {
+    let background_disks = mcp_on || disk_reads.background;
     if hidden {
-        return Wanted::NONE;
+        return Wanted { disks: background_disks, ..Wanted::NONE };
     }
     let processes = page == Page::Core(Core::Processes) || inspector_open;
-    Wanted { facts: processes, services: processes }
+    let shown_disks = match page {
+        Page::Core(Core::SystemInfo) => true,
+        Page::Core(Core::Summary) => disk_reads.summary,
+        Page::Addon(id) => disk_reads.pages.contains(&id),
+        Page::Core(_) => false,
+    };
+    Wanted { facts: processes, services: processes, disks: background_disks || shown_disks }
 }
 
 /// The milliseconds between two refreshes of the process list (0: on every
@@ -668,11 +679,17 @@ impl TaskApp {
         self.follow_mcp_switch();
     }
 
+    /// "Answer AI clients (MCP)" is on, and no screenshot is being taken:
+    /// the MCP endpoint is open (or trying to open).
+    fn answers_ai_clients(&self) -> bool {
+        self.settings.answer_ai_clients && self.screenshot.is_none()
+    }
+
     /// Opens the MCP endpoint while "Answer AI clients (MCP)" is on (not
     /// while taking a screenshot) and closes it while it is off; tells in
     /// the status line why it could not open.
     fn follow_mcp_switch(&mut self) {
-        let on = self.settings.answer_ai_clients && self.screenshot.is_none();
+        let on = self.answers_ai_clients();
         let (latest, availability, history) = (self.latest_snapshot(), self.availability, self.app_history());
         let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> {
             // The machine's own lists, as the app's pages read them (the
@@ -703,17 +720,17 @@ impl TaskApp {
     /// Tells the sampler the parts of a sample something on screen reads
     /// (see [`wanted_parts`]); `hidden`: the window is minimized or not
     /// visible.
-    pub(crate) fn want_sample_parts(&self, hidden: bool) {
+    pub(crate) fn want_sample_parts(&mut self, hidden: bool) {
         let inspector_open = !self.pages.processes.inspectors.is_empty();
-        self.sampler.set_wanted(wanted_parts(self.page, inspector_open, hidden));
+        let disk_reads = self.addons.disk_reads();
+        self.sampler.set_wanted(wanted_parts(self.page, inspector_open, hidden, self.answers_ai_clients(), &disk_reads));
     }
 
     /// Tells the sampler how often to refresh the process list (see
     /// [`process_list_interval_ms`]); `hidden`: the window is minimized or
     /// not visible. Restored, the list is refreshed at once.
     pub(crate) fn pace_process_list(&self, hidden: bool) {
-        let mcp_on = self.settings.answer_ai_clients && self.screenshot.is_none();
-        let ms = process_list_interval_ms(hidden, mcp_on, self.addons.reads_process_samples(), crate::sampler::MINIMIZED_PROCESS_MS);
+        let ms = process_list_interval_ms(hidden, self.answers_ai_clients(), self.addons.reads_process_samples(), crate::sampler::MINIMIZED_PROCESS_MS);
         self.sampler.set_process_interval_ms(ms);
     }
 
@@ -1756,14 +1773,35 @@ mod tests {
     fn facts_and_services_are_wanted_while_processes_or_an_inspector_is_shown_and_the_window_is_not_hidden() {
         let processes = Page::Core(Core::Processes);
         let summary = Page::Core(Core::Summary);
-        let both = Wanted { facts: true, services: true };
-        assert_eq!(wanted_parts(processes, false, false), both, "Processes");
-        assert_eq!(wanted_parts(summary, true, false), both, "an inspector over Summary");
-        assert_eq!(wanted_parts(processes, true, false), both, "both");
-        assert_eq!(wanted_parts(summary, false, false), Wanted::NONE, "a page that shows no process facts");
-        assert_eq!(wanted_parts(Page::Core(Core::Users), false, false), Wanted::NONE, "Users");
-        assert_eq!(wanted_parts(processes, false, true), Wanted::NONE, "Processes, hidden");
-        assert_eq!(wanted_parts(summary, true, true), Wanted::NONE, "an inspector, hidden");
+        let both = Wanted { facts: true, services: true, disks: false };
+        let none = crate::addons::DiskReads::default();
+        assert_eq!(wanted_parts(processes, false, false, false, &none), both, "Processes");
+        assert_eq!(wanted_parts(summary, true, false, false, &none), both, "an inspector over Summary");
+        assert_eq!(wanted_parts(processes, true, false, false, &none), both, "both");
+        assert_eq!(wanted_parts(summary, false, false, false, &none), Wanted::NONE, "a page that shows no process facts");
+        assert_eq!(wanted_parts(Page::Core(Core::Users), false, false, false, &none), Wanted::NONE, "Users");
+        assert_eq!(wanted_parts(processes, false, true, false, &none), Wanted::NONE, "Processes, hidden");
+        assert_eq!(wanted_parts(summary, true, true, false, &none), Wanted::NONE, "an inspector, hidden");
+    }
+
+    #[test]
+    fn the_drives_are_wanted_while_a_page_shows_them_mcp_is_on_or_an_add_on_reads_them_in_the_background() {
+        use crate::addons::DiskReads;
+        let disks = |page: Page, hidden: bool, mcp_on: bool, reads: &DiskReads| wanted_parts(page, false, hidden, mcp_on, reads).disks;
+        let summary = Page::Core(Core::Summary);
+        let disk_space = DiskReads { pages: vec!["disk-space"], ..DiskReads::default() };
+        let pending = DiskReads { background: true, ..disk_space.clone() };
+        let tile = DiskReads { summary: true, ..disk_space.clone() };
+        assert!(disks(Page::Core(Core::SystemInfo), false, false, &DiskReads::default()), "System Info lists the drives");
+        assert!(disks(Page::Addon("disk-space"), false, false, &disk_space), "Disk Space's page and its menu");
+        assert!(disks(summary, false, false, &tile), "Disk Space's Summary tile");
+        assert!(disks(summary, true, false, &pending), "Disk Space's pending scan, also while hidden");
+        assert!(disks(summary, true, true, &disk_space), "MCP, also while hidden");
+        assert!(!disks(summary, false, false, &disk_space), "Summary without the tile");
+        assert!(!disks(Page::Core(Core::Processes), false, false, &tile), "a page that shows no drives");
+        assert!(!disks(Page::Addon("flight-recorder"), false, false, &disk_space), "another add-on's page");
+        assert!(!disks(Page::Core(Core::SystemInfo), true, false, &tile), "System Info, hidden");
+        assert!(!disks(Page::Addon("disk-space"), true, false, &tile), "Disk Space's page, hidden");
     }
 
     /// One frame of `app`'s page in a Settings-sized window; the actions
@@ -2180,13 +2218,43 @@ mod tests {
         assert_eq!(app.sampler.wanted(), Wanted::NONE, "Summary");
         app.page = Page::Core(Core::Processes);
         app.want_sample_parts(false);
-        assert_eq!(app.sampler.wanted(), Wanted::ALL, "Processes");
+        let processes = Wanted { facts: true, services: true, ..Wanted::NONE };
+        assert_eq!(app.sampler.wanted(), processes, "Processes");
         app.want_sample_parts(true);
         assert_eq!(app.sampler.wanted(), Wanted::NONE, "Processes, window hidden");
         app.page = Page::Core(Core::Summary);
         app.run_action(&egui::Context::default(), Action::Inspect(std::process::id()));
         app.want_sample_parts(false);
-        assert_eq!(app.sampler.wanted(), Wanted::ALL, "an inspector over Summary");
+        assert_eq!(app.sampler.wanted(), processes, "an inspector over Summary");
+    }
+
+    #[test]
+    fn each_frame_wants_the_drives_while_mcp_is_on_or_disk_space_waits_to_scan() {
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.page = Page::Core(Core::Summary);
+        app.want_sample_parts(true);
+        assert!(!app.sampler.wanted().disks, "nothing reads them");
+        app.settings.answer_ai_clients = true;
+        app.want_sample_parts(true);
+        assert!(app.sampler.wanted().disks, "MCP is on");
+        app.settings.answer_ai_clients = false;
+        assert!(app.addons.set_enabled("disk-space", true), "Disk Space turned on");
+        // A drive that is not connected: once the drives are known, the
+        // scan is taken and measures nothing.
+        app.addons.command_line(&["ultimate-pc-manager".to_string(), "--scan=F:\\".to_string()]);
+        app.want_sample_parts(true);
+        assert!(app.sampler.wanted().disks, "Disk Space's --scan waits for the drives");
+        app.addons.on_sample(&Snapshot { disks: vec![crate::sampler::DiskRow { mount: "/not-f".into(), total: 1, ..Default::default() }], ..Default::default() });
+        app.want_sample_parts(true);
+        assert!(!app.sampler.wanted().disks, "the scan was taken: nothing reads them while hidden");
+        app.want_sample_parts(false);
+        assert!(!app.sampler.wanted().disks, "Summary without Disk Space's tile");
+        app.addons.set_settings("disk-space", json!({ "summaryTile": true }));
+        app.want_sample_parts(false);
+        assert!(app.sampler.wanted().disks, "Disk Space's Summary tile");
+        app.page = Page::Addon("disk-space");
+        app.want_sample_parts(false);
+        assert!(app.sampler.wanted().disks, "Disk Space's page");
     }
 
     #[test]
