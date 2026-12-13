@@ -29,8 +29,6 @@ use crate::widgets::parts::{self, BandArea, Mark, StatusBand};
 use crate::widgets::{confirm_window, long_date, parse_date, separator, short_time, split_version, tick, ConfirmWindow};
 use crate::page_perf::{display, fit};
 
-/// The tab of the drivers that come with the system.
-
 /// What the Drivers page says that depends on the system: each system's
 /// adapter module states its own (`WORDS`), and the running system's is
 /// compiled in (ADR-0001, spec #168). Words of an action family the

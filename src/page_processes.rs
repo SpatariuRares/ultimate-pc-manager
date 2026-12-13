@@ -320,7 +320,7 @@ impl CorePage for ProcessesPage {
             .map(|&ProcColumn { col: c, title, .. }| {
                 let total = match c {
                     ProcCol::Cpu => Some((crate::locale_format::Format::active().percent(s.cpu_total as f64, 0), t.cpu_ink)),
-                    ProcCol::Mem => Some((crate::locale_format::Format::active().percent(pct(s.mem_used, s.mem_total) as f64, 0), t.memory_ink)),
+                    ProcCol::Mem => Some((crate::locale_format::Format::active().percent(pct(s.mem_used, s.mem_total), 0), t.memory_ink)),
                     ProcCol::DiskRead => Some((fmt_rate(s.disk_read_bps), t.disk_ink)),
                     ProcCol::DiskWrite => Some((fmt_rate(s.disk_write_bps), t.disk_ink)),
                     _ => None,
@@ -1428,7 +1428,7 @@ fn load_strip(ui: &mut Ui, t: &Theme, band: &ProcessesBand, s: &crate::sampler::
         block(ui, tr("processes.band.running"), &band.count.to_string(), 30.0, t.text, Some(band.noun.as_str()), std::slice::from_ref(&band.shown));
         block(ui, tr("processes.band.processor"), &crate::locale_format::Format::active().percent(s.cpu_total as f64, 0), 22.0, t.cpu_ink, None, &cpu_sub);
         if s.mem_total > 0 {
-            block(ui, tr("processes.band.memory"), &crate::locale_format::Format::active().percent(pct(s.mem_used, s.mem_total) as f64, 0), 22.0, t.memory_ink, None, &[mem_sub]);
+            block(ui, tr("processes.band.memory"), &crate::locale_format::Format::active().percent(pct(s.mem_used, s.mem_total), 0), 22.0, t.memory_ink, None, &[mem_sub]);
         }
         block(ui, tr("processes.band.disk"), &fmt_rate(s.disk_read_bps + s.disk_write_bps), 22.0, t.disk_ink, None, &[Some(disk_sub)]);
         let busiest: Vec<(&Busiest, egui::Color32)> = [(&band.most_cpu, t.cpu_ink), (&band.most_memory, t.memory_ink)].into_iter().filter_map(|(b, ink)| b.as_ref().map(|b| (b, ink))).collect();
