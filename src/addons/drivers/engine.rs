@@ -61,26 +61,22 @@ impl DeviceDriver {
     }
     /// Its state in the active language.
     pub fn status(&self) -> String {
-        self.status_in(crate::i18n::language())
+        use crate::i18n::{t as tr, tf};
+        if !self.present {
+            tr("drivers.status.notConnected").into()
+        } else if self.problem == 22 {
+            tr("drivers.status.disabled").into()
+        } else if self.problem != 0 {
+            tf("drivers.status.problem", &[("code", &self.problem)])
+        } else if self.started {
+            tr("drivers.status.working").into()
+        } else {
+            tr("drivers.status.notStarted").into()
+        }
     }
     /// Its state in English, for the CSV export.
     pub fn status_in_english(&self) -> String {
-        self.status_in(crate::i18n::ENGLISH)
-    }
-    /// Its state in the catalog language `code`.
-    fn status_in(&self, code: &str) -> String {
-        let c = crate::i18n::catalogs();
-        if !self.present {
-            c.t(code, "drivers.status.notConnected").into()
-        } else if self.problem == 22 {
-            c.t(code, "drivers.status.disabled").into()
-        } else if self.problem != 0 {
-            c.tf(code, "drivers.status.problem", &[("code", &self.problem)])
-        } else if self.started {
-            c.t(code, "drivers.status.working").into()
-        } else {
-            c.t(code, "drivers.status.notStarted").into()
-        }
+        crate::i18n::in_english(|| self.status())
     }
     pub fn inf_path(&self) -> String {
         let windir = crate::app_folders::windows_dir().to_string_lossy().into_owned();

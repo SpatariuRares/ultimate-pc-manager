@@ -1727,7 +1727,7 @@ mod tests {
             Default::default()
         }
         fn consumption(&self) -> crate::addons::Consumption {
-            crate::addons::Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+            crate::addons::Consumption { cpu: crate::addons::Declared::NONE, network: crate::addons::Declared::NONE, disk: crate::addons::Declared::NONE, when: "Never" }
         }
         fn tier(&self) -> crate::addons::Tier {
             crate::addons::Tier::Free

@@ -9,7 +9,8 @@
 //! note in Settings › Add-ons says so.
 
 use crate::addons::report::{self, Personal, Redaction, Row, Section};
-use crate::addons::{read_settings, write_settings, Addon, Consumption, Requirements, Tier};
+use crate::addons::overview::Intensity;
+use crate::addons::{read_settings, write_settings, Addon, Consumption, Declared, Requirements, Tier};
 use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{Action, AddonContext, PageContext, TEXT_FILE};
 use egui::RichText;
@@ -74,7 +75,7 @@ impl Addon for SystemReport {
         Requirements { note: Some(crate::i18n::t("systemReport.note")), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "systemReport.use.disk", when: "systemReport.use.when" }
+        Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::new(Intensity::Low, "systemReport.use.disk"), when: "systemReport.use.when" }
     }
     fn tier(&self) -> Tier {
         Tier::Free

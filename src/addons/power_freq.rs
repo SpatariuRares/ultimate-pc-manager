@@ -21,7 +21,7 @@ pub use pins::{pinned_lines, PIN, PINS_TIER_ID, UNPIN};
 
 use egui::{vec2, Align, Color32, Layout, RichText, Ui};
 
-use crate::addons::{read_settings, Addon, Consumption, Recording, Requirements, Tier};
+use crate::addons::{read_settings, Addon, Consumption, Declared, Recording, Requirements, Tier};
 use crate::i18n::{t as tr, tf, tn};
 use crate::availability::{Availability, SystemFacility};
 use crate::platform::{Action, AddonContext, PageContext};
@@ -703,7 +703,7 @@ impl Addon for PowerFreq {
         words::requirements()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "addons.use.none", when: "powerFreq.use.when" }
+        Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::NONE, when: "powerFreq.use.when" }
     }
 
     fn start(&mut self, context: &AddonContext) {

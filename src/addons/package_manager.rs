@@ -68,7 +68,8 @@ use egui::{RichText, Ui};
 
 use crate::i18n::{t as tr, tf, tn};
 
-use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Requirements, CloseWait, Asked, Capability};
+use crate::addons::overview::Intensity;
+use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Declared, Requirements, CloseWait, Asked, Capability};
 use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::availability::Availability;
@@ -1182,7 +1183,7 @@ impl Addon for PackageManager {
         words::requirements()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.low", network: "packageManager.use.network", disk: "packageManager.use.disk", when: "packageManager.use.when" }
+        Consumption { cpu: Declared::LOW, network: Declared::new(Intensity::Low, "packageManager.use.network"), disk: Declared::new(Intensity::Low, "packageManager.use.disk"), when: "packageManager.use.when" }
     }
     /// Its settings ([`Prefs`]); `Null` while nothing differs from the
     /// defaults.

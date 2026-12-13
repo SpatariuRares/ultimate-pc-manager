@@ -20,7 +20,8 @@ use super::filters::{self, FilterDriver, FilterRead};
 use super::engine::{self as drivers, AfterInstall, DeviceDriver, DriverUpdate, HashFor, Hub, KernelDriver, KernelFigures, KernelScope};
 use super::engine::{virustotal_url, BUSY_TEXT};
 use super::problems;
-use super::signature::{english_signature_text, signature_text, Signature, SignatureBook};
+use super::signature::{signature_text, Signature, SignatureBook};
+use crate::i18n::english;
 use super::store::{self, Flags, Selection, StoreFigures, StoreList, StorePackage};
 use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{csv_field, csv_text_field, Action, AddonContext};
@@ -118,12 +119,6 @@ pub struct UpdateWords {
     pub install_warning: Option<&'static str>,
     /// The copied details: {0} title, {1} version, {2} newer or not.
     pub details_line: &'static str,
-}
-
-/// The English text of `key`, for what stays English whatever the
-/// language (the CSV export).
-fn english(key: &'static str) -> &'static str {
-    crate::i18n::catalogs().t(crate::i18n::ENGLISH, key)
 }
 
 /// `template` with `{0}`, `{1}`, ... replaced by `args` in order.
@@ -2355,7 +2350,7 @@ fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Optio
         // The kernel-only columns are empty on a device row.
         line.extend(std::iter::repeat(String::new()).take(5));
         // A device with no driver INF has no signature to show.
-        line.push(csv_text_field(&if d.inf.is_empty() { String::new() } else { english_signature_text(device_signature(d, signatures)) }));
+        line.push(csv_text_field(&if d.inf.is_empty() { String::new() } else { crate::i18n::in_english(|| signature_text(device_signature(d, signatures))) }));
         let problem = problems::is_problem(d).then(|| problems::explain(d.problem));
         line.push(csv_field(&problem.map(|p| p.code.to_string()).unwrap_or_default()));
         line.push(csv_text_field(problem.map_or("", |p| english(p.explanation))));
@@ -2376,7 +2371,7 @@ fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Optio
         cells.push(csv_field(&d.image_size.map(|i| i.to_string()).unwrap_or_default()));
         cells.push(csv_text_field(&d.group));
         cells.push(csv_text_field(&depends.join("; ")));
-        cells.push(csv_text_field(&english_signature_text(signatures.of(&d.path))));
+        cells.push(csv_text_field(&crate::i18n::in_english(|| signature_text(signatures.of(&d.path)))));
         // A driver service has no problem code.
         cells.extend([String::new(), String::new()]);
         s.push_str(&cells.join(","));

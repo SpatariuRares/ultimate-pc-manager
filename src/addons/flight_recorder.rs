@@ -28,7 +28,8 @@ use std::time::Instant;
 use egui::{RichText, Ui};
 
 use crate::i18n::{t as tr, tf};
-use crate::addons::{read_settings, write_settings, Addon, Asked, Capability, Consumption, Recording, Requirements, SensorRecorder, UnsavedWork};
+use crate::addons::overview::Intensity;
+use crate::addons::{read_settings, write_settings, Addon, Asked, Capability, Consumption, Declared, Recording, Requirements, SensorRecorder, UnsavedWork};
 use crate::platform::{Action, AddonContext, PageContext};
 use crate::sampler::Snapshot;
 use crate::sensors::npu;
@@ -549,7 +550,7 @@ impl Addon for FlightRecorder {
         Requirements { note: Some(crate::i18n::t(DISK_NOTE)), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "flightRecorder.use.disk", when: "flightRecorder.use.when" }
+        Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::new(Intensity::Low, "flightRecorder.use.disk"), when: "flightRecorder.use.when" }
     }
 
     fn start(&mut self, context: &AddonContext) {
@@ -1833,7 +1834,7 @@ mod tests {
             crate::addons::Requirements::default()
         }
         fn consumption(&self) -> crate::addons::Consumption {
-            crate::addons::Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+            crate::addons::Consumption { cpu: crate::addons::Declared::NONE, network: crate::addons::Declared::NONE, disk: crate::addons::Declared::NONE, when: "Never" }
         }
         fn ui(&mut self, _: &mut egui::Ui, page: &mut PageContext) {
             *self.0.lock().unwrap() = Some(page.recording);

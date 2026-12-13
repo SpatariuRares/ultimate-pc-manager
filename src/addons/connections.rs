@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex};
 
 use egui::{RichText, Ui};
 
-use crate::addons::{is_default, is_true, read_settings, write_settings, Addon, Consumption, Asked, Capability, ProcessColumn, ProcessColumnProvider, Requirements};
+use crate::addons::{is_default, is_true, read_settings, write_settings, Addon, Consumption, Declared, Asked, Capability, ProcessColumn, ProcessColumnProvider, Requirements};
 use crate::platform::{lock_state, Action, AddonContext, PageContext};
 use crate::i18n::{t as tr, tf, tn};
 use crate::widgets::parts;
@@ -448,7 +448,7 @@ impl Addon for Connections {
         self.context = Some(context.clone());
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "addons.use.none", when: "connections.use.when" }
+        Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::NONE, when: "connections.use.when" }
     }
     /// The page's alternative id.
     fn aliases(&self) -> &'static [&'static str] {

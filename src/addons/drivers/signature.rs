@@ -30,17 +30,11 @@ pub enum Signature {
 impl Signature {
     /// What the column and the Signature row show.
     pub fn label(&self) -> String {
-        self.label_in(crate::i18n::language())
-    }
-
-    /// What the check found, in the catalog language `code`.
-    fn label_in(&self, code: &str) -> String {
-        let c = crate::i18n::catalogs();
         match self {
             Signature::Whql { .. } => "WHQL".into(),
-            Signature::Signed { .. } => c.t(code, "drivers.signature.signed").into(),
-            Signature::Unsigned => c.t(code, "drivers.signature.unsigned").into(),
-            Signature::CouldNotCheck(reason) => c.tf(code, "drivers.signature.couldNotCheck", &[("reason", reason)]),
+            Signature::Signed { .. } => crate::i18n::t("drivers.signature.signed").into(),
+            Signature::Unsigned => crate::i18n::t("drivers.signature.unsigned").into(),
+            Signature::CouldNotCheck(reason) => crate::i18n::tf("drivers.signature.couldNotCheck", &[("reason", reason)]),
         }
     }
 
@@ -57,12 +51,6 @@ impl Signature {
 /// "Not checked" while there is none.
 pub fn signature_text(found: Option<&Signature>) -> String {
     found.map_or_else(|| crate::i18n::t("drivers.signature.notChecked").to_string(), Signature::label)
-}
-
-/// [`signature_text`] in English, for the CSV export.
-pub fn english_signature_text(found: Option<&Signature>) -> String {
-    let english = crate::i18n::ENGLISH;
-    found.map_or_else(|| crate::i18n::catalogs().t(english, "drivers.signature.notChecked").to_string(), |s| s.label_in(english))
 }
 
 /// The verdict for a signature that verified: `chain` holds the names of the

@@ -71,28 +71,6 @@ pub enum Intensity {
     High,
 }
 
-/// The intensity of a declared use ("None", "Low", "Medium", "High while
-/// running", "On update checks", ...), read from its English words (see
-/// [`intensity_of`]): anything but none, medium or high counts as low.
-pub fn intensity(value: &str) -> Intensity {
-    let v = value.to_ascii_lowercase();
-    if v == "none" {
-        Intensity::None
-    } else if v.starts_with("high") {
-        Intensity::High
-    } else if v.starts_with("medium") {
-        Intensity::Medium
-    } else {
-        Intensity::Low
-    }
-}
-
-/// The intensity of the declared use whose catalog key is `key`, whatever
-/// the language.
-pub fn intensity_of(key: &str) -> Intensity {
-    intensity(crate::i18n::catalogs().t(crate::i18n::ENGLISH, key))
-}
-
 /// One declared use in the side panel: what, how much, and its dot (none
 /// for "When").
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -208,9 +186,9 @@ fn detail(host: &AddonHost, addon: &dyn Addon) -> Detail {
         needs: kinds,
         note: addon.requirements().note,
         consumption: [
-            Use { what: tr("addons.use.cpu"), value: tr(c.cpu), intensity: Some(intensity_of(c.cpu)) },
-            Use { what: tr("addons.use.network"), value: tr(c.network), intensity: Some(intensity_of(c.network)) },
-            Use { what: tr("addons.use.disk"), value: tr(c.disk), intensity: Some(intensity_of(c.disk)) },
+            Use { what: tr("addons.use.cpu"), value: tr(c.cpu.key), intensity: Some(c.cpu.intensity) },
+            Use { what: tr("addons.use.network"), value: tr(c.network.key), intensity: Some(c.network.intensity) },
+            Use { what: tr("addons.use.disk"), value: tr(c.disk.key), intensity: Some(c.disk.intensity) },
             Use { what: tr("addons.use.when"), value: tr(c.when), intensity: None },
         ],
         actions,
@@ -314,7 +292,7 @@ impl Overview {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::addons::{Consumption, Requirements, Tier};
+    use crate::addons::{Consumption, Declared, Requirements, Tier};
     use serde_json::json;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -430,7 +408,7 @@ mod tests {
             Requirements::default()
         }
         fn consumption(&self) -> Consumption {
-            Consumption { cpu: "Low", network: "None", disk: "None", when: "On your actions" }
+            Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::NONE, when: "On your actions" }
         }
         fn tier(&self) -> Tier {
             Tier::Free
@@ -491,7 +469,7 @@ mod tests {
             Requirements { admin: true, network: true, programs: &["Tool A", "Tool B"], ..Requirements::default() }
         }
         fn consumption(&self) -> Consumption {
-            Consumption { cpu: "Low", network: "None", disk: "None", when: "On your actions" }
+            Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::NONE, when: "On your actions" }
         }
         fn tier(&self) -> Tier {
             Tier::Free
@@ -515,15 +493,6 @@ mod tests {
         assert_eq!(d.needs[..2], [Need::Admin, Need::Internet]);
         let (app_host, _) = AddonHost::for_tests(&json!({}));
         assert!(Overview::of(&app_host, Some("flight-recorder")).detail.unwrap().needs.is_empty());
-    }
-
-    #[test]
-    fn declared_use_reads_as_an_intensity() {
-        assert_eq!(intensity("None"), Intensity::None);
-        assert_eq!(intensity("Low"), Intensity::Low);
-        assert_eq!(intensity("On update checks"), Intensity::Low);
-        assert_eq!(intensity("Medium"), Intensity::Medium);
-        assert_eq!(intensity("High while running"), Intensity::High);
     }
 
     #[test]
@@ -553,7 +522,7 @@ mod tests {
         assert_eq!(d.note, Some("Il rapporto è sempre scritto in inglese, qualunque sia la lingua dell'app, così l'assistenza può leggerlo."));
         assert_eq!(d.requirements, ["Non richiede altro"]);
         assert_eq!(d.consumption[2], Use { what: "Disco", value: "Al salvataggio", intensity: Some(Intensity::Low) });
-        assert_eq!(d.consumption[0].intensity, Some(Intensity::Low), "the dot reads the English words");
+        assert_eq!(d.consumption[0].intensity, Some(Intensity::Low), "the dot follows the declared intensity");
         assert_eq!(banner, "9 di 9 componenti aggiuntivi attivi");
         assert_eq!(marks[0].1, "Usa internet");
         assert_eq!(switch, "Si disattiva al termine dell'operazione in corso");

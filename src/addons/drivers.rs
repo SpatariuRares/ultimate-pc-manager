@@ -83,7 +83,8 @@ pub use system::DESCRIPTION;
 // next to the adapter's code (spec #202).
 pub use system::{FACILITIES, REASONS};
 
-use crate::addons::{checked_tile_lines, is_default, read_settings, summary_tile, write_settings, Addon, Consumption, Requirements};
+use crate::addons::overview::Intensity;
+use crate::addons::{checked_tile_lines, is_default, read_settings, summary_tile, write_settings, Addon, Consumption, Declared, Requirements};
 use crate::i18n::{t as tr, tn};
 use crate::platform::{Action, AddonContext, PageContext};
 
@@ -389,7 +390,7 @@ impl Addon for Drivers {
         requirements()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.medium", network: "drivers.use.network", disk: "drivers.use.disk", when: "addons.use.onOpenAndActions" }
+        Consumption { cpu: Declared::MEDIUM, network: Declared::new(Intensity::Low, "drivers.use.network"), disk: Declared::new(Intensity::Low, "drivers.use.disk"), when: "addons.use.onOpenAndActions" }
     }
 
     /// Cheap: the list is read when the page first opens. A page left

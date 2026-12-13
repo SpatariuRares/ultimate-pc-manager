@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 
 use egui::{Color32, RichText, Ui};
 
-use crate::addons::{is_default, Addon, Consumption, Requirements};
+use crate::addons::overview::Intensity;
+use crate::addons::{is_default, Addon, Consumption, Declared, Requirements};
 use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{Action, AddonContext, PageContext};
 use crate::theme::{self, Theme};
@@ -361,7 +362,7 @@ impl Benchmarks {
             score: score::test_score(test, figures.iter().map(|f| (f.name, f.value))),
             version: env!("CARGO_PKG_VERSION").to_string(),
             platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-            hardware: self.hardware_in(test, crate::i18n::ENGLISH),
+            hardware: crate::i18n::in_english(|| self.hardware(test)),
         };
         if let Err(e) = self.history.add(run) {
             self.history_warning = Some(e);
@@ -376,40 +377,32 @@ impl Benchmarks {
         self.history_warning = warning;
     }
 
-    /// The name of the card the GPU test would run on now (in the
-    /// language `code` when there is none).
-    fn card_name(&mut self, code: &str) -> String {
-        self.gpu_card().map_or_else(|| crate::i18n::catalogs().t(code, NO_CARD).to_string(), |c| c.name)
+    /// The name of the card the GPU test would run on now.
+    fn card_name(&mut self) -> String {
+        self.gpu_card().map_or_else(|| tr(NO_CARD).to_string(), |c| c.name)
     }
 
     /// The hardware `test` measures, as shown: the CPU line, the total RAM,
     /// the card the last GPU run started on or the test folder.
     fn hardware(&mut self, test: Test) -> String {
-        self.hardware_in(test, crate::i18n::language())
-    }
-
-    /// [`Self::hardware`] in the language `code` (English for the saved
-    /// history).
-    fn hardware_in(&mut self, test: Test, code: &str) -> String {
-        let c = crate::i18n::catalogs();
         match test {
             Test::Cpu => {
                 let (cpu, cores, threads) = self.cpu_line.get_or_insert_with(cpu_line).clone();
-                crate::i18n::catalogs().tf(code, "benchmarks.hardware.cpu", &[("cpu", &cpu), ("cores", &cores), ("threads", &threads)])
+                tf("benchmarks.hardware.cpu", &[("cpu", &cpu), ("cores", &cores), ("threads", &threads)])
             }
             Test::Memory => {
-                let size = crate::widgets::fmt_bytes(*self.mem_total.get_or_insert_with(total_ram));
-                crate::i18n::catalogs().tf(code, "benchmarks.hardware.ram", &[("size", &size)])
+                let size = crate::locale_format::Format::active().bytes(*self.mem_total.get_or_insert_with(total_ram));
+                tf("benchmarks.hardware.ram", &[("size", &size)])
             }
             Test::Gpu => match self.gpu_tested.clone() {
                 Some(name) => name,
-                None => self.card_name(code),
+                None => self.card_name(),
             },
             Test::Disk => match self.test_folder() {
-                Ok(folder) => crate::i18n::catalogs().tf(code, "benchmarks.hardware.testFolder", &[("folder", &folder.display())]),
-                Err(e) => c.t(code, e).to_string(),
+                Ok(folder) => tf("benchmarks.hardware.testFolder", &[("folder", &folder.display())]),
+                Err(e) => tr(e).to_string(),
             },
-            Test::Internet => crate::i18n::catalogs().t(code, "benchmarks.hardware.thisConnection").to_string(),
+            Test::Internet => tr("benchmarks.hardware.thisConnection").to_string(),
         }
     }
 
@@ -656,7 +649,7 @@ impl Benchmarks {
             // the one it would test.
             Test::Gpu => match self.history.runs(gpu::NAME).first() {
                 Some(run) => tf("benchmarks.view.testedOn", &[("hardware", &run.hardware)]),
-                None => self.card_name(crate::i18n::language()),
+                None => self.card_name(),
             },
             _ => self.hardware(test),
         };
@@ -1132,7 +1125,7 @@ impl Addon for Benchmarks {
         Requirements { admin: false, network: true, programs: &[], note: Some(crate::i18n::t("benchmarks.note")), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.highWhileRunning", network: "benchmarks.use.network", disk: "addons.use.highWhileRunning", when: "benchmarks.use.when" }
+        Consumption { cpu: Declared::HIGH_WHILE_RUNNING, network: Declared::new(Intensity::Low, "benchmarks.use.network"), disk: Declared::HIGH_WHILE_RUNNING, when: "benchmarks.use.when" }
     }
 
     fn menu_title(&self) -> Option<&'static str> {

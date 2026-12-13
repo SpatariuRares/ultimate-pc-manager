@@ -98,7 +98,7 @@ pub fn is_problem(d: &DeviceDriver) -> bool {
 /// report stays English).
 pub fn row_text(d: &DeviceDriver) -> String {
     let p = explain(d.problem);
-    format!("Code {}: {}", p.code, crate::i18n::catalogs().t(crate::i18n::ENGLISH, p.explanation))
+    format!("Code {}: {}", p.code, crate::i18n::english(p.explanation))
 }
 
 /// The page row's second line: the code and what it means.

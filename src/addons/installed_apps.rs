@@ -12,7 +12,8 @@ pub mod page;
 pub mod words;
 
 use crate::i18n::{t as tr, tn};
-use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Asked, Capability, PathOwner, Requirements};
+use crate::addons::overview::Intensity;
+use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Declared, Asked, Capability, PathOwner, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
 
 use apps::Hub;
@@ -116,7 +117,7 @@ impl Addon for InstalledApps {
         Requirements { note: words::WORDS.requirements.note.map(crate::i18n::t), ..words::WORDS.requirements }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.medium", network: "installedApps.use.network", disk: "installedApps.use.disk", when: "addons.use.onOpenAndActions" }
+        Consumption { cpu: Declared::MEDIUM, network: Declared::new(Intensity::Low, "installedApps.use.network"), disk: Declared::new(Intensity::Low, "installedApps.use.disk"), when: "addons.use.onOpenAndActions" }
     }
 
     /// Cheap: the list is read when the page first opens. A page left

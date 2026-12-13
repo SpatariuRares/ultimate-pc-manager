@@ -47,7 +47,8 @@ use std::time::{Duration, Instant};
 
 use egui::{RichText, Ui};
 
-use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Requirements};
+use crate::addons::overview::Intensity;
+use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Declared, Requirements};
 use crate::i18n::{t as tr, tf};
 use crate::platform::{lock_state, Action, AddonContext, Generation, PageContext};
 use crate::sampler::{DiskRow, Snapshot};
@@ -1292,7 +1293,7 @@ impl Addon for DiskSpace {
         Requirements { note: Some(crate::i18n::t(READS_EVERYTHING)), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "diskSpace.use.disk", when: "diskSpace.use.when" }
+        Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::new(Intensity::High, "diskSpace.use.disk"), when: "diskSpace.use.when" }
     }
 
     /// Lists the scan history (small summaries only); never scans.

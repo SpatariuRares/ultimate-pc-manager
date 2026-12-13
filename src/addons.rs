@@ -101,15 +101,34 @@ impl Default for Requirements {
     }
 }
 
-/// The resource use an add-on declares, in words: each field is a catalog
-/// key (`addons.use.low`, ...), translated where it is shown.
+/// The resource use an add-on declares: how heavy each one is and its
+/// words, a catalog key translated where it is shown.
 #[derive(Clone, Copy, Debug)]
 pub struct Consumption {
-    pub cpu: &'static str,
-    pub network: &'static str,
-    pub disk: &'static str,
-    /// When it does its work ("only while the page is open", ...).
+    pub cpu: Declared,
+    pub network: Declared,
+    pub disk: Declared,
+    /// When it does its work ("only while the page is open", ...), a key.
     pub when: &'static str,
+}
+
+/// One declared use: its intensity (the dot next to it) and its words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Declared {
+    pub intensity: overview::Intensity,
+    /// A catalog key: "addons.use.low", "drivers.use.network", ...
+    pub key: &'static str,
+}
+
+impl Declared {
+    pub const NONE: Declared = Declared::new(overview::Intensity::None, "addons.use.none");
+    pub const LOW: Declared = Declared::new(overview::Intensity::Low, "addons.use.low");
+    pub const MEDIUM: Declared = Declared::new(overview::Intensity::Medium, "addons.use.medium");
+    pub const HIGH_WHILE_RUNNING: Declared = Declared::new(overview::Intensity::High, "addons.use.highWhileRunning");
+
+    pub const fn new(intensity: overview::Intensity, key: &'static str) -> Declared {
+        Declared { intensity, key }
+    }
 }
 
 /// The interface every add-on implements.
@@ -528,7 +547,7 @@ impl Core {
     /// The English name, whatever the language: what `--page` and the page
     /// names saved by older versions match.
     pub fn english_name(self) -> &'static str {
-        crate::i18n::catalogs().t(crate::i18n::ENGLISH, self.key())
+        crate::i18n::english(self.key())
     }
 
     /// The core page with this id, if any.
@@ -608,7 +627,7 @@ pub fn shown_name(id: &'static str) -> &'static str {
 /// The English name of `addon`, for what stays English whatever the
 /// language: the system report, and page names saved by older versions.
 pub fn english_name(addon: &dyn Addon) -> &'static str {
-    name_key(addon.id()).map_or_else(|| addon.name(), |key| crate::i18n::catalogs().t(crate::i18n::ENGLISH, key))
+    name_key(addon.id()).map_or_else(|| addon.name(), crate::i18n::english)
 }
 
 /// The ordered registry of every page: the core, then the add-ons.
@@ -1612,7 +1631,7 @@ mod tests {
                 Requirements::default()
             }
             fn consumption(&self) -> Consumption {
-                Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+                Consumption { cpu: Declared::NONE, network: Declared::NONE, disk: Declared::NONE, when: "Never" }
             }
             fn tier(&self) -> Tier {
                 Tier::Free
@@ -2101,7 +2120,7 @@ mod tests {
             Requirements::default()
         }
         fn consumption(&self) -> Consumption {
-            Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+            Consumption { cpu: Declared::NONE, network: Declared::NONE, disk: Declared::NONE, when: "Never" }
         }
         fn tier(&self) -> Tier {
             Tier::Free
@@ -3110,7 +3129,7 @@ mod tests {
                 Requirements::default()
             }
             fn consumption(&self) -> Consumption {
-                Consumption { cpu: "None", network: "None", disk: "None", when: "On install" }
+                Consumption { cpu: Declared::NONE, network: Declared::NONE, disk: Declared::NONE, when: "On install" }
             }
             fn tier(&self) -> Tier {
                 Tier::Free
@@ -3223,7 +3242,7 @@ mod tests {
                 Requirements::default()
             }
             fn consumption(&self) -> Consumption {
-                Consumption { cpu: "None", network: "None", disk: "None", when: "On install" }
+                Consumption { cpu: Declared::NONE, network: Declared::NONE, disk: Declared::NONE, when: "On install" }
             }
             fn tier(&self) -> Tier {
                 Tier::Free
@@ -3309,7 +3328,7 @@ mod tests {
                 Requirements::default()
             }
             fn consumption(&self) -> Consumption {
-                Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+                Consumption { cpu: Declared::NONE, network: Declared::NONE, disk: Declared::NONE, when: "Never" }
             }
             fn tier(&self) -> Tier {
                 Tier::Free
