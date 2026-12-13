@@ -595,7 +595,10 @@ impl TaskApp {
     fn follow_mcp_switch(&mut self) {
         let on = self.settings.mcp && self.screenshot.is_none();
         let (latest, availability) = (self.latest.clone(), self.availability);
-        let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> { std::sync::Arc::new(crate::mcp::live::Live { latest, availability }) };
+        let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> {             // The machine's own lists, as the app's pages read them (the
+            // page's handle is not shared across threads).
+            std::sync::Arc::new(crate::mcp::live::Live { latest, availability, system: std::sync::Arc::new(crate::system_lists::native::NativeSystem) })
+        };
         if let Some(problem) = self.mcp.follow(on, readers) {
             self.say(problem);
         }
