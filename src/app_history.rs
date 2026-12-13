@@ -170,16 +170,16 @@ mod tests {
         }
     }
 
-    /// The CPU seconds App History counts over 60 s sampled every second,
-    /// the process list refreshed every `every` seconds: a refresh gives the
-    /// average share since the one before, and the samples in between
-    /// carry it, as the sampler does.
-    fn counted_over_a_minute(every: u64) -> f64 {
+    /// The CPU seconds App History counts over `span` seconds sampled
+    /// every second, the process list refreshed every `every` seconds: a
+    /// refresh gives the average share since the one before, and the
+    /// samples in between carry it, as the sampler does.
+    fn counted_over(span: u64, every: u64) -> f64 {
         use crate::sampler::ProcessPart;
         let history = AppHistory::new();
         let t0 = Instant::now();
         let mut carried = ProcessPart::of(&running("busy", 0.0, 0.0, 1));
-        for second in 0..=60u64 {
+        for second in 0..=span {
             let mut snap = Snapshot { cpu_per_core: vec![0.0], ..Default::default() };
             if second > 0 && second % every == 0 {
                 let share = (second - every..second).map(load).sum::<f32>() / every as f32;
@@ -193,12 +193,24 @@ mod tests {
 
     #[test]
     fn a_minimized_stretch_counts_what_the_visible_one_does_within_one_refresh_of_the_process_list() {
-        let visible = counted_over_a_minute(1);
+        let visible = counted_over(60, 1);
         assert!((visible - 19.3).abs() < 1e-3, "10% for 60 s and 70% more for 19 s: {visible}");
-        let minimized = counted_over_a_minute(crate::sampler::MINIMIZED_PROCESS_MS / 1000);
+        let minimized = counted_over(60, crate::sampler::MINIMIZED_PROCESS_MS / 1000);
         // The carried shares lag by one refresh: at most 5 s at the share the
         // stretch ends with (10% of a processor, 0.5 CPU seconds).
         assert!((minimized - visible).abs() <= 0.5 + 1e-3, "minimized {minimized} against visible {visible}");
+    }
+
+    #[test]
+    fn refreshed_every_60_s_the_list_still_counts_every_cpu_second_one_refresh_late() {
+        // The samples keep the update speed, so each one integrates the
+        // carried share over 1 s and the 10 s cap on a step never bites.
+        let visible = counted_over(300, 1);
+        assert!((visible - 43.3).abs() < 1e-3, "10% for 300 s and 70% more for 19 s: {visible}");
+        let minimized = counted_over(300, 60);
+        // The busy stretch is counted in full; only the last refresh is
+        // still to come: under 60 s at the share the span ends with (10%).
+        assert!(minimized < visible && visible - minimized <= 6.0 + 1e-3, "minimized {minimized} against visible {visible}");
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::i18n::{t as tr, tf, tn};
 use crate::mcp::endpoint::Status;
 use crate::platform::{Action, PageContext};
-use crate::settings::{Settings, SPEEDS};
+use crate::settings::{Settings, MINIMIZED_PROCESS_RATES, SPEEDS};
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{
     category_heading, facts, group_heading, link_button, neutral_note, outline_button, panel, primary_button, row_fill, segmented,
@@ -602,14 +602,21 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
     });
 }
 
-/// General: update speed and start page, the Processes switches, then
-/// the window. The start page needs the add-on host for the page names.
+/// General: update speed, the process list's rate while minimized and
+/// start page, the Processes switches, then the window. The start page needs the add-on host for the page names.
 fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability, ai: &mut AiClientRows, actions: &mut Vec<Action>) {
     group_heading(ui, tr("settings.general.startAndRefresh"));
     let current = SPEEDS.get(s.speed).map(|s| tr(s.0)).unwrap_or("");
     setting_combo(ui, "speed", tr("settings.general.speed"), Some(tr("settings.general.speedHint")), current, |ui| {
         for (i, (key, _)) in SPEEDS.iter().enumerate() {
             ui.selectable_value(&mut s.speed, i, tr(key));
+        }
+    });
+    let current = MINIMIZED_PROCESS_RATES.get(s.minimized_process_list).map(|r| tr(r.0)).unwrap_or("");
+    let hint = Some(tr("settings.general.minimizedProcessListHint"));
+    setting_combo(ui, "minimized_process_list", tr("settings.general.minimizedProcessList"), hint, current, |ui| {
+        for (i, (key, _)) in MINIMIZED_PROCESS_RATES.iter().enumerate() {
+            ui.selectable_value(&mut s.minimized_process_list, i, tr(key));
         }
     });
     if let Some(host) = host {
@@ -806,6 +813,15 @@ mod tests {
         let words = b.words();
         assert!(words.iter().any(|w| w == "Open Disk Space") && words.iter().any(|w| w == "History folder"), "{words:?}");
         assert!(!words.iter().any(|w| w == "Real-time update speed"));
+    }
+
+    #[test]
+    fn general_shows_the_process_list_rate_while_minimized_at_5_s() {
+        let mut b = Bench::new();
+        let words = b.words();
+        for w in ["Process list while minimized", "Every 5 s"] {
+            assert!(words.iter().any(|x| x == w), "{w:?} in {words:?}");
+        }
     }
 
     #[test]
