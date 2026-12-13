@@ -1792,10 +1792,9 @@ pub fn status_word(ui: &mut Ui, word: &str, dot: Color32, ink: Color32) -> Respo
     .inner
 }
 
-/// Raw text the user may copy, in the text well (DESIGN.md): well fill,
-/// 8 px corners, 16 x 12 px padding, monospace 12 px in ink-soft, as tall
-/// as the text.
-pub fn code_well(ui: &mut Ui, text: &str) -> Response {
+/// The text well (DESIGN.md): well fill, 8 px corners, 16 x 12 px
+/// padding, as wide as its space, around `add`.
+fn well<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let t = theme::of_ui(ui);
     egui::Frame::new()
         .fill(t.well)
@@ -1804,26 +1803,33 @@ pub fn code_well(ui: &mut Ui, text: &str) -> Response {
         .inner_margin(egui::Margin::symmetric(16, 12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(RichText::new(text).monospace().size(12.0).color(t.soft)).wrap().selectable(true))
+            add(ui)
         })
         .inner
 }
 
-/// Monospaced text in the theme's well, `height` tall, scrolling inside
-/// (a preview of a file's text).
+/// The text well's text: monospace 12 px in ink-soft.
+fn well_text(ui: &Ui, text: &str) -> RichText {
+    RichText::new(text).monospace().size(12.0).color(theme::of_ui(ui).soft)
+}
+
+/// Raw text the user may copy, in the text well, as tall as the text.
+pub fn code_well(ui: &mut Ui, text: &str) -> Response {
+    well(ui, |ui| {
+        let text = well_text(ui, text);
+        ui.add(egui::Label::new(text).wrap().selectable(true))
+    })
+}
+
+/// Monospaced text in the text well, `height` tall, scrolling inside (a
+/// preview of a file's text).
 pub fn text_well(ui: &mut Ui, id: &str, text: &str, height: f32) {
-    let t = theme::of_ui(ui);
-    egui::Frame::new()
-        .fill(t.well)
-        .stroke(Stroke::new(1.0, t.well_line))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            egui::ScrollArea::vertical().id_salt(id).min_scrolled_height(height).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(text).monospace().size(12.5).color(t.soft)).wrap());
-            });
+    well(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt(id).min_scrolled_height(height).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
+            let text = well_text(ui, text);
+            ui.add(egui::Label::new(text).wrap());
         });
+    });
 }
 
 #[cfg(test)]
@@ -1835,6 +1841,26 @@ mod tests {
     /// One frame of a 900x700 page, with `events`.
     fn frame(ctx: &egui::Context, events: Vec<Event>, draw: impl FnMut(&mut Ui)) -> egui::FullOutput {
         crate::test_ui::run(ctx, (900.0, 700.0), events, draw)
+    }
+
+    #[test]
+    fn both_text_wells_write_monospace_12_px_on_the_well() {
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let out = frame(&ctx, vec![], |ui| {
+            code_well(ui, "code text");
+            text_well(ui, "preview", "preview text", 80.0);
+        });
+        let shapes = crate::test_ui::flat_shapes(&out);
+        for said in ["code text", "preview text"] {
+            let size = shapes.iter().find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == said => Some(t.galley.job.sections[0].format.font_id.size),
+                _ => None,
+            });
+            assert_eq!(size, Some(12.0), "{said}");
+        }
+        let well = theme::Theme::of(Mode::Dark).well;
+        let wells = shapes.iter().filter(|s| matches!(s, egui::Shape::Rect(r) if r.fill == well)).count();
+        assert_eq!(wells, 2, "each on its own well");
     }
 
     #[test]
