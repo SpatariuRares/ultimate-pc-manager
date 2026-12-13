@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use egui::{Color32, RichText, Ui};
 
 use crate::addons::{is_default, Addon, Consumption, Requirements};
+use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{Action, AddonContext, PageContext};
 use crate::theme::{self, Theme};
 use crate::widgets::{self, parts};
@@ -39,7 +40,9 @@ pub enum Test {
 }
 
 impl Test {
-    /// Its short name, as in "%1 test failed: %2".
+    /// Its short name, as in "%1 test failed: %2": its identity, the name
+    /// its runs are saved under and the engine knows it by (English; see
+    /// [`Test::shown`] for the shown one).
     pub fn name(self) -> &'static str {
         match self {
             Test::Cpu => "CPU",
@@ -50,14 +53,25 @@ impl Test {
         }
     }
 
+    /// Its short name as shown, in the active language.
+    pub fn shown(self) -> &'static str {
+        match self {
+            Test::Cpu => tr("benchmarks.tests.cpu"),
+            Test::Gpu => tr("benchmarks.tests.gpu"),
+            Test::Memory => tr("benchmarks.tests.memory"),
+            Test::Disk => tr("benchmarks.tests.disk"),
+            Test::Internet => tr("benchmarks.tests.internet"),
+        }
+    }
+
     /// What it does, in one line.
     pub fn about(self) -> &'static str {
         match self {
-            Test::Cpu => "Math on one core for 2 seconds, then on every core for 2 seconds.",
-            Test::Gpu => "Runs a compute shader, then draws with a pixel shader, on the chosen video card: about 4 seconds.",
-            Test::Memory => "Copies a 256 MB block eight times.",
-            Test::Disk => "Writes and reads a 256 MB file in the test folder, then deletes it.",
-            Test::Internet => "Downloads, then uploads, blocks of growing size. Only when you press Start.",
+            Test::Cpu => tr("benchmarks.about.cpu"),
+            Test::Gpu => tr("benchmarks.about.gpu"),
+            Test::Memory => tr("benchmarks.about.memory"),
+            Test::Disk => tr("benchmarks.about.disk"),
+            Test::Internet => tr("benchmarks.about.internet"),
         }
     }
 
@@ -84,6 +98,29 @@ impl Test {
     }
 }
 
+/// The shown name of the test the engine knows as `name` (unknown names
+/// are shown as they are).
+pub fn shown_test(name: &str) -> &str {
+    [Test::Cpu, Test::Gpu, Test::Memory, Test::Disk, Test::Internet].into_iter().find(|t| t.name() == name).map_or(name, |t| t.shown())
+}
+
+/// The shown name of the figure saved as `name` (unknown names are shown
+/// as they are).
+fn shown_figure(name: &str) -> &str {
+    match name {
+        SINGLE_CORE => tr("benchmarks.figures.singleCore"),
+        MULTI_CORE => tr("benchmarks.figures.multiCore"),
+        COPY_SPEED => tr("benchmarks.figures.copySpeed"),
+        WRITE_SPEED => tr("benchmarks.figures.writeSpeed"),
+        READ_SPEED => tr("benchmarks.figures.readSpeed"),
+        gpu::COMPUTE => tr("benchmarks.figures.compute"),
+        gpu::GRAPHICS => tr("benchmarks.figures.graphics"),
+        internet::DOWNLOAD => tr("benchmarks.figures.download"),
+        internet::UPLOAD => tr("benchmarks.figures.upload"),
+        _ => name,
+    }
+}
+
 /// The folder the disk test writes in: the chosen one, else this system's default.
 fn test_folder(chosen: Option<&str>) -> Result<PathBuf, &'static str> {
     disk::test_folder(chosen, disk::default_folder())
@@ -92,12 +129,13 @@ fn test_folder(chosen: Option<&str>) -> Result<PathBuf, &'static str> {
 /// The tests "Run All Benchmarks" runs, in order.
 pub const RUN_ALL: [Test; 4] = [Test::Cpu, Test::Gpu, Test::Disk, Test::Internet];
 
-/// The warning shown in a debug build, whose numbers mean nothing.
-pub const DEBUG_BUILD: &str = "You are running a debug build, benchmarks are not valid";
+/// The warning shown in a debug build, whose numbers mean nothing (a
+/// catalog key).
+pub const DEBUG_BUILD: &str = "benchmarks.debug.warning";
 
-/// The debug-build warning, in a debug build only.
+/// The debug-build warning, in a debug build only (in the active language).
 pub fn debug_build_warning() -> Option<&'static str> {
-    cfg!(debug_assertions).then_some(DEBUG_BUILD)
+    cfg!(debug_assertions).then(|| tr(DEBUG_BUILD))
 }
 
 /// How the last run of a test ended, as its rail entry tells.
@@ -121,8 +159,9 @@ pub struct Benchmarks {
     watching: Vec<Test>,
     /// How the last run of each test ended.
     ended: HashMap<&'static str, RunEnd>,
-    /// "AMD Ryzen 5 7600X · 6 cores, 12 threads", read once and on Refresh.
-    cpu_line: Option<String>,
+    /// The CPU's brand, cores and threads ("AMD Ryzen 5 7600X · 6 cores,
+    /// 12 threads"), read once and on Refresh.
+    cpu_line: Option<(String, usize, usize)>,
     /// The video cards DXGI lists, read once and on Refresh.
     adapters: Option<Vec<gpu::Adapter>>,
     /// The LUID of the card chosen for the GPU test (none: the high-performance one).
@@ -256,26 +295,26 @@ impl Benchmarks {
         }
         let running = st.running?;
         let now = match st.phase {
-            Some(phase) => {
-                let mut chars = phase.chars();
-                chars.next().map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
-            }
-            None => format!("testing {running}"),
+            Some(phase) => lowercase_first(tr(phase)),
+            None => tf("benchmarks.runAll.testing", &[("test", &shown_test(running))]),
         };
         // "CPU done, GPU failed": the tests that ended so far, as they ended.
         let ended: Vec<String> = st
             .ended
             .iter()
-            .map(|(name, outcome)| match outcome {
-                engine::Outcome::Complete => format!("{name} done"),
-                engine::Outcome::Failed { .. } => format!("{name} failed"),
-                engine::Outcome::Cancelled => format!("{name} cancelled"),
+            .map(|(name, outcome)| {
+                let test = shown_test(name);
+                match outcome {
+                    engine::Outcome::Complete => tf("benchmarks.runAll.done", &[("test", &test)]),
+                    engine::Outcome::Failed { .. } => tf("benchmarks.runAll.failed", &[("test", &test)]),
+                    engine::Outcome::Cancelled => tf("benchmarks.runAll.cancelled", &[("test", &test)]),
+                }
             })
             .collect();
         Some(if ended.is_empty() {
-            format!("Running all benchmarks: now {now}")
+            tf("benchmarks.runAll.now", &[("now", &now)])
         } else {
-            format!("Running all benchmarks: {}, now {now}", ended.join(", "))
+            tf("benchmarks.runAll.progress", &[("ended", &ended.join(", ")), ("now", &now)])
         })
     }
 
@@ -322,7 +361,7 @@ impl Benchmarks {
             score: score::test_score(test, figures.iter().map(|f| (f.name, f.value))),
             version: env!("CARGO_PKG_VERSION").to_string(),
             platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-            hardware: self.hardware(test),
+            hardware: self.hardware_in(test, crate::i18n::ENGLISH),
         };
         if let Err(e) = self.history.add(run) {
             self.history_warning = Some(e);
@@ -337,26 +376,40 @@ impl Benchmarks {
         self.history_warning = warning;
     }
 
-    /// The name of the card the GPU test would run on now.
-    fn card_name(&mut self) -> String {
-        self.gpu_card().map_or_else(|| NO_CARD.to_string(), |c| c.name)
+    /// The name of the card the GPU test would run on now (in the
+    /// language `code` when there is none).
+    fn card_name(&mut self, code: &str) -> String {
+        self.gpu_card().map_or_else(|| crate::i18n::catalogs().t(code, NO_CARD).to_string(), |c| c.name)
     }
 
-    /// The hardware `test` measures: the CPU line, the total RAM, the card
-    /// the last GPU run started on or the test folder.
+    /// The hardware `test` measures, as shown: the CPU line, the total RAM,
+    /// the card the last GPU run started on or the test folder.
     fn hardware(&mut self, test: Test) -> String {
+        self.hardware_in(test, crate::i18n::language())
+    }
+
+    /// [`Self::hardware`] in the language `code` (English for the saved
+    /// history).
+    fn hardware_in(&mut self, test: Test, code: &str) -> String {
+        let c = crate::i18n::catalogs();
         match test {
-            Test::Cpu => self.cpu_line.get_or_insert_with(cpu_line).clone(),
-            Test::Memory => format!("{} RAM", crate::widgets::fmt_bytes(*self.mem_total.get_or_insert_with(total_ram))),
+            Test::Cpu => {
+                let (cpu, cores, threads) = self.cpu_line.get_or_insert_with(cpu_line).clone();
+                crate::i18n::catalogs().tf(code, "benchmarks.hardware.cpu", &[("cpu", &cpu), ("cores", &cores), ("threads", &threads)])
+            }
+            Test::Memory => {
+                let size = crate::widgets::fmt_bytes(*self.mem_total.get_or_insert_with(total_ram));
+                crate::i18n::catalogs().tf(code, "benchmarks.hardware.ram", &[("size", &size)])
+            }
             Test::Gpu => match self.gpu_tested.clone() {
                 Some(name) => name,
-                None => self.card_name(),
+                None => self.card_name(code),
             },
             Test::Disk => match self.test_folder() {
-                Ok(folder) => format!("Test folder {}", folder.display()),
-                Err(e) => e.to_string(),
+                Ok(folder) => crate::i18n::catalogs().tf(code, "benchmarks.hardware.testFolder", &[("folder", &folder.display())]),
+                Err(e) => c.t(code, e).to_string(),
             },
-            Test::Internet => "This connection".to_string(),
+            Test::Internet => crate::i18n::catalogs().t(code, "benchmarks.hardware.thisConnection").to_string(),
         }
     }
 
@@ -392,8 +445,11 @@ impl Benchmarks {
             return None;
         }
         Some(match self.overall_score() {
-            Some((overall, date)) => vec![format!("{} {}", score::NAME, score::text(overall)), format!("Last run {}", short_date(&date))],
-            None => vec![NO_SCORE.to_string()],
+            Some((overall, date)) => vec![
+                format!("{} {}", tr(score::NAME), score::text(overall)),
+                tf("benchmarks.score.lastRun", &[("date", &short_date(&date))]),
+            ],
+            None => vec![tr(NO_SCORE).to_string()],
         })
     }
 
@@ -414,30 +470,30 @@ impl Benchmarks {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 match &overall {
                     Some((s, _)) => ui.label(RichText::new(score::text(*s)).font(widgets::display_font(ui, 52.0)).color(t.amber)),
-                    None => ui.label(RichText::new(NOT_RUN).size(20.0).color(t.label)),
+                    None => ui.label(RichText::new(tr(NOT_RUN)).size(20.0).color(t.label)),
                 };
-                ui.label(RichText::new(SCORE_HOW).color(t.soft));
+                ui.label(RichText::new(tr(SCORE_HOW)).color(t.soft));
             });
             if let Some((_, date)) = &overall {
-                ui.label(RichText::new(format!("Last run {}", short_date(date))).color(t.label));
+                ui.label(RichText::new(tf("benchmarks.score.lastRun", &[("date", &short_date(date))])).color(t.label));
             }
             let bar_width = (ui.available_width() - 56.0 - 90.0 - 28.0).max(80.0);
             egui::Grid::new("bench-scores").num_columns(3).min_col_width(56.0).spacing([14.0, 12.0]).show(ui, |ui| {
                 for test in score::SCORED {
-                    ui.label(RichText::new(test.name()).color(t.soft));
+                    ui.label(RichText::new(test.shown()).color(t.soft));
                     let s = self.last_scored(test).and_then(|r| r.score);
                     let (fill, mark) = score::bar(s.unwrap_or(0.0));
                     parts::bullet_bar(ui, bar_width, fill, test_color(&t, test), Some(mark), None);
                     match s {
                         Some(s) => ui.label(RichText::new(score::text(s)).font(widgets::display_font(ui, 14.0)).color(t.text)),
-                        None => ui.label(RichText::new(NOT_RUN).color(t.label)),
+                        None => ui.label(RichText::new(tr(NOT_RUN)).color(t.label)),
                     };
                     ui.end_row();
                 }
             });
             ui.separator();
             ui.spacing_mut().item_spacing.y = 4.0;
-            let note = format!("{} {} {NO_SCORE_TESTS}", score::REFERENCE, score::NOTE);
+            let note = format!("{} {} {}", tr(score::REFERENCE), tr(score::NOTE), tr(NO_SCORE_TESTS));
             ui.add(egui::Label::new(RichText::new(note).size(12.0).color(t.label)).wrap());
         });
     }
@@ -457,7 +513,7 @@ impl Benchmarks {
     /// The open Clear History question: "Clear CPU benchmark history?".
     pub fn clear_question(&self) -> Option<String> {
         let test = self.selected.test()?;
-        self.clear_asked.then(|| format!("Clear {} benchmark history?", test.name()))
+        self.clear_asked.then(|| tf("benchmarks.history.clearQuestion", &[("test", &test.shown())]))
     }
 
     /// The answer to Clear History: removes the selected test's runs when
@@ -490,18 +546,18 @@ impl Benchmarks {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(history_title(test)).size(14.0).strong().color(t.text));
                     if count > 0 {
-                        ui.label(RichText::new(if count == 1 { "1 run".to_string() } else { format!("{count} runs") }).size(12.0).color(t.label));
+                        ui.label(RichText::new(tn("benchmarks.history.runs", count as u64, &[])).size(12.0).color(t.label));
                     }
                     if can_clear {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ask = ui.add(egui::Button::new(RichText::new("Clear History\u{2026}").color(t.red)).frame(false)).clicked();
+                            ask = ui.add(egui::Button::new(RichText::new(tr("benchmarks.history.clear")).color(t.red)).frame(false)).clicked();
                         });
                     }
                 });
                 self.clear_confirm(ui);
                 let runs = self.history.runs(test.name());
                 if runs.is_empty() {
-                    ui.label(RichText::new(history::EMPTY).color(t.label));
+                    ui.label(RichText::new(tr(history::EMPTY)).color(t.label));
                 } else {
                     egui::ScrollArea::vertical().id_salt("bench-history").max_height(220.0).show(ui, |ui| {
                         let columns = history_columns(test);
@@ -529,7 +585,7 @@ impl Benchmarks {
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.label(RichText::new(IF_A_TEST_FAILS).size(12.0).color(t.label));
+                    ui.label(RichText::new(tr(IF_A_TEST_FAILS)).size(12.0).color(t.label));
                     ui.label(RichText::new(failure_tip(test)).size(12.0).color(t.label));
                 });
             });
@@ -547,12 +603,12 @@ impl Benchmarks {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(question).color(t.text));
-                ui.label(RichText::new(CANT_BE_UNDONE).color(t.soft));
+                ui.label(RichText::new(tr(CANT_BE_UNDONE)).color(t.soft));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if parts::outline_button(ui, "Keep", true).clicked() {
+                    if parts::outline_button(ui, tr("benchmarks.history.keep"), true).clicked() {
                         decided = Some(false);
                     }
-                    if parts::destructive_button(ui, "Clear", true).clicked() {
+                    if parts::destructive_button(ui, tr("benchmarks.history.clearButton"), true).clicked() {
                         decided = Some(true);
                     }
                 });
@@ -568,23 +624,23 @@ impl Benchmarks {
     /// or "Failed · last result kept". `now` is the local time (seconds since 1970).
     fn rail_status(&self, view: View, st: &engine::EngineState, now: i64) -> String {
         if view == View::Score {
-            return self.overall_score().map_or_else(|| NOT_RUN.to_string(), |(s, _)| score::text(s));
+            return self.overall_score().map_or_else(|| tr(NOT_RUN).to_string(), |(s, _)| score::text(s));
         }
-        let Some(test) = view.test() else { return page::NOT_AVAILABLE.to_string() };
+        let Some(test) = view.test() else { return tr(page::NOT_AVAILABLE).to_string() };
         if st.running == Some(test.name()) {
-            return format!("Running \u{b7} {:.0}%", st.progress * 100.0);
+            return tf("benchmarks.rail.running", &[("percent", &format!("{:.0}", st.progress * 100.0))]);
         }
         if st.running.is_some() && self.watching.contains(&test) && !st.ended.iter().any(|(n, _)| *n == test.name()) {
-            return WAITING.to_string();
+            return tr(WAITING).to_string();
         }
         match self.ended.get(test.name()) {
             None => match self.last_saved(test) {
                 Some((Some(figure), at)) => format!("{figure} \u{b7} {}", page::when(at, now)),
                 Some((None, at)) => page::when(at, now),
-                None => NOT_RUN.to_string(),
+                None => tr(NOT_RUN).to_string(),
             },
-            Some(RunEnd::Cancelled) => "Cancelled".to_string(),
-            Some(RunEnd::Failed) => FAILED_KEPT.to_string(),
+            Some(RunEnd::Cancelled) => tr("benchmarks.status.cancelled").to_string(),
+            Some(RunEnd::Failed) => tr(FAILED_KEPT).to_string(),
             Some(RunEnd::Complete { at }) => match st.results(test.name()).first() {
                 Some(f) => format!("{} \u{b7} {}", f.text(), page::when(*at, now)),
                 None => page::when(*at, now),
@@ -599,14 +655,14 @@ impl Benchmarks {
             // The card the last saved run tested (also after a restart), else
             // the one it would test.
             Test::Gpu => match self.history.runs(gpu::NAME).first() {
-                Some(run) => format!("Tested on {}", run.hardware),
-                None => self.card_name(),
+                Some(run) => tf("benchmarks.view.testedOn", &[("hardware", &run.hardware)]),
+                None => self.card_name(crate::i18n::language()),
             },
             _ => self.hardware(test),
         };
         let ran = match self.last_saved(test) {
-            Some((_, at)) => format!("last run {}", page::when(at, now)),
-            None => NOT_RUN.to_string(),
+            Some((_, at)) => tf("benchmarks.view.lastRun", &[("when", &page::when(at, now))]),
+            None => tr(NOT_RUN).to_string(),
         };
         Some(format!("{hardware} \u{b7} {ran}"))
     }
@@ -628,17 +684,18 @@ impl Benchmarks {
                 ui.add_space(6.0);
             }
             let (score, status) = match view.test() {
-                None => (self.overall_score().map(|(s, _)| (score::text(s), t.amber)), SCORE_RAIL.to_string()),
+                None => (self.overall_score().map(|(s, _)| (score::text(s), t.amber)), tr(SCORE_RAIL).to_string()),
                 Some(test) => (self.last_scored(test).and_then(|r| r.score).map(|s| (score::text(s), t.text)), self.rail_status(view, st, now)),
             };
-            let status_color = if status.starts_with("Running") {
+            let running = view.test().is_some_and(|test| st.running == Some(test.name()));
+            let status_color = if running {
                 t.link
-            } else if status == FAILED_KEPT {
+            } else if status == tr(FAILED_KEPT) {
                 t.red
             } else {
                 t.label
             };
-            let item = parts::RailItem { name: view.label(), tag: view.added().then_some("Added"), score, status: &status, status_color };
+            let item = parts::RailItem { name: view.label(), tag: view.added().then(|| tr("benchmarks.rail.added")), score, status: &status, status_color };
             let r = parts::rail_item(ui, &item, self.selected == view);
             if r.clicked() {
                 self.selected = view;
@@ -654,26 +711,23 @@ impl Benchmarks {
         let t = theme::of_ui(ui);
         let run_all = self.run_all_line(st);
         let (dot, head, head_color, sub) = if let Some(line) = &run_all {
-            (t.link, line.clone(), t.text, RUN_ALL_LINE.to_string())
+            (t.link, line.clone(), t.text, tr(RUN_ALL_LINE).to_string())
         } else if let Some(name) = st.running {
             let test = RUN_ALL.into_iter().chain([Test::Memory]).find(|t| t.name() == name);
-            let title = test.map_or(name, |t| View::RAIL.into_iter().find(|v| v.test() == Some(t)).map_or(name, View::title));
+            let shown = shown_test(name);
+            let title = test.map_or(shown, |t| View::RAIL.into_iter().find(|v| v.test() == Some(t)).map_or(shown, View::title));
             let head = match (st.status(), st.phase) {
                 (Some(s), _) => s,
-                (None, Some(phase)) => {
-                    let mut c = phase.chars();
-                    let lower: String = c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default();
-                    format!("{title}: {lower}")
-                }
+                (None, Some(phase)) => tf("benchmarks.band.running", &[("test", &title), ("phase", &lowercase_first(tr(phase)))]),
                 (None, None) => title.to_string(),
             };
             (t.link, head, t.text, test.map(|t| self.hardware(t)).unwrap_or_default())
         } else {
             match (&st.outcome, st.status()) {
-                (Some(engine::Outcome::Failed { .. }), Some(s)) => (t.red, s, t.red, "The previous results are kept.".to_string()),
-                (Some(engine::Outcome::Cancelled), Some(s)) => (t.label, s, t.text, "Previous results are unchanged.".to_string()),
-                (_, Some(s)) => (t.green, s, t.text, READY_LINE.to_string()),
-                (_, None) => (t.green, "Ready".to_string(), t.text, READY_LINE.to_string()),
+                (Some(engine::Outcome::Failed { .. }), Some(s)) => (t.red, s, t.red, tr("benchmarks.band.failedLine").to_string()),
+                (Some(engine::Outcome::Cancelled), Some(s)) => (t.label, s, t.text, tr("benchmarks.band.cancelledLine").to_string()),
+                (_, Some(s)) => (t.green, s, t.text, tr(READY_LINE).to_string()),
+                (_, None) => (t.green, tr("benchmarks.band.ready").to_string(), t.text, tr(READY_LINE).to_string()),
             }
         };
         let mut clicked = false;
@@ -697,13 +751,13 @@ impl Benchmarks {
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if run_all.is_some() {
-                            let label = if st.cancelling { "Cancelling\u{2026}" } else { "Cancel" };
+                            let label = if st.cancelling { tr("benchmarks.view.cancelling") } else { tr("benchmarks.view.cancel") };
                             if parts::secondary_button(ui, label, !st.cancelling).clicked() {
                                 self.cancel();
                             }
                         } else {
-                            let b = parts::secondary_button(ui, "Run All Benchmarks", self.can_start());
-                            clicked = b.on_hover_text("CPU \u{2192} GPU \u{2192} Disk \u{2192} Internet, then the score").clicked();
+                            let b = parts::secondary_button(ui, tr("benchmarks.runAll.button"), self.can_start());
+                            clicked = b.on_hover_text(tr("benchmarks.runAll.tooltip")).clicked();
                         }
                     });
                 });
@@ -720,7 +774,7 @@ impl Benchmarks {
         let Some(current) = self.gpu_card() else { return };
         let mut choice = current.id;
         ui.add_enabled_ui(enabled, |ui| {
-            parts::setting_combo(ui, "benchmarks-card", "Video card", Some("The card the video card test runs on"), current.name.as_str(), |ui| {
+            parts::setting_combo(ui, "benchmarks-card", tr("benchmarks.card.label"), Some(tr("benchmarks.card.hint")), current.name.as_str(), |ui| {
                 for card in &cards {
                     ui.selectable_value(&mut choice, card.id, card.name.as_str());
                 }
@@ -740,7 +794,7 @@ impl Benchmarks {
         ui.spacing_mut().item_spacing.y = 8.0;
         // Header: title and hardware on the left, Start (or Cancel) on the right.
         let hardware = match view {
-            View::Score => Some(SCORE_HARDWARE.to_string()),
+            View::Score => Some(tr(SCORE_HARDWARE).to_string()),
             _ => self.hardware_line(view, now),
         };
         ui.horizontal(|ui| {
@@ -755,14 +809,14 @@ impl Benchmarks {
                 let size = egui::vec2(120.0, 38.0);
                 match test {
                     Some(_) if running => {
-                        let label = if st.cancelling { "Cancelling\u{2026}" } else { "Cancel" };
+                        let label = if st.cancelling { tr("benchmarks.view.cancelling") } else { tr("benchmarks.view.cancel") };
                         if sized(ui, size, |ui| parts::secondary_button(ui, label, !st.cancelling)).clicked() {
                             self.cancel();
                         }
                     }
                     Some(test) => {
                         let enabled = self.can_start();
-                        let r = sized(ui, size, |ui| parts::primary_button(ui, "Start", enabled));
+                        let r = sized(ui, size, |ui| parts::primary_button(ui, tr("benchmarks.view.start"), enabled));
                         #[cfg(test)]
                         {
                             self.drawn.start = Some(r.id);
@@ -772,7 +826,7 @@ impl Benchmarks {
                         }
                     }
                     None => {
-                        sized(ui, size, |ui| parts::primary_button(ui, "Start", false));
+                        sized(ui, size, |ui| parts::primary_button(ui, tr("benchmarks.view.start"), false));
                     }
                 }
             });
@@ -781,7 +835,7 @@ impl Benchmarks {
             if view == View::Score {
                 self.score_view(ui);
             } else {
-                ui.label(page::NOT_AVAILABLE);
+                ui.label(tr(page::NOT_AVAILABLE));
             }
             return;
         };
@@ -793,10 +847,10 @@ impl Benchmarks {
             self.card_choice(ui, !self.engine.busy());
         }
         if view == View::Internet {
-            ui.label(RichText::new(format!("Uses {}", internet::HOST)).color(t.label));
+            ui.label(RichText::new(tf("benchmarks.view.uses", &[("host", &internet::HOST)])).color(t.label));
         }
         if running {
-            let phase = st.status().or(st.phase.map(str::to_string)).unwrap_or_default();
+            let phase = st.status().or(st.phase.map(|p| tr(p).to_string())).unwrap_or_default();
             ui.horizontal(|ui| {
                 ui.label(RichText::new(phase).size(12.0).color(t.soft));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -835,13 +889,14 @@ impl Benchmarks {
                     let at = |v: f64| (v / scale) as f32;
                     let text = |v: f64| widgets::fmt_grouped(v, unit.decimals);
                     let card_score = match (reference, value) {
-                        (None, _) => Some((NO_FIGURE_SCORE.to_string(), t.label)),
-                        (Some(_), Some(v)) => score::figure_score(test, name, v)
-                            .map(|s| (format!("Score {}", score::text(s)), if score::meets_reference(s) { t.green } else { t.amber })),
+                        (None, _) => Some((tr(NO_FIGURE_SCORE).to_string(), t.label)),
+                        (Some(_), Some(v)) => score::figure_score(test, name, v).map(|s| {
+                            (tf("benchmarks.score.figure", &[("score", &score::text(s))]), if score::meets_reference(s) { t.green } else { t.amber })
+                        }),
                         (Some(_), None) => None,
                     };
                     let card = parts::FigureCard {
-                        label: name,
+                        label: shown_figure(name),
                         color: test_color(&t, test),
                         score: card_score,
                         value: value.map_or_else(|| "\u{2014}".to_string(), text),
@@ -859,11 +914,11 @@ impl Benchmarks {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 5.0;
                             if let Some(r) = reference {
-                                parts::legend_item(ui, &format!("Reference PC {}", text(r)), t.text);
+                                parts::legend_item(ui, &tf("benchmarks.view.referencePc", &[("value", &text(r))]), t.text);
                                 ui.add_space(9.0);
                             }
                             if let Some(b) = best {
-                                parts::legend_item(ui, &format!("Your best {}", text(b)), t.soft);
+                                parts::legend_item(ui, &tf("benchmarks.view.yourBest", &[("value", &text(b))]), t.soft);
                             }
                         });
                         if past.len() > 1 {
@@ -872,7 +927,7 @@ impl Benchmarks {
                             ui.horizontal(|ui| {
                                 parts::run_sparkline(ui, egui::vec2(160.0, 30.0), &past, test_color(&t, test));
                                 let lo = past.iter().copied().fold(f64::MAX, f64::min);
-                                let line = format!("Last {} runs \u{b7} {} \u{2013} {}", past.len(), text(lo), text(best.unwrap_or(lo)));
+                                let line = tn("benchmarks.view.lastRuns", past.len() as u64, &[("low", &text(lo)), ("high", &text(best.unwrap_or(lo)))]);
                                 ui.label(RichText::new(line).size(11.5).color(t.label));
                             });
                         }
@@ -891,28 +946,30 @@ impl Benchmarks {
         let free = self.test_folder().ok().and_then(|f| disk::free_space(&f));
         ui.horizontal(|ui| {
             if let Some(free) = free {
-                ui.label(RichText::new(format!("{} free", crate::widgets::fmt_bytes(free))).color(sub));
+                ui.label(RichText::new(tf("benchmarks.view.free", &[("size", &crate::widgets::fmt_bytes(free))])).color(sub));
             }
             self.choose_folder(ui, st.running.is_none(), actions);
         });
         if free.is_some_and(|f| f < (disk::CHUNK * disk::CHUNKS) as u64) {
-            ui.colored_label(theme::of_ui(ui).red, disk::NOT_ENOUGH_SPACE);
+            ui.colored_label(theme::of_ui(ui).red, tr(disk::NOT_ENOUGH_SPACE));
         }
     }
 
     /// "Choose…" (enabled when `enabled` and the platform can pick): sets
     /// the disk test's folder to the one picked.
     fn choose_folder(&mut self, ui: &mut Ui, enabled: bool, actions: &mut Vec<Action>) {
-        if ui.add_enabled(enabled && self.context.is_some(), egui::Button::new("Choose\u{2026}")).clicked() {
-            if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder(CHOOSE_FOLDER, "Choose"), actions)) {
+        if ui.add_enabled(enabled && self.context.is_some(), egui::Button::new(tr("benchmarks.view.chooseFolder"))).clicked() {
+            if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder(tr(CHOOSE_FOLDER), tr(CHOOSE)), actions)) {
                 self.disk_folder = Some(dir);
             }
         }
     }
 }
 
-/// The title of the disk test's folder picker.
-const CHOOSE_FOLDER: &str = "Choose a folder on the drive to benchmark";
+/// The title of the disk test's folder picker (a catalog key).
+const CHOOSE_FOLDER: &str = "benchmarks.picker.title";
+/// The folder picker's button (a catalog key).
+const CHOOSE: &str = "benchmarks.picker.button";
 
 /// The disk test in `folder` (or failing with why there is none).
 fn disk_unit(folder: Result<std::path::PathBuf, &'static str>) -> Unit {
@@ -943,62 +1000,64 @@ struct Prefs {
 
 /// The heading of a test's history: "CPU history".
 fn history_title(test: Test) -> String {
-    format!("{} history", test.name())
+    tf("benchmarks.history.title", &[("test", &test.shown())])
 }
 
 /// The columns of a test's history: Run, its figures with their units,
 /// Score (scored tests only), Version.
 fn history_columns(test: Test) -> Vec<String> {
-    let mut columns = vec!["Run".to_string()];
-    columns.extend(test.figures().iter().map(|(name, unit)| format!("{name} ({unit})")));
+    let mut columns = vec![tr("benchmarks.history.columns.run").to_string()];
+    columns.extend(test.figures().iter().map(|(name, unit)| format!("{} ({unit})", shown_figure(name))));
     if score::SCORED.contains(&test) {
-        columns.push("Score".into());
+        columns.push(tr("benchmarks.history.columns.score").into());
     }
-    columns.push("Version".into());
+    columns.push(tr("benchmarks.history.columns.version").into());
     columns
 }
 
+// The texts below are catalog keys, translated where drawn.
+
 /// The history's help on failures, for every test (then the test's own tip).
-const IF_A_TEST_FAILS: &str = "If a test fails, the status band says why in red and the previous results stay.";
+const IF_A_TEST_FAILS: &str = "benchmarks.history.ifFails";
 /// The rail line of a test whose last run failed.
-const FAILED_KEPT: &str = "Failed \u{b7} last result kept";
+const FAILED_KEPT: &str = "benchmarks.rail.failed";
 /// After the debug-build warning in its banner.
-const NOT_SAVED: &str = "Runs are not saved.";
+const NOT_SAVED: &str = "benchmarks.debug.notSaved";
 
 /// What to try when `test` fails.
 fn failure_tip(test: Test) -> &'static str {
     match test {
-        Test::Cpu | Test::Memory => "Close heavy apps and run it again.",
-        Test::Gpu => "Update the video card driver, or choose another video card.",
-        Test::Disk => "Choose a test folder you can write to, on a drive with 256 MB free.",
-        Test::Internet => "Check the connection: the test needs speed.cloudflare.com.",
+        Test::Cpu | Test::Memory => tr("benchmarks.tips.closeApps"),
+        Test::Gpu => tr("benchmarks.tips.gpu"),
+        Test::Disk => tr("benchmarks.tips.disk"),
+        Test::Internet => tr("benchmarks.tips.internet"),
     }
 }
 
 /// What a test or the score says before its first run.
-const NOT_RUN: &str = "Not run yet";
+const NOT_RUN: &str = "benchmarks.rail.notRun";
 /// A test Run All has still to run.
-const WAITING: &str = "Waiting";
+const WAITING: &str = "benchmarks.rail.waiting";
 /// Width of the rail of tests; the selected test's view gets the rest of the row.
 const RAIL_WIDTH: f32 = 220.0;
 /// The runs a card's sparkline shows, newest last.
 const SPARK_RUNS: usize = 10;
 /// A figure card of a test without a score.
-const NO_FIGURE_SCORE: &str = "No score";
+const NO_FIGURE_SCORE: &str = "benchmarks.score.none";
 /// The Score entry's line on the rail.
-const SCORE_RAIL: &str = "CPU, GPU and disk vs 100";
+const SCORE_RAIL: &str = "benchmarks.score.rail";
 /// The Score view's line under its title.
-const SCORE_HARDWARE: &str = "Reference PC = 100 \u{b7} from the latest CPU, GPU and disk runs";
+const SCORE_HARDWARE: &str = "benchmarks.score.hardware";
 /// What the overall score is, beside it.
-const SCORE_HOW: &str = "Geometric mean of CPU, GPU and disk";
+const SCORE_HOW: &str = "benchmarks.score.how";
 /// Which tests have no score.
-const NO_SCORE_TESTS: &str = "Internet and Memory have no score.";
+const NO_SCORE_TESTS: &str = "benchmarks.score.noScoreTests";
 /// After the Clear History question.
-const CANT_BE_UNDONE: &str = "This can't be undone.";
+const CANT_BE_UNDONE: &str = "benchmarks.history.cantUndo";
 /// The band's line while idle.
-const READY_LINE: &str = "Pick a test and press Start, or run them all. 100 = the reference PC.";
+const READY_LINE: &str = "benchmarks.band.readyLine";
 /// The band's line during Run All.
-const RUN_ALL_LINE: &str = "CPU \u{2192} GPU \u{2192} Disk \u{2192} Internet. The score is updated at the end.";
+const RUN_ALL_LINE: &str = "benchmarks.runAll.line";
 
 /// The colour of `test`: its device's colour in the theme's graph palette
 /// (as on the Performance page).
@@ -1019,8 +1078,15 @@ fn sized(ui: &mut Ui, size: egui::Vec2, add: impl FnOnce(&mut Ui) -> egui::Respo
     ui.allocate_ui_with_layout(size, egui::Layout::centered_and_justified(egui::Direction::LeftToRight), add).inner
 }
 
-/// The Summary tile before the first scored run.
-const NO_SCORE: &str = "No score yet";
+/// The Summary tile before the first scored run (a catalog key).
+const NO_SCORE: &str = "benchmarks.score.noneYet";
+
+/// `text` with its first letter in lower case ("Testing memory" after a
+/// colon: "testing memory").
+fn lowercase_first(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_lowercase().chain(chars).collect())
+}
 
 /// "2026-11-17 21:30" from an ISO date "2026-11-17T21:30:00".
 fn short_date(iso: &str) -> String {
@@ -1046,11 +1112,11 @@ fn total_ram() -> u64 {
     sys.total_memory()
 }
 
-/// "AMD Ryzen 5 7600X · 6 cores, 12 threads".
-fn cpu_line() -> String {
+/// The CPU's brand, cores and threads ("AMD Ryzen 5 7600X", 6, 12).
+fn cpu_line() -> (String, usize, usize) {
     let cores = sysinfo::System::physical_core_count().unwrap_or(0);
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0);
-    format!("{} \u{b7} {cores} cores, {threads} threads", crate::widgets::cpu_brand())
+    (crate::widgets::cpu_brand().to_string(), cores, threads)
 }
 
 impl Addon for Benchmarks {
@@ -1079,22 +1145,22 @@ impl Addon for Benchmarks {
 
     /// The "Benchmarks" menu: Run All, Start the selected test, Cancel.
     fn header_menu(&mut self, ui: &mut Ui, _page: &mut PageContext) {
-        if ui.add_enabled(self.can_start(), egui::Button::new("Run All Benchmarks")).clicked() {
+        if ui.add_enabled(self.can_start(), egui::Button::new(tr("benchmarks.runAll.button"))).clicked() {
             self.run_all();
             ui.close();
         }
         let test = self.selected.test();
-        if ui.add_enabled(test.is_some() && self.can_start(), egui::Button::new("Start")).clicked() {
+        if ui.add_enabled(test.is_some() && self.can_start(), egui::Button::new(tr("benchmarks.view.start"))).clicked() {
             if let Some(test) = test {
                 self.run(test);
             }
             ui.close();
         }
-        if ui.add_enabled(self.engine.busy(), egui::Button::new("Cancel")).clicked() {
+        if ui.add_enabled(self.engine.busy(), egui::Button::new(tr("benchmarks.view.cancel"))).clicked() {
             self.cancel();
             ui.close();
         }
-        if ui.add_enabled(self.can_clear(), egui::Button::new("Clear History\u{2026}")).clicked() {
+        if ui.add_enabled(self.can_clear(), egui::Button::new(tr("benchmarks.history.clear"))).clicked() {
             self.ask_clear();
             ui.close();
         }
@@ -1136,22 +1202,23 @@ impl Addon for Benchmarks {
     /// Summary tile.
     fn settings_section(&mut self, ui: &mut Ui, page: &mut PageContext) {
         let idle = !self.engine.busy();
-        parts::group_heading(ui, "Tests");
-        let folder = self.test_folder().map_or_else(|e| e.to_string(), |f| f.display().to_string());
-        if parts::setting_folder(ui, "Test folder", Some("The disk test runs on this folder's drive"), &folder, None, idle && self.context.is_some()) == parts::FolderAct::Choose {
-            if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder(CHOOSE_FOLDER, "Choose"), &mut page.actions)) {
+        parts::group_heading(ui, tr("benchmarks.settings.tests"));
+        let folder = self.test_folder().map_or_else(|e| tr(e).to_string(), |f| f.display().to_string());
+        let (label, hint) = (tr("benchmarks.settings.testFolder"), tr("benchmarks.settings.testFolderHint"));
+        if parts::setting_folder(ui, label, Some(hint), &folder, None, idle && self.context.is_some()) == parts::FolderAct::Choose {
+            if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder(tr(CHOOSE_FOLDER), tr(CHOOSE)), &mut page.actions)) {
                 self.disk_folder = Some(dir);
             }
         }
         self.card_choice(ui, idle);
-        parts::group_heading(ui, "Summary");
-        parts::setting_switch(ui, "Show a tile on Summary", Some("The last score and its date"), &mut self.summary_tile);
+        parts::group_heading(ui, tr("benchmarks.settings.summary"));
+        parts::setting_switch(ui, tr("benchmarks.settings.tile"), Some(tr("benchmarks.settings.tileHint")), &mut self.summary_tile);
     }
 
     /// The last overall score and its date, when the tile is on.
     fn summary(&mut self, ui: &mut Ui, page: &mut PageContext) {
         if let Some(lines) = self.summary_lines() {
-            crate::addons::summary_tile(ui, page, "Benchmarks", lines);
+            crate::addons::summary_tile(ui, page, self.name(), lines);
         }
     }
 
@@ -1174,7 +1241,7 @@ impl Addon for Benchmarks {
         ui.spacing_mut().item_spacing.y = 12.0;
         // Red banners above the band: the debug build, an unreadable history.
         if let Some(warning) = debug_build_warning() {
-            parts::alert_banner(ui, &format!("{warning}. {NOT_SAVED}"));
+            parts::alert_banner(ui, &format!("{warning}. {}", tr(NOT_SAVED)));
         }
         if let Some(warning) = self.history_warning.clone() {
             parts::alert_banner(ui, &warning);
@@ -1193,7 +1260,8 @@ impl Addon for Benchmarks {
                 ui.set_width(ui.available_width());
                 self.view(ui, &st, now, &mut page.actions);
                 if self.selected.test().is_some() {
-                    ui.label(RichText::new(format!("Close heavy apps for steadier results. CPU use now: {:.0}%", page.sample.cpu_total)).size(12.0).color(t.label));
+                    let cpu = format!("{:.0}", page.sample.cpu_total);
+                    ui.label(RichText::new(tf("benchmarks.view.closeApps", &[("percent", &cpu)])).size(12.0).color(t.label));
                     ui.add_space(6.0);
                     self.history_panel(ui);
                 }
@@ -1218,6 +1286,9 @@ impl Addon for Benchmarks {
         };
     }
 }
+
+// The figures' names: saved in the history as they are (English), shown
+// through `shown_figure`.
 
 /// CPU figure: work steps per second on one core.
 const SINGLE_CORE: &str = "Single core";
@@ -1268,7 +1339,7 @@ fn cpu_steps(probe: &Probe, seconds: f64, progress: impl Fn(f32)) -> u64 {
 /// "Testing one CPU core" for `seconds` (Single core, Mops/sec), then
 /// "Testing all CPU cores" for `seconds` (Multi core, Gop/sec).
 fn cpu(probe: &Probe, seconds: f64) -> Result<(), String> {
-    probe.phase("Testing one CPU core");
+    probe.phase("benchmarks.phase.oneCore");
     let t = Instant::now();
     let n = cpu_steps(probe, seconds, |p| probe.progress(p * 0.5));
     if probe.cancelled() {
@@ -1276,7 +1347,7 @@ fn cpu(probe: &Probe, seconds: f64) -> Result<(), String> {
     }
     probe.figure(SINGLE_CORE, n as f64 / t.elapsed().as_secs_f64() / 1e6, MOPS);
 
-    probe.phase("Testing all CPU cores");
+    probe.phase("benchmarks.phase.allCores");
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     let t = Instant::now();
     let total: u64 = std::thread::scope(|s| {
@@ -1294,7 +1365,7 @@ fn cpu(probe: &Probe, seconds: f64) -> Result<(), String> {
 /// "Testing memory": copies a `size`-byte block `rounds` times; Copy speed
 /// in GB/s.
 fn memory(probe: &Probe, size: usize, rounds: usize) -> Result<(), String> {
-    probe.phase("Testing memory");
+    probe.phase("benchmarks.phase.memory");
     let src = vec![1u8; size];
     let mut dst = vec![0u8; size];
     let t = Instant::now();
@@ -1497,10 +1568,10 @@ mod tests {
     #[test]
     fn without_a_card_the_gpu_test_fails_with_its_message() {
         let mut b = Benchmarks { adapters: Some(vec![]), ..Default::default() };
-        assert_eq!(b.hardware_line(View::Gpu, 0).as_deref(), Some(format!("{NO_CARD} \u{b7} Not run yet").as_str()));
+        assert_eq!(b.hardware_line(View::Gpu, 0).as_deref(), Some(format!("{} \u{b7} Not run yet", tr(NO_CARD)).as_str()));
         assert!(b.run(Test::Gpu));
         let s = wait_idle(&b.engine);
-        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {}", gpu::NO_GPU).as_str()));
+        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {}", tr(gpu::NO_GPU)).as_str()));
     }
 
     #[test]
@@ -1572,7 +1643,7 @@ mod tests {
         let mut engine = Engine::default();
         engine.start(vec![disk_unit(Err(disk::NO_DEFAULT_FOLDER))]);
         let s = wait_idle(&engine);
-        assert_eq!(s.status().as_deref(), Some(format!("Disk test failed: {}", disk::NO_DEFAULT_FOLDER).as_str()));
+        assert_eq!(s.status().as_deref(), Some(format!("Disk test failed: {}", tr(disk::NO_DEFAULT_FOLDER)).as_str()));
     }
 
     #[test]
@@ -1787,7 +1858,7 @@ mod tests {
         assert_eq!(history_columns(Test::Cpu), ["Run", "Single core (Mops/sec)", "Multi core (Gop/sec)", "Score", "Version"]);
         assert_eq!(history_columns(Test::Disk), ["Run", "Write speed (MB/sec)", "Read speed (MB/sec)", "Score", "Version"]);
         assert_eq!(history_columns(Test::Internet), ["Run", "Download (Mbit/s)", "Upload (Mbit/s)", "Version"], "no score");
-        assert_eq!(history::EMPTY, "Benchmark runs will appear here as they complete.");
+        assert_eq!(tr(history::EMPTY), "Benchmark runs will appear here as they complete.");
     }
 
     #[test]
@@ -2206,5 +2277,21 @@ mod run_all_tests {
         assert!(band.iter().any(|t| t == "Run All Benchmarks"), "{band:?}");
         let menu = drawn_lines(|ui, page| b.header_menu(ui, page));
         assert!(menu.iter().any(|t| t == "Run All Benchmarks"), "{menu:?}");
+    }
+
+    #[test]
+    fn the_page_and_its_menu_follow_the_language() {
+        let mut b = Benchmarks { selected: View::Disk, ..Default::default() };
+        crate::i18n::apply_choice("it");
+        let page = crate::test_ui::drawn_lines_in(egui::vec2(1100.0, 700.0), |ui, page| b.ui(ui, page));
+        let menu = drawn_lines(|ui, page| b.header_menu(ui, page));
+        let (title, start, history) = (b.selected.title(), tr("benchmarks.view.start"), history_title(Test::Disk));
+        crate::i18n::apply_choice("");
+        for wanted in ["Esegui tutti i benchmark", "Benchmark disco", "Avvia", "Cronologia Disco", "Memoria"] {
+            assert!(page.iter().any(|t| t == wanted), "{wanted:?} not drawn in {page:?}");
+        }
+        assert_eq!((title, start, history.as_str()), ("Benchmark disco", "Avvia", "Cronologia Disco"));
+        assert!(menu.iter().any(|t| t == "Esegui tutti i benchmark"), "{menu:?}");
+        assert_eq!(history_columns(Test::Disk), ["Run", "Write speed (MB/sec)", "Read speed (MB/sec)", "Score", "Version"], "English again");
     }
 }

@@ -27,7 +27,7 @@ pub fn bypass_cache(_file: &std::fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
-pub const NO_DEFAULT_FOLDER: &str = "Windows could not locate the temporary folder.";
+pub const NO_DEFAULT_FOLDER: &str = "benchmarks.errors.disk.noDefaultFolder.windows";
 
 /// The temp folder, which exists.
 pub fn default_folder() -> Option<std::path::PathBuf> {
@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn the_missing_default_folder_names_windows() {
-        assert_eq!(NO_DEFAULT_FOLDER, "Windows could not locate the temporary folder.");
+        assert_eq!(crate::i18n::t(NO_DEFAULT_FOLDER), "Windows could not locate the temporary folder.");
     }
 
     #[test]

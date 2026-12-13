@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub const NO_DEFAULT_FOLDER: &str = "Could not locate the cache folder.";
+pub const NO_DEFAULT_FOLDER: &str = "benchmarks.errors.disk.noDefaultFolder.linux";
 
 /// The app's folder in the XDG cache (`~/.cache/ultimate-pc-manager`),
 /// made when missing (the cache may not exist yet): none when it cannot be had.
@@ -75,8 +75,8 @@ mod tests {
 
     #[test]
     fn the_message_says_linux_cache_when_there_is_no_default_folder() {
-        assert!(!NO_DEFAULT_FOLDER.contains("Windows"), "{NO_DEFAULT_FOLDER}");
-        assert!(NO_DEFAULT_FOLDER.starts_with("Could not locate"));
+        assert!(!crate::i18n::t(NO_DEFAULT_FOLDER).contains("Windows"), "{}", crate::i18n::t(NO_DEFAULT_FOLDER));
+        assert!(crate::i18n::t(NO_DEFAULT_FOLDER).starts_with("Could not locate"));
     }
 
     #[test]
@@ -101,7 +101,7 @@ mod tests {
         match s.status().as_deref() {
             Some("Test complete") => {}
             Some(status) => {
-                assert_eq!(status, format!("Disk test failed: {DIRECT_IO_REFUSED}"));
+                assert_eq!(status, format!("Disk test failed: {}", crate::i18n::t(DIRECT_IO_REFUSED)));
                 assert!(s.results("Disk").is_empty());
             }
             None => panic!("no status"),

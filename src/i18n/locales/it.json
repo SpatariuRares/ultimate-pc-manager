@@ -1160,6 +1160,220 @@
     "use": {
       "network": "Solo durante il test Internet",
       "when": "Solo quando avvii un test"
+    },
+    "tests": {
+      "cpu": "CPU",
+      "gpu": "GPU",
+      "memory": "Memoria",
+      "disk": "Disco",
+      "internet": "Internet"
+    },
+    "views": {
+      "cpu": "Benchmark CPU",
+      "gpu": "Benchmark GPU",
+      "disk": "Benchmark disco",
+      "internet": "Benchmark Internet",
+      "memory": "Benchmark memoria"
+    },
+    "about": {
+      "cpu": "Calcoli su un core per 2 secondi, poi su tutti i core per 2 secondi.",
+      "gpu": "Esegue uno shader di calcolo, poi disegna con un pixel shader, sulla scheda video scelta: circa 4 secondi.",
+      "memory": "Copia otto volte un blocco da 256 MB.",
+      "disk": "Scrive e legge un file da 256 MB nella cartella di prova, poi lo elimina.",
+      "internet": "Scarica, poi carica, blocchi di dimensione crescente. Solo quando premi Avvia."
+    },
+    "figures": {
+      "singleCore": "Singolo core",
+      "multiCore": "Multi core",
+      "copySpeed": "Velocità di copia",
+      "writeSpeed": "Velocità di scrittura",
+      "readSpeed": "Velocità di lettura",
+      "compute": "Calcolo",
+      "graphics": "Grafica",
+      "download": "Download",
+      "upload": "Upload"
+    },
+    "phase": {
+      "oneCore": "Test di un core della CPU",
+      "allCores": "Test di tutti i core della CPU",
+      "memory": "Test della memoria",
+      "gpuCompute": "Test di calcolo della GPU",
+      "gpuGraphics": "Test grafico della GPU",
+      "diskWrite": "Scrittura del file di prova",
+      "diskRead": "Lettura del file di prova",
+      "download": "Test della velocità di download",
+      "upload": "Test della velocità di upload"
+    },
+    "status": {
+      "cancelling": "Annullamento",
+      "complete": "Test completato",
+      "cancelled": "Annullato",
+      "failed": "Test {test} non riuscito: {error}",
+      "stoppedUnexpectedly": "il test si è interrotto in modo imprevisto"
+    },
+    "runAll": {
+      "button": "Esegui tutti i benchmark",
+      "tooltip": "CPU → GPU → Disco → Internet, poi il punteggio",
+      "line": "CPU → GPU → Disco → Internet. Il punteggio si aggiorna alla fine.",
+      "testing": "test {test}",
+      "done": "{test} completato",
+      "failed": "{test} non riuscito",
+      "cancelled": "{test} annullato",
+      "now": "Esecuzione di tutti i benchmark: ora {now}",
+      "progress": "Esecuzione di tutti i benchmark: {ended}, ora {now}"
+    },
+    "band": {
+      "ready": "Pronto",
+      "readyLine": "Scegli un test e premi Avvia, oppure eseguili tutti. 100 = il PC di riferimento.",
+      "failedLine": "I risultati precedenti restano.",
+      "cancelledLine": "I risultati precedenti non sono cambiati.",
+      "running": "{test}: {phase}"
+    },
+    "rail": {
+      "notRun": "Mai eseguito",
+      "waiting": "In attesa",
+      "running": "In corso · {percent}%",
+      "failed": "Non riuscito · resta l'ultimo",
+      "added": "Aggiunto",
+      "notAvailable": "Non ancora disponibile"
+    },
+    "when": {
+      "todayAt": "oggi alle {time}",
+      "yesterdayAt": "ieri alle {time}",
+      "daysAgo_one": "{count} giorno fa",
+      "daysAgo_other": "{count} giorni fa"
+    },
+    "view": {
+      "start": "Avvia",
+      "cancel": "Annulla",
+      "cancelling": "Annullamento…",
+      "testedOn": "Testato su {hardware}",
+      "lastRun": "ultima esecuzione {when}",
+      "uses": "Usa {host}",
+      "referencePc": "PC di riferimento {value}",
+      "yourBest": "Il tuo migliore {value}",
+      "lastRuns_one": "Ultima {count} esecuzione · {low} – {high}",
+      "lastRuns_other": "Ultime {count} esecuzioni · {low} – {high}",
+      "closeApps": "Chiudi le app pesanti per risultati più stabili. Uso della CPU ora: {percent}%",
+      "free": "{size} liberi",
+      "chooseFolder": "Scegli…"
+    },
+    "picker": {
+      "title": "Scegli una cartella sull'unità da testare",
+      "button": "Scegli"
+    },
+    "card": {
+      "label": "Scheda video",
+      "hint": "La scheda su cui gira il test della scheda video"
+    },
+    "hardware": {
+      "cpu": "{cpu} · {cores} core, {threads} thread",
+      "ram": "{size} di RAM",
+      "testFolder": "Cartella di prova {folder}",
+      "thisConnection": "Questa connessione"
+    },
+    "score": {
+      "name": "Punteggio Ultimate",
+      "reference": "100 è la macchina di riferimento: un AMD Ryzen 5 7600X con una NVIDIA GeForce RTX 4080 e un Samsung 980 PRO.",
+      "note": "I punteggi si possono confrontare solo nella stessa versione.",
+      "noScoreTests": "Internet e Memoria non hanno un punteggio.",
+      "how": "Media geometrica di CPU, GPU e disco",
+      "hardware": "PC di riferimento = 100 · dalle ultime esecuzioni di CPU, GPU e disco",
+      "rail": "CPU, GPU e disco rispetto a 100",
+      "none": "Nessun punteggio",
+      "noneYet": "Ancora nessun punteggio",
+      "figure": "Punteggio {score}",
+      "lastRun": "Ultima esecuzione {date}"
+    },
+    "history": {
+      "title": "Cronologia {test}",
+      "runs_one": "{count} esecuzione",
+      "runs_other": "{count} esecuzioni",
+      "clear": "Cancella cronologia…",
+      "clearQuestion": "Cancellare la cronologia del benchmark {test}?",
+      "cantUndo": "Non si può annullare.",
+      "keep": "Tieni",
+      "clearButton": "Cancella",
+      "columns": {
+        "run": "Esecuzione",
+        "score": "Punteggio",
+        "version": "Versione"
+      },
+      "empty": "Le esecuzioni dei benchmark appariranno qui man mano che finiscono.",
+      "ifFails": "Se un test non riesce, la barra di stato dice perché in rosso e i risultati precedenti restano.",
+      "gpuPurged": "I risultati GPU più vecchi sono stati rimossi: il test GPU è cambiato",
+      "unreadable": "Non è stato possibile leggere la cronologia dei benchmark ({error}); le nuove esecuzioni non verranno salvate.",
+      "setAside": "Non è stato possibile leggere la cronologia dei benchmark. È stata messa da parte come {file} e ne è stata iniziata una nuova.",
+      "notReplaced": "Non è stato possibile leggere né sostituire la cronologia dei benchmark ({error}).",
+      "purgeFailed": "Non è stato possibile rimuovere i risultati GPU più vecchi ({error}); per ora restano.",
+      "saveFailed": "Impossibile salvare la cronologia dei benchmark: {error}"
+    },
+    "tips": {
+      "closeApps": "Chiudi le app pesanti e riprova.",
+      "gpu": "Aggiorna il driver della scheda video, o scegli un'altra scheda video.",
+      "disk": "Scegli una cartella di prova in cui puoi scrivere, su un'unità con 256 MB liberi.",
+      "internet": "Controlla la connessione: il test ha bisogno di speed.cloudflare.com."
+    },
+    "debug": {
+      "warning": "Stai usando una build di debug, i benchmark non sono validi",
+      "notSaved": "Le esecuzioni non vengono salvate."
+    },
+    "settings": {
+      "tests": "Test",
+      "testFolder": "Cartella di prova",
+      "testFolderHint": "Il test del disco gira sull'unità di questa cartella",
+      "summary": "Riepilogo",
+      "tile": "Mostra un riquadro in Riepilogo",
+      "tileHint": "L'ultimo punteggio e la sua data"
+    },
+    "errors": {
+      "disk": {
+        "notEnoughSpace": "Spazio libero insufficiente per eseguire il test.",
+        "directIo": "Questa unità non consente l'I/O diretto.",
+        "create": "Impossibile creare il file di prova.",
+        "write": "Scrittura del file di prova non riuscita.",
+        "flush": "Svuotamento del file di prova non riuscito.",
+        "rewind": "Riavvolgimento del file di prova non riuscito.",
+        "read": "Lettura del file di prova non riuscita.",
+        "noDefaultFolder": {
+          "windows": "Windows non ha trovato la cartella temporanea.",
+          "linux": "Impossibile trovare la cartella della cache.",
+          "macos": "Impossibile trovare la cartella temporanea."
+        }
+      },
+      "gpu": {
+        "shaders": "Impossibile compilare gli shader del benchmark GPU.",
+        "pipelines": "Impossibile creare le pipeline del benchmark GPU.",
+        "resources": "Impossibile allocare le risorse del benchmark GPU.",
+        "compute": "Il lavoro di calcolo della GPU non è riuscito.",
+        "graphics": "Il lavoro grafico della GPU non è riuscito.",
+        "noGpu": {
+          "windows": "Su questo sistema non è disponibile una GPU hardware con Direct3D 12.",
+          "linux": "Nessuna GPU Vulkan hardware trovata. Installa il driver Vulkan della tua distribuzione per la tua scheda video.",
+          "macos": "Su questo sistema non è disponibile una GPU Metal hardware."
+        },
+        "noCard": {
+          "windows": "Nessuna GPU Direct3D 12 trovata",
+          "linux": "Nessuna GPU Vulkan trovata: installa il driver Vulkan della tua distribuzione",
+          "macos": "Nessuna GPU Metal trovata"
+        }
+      },
+      "internet": {
+        "request": "Impossibile creare una richiesta per il test di velocità.",
+        "connect": "Impossibile connettersi al servizio del test di velocità.",
+        "status": "Il servizio del test di velocità ha rifiutato un trasferimento (HTTP {code}).",
+        "refusing": "Il servizio del test di velocità continua a rifiutare i trasferimenti.",
+        "downloadTimedOut": "Il download del test di velocità è scaduto senza ricevere dati.",
+        "uploadTimedOut": "L'upload del test di velocità è scaduto senza inviare dati.",
+        "incomplete": "Il trasferimento del test di velocità non è stato completato.",
+        "certRevoked": "Il certificato del server è stato revocato.",
+        "certExpired": "Il certificato del server è scaduto o non è ancora valido. Controlla data e ora di questo computer.",
+        "certNotForServers": "Il certificato del server non è valido per proteggere un server.",
+        "certInvalid": "Il certificato del server non è valido.",
+        "certOtherName": "Il certificato del server è stato emesso per un altro nome.",
+        "certUntrusted": "Il certificato del server non è considerato attendibile su questo computer. Un proxy, una VPN o un programma di sicurezza potrebbe intercettare le connessioni sicure. Chiedi a chi lo gestisce di escludere {host} dall'ispezione HTTPS.",
+        "certRevocationUnknown": "Windows non è riuscito a verificare se il certificato del server è stato revocato."
+      }
     }
   },
   "packageManager": {

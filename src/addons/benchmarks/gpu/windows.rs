@@ -3,11 +3,11 @@
 /// The backend the GPU test uses.
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::DX12;
 
-/// The GPU test's error when no card can be tested.
-pub const NO_GPU: &str = "A hardware GPU with Direct3D 12 is unavailable on this system.";
+/// The GPU test's error when no card can be tested (a catalog key).
+pub const NO_GPU: &str = "benchmarks.errors.gpu.noGpu.windows";
 
-/// The GPU view's hardware line when no card is listed.
-pub const NO_CARD: &str = "No Direct3D 12 GPU found";
+/// The GPU view's hardware line when no card is listed (a catalog key).
+pub const NO_CARD: &str = "benchmarks.errors.gpu.noCard.windows";
 
 #[cfg(test)]
 mod tests {
@@ -15,6 +15,6 @@ mod tests {
 
     #[test]
     fn the_missing_gpu_messages_name_this_systems_graphics_api() {
-        assert!(NO_GPU.contains("Direct3D 12") && NO_CARD.contains("Direct3D 12"));
+        assert!(crate::i18n::t(NO_GPU).contains("Direct3D 12") && crate::i18n::t(NO_CARD).contains("Direct3D 12"));
     }
 }

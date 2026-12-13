@@ -1160,6 +1160,220 @@
     "use": {
       "network": "Only during the Internet test",
       "when": "Only when you start a test"
+    },
+    "tests": {
+      "cpu": "CPU",
+      "gpu": "GPU",
+      "memory": "Memory",
+      "disk": "Disk",
+      "internet": "Internet"
+    },
+    "views": {
+      "cpu": "CPU Benchmark",
+      "gpu": "GPU Benchmark",
+      "disk": "Disk Benchmark",
+      "internet": "Internet Benchmark",
+      "memory": "Memory Benchmark"
+    },
+    "about": {
+      "cpu": "Math on one core for 2 seconds, then on every core for 2 seconds.",
+      "gpu": "Runs a compute shader, then draws with a pixel shader, on the chosen video card: about 4 seconds.",
+      "memory": "Copies a 256 MB block eight times.",
+      "disk": "Writes and reads a 256 MB file in the test folder, then deletes it.",
+      "internet": "Downloads, then uploads, blocks of growing size. Only when you press Start."
+    },
+    "figures": {
+      "singleCore": "Single core",
+      "multiCore": "Multi core",
+      "copySpeed": "Copy speed",
+      "writeSpeed": "Write speed",
+      "readSpeed": "Read speed",
+      "compute": "Compute",
+      "graphics": "Graphics",
+      "download": "Download",
+      "upload": "Upload"
+    },
+    "phase": {
+      "oneCore": "Testing one CPU core",
+      "allCores": "Testing all CPU cores",
+      "memory": "Testing memory",
+      "gpuCompute": "Testing GPU compute",
+      "gpuGraphics": "Testing GPU graphics",
+      "diskWrite": "Writing test file",
+      "diskRead": "Reading test file",
+      "download": "Testing download speed",
+      "upload": "Testing upload speed"
+    },
+    "status": {
+      "cancelling": "Cancelling",
+      "complete": "Test complete",
+      "cancelled": "Cancelled",
+      "failed": "{test} test failed: {error}",
+      "stoppedUnexpectedly": "the test stopped unexpectedly"
+    },
+    "runAll": {
+      "button": "Run All Benchmarks",
+      "tooltip": "CPU → GPU → Disk → Internet, then the score",
+      "line": "CPU → GPU → Disk → Internet. The score is updated at the end.",
+      "testing": "testing {test}",
+      "done": "{test} done",
+      "failed": "{test} failed",
+      "cancelled": "{test} cancelled",
+      "now": "Running all benchmarks: now {now}",
+      "progress": "Running all benchmarks: {ended}, now {now}"
+    },
+    "band": {
+      "ready": "Ready",
+      "readyLine": "Pick a test and press Start, or run them all. 100 = the reference PC.",
+      "failedLine": "The previous results are kept.",
+      "cancelledLine": "Previous results are unchanged.",
+      "running": "{test}: {phase}"
+    },
+    "rail": {
+      "notRun": "Not run yet",
+      "waiting": "Waiting",
+      "running": "Running · {percent}%",
+      "failed": "Failed · last result kept",
+      "added": "Added",
+      "notAvailable": "Not available yet"
+    },
+    "when": {
+      "todayAt": "today at {time}",
+      "yesterdayAt": "yesterday at {time}",
+      "daysAgo_one": "{count} day ago",
+      "daysAgo_other": "{count} days ago"
+    },
+    "view": {
+      "start": "Start",
+      "cancel": "Cancel",
+      "cancelling": "Cancelling…",
+      "testedOn": "Tested on {hardware}",
+      "lastRun": "last run {when}",
+      "uses": "Uses {host}",
+      "referencePc": "Reference PC {value}",
+      "yourBest": "Your best {value}",
+      "lastRuns_one": "Last {count} run · {low} – {high}",
+      "lastRuns_other": "Last {count} runs · {low} – {high}",
+      "closeApps": "Close heavy apps for steadier results. CPU use now: {percent}%",
+      "free": "{size} free",
+      "chooseFolder": "Choose…"
+    },
+    "picker": {
+      "title": "Choose a folder on the drive to benchmark",
+      "button": "Choose"
+    },
+    "card": {
+      "label": "Video card",
+      "hint": "The card the video card test runs on"
+    },
+    "hardware": {
+      "cpu": "{cpu} · {cores} cores, {threads} threads",
+      "ram": "{size} RAM",
+      "testFolder": "Test folder {folder}",
+      "thisConnection": "This connection"
+    },
+    "score": {
+      "name": "Ultimate score",
+      "reference": "100 is the reference machine: an AMD Ryzen 5 7600X with an NVIDIA GeForce RTX 4080 and a Samsung 980 PRO.",
+      "note": "Score comparisons are valid only per version.",
+      "noScoreTests": "Internet and Memory have no score.",
+      "how": "Geometric mean of CPU, GPU and disk",
+      "hardware": "Reference PC = 100 · from the latest CPU, GPU and disk runs",
+      "rail": "CPU, GPU and disk vs 100",
+      "none": "No score",
+      "noneYet": "No score yet",
+      "figure": "Score {score}",
+      "lastRun": "Last run {date}"
+    },
+    "history": {
+      "title": "{test} history",
+      "runs_one": "{count} run",
+      "runs_other": "{count} runs",
+      "clear": "Clear History…",
+      "clearQuestion": "Clear {test} benchmark history?",
+      "cantUndo": "This can't be undone.",
+      "keep": "Keep",
+      "clearButton": "Clear",
+      "columns": {
+        "run": "Run",
+        "score": "Score",
+        "version": "Version"
+      },
+      "empty": "Benchmark runs will appear here as they complete.",
+      "ifFails": "If a test fails, the status band says why in red and the previous results stay.",
+      "gpuPurged": "Older GPU results were removed: the GPU test changed",
+      "unreadable": "The benchmark history could not be read ({error}); new runs will not be saved.",
+      "setAside": "The benchmark history could not be read. It was set aside as {file} and a new one was started.",
+      "notReplaced": "The benchmark history could not be read and could not be replaced ({error}).",
+      "purgeFailed": "Older GPU results could not be removed ({error}); they stay for now.",
+      "saveFailed": "Couldn't save the benchmark history: {error}"
+    },
+    "tips": {
+      "closeApps": "Close heavy apps and run it again.",
+      "gpu": "Update the video card driver, or choose another video card.",
+      "disk": "Choose a test folder you can write to, on a drive with 256 MB free.",
+      "internet": "Check the connection: the test needs speed.cloudflare.com."
+    },
+    "debug": {
+      "warning": "You are running a debug build, benchmarks are not valid",
+      "notSaved": "Runs are not saved."
+    },
+    "settings": {
+      "tests": "Tests",
+      "testFolder": "Test folder",
+      "testFolderHint": "The disk test runs on this folder's drive",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "The last score and its date"
+    },
+    "errors": {
+      "disk": {
+        "notEnoughSpace": "Not enough free space to run the test.",
+        "directIo": "This drive does not allow direct I/O.",
+        "create": "Unable to create the test file.",
+        "write": "Writing the test file failed.",
+        "flush": "Flushing the test file failed.",
+        "rewind": "Rewinding the test file failed.",
+        "read": "Reading the test file failed.",
+        "noDefaultFolder": {
+          "windows": "Windows could not locate the temporary folder.",
+          "linux": "Could not locate the cache folder.",
+          "macos": "Could not locate the temporary folder."
+        }
+      },
+      "gpu": {
+        "shaders": "The GPU benchmark shaders could not be compiled.",
+        "pipelines": "The GPU benchmark pipelines could not be created.",
+        "resources": "The GPU benchmark resources could not be allocated.",
+        "compute": "GPU compute work failed.",
+        "graphics": "GPU graphics work failed.",
+        "noGpu": {
+          "windows": "A hardware GPU with Direct3D 12 is unavailable on this system.",
+          "linux": "No hardware Vulkan GPU was found. Install your distribution's Vulkan driver for your video card.",
+          "macos": "A hardware Metal GPU is unavailable on this system."
+        },
+        "noCard": {
+          "windows": "No Direct3D 12 GPU found",
+          "linux": "No Vulkan GPU found: install your distribution's Vulkan driver",
+          "macos": "No Metal GPU found"
+        }
+      },
+      "internet": {
+        "request": "Unable to create a speed-test request.",
+        "connect": "Unable to connect to the speed-test service.",
+        "status": "The speed-test service rejected a transfer (HTTP {code}).",
+        "refusing": "The speed-test service kept refusing transfers.",
+        "downloadTimedOut": "The speed-test download timed out without receiving any data.",
+        "uploadTimedOut": "The speed-test upload timed out without sending any data.",
+        "incomplete": "The speed-test transfer did not complete.",
+        "certRevoked": "The server's certificate has been revoked.",
+        "certExpired": "The server's certificate has expired or is not valid yet. Check this computer's date and time.",
+        "certNotForServers": "The server's certificate is not valid for securing a server.",
+        "certInvalid": "The server's certificate is not valid.",
+        "certOtherName": "The server's certificate was issued for a different name.",
+        "certUntrusted": "The server's certificate was not trusted on this computer. A proxy, VPN or security program may be intercepting secure connections. Ask whoever manages it to exclude {host} from HTTPS inspection.",
+        "certRevocationUnknown": "Windows could not check whether the server's certificate has been revoked."
+      }
     }
   },
   "packageManager": {
