@@ -23,7 +23,7 @@ Starting proposal: the core is what every task manager has; the add-ons are the
 | Startup apps | Disk Space |
 | Users | Benchmarks |
 | Services | Package Manager (winget catalog) |
-| Settings, Colors | *future: cleanup, backup, network, …* |
+| Settings | *future: cleanup, backup, network, …* |
 
 A turned-off add-on:
 

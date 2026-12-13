@@ -21,7 +21,6 @@
     },
     "cards": {
       "general": "Cómo se inicia la aplicación y cómo se actualiza.",
-      "appearance": "El idioma, el tema y las unidades en las que se muestran las cifras.",
       "about": "El proyecto se sostiene con donaciones.",
       "openAddon": "Abrir {name}"
     },
@@ -2780,8 +2779,7 @@
       "startup": "Aplicaciones de inicio",
       "users": "Usuarios",
       "services": "Servicios",
-      "settings": "Configuración",
-      "colors": "Colores"
+      "settings": "Configuración"
     },
     "nav": {
       "addons": "Complementos"
@@ -3888,7 +3886,6 @@
     }
   },
   "colors": {
-    "title": "Colores",
     "band": {
       "default": "Los colores de tus gráficos son la paleta predeterminada",
       "differ": "Los colores de tus gráficos difieren de la paleta predeterminada",
@@ -3896,10 +3893,6 @@
       "useDefaultEverywhere": "Usar la paleta predeterminada en todas partes"
     },
     "palette": {
-      "title": "La paleta predeterminada",
-      "graph": "Gráfico",
-      "default": "Predeterminado",
-      "savedNow": "Guardado aquí ahora",
       "pick": "Elige tu propio color",
       "same": "igual",
       "useDefault": "Usar predeterminado",
@@ -3907,10 +3900,7 @@
     },
     "panel": {
       "title": "Gráfico de CPU",
-      "sub": "En el color guardado aquí",
-      "savedDefault": "Guardado aquí: {saved} (el predeterminado)",
-      "savedOther": "Guardado aquí: {saved} · predeterminado {default}",
-      "useDefault": "Usar el predeterminado {color}"
+      "sub": "En el color guardado aquí"
     },
     "graphs": {
       "cpu": "CPU",

@@ -527,12 +527,11 @@ pub enum Core {
     Users,
     Services,
     Settings,
-    Colors,
 }
 
 impl Core {
     /// Every core page, in registry order.
-    pub const ALL: [Core; 10] = [
+    pub const ALL: [Core; 9] = [
         Core::Summary,
         Core::Performance,
         Core::Processes,
@@ -542,7 +541,6 @@ impl Core {
         Core::Users,
         Core::Services,
         Core::Settings,
-        Core::Colors,
     ];
 
     /// Stable identifier (saved in settings).
@@ -557,7 +555,6 @@ impl Core {
             Core::Users => "users",
             Core::Services => "services",
             Core::Settings => "settings",
-            Core::Colors => "colors",
         }
     }
 
@@ -573,7 +570,6 @@ impl Core {
             Core::Users => "shell.pages.users",
             Core::Services => "shell.pages.services",
             Core::Settings => "shell.pages.settings",
-            Core::Colors => "shell.pages.colors",
         }
     }
 
@@ -586,6 +582,16 @@ impl Core {
     /// names saved by older versions match.
     pub fn english_name(self) -> &'static str {
         crate::i18n::english(self.key())
+    }
+
+    /// Other names a page request may use: Colors, now part of
+    /// Settings › Appearance, still opens Settings when a start page,
+    /// last page or `--page` names it.
+    pub const fn aliases(self) -> &'static [&'static str] {
+        match self {
+            Core::Settings => &["colors"],
+            _ => &[],
+        }
     }
 
     /// The core page with this id, if any.
@@ -630,7 +636,7 @@ impl Entry {
     /// Other names a page request may use.
     pub fn aliases(&self) -> &'static [&'static str] {
         match self {
-            Entry::Core(_) => &[],
+            Entry::Core(core) => core.aliases(),
             Entry::Addon(a) => a.aliases(),
         }
     }
@@ -2567,7 +2573,7 @@ mod tests {
     fn ids_are_non_empty_and_unique() {
         let host = AddonHost::standard();
         let ids = host.ids();
-        assert_eq!(ids.len(), 19);
+        assert_eq!(ids.len(), 18);
         let mut seen = std::collections::HashSet::new();
         for id in ids {
             assert!(!id.is_empty());
@@ -2596,7 +2602,7 @@ mod tests {
     #[test]
     fn the_core_cannot_be_turned_off() {
         let mut host = AddonHost::standard();
-        for id in ["summary", "performance", "processes", "system-info", "app-history", "startup-apps", "users", "services", "settings", "colors"] {
+        for id in ["summary", "performance", "processes", "system-info", "app-history", "startup-apps", "users", "services", "settings"] {
             assert!(host.is_core(id), "{id} should be core");
             assert!(!host.set_enabled(id, false));
             assert!(host.is_enabled(id));
@@ -2844,7 +2850,8 @@ mod tests {
         assert_eq!(host.resolve_page("system-info"), "system-info");
         assert_eq!(host.resolve_page("Installed Apps"), "installed-apps");
         assert_eq!(host.resolve_page("System Info"), "system-info");
-        assert_eq!(host.resolve_page("Colors"), "colors");
+        assert_eq!(host.resolve_page("Colors"), "settings", "Colors is now part of Settings");
+        assert_eq!(host.resolve_page("colors"), "settings");
     }
 
     #[test]
@@ -2870,7 +2877,7 @@ mod tests {
         let english = Core::SystemInfo.english_name();
         crate::i18n::apply_choice("");
         assert_eq!(names, ["Riepilogo", "Prestazioni"]);
-        assert_eq!(found, ["system-info", "system-info", "colors"]);
+        assert_eq!(found, ["system-info", "system-info", "settings"]);
         assert_eq!(english, "System Info");
     }
 

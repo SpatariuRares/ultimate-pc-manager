@@ -12,8 +12,8 @@ If you find the app useful, you can support its development on
 Task manager for Windows, Linux and macOS written in Rust with [egui](https://github.com/emilk/egui).
 It includes the Summary, Performance, Processes, System Info, App history,
 Startup apps, Users, Services, Power & Freq, Flight Recorder, Connections,
-Installed Apps, Drivers, Disk Space, Benchmarks, Package Manager, Settings and
-Colors pages, plus other features such as app and driver updates.
+Installed Apps, Drivers, Disk Space, Benchmarks, Package Manager and Settings
+pages (the graph colours are in Settings › Appearance), plus other features such as app and driver updates.
 
 > Earlier versions were called **My Task Manager**. At the first start, the app
 > renames the old `MyTaskManager` data folders to `UltimatePCManager`, so settings
@@ -192,7 +192,7 @@ Command-line options:
 
 | Option | Effect |
 |---|---|
-| `--page "<name>"` | Opens the given page, for example `--page "Installed Apps"` or `--page "Power & Freq"`. The names are those of the side menu, plus `Settings` and `Colors`. Names are matched in any case; Drivers also answers to `drivers`, `kernel-modules` and `modules`. |
+| `--page "<name>"` | Opens the given page, for example `--page "Installed Apps"` or `--page "Power & Freq"`. The names are those of the side menu, plus `Settings` (`Colors`, now part of Settings › Appearance, opens Settings). Names are matched in any case; Drivers also answers to `drivers`, `kernel-modules` and `modules`. |
 | `--drivers-scope <scope>` | Opens Drivers on Kernel modules with that scope (`all`, `loaded`, `not-loaded`, `third-party` or `file-system`; `--drivers-scope=<scope>` works too), without saving it. `--page` wins. An invalid value is reported in the status line as "<value> (valid scopes: all, loaded, not-loaded, third-party, file-system)" and the page opens on its saved scope. |
 | `--startup-tab <tab>` | Shows Startup apps on that tab, `apps` or `scheduled` (`--startup-tab=<tab>` works too), for example `--page "Startup apps" --startup-tab scheduled`. It does not open the page by itself. An invalid value is reported in the status line as "<value> (valid tabs: apps, scheduled)" and the page opens on Apps. |
 | `--screenshot <file.png>` | Waits for the first two performance samples, saves an image of the window to the given file and closes the app. It does not wait for the lists that load in the background (drivers, installed apps): on those pages the capture may show "Reading…". |
@@ -359,7 +359,7 @@ names them):
 | `src/page_summary.rs`, `src/summary_view.rs`, `src/summary_tiles.rs` | Summary. |
 | `src/page_processes.rs`, `src/process_menu.rs` | Processes, and the context menu of a process row. |
 | `src/page_system.rs`, `src/page_users.rs` | System Info, Users. |
-| `src/page_settings.rs`, `src/page_colors.rs` | Settings, Settings › Add-ons, Colors. |
+| `src/page_settings.rs` | Settings (with the graph colours in Appearance), Settings › Add-ons. |
 | `src/page_services.rs`, `src/page_startup.rs`, `src/page_history.rs`, `src/list_pages.rs` | Services, Startup apps, App history, and what the three share (`list_pages.rs`). |
 | `src/addons.rs`, `src/addons/` | Add-on registry and their pages: Power & Freq, Flight Recorder, Connections, Installed Apps, Drivers, Disk Space, Benchmarks. |
 | `src/platform.rs`, `src/sensors.rs`, `src/sensors/` | Services shared by the add-ons (actions, PowerShell, sensors). |

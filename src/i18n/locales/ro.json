@@ -21,7 +21,6 @@
     },
     "cards": {
       "general": "Cum pornește aplicația și cum se reîmprospătează.",
-      "appearance": "Limba, tema și unitățile în care sunt afișate cifrele.",
       "about": "Proiectul trăiește din donații.",
       "openAddon": "Deschide {name}"
     },
@@ -2780,8 +2779,7 @@
       "startup": "Aplicații de pornire",
       "users": "Utilizatori",
       "services": "Servicii",
-      "settings": "Setări",
-      "colors": "Culori"
+      "settings": "Setări"
     },
     "nav": {
       "addons": "Add-on-uri"
@@ -3888,7 +3886,6 @@
     }
   },
   "colors": {
-    "title": "Culori",
     "band": {
       "default": "Culorile graficelor tale sunt paleta implicită",
       "differ": "Culorile graficelor tale diferă de paleta implicită",
@@ -3896,10 +3893,6 @@
       "useDefaultEverywhere": "Folosește paleta implicită peste tot"
     },
     "palette": {
-      "title": "Paleta implicită",
-      "graph": "Grafic",
-      "default": "Implicit",
-      "savedNow": "Salvată aici acum",
       "pick": "Alege propria culoare",
       "same": "la fel",
       "useDefault": "Folosește implicita",
@@ -3907,10 +3900,7 @@
     },
     "panel": {
       "title": "Grafic CPU",
-      "sub": "În culoarea salvată aici",
-      "savedDefault": "Salvată aici: {saved} (implicită)",
-      "savedOther": "Salvată aici: {saved} · implicită {default}",
-      "useDefault": "Folosește {color} implicită"
+      "sub": "În culoarea salvată aici"
     },
     "graphs": {
       "cpu": "CPU",

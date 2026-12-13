@@ -21,7 +21,6 @@
     },
     "cards": {
       "general": "应用如何启动和刷新。",
-      "appearance": "界面语言、主题以及数值显示所用的单位。",
       "about": "本项目依靠捐赠维持。",
       "openAddon": "打开{name}"
     },
@@ -2780,8 +2779,7 @@
       "startup": "启动应用",
       "users": "用户",
       "services": "服务",
-      "settings": "设置",
-      "colors": "颜色"
+      "settings": "设置"
     },
     "nav": {
       "addons": "附加组件"
@@ -3888,7 +3886,6 @@
     }
   },
   "colors": {
-    "title": "颜色",
     "band": {
       "default": "你的图表颜色为默认配色",
       "differ": "你的图表颜色与默认配色不同",
@@ -3896,10 +3893,6 @@
       "useDefaultEverywhere": "所有图表都使用默认配色"
     },
     "palette": {
-      "title": "默认配色",
-      "graph": "图表",
-      "default": "默认",
-      "savedNow": "此处当前已保存",
       "pick": "选择自定义颜色",
       "same": "同",
       "useDefault": "使用默认值",
@@ -3907,10 +3900,7 @@
     },
     "panel": {
       "title": "CPU 图表",
-      "sub": "使用此处保存的颜色",
-      "savedDefault": "此处保存的颜色：{saved}（默认）",
-      "savedOther": "此处保存的颜色：{saved} · 默认 {default}",
-      "useDefault": "使用默认 {color}"
+      "sub": "使用此处保存的颜色"
     },
     "graphs": {
       "cpu": "CPU",

@@ -49,13 +49,13 @@ pub struct NavItem {
 }
 
 /// The sidebar's list: the core pages, then an "Add-ons" heading and the
-/// add-ons that are on, in registry order. Settings and Colors are drawn at
-/// the bottom, not here.
+/// add-ons that are on, in registry order. Settings is drawn at the
+/// bottom, not here.
 pub fn nav_items(host: &AddonHost) -> Vec<NavItem> {
     let mut heading = false;
     host.visible()
         .into_iter()
-        .filter(|id| !matches!(Page::of(id), Page::Core(Core::Settings) | Page::Core(Core::Colors)))
+        .filter(|id| Page::of(id) != Page::Core(Core::Settings))
         .map(|id| {
             let first_addon = !heading && !host.is_core(id);
             heading |= first_addon;
@@ -1098,35 +1098,24 @@ impl TaskApp {
             .resizable(false)
             .frame(egui::Frame::new().fill(fill).inner_margin(egui::Margin { left: 14, right: 14, top: 10, bottom: 8 }).stroke(Stroke::new(1.0, line)))
             .show(ctx, |ui| {
-                // Bottom first: Settings | Colors, and the logo above them.
+                // Bottom first: Settings, and the logo above it.
                 egui::TopBottomPanel::bottom("nav_bottom")
                     .frame(egui::Frame::new().fill(fill))
                     .show_inside(ui, |ui| {
                         logo(ui);
                         ui.add_space(14.0);
-                        ui.horizontal(|ui| {
-                            let w = (ui.available_width() - 12.0) / 2.0;
-                            for p in [Page::Core(Core::Settings), Page::Core(Core::Colors)] {
-                                let label = page_name(&self.addons, p);
-                                let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
-                                let ink = nav_entry_back(ui, r, self.page == p, resp.hovered());
-                                self.page_icon(ui.painter(), Pos2::new(r.left() + 12.0, r.center().y), p, ink);
-                                // A longer name (Italian "Impostazioni") gets a smaller face
-                                // rather than running past the half it has.
-                                let font = fitting_font(ui, label, 13.0, r.width() - 28.0);
-                                ui.painter().text(Pos2::new(r.left() + 26.0, r.center().y), egui::Align2::LEFT_CENTER, label, font, ink);
-                                let selected = self.page == p;
-                                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label));
-                                if resp.clicked() {
-                                    self.page = p;
-                                }
-                                if p == Page::Core(Core::Settings) {
-                                    let x = r.right() + 6.0;
-                                    ui.painter().line_segment([Pos2::new(x, r.top() + 4.0), Pos2::new(x, r.bottom() - 4.0)], Stroke::new(1.0, line));
-                                    ui.add_space(4.0);
-                                }
-                            }
-                        });
+                        let p = Page::Core(Core::Settings);
+                        let label = page_name(&self.addons, p);
+                        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+                        let ink = nav_entry_back(ui, r, self.page == p, resp.hovered());
+                        self.page_icon(ui.painter(), Pos2::new(r.left() + 12.0, r.center().y), p, ink);
+                        let font = fitting_font(ui, label, 13.0, r.width() - 28.0);
+                        ui.painter().text(Pos2::new(r.left() + 26.0, r.center().y), egui::Align2::LEFT_CENTER, label, font, ink);
+                        let selected = self.page == p;
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label));
+                        if resp.clicked() {
+                            self.page = p;
+                        }
                     });
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -3169,7 +3158,6 @@ mod tests {
     fn the_app_names_no_addon() {
         let sources = [
             ("app.rs", include_str!("app.rs")),
-            ("page_colors.rs", include_str!("page_colors.rs")),
             ("page_settings.rs", include_str!("page_settings.rs")),
             ("platform.rs", include_str!("platform.rs")),
             ("widgets.rs", include_str!("widgets.rs")),
@@ -3280,16 +3268,13 @@ mod tests {
     }
 
     #[test]
-    fn settings_and_colors_are_drawn_for_their_pages() {
+    fn settings_is_drawn_for_its_page() {
         let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
         app.page = Page::Core(Core::Settings);
         let words = page_texts(&mut app);
         for w in ["Settings", "Real-time update speed", "Add-ons"] {
             assert!(words.iter().any(|x| x == w), "{w:?} in {words:?}");
         }
-        app.page = Page::Core(Core::Colors);
-        let words = page_texts(&mut app);
-        assert!(words.iter().any(|x| x == "The default palette"), "{words:?}");
     }
 
     #[test]
@@ -3696,14 +3681,14 @@ mod tests {
         let words = crate::test_ui::texts(&out);
         let names = spoken(&out);
         crate::i18n::apply_choice("");
-        for it in ["Riepilogo", "Prestazioni", "Processi", "Servizi", "Impostazioni", "Colori", "Visualizza", "Guida"] {
+        for it in ["Riepilogo", "Prestazioni", "Processi", "Servizi", "Impostazioni", "Visualizza", "Guida"] {
             assert!(words.iter().any(|w| w == it), "{it} is drawn: {words:?}");
         }
         assert!(words.iter().any(|w| w.starts_with("Avvio in corso")), "the status line: {words:?}");
-        for en in ["Performance", "Services", "Colors", "View", "Help"] {
+        for en in ["Performance", "Services", "View", "Help"] {
             assert!(!words.iter().any(|w| w == en), "{en} is not drawn: {words:?}");
         }
-        for it in ["Riepilogo", "Impostazioni", "Colori", "Aggiorna"] {
+        for it in ["Riepilogo", "Impostazioni", "Aggiorna"] {
             assert!(names.iter().any(|n| n == it), "{it} is the accessible name of what shows it: {names:?}");
         }
         assert!(!names.iter().any(|n| n.trim() == "Refresh" || n == "Settings"), "{names:?}");
@@ -3726,10 +3711,7 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("{word} is drawn"))
         };
-        // Settings has the left half of the bottom row (sidebar 210, margins 14, gap 12).
-        let half_end = 14.0 + (210.0 - 28.0 - 12.0) / 2.0;
-        assert!(right_edge("Impostazioni") <= half_end, "Impostazioni ends at {}", right_edge("Impostazioni"));
-        for word in ["Componenti aggiuntivi", "Info di sistema", "Cronologia app"] {
+        for word in ["Impostazioni", "Componenti aggiuntivi", "Info di sistema", "Cronologia app"] {
             assert!(right_edge(word) <= 210.0 - 14.0, "{word} ends at {}", right_edge(word));
         }
     }

@@ -787,7 +787,7 @@ pub fn field_card(ui: &mut Ui, group: &str, title: &str, fields: &[(&str, String
 
 // ---- Design A settings parts (#133) ----
 //
-// The controls of Settings, Settings › Add-ons and Colors: the switch, the
+// The controls of Settings and Settings › Add-ons: the switch, the
 // segmented choice, a setting's row, a small tag and a plain panel.
 
 /// Size of a switch.

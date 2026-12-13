@@ -21,7 +21,7 @@
     },
     "cards": {
       "general": "How the app starts and refreshes.",
-      "appearance": "The language, the theme and the units figures are shown in.",
+      "appearance": "The language, the theme, the units figures are shown in and the graph colours.",
       "about": "The project lives on donations.",
       "openAddon": "Open {name}"
     },
@@ -91,7 +91,8 @@
       "networkSpeed": "Network speed",
       "networkSpeedHint": "Bits per second (Mbps) or bytes per second (MB/sec)",
       "bytes": "MB/sec",
-      "bits": "Mbps"
+      "bits": "Mbps",
+      "graphColours": "Graph colours"
     },
     "about": {
       "donate": "Buy me a coffee",
@@ -2780,8 +2781,7 @@
       "startup": "Startup apps",
       "users": "Users",
       "services": "Services",
-      "settings": "Settings",
-      "colors": "Colors"
+      "settings": "Settings"
     },
     "nav": {
       "addons": "Add-ons"
@@ -3888,7 +3888,6 @@
     }
   },
   "colors": {
-    "title": "Colors",
     "band": {
       "default": "Your graph colours are the default palette",
       "differ": "Your graph colours differ from the default palette",
@@ -3896,21 +3895,16 @@
       "useDefaultEverywhere": "Use the default palette everywhere"
     },
     "palette": {
-      "title": "The default palette",
-      "graph": "Graph",
-      "default": "Default",
-      "savedNow": "Saved here now",
       "pick": "Pick your own colour",
       "same": "same",
       "useDefault": "Use default",
-      "note": "You can pick your own colour for a graph from its row."
+      "note": "You can pick your own colour for a graph from its row.",
+      "defaultIs": "Default {color}",
+      "subWithDefault": "{sub} · default {color}"
     },
     "panel": {
       "title": "CPU graph",
-      "sub": "In the colour saved here",
-      "savedDefault": "Saved here: {saved} (the default)",
-      "savedOther": "Saved here: {saved} · default {default}",
-      "useDefault": "Use default {color}"
+      "sub": "In the colour saved here"
     },
     "graphs": {
       "cpu": "CPU",

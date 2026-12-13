@@ -540,7 +540,7 @@ mod tests {
         let (host, _) = AddonHost::for_tests(&json!({}));
         assert_eq!(
             Overview::of(&host, None).core,
-            ["Summary", "Performance", "Processes", "System Info", "App history", "Startup apps", "Users", "Services", "Settings", "Colors"]
+            ["Summary", "Performance", "Processes", "System Info", "App history", "Startup apps", "Users", "Services", "Settings"]
         );
     }
 }

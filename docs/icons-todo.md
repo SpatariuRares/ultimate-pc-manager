@@ -1,6 +1,6 @@
 # Icons to do
 
-The 18 page icons (sidebar, page titles, Settings and Colors buttons) are
+The 18 page icons (sidebar, page titles and the Settings button) are
 done: PNGs in `assets/icons/dark` and `assets/icons/light`, drawn by
 `src/widgets/icons.rs`. This file lists every other icon the app shows, so we
 can decide which ones to redraw in the same building-block style (sockets,

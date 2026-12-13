@@ -282,7 +282,7 @@ pub fn move_old_data_folders() {
     }
 }
 
-/// A graph colour the settings keep, one row on the Colors page. Its
+/// A graph colour the settings keep, one row in Settings › Appearance. Its
 /// default is the built-in palette (`theme::GraphPalette`); the user can
 /// still pick their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -478,7 +478,7 @@ impl Settings {
 
     /// The theme of the dark or light setting, its graph colours the saved
     /// ones (CPU, memory, disk, network and values). Pages draw graphs with
-    /// it, so a colour picked on Colors applies everywhere; the colours the
+    /// it, so a colour picked in Settings › Appearance applies everywhere; the colours the
     /// settings don't keep stay the built-in ones.
     pub fn theme(&self) -> crate::theme::Theme {
         let mut t = crate::theme::Theme::of(crate::theme::Mode::from_dark(self.dark));

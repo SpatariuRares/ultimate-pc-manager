@@ -21,7 +21,6 @@
     },
     "cards": {
       "general": "Le démarrage de l'application et son actualisation.",
-      "appearance": "La langue, le thème et les unités dans lesquelles les valeurs sont affichées.",
       "about": "Le projet vit grâce aux dons.",
       "openAddon": "Ouvrir {name}"
     },
@@ -2780,8 +2779,7 @@
       "startup": "Applications au démarrage",
       "users": "Utilisateurs",
       "services": "Services",
-      "settings": "Paramètres",
-      "colors": "Couleurs"
+      "settings": "Paramètres"
     },
     "nav": {
       "addons": "Extensions"
@@ -3888,7 +3886,6 @@
     }
   },
   "colors": {
-    "title": "Couleurs",
     "band": {
       "default": "Les couleurs de vos graphiques sont la palette par défaut",
       "differ": "Les couleurs de vos graphiques diffèrent de la palette par défaut",
@@ -3896,10 +3893,6 @@
       "useDefaultEverywhere": "Utiliser la palette par défaut partout"
     },
     "palette": {
-      "title": "La palette par défaut",
-      "graph": "Graphique",
-      "default": "Par défaut",
-      "savedNow": "Enregistrée ici maintenant",
       "pick": "Choisir votre propre couleur",
       "same": "identique",
       "useDefault": "Utiliser la couleur par défaut",
@@ -3907,10 +3900,7 @@
     },
     "panel": {
       "title": "Graphique CPU",
-      "sub": "Dans la couleur enregistrée ici",
-      "savedDefault": "Enregistrée ici : {saved} (par défaut)",
-      "savedOther": "Enregistrée ici : {saved} · par défaut {default}",
-      "useDefault": "Utiliser la couleur par défaut {color}"
+      "sub": "Dans la couleur enregistrée ici"
     },
     "graphs": {
       "cpu": "CPU",

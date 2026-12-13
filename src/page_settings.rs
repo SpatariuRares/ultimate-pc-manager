@@ -12,14 +12,14 @@ use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::i18n::{t as tr, tf, tn};
 use crate::mcp::endpoint::Status;
 use crate::platform::{Action, PageContext};
-use crate::settings::{Settings, MINIMIZED_PROCESS_RATES, SPEEDS};
+use crate::settings::{GraphColor, Settings, MINIMIZED_PROCESS_RATES, SPEEDS};
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{
     category_heading, facts, group_heading, link_button, neutral_note, outline_button, panel, primary_button, row_fill, segmented,
     set_settings_query, setting_combo, setting_note, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
     tag, warm_note, code_well, status_word, BandArea, Mark, SidePanel, StatusBand,
 };
-use crate::widgets::{need_icon, tick};
+use crate::widgets::{graph, need_icon, rgb, tick};
 
 /// The project's repository, opened by "GitHub" on Settings.
 pub const REPOSITORY_URL: &str = "https://github.com/SpatariuRares/ultimate-pc-manager";
@@ -524,7 +524,7 @@ impl SettingsPage {
         for cat in cats {
             let shown = match cat {
                 SettingsCat::General => settings_card(ui, tr("settings.categories.general"), tr("settings.cards.general"), None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability, &mut self.ai_clients, actions)),
-                SettingsCat::Appearance => settings_card(ui, tr("settings.categories.appearance"), tr("settings.cards.appearance"), None, |ui| appearance_rows(ui, s)),
+                SettingsCat::Appearance => settings_card(ui, tr("settings.categories.appearance"), tr("settings.cards.appearance"), None, |ui| appearance_rows(ui, s, &ctx.histories.cpu.iter().copied().collect::<Vec<f32>>())),
                 SettingsCat::Addon(id) => {
                     let (_, name, blurb) = addons.iter().copied().find(|a| a.0 == id).unwrap_or((id, id, ""));
                     let open = tf("settings.cards.openAddon", &[("name", &name)]);
@@ -567,9 +567,9 @@ fn language_choices() -> Vec<(String, String)> {
     choices
 }
 
-/// Appearance: the language, the theme, then the temperature and network
-/// units.
-fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
+/// Appearance: the language, the theme, the temperature and network
+/// units, then the graph colours (with the CPU graph drawn from `cpu`).
+fn appearance_rows(ui: &mut Ui, s: &mut Settings, cpu: &[f32]) {
     group_heading(ui, tr("settings.appearance.language"));
     let choices = language_choices();
     let current = choices.iter().find(|(code, _)| *code == s.language).map(|c| c.1.clone()).unwrap_or_else(|| choices[0].1.clone());
@@ -600,6 +600,54 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
             s.bits_per_second = bits;
         }
     });
+    graph_colour_rows(ui, s, cpu);
+}
+
+/// The graph colours: whether they are the default palette (with "Use the
+/// default palette everywhere"), one row per graph (its default, the
+/// colour saved here with its picker, and "Use default"), then the CPU
+/// graph on `cpu` in the colour saved here.
+fn graph_colour_rows(ui: &mut Ui, s: &mut Settings, cpu: &[f32]) {
+    let t = theme::of_ui(ui);
+    let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+    group_heading(ui, tr("settings.appearance.graphColours"));
+    let all_original = GraphColor::ALL.iter().all(|c| c.is_original(s));
+    let headline = if all_original { tr("colors.band.default") } else { tr("colors.band.differ") };
+    let everywhere = setting_row(ui, headline, Some(tr("colors.band.sub")), |ui| primary_button(ui, tr("colors.band.useDefaultEverywhere"), !all_original).clicked()).unwrap_or(false);
+    for c in GraphColor::ALL {
+        let original = c.original();
+        let sub = match c.sub_key() {
+            Some(key) => tf("colors.palette.subWithDefault", &[("sub", &tr(key)), ("color", &hex(original))]),
+            None => tf("colors.palette.defaultIs", &[("color", &hex(original))]),
+        };
+        setting_row(ui, c.label(), Some(&sub), |ui| {
+            let same = c.is_original(s);
+            if outline_button(ui, tr("colors.palette.useDefault"), !same).clicked() {
+                c.use_original(s);
+            }
+            let saved = c.get(s);
+            if same {
+                ui.label(RichText::new(tr("colors.palette.same")).color(t.faint));
+            } else {
+                ui.label(RichText::new(hex(saved)).color(t.amber));
+            }
+            ui.color_edit_button_srgb(c.get_mut(s)).on_hover_text(tr("colors.palette.pick"));
+        });
+    }
+    let saved = rgb(GraphColor::Cpu.get(s));
+    setting_row(ui, tr("colors.panel.title"), Some(tr("colors.panel.sub")), |ui| {
+        // Graphs stay dark in both modes, as on Performance.
+        graph(ui, vec2(260.0, 56.0), cpu, 100.0, saved);
+    });
+    if !settings_searching(ui) {
+        ui.add_space(10.0);
+        neutral_note(ui, tr("colors.palette.note"));
+    }
+    if everywhere {
+        for c in GraphColor::ALL {
+            c.use_original(s);
+        }
+    }
 }
 
 /// General: update speed, the process list's rate while minimized and
@@ -764,17 +812,19 @@ mod tests {
         host: AddonHost,
         settings: Settings,
         availability: crate::availability::Availability,
+        /// The CPU history lent to the page (the colour preview draws it).
+        cpu: std::collections::VecDeque<f32>,
         ctx: egui::Context,
     }
 
     impl Bench {
         fn new() -> Self {
-            Bench { page: SettingsPage::default(), host: AddonHost::from_section(&serde_json::json!({}), crate::availability::Availability::this_system()), settings: Settings::default(), availability: crate::availability::Availability::everything(), ctx: context(Mode::Dark) }
+            Bench { page: SettingsPage::default(), host: AddonHost::from_section(&serde_json::json!({}), crate::availability::Availability::this_system()), settings: Settings::default(), availability: crate::availability::Availability::everything(), cpu: Default::default(), ctx: context(Mode::Dark) }
         }
 
         fn frame(&mut self, events: Vec<Event>) -> (egui::FullOutput, Vec<Action>) {
             let snapshot = Snapshot::default();
-            let lent = testing::Lent { availability: self.availability, ..Default::default() };
+            let lent = testing::Lent { availability: self.availability, cpu: self.cpu.clone(), ..Default::default() };
             let page_ctx = lent.ctx(&self.settings, &snapshot);
             let mut actions = Vec::new();
             let (page, host) = (&mut self.page, &mut self.host);
@@ -1048,5 +1098,81 @@ mod tests {
             assert!(drawn.texts.iter().any(|t| t == w), "{w:?} in {:?}", drawn.texts);
         }
         assert!(drawn.actions.is_empty());
+    }
+
+    /// The points of every polyline drawn, with its colour.
+    fn lines(out: &egui::FullOutput) -> Vec<(usize, egui::Color32)> {
+        crate::test_ui::flat_shapes(out)
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Path(p) => match p.stroke.color {
+                    egui::epaint::ColorMode::Solid(c) => Some((p.points.len(), c)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn appearance_shows_the_graph_colours_and_says_when_they_are_the_default() {
+        use crate::settings::GraphColor;
+        let mut b = Bench::new();
+        b.click("Appearance");
+        let words = b.words();
+        for w in ["GRAPH COLOURS", "Your graph colours are the default palette", "CPU", "Memory", "Disk", "Network", "Figures and values", "CPU graph", "In the colour saved here"] {
+            assert!(words.iter().any(|x| x == w), "{w:?} in {words:?}");
+        }
+        GraphColor::Cpu.get_mut(&mut b.settings)[0] ^= 0x40;
+        let words = b.words();
+        assert!(words.iter().any(|x| x == "Your graph colours differ from the default palette"), "{words:?}");
+    }
+
+    #[test]
+    fn use_the_default_palette_everywhere_asks_the_app_for_the_original_colours() {
+        use crate::settings::GraphColor;
+        let mut b = Bench::new();
+        *GraphColor::Cpu.get_mut(&mut b.settings) = [1, 2, 3];
+        *GraphColor::Disk.get_mut(&mut b.settings) = [4, 5, 6];
+        b.click("Appearance");
+        let mut expected = b.settings.clone();
+        for c in GraphColor::ALL {
+            c.use_original(&mut expected);
+        }
+        let before = b.settings.clone();
+        assert_eq!(b.click("Use the default palette everywhere"), [Action::ChangeSettings(crate::settings::SettingsChange::new(&before, expected))]);
+    }
+
+    #[test]
+    fn use_default_on_one_graph_puts_back_only_its_colour() {
+        use crate::settings::GraphColor;
+        let mut b = Bench::new();
+        *GraphColor::Cpu.get_mut(&mut b.settings) = [1, 2, 3];
+        b.click("Appearance");
+        let mut expected = b.settings.clone();
+        GraphColor::Cpu.use_original(&mut expected);
+        let before = b.settings.clone();
+        assert_eq!(b.click("Use default"), [Action::ChangeSettings(crate::settings::SettingsChange::new(&before, expected))]);
+    }
+
+    #[test]
+    fn the_cpu_preview_draws_the_cpu_history_in_the_colour_saved_here() {
+        use crate::settings::GraphColor;
+        let mut b = Bench::new();
+        b.click("Appearance");
+        *GraphColor::Cpu.get_mut(&mut b.settings) = [10, 20, 30];
+        b.cpu = [10.0, 50.0, 90.0].into();
+        assert!(lines(&b.frame(vec![]).0).contains(&(3, egui::Color32::from_rgb(10, 20, 30))), "three samples in the saved colour");
+        b.cpu.clear();
+        assert!(!lines(&b.frame(vec![]).0).iter().any(|l| l.1 == egui::Color32::from_rgb(10, 20, 30)), "no history, no line");
+    }
+
+    #[test]
+    fn find_a_setting_finds_a_graph_colour() {
+        let mut b = Bench::new();
+        b.page.query = "memory".into();
+        let words = b.words();
+        assert!(words.iter().any(|x| x == "Memory"), "{words:?}");
+        assert!(!words.iter().any(|x| x == "GRAPH COLOURS"), "group headings hide while searching: {words:?}");
     }
 }

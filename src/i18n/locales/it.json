@@ -21,7 +21,6 @@
     },
     "cards": {
       "general": "Come l'app si avvia e si aggiorna.",
-      "appearance": "La lingua, il tema e le unità in cui sono mostrati i valori.",
       "about": "Il progetto vive di donazioni.",
       "openAddon": "Apri {name}"
     },
@@ -2780,8 +2779,7 @@
       "startup": "App di avvio",
       "users": "Utenti",
       "services": "Servizi",
-      "settings": "Impostazioni",
-      "colors": "Colori"
+      "settings": "Impostazioni"
     },
     "nav": {
       "addons": "Componenti aggiuntivi"
@@ -3888,7 +3886,6 @@
     }
   },
   "colors": {
-    "title": "Colori",
     "band": {
       "default": "I colori dei grafici sono quelli della tavolozza predefinita",
       "differ": "I colori dei grafici sono diversi dalla tavolozza predefinita",
@@ -3896,10 +3893,6 @@
       "useDefaultEverywhere": "Usa la tavolozza predefinita ovunque"
     },
     "palette": {
-      "title": "La tavolozza predefinita",
-      "graph": "Grafico",
-      "default": "Predefinito",
-      "savedNow": "Salvato qui ora",
       "pick": "Scegli un colore tuo",
       "same": "uguale",
       "useDefault": "Usa predefinito",
@@ -3907,10 +3900,7 @@
     },
     "panel": {
       "title": "Grafico CPU",
-      "sub": "Nel colore salvato qui",
-      "savedDefault": "Salvato qui: {saved} (il predefinito)",
-      "savedOther": "Salvato qui: {saved} · predefinito {default}",
-      "useDefault": "Usa predefinito {color}"
+      "sub": "Nel colore salvato qui"
     },
     "graphs": {
       "cpu": "CPU",

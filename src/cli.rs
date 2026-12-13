@@ -42,7 +42,7 @@ Ultimate PC Manager: processes, performance, services and startup apps.
 Usage: ultimate-pc-manager [options]
 
 Options:
-  --page \"<name>\"            Open the given page (a side menu name, Settings or Colors).
+  --page \"<name>\"            Open the given page (a side menu name or Settings).
   --drivers-scope <scope>    Open Drivers on Kernel modules with that scope
                              (all, loaded, not-loaded, third-party, file-system).
   --startup-tab <tab>        Show Startup apps on that tab (apps, scheduled).
