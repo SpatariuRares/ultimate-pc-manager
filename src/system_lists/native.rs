@@ -39,8 +39,10 @@ impl SystemLists for NativeSystem {
             .into_iter()
             .map(|t| ScheduledRow {
                 id: crate::scheduled_tasks::task_id(&t),
+                view_only: crate::scheduled_tasks::view_only(&t).to_string(),
                 name: t.name,
                 starts: t.program,
+                trigger: t.trigger,
                 last_run: t.last_run,
                 next_run: t.next_run,
                 enabled: t.enabled,

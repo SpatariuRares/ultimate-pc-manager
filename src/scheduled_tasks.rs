@@ -9,8 +9,8 @@
 //! through the same rules as the startup entries
 //! ([`crate::startup_entries::gather`]).
 //!
-//! Linux reads the user's systemd timers; the other systems have no source
-//! yet and do not offer the system facility.
+//! Linux reads the user's systemd timers and, read-only, the cron jobs; the
+//! other systems have no source yet and do not offer the system facility.
 
 use crate::availability::SystemFacility;
 use crate::startup_entries::{gather, source_named};
@@ -18,6 +18,9 @@ use crate::startup_entries::{gather, source_named};
 // The user's systemd timers (Linux; tested on every system).
 #[cfg(any(target_os = "linux", test))]
 mod systemd_timers;
+// Cron jobs, read-only (Linux; tested on every system).
+#[cfg(any(target_os = "linux", test))]
+mod cron;
 
 /// The system facilities the scheduled tasks implement: the user's systemd
 /// timers on Linux, nothing yet elsewhere.
@@ -37,8 +40,11 @@ pub const GONE: &str = "That scheduled task is no longer in the list";
 pub struct ScheduledTask {
     /// The task's name (a systemd timer: its unit).
     pub name: String,
-    /// What the task starts (a systemd timer: the unit it activates).
+    /// What the task starts (a systemd timer: the unit it activates; a
+    /// cron job: its command).
     pub program: String,
+    /// When it runs, as the system gives it (a cron job: its schedule).
+    pub trigger: String,
     /// When it last ran, as shown ("2026-12-13 00:00").
     pub last_run: String,
     /// When it runs next, as shown.
@@ -126,7 +132,7 @@ pub fn run_scheduled(id: &str) -> Result<(), String> {
 /// The sources of this system, in the order their tasks are shown.
 fn sources() -> Vec<Box<dyn ScheduledSource>> {
     #[cfg(target_os = "linux")]
-    let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::system())];
+    let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::system()), Box::new(cron::Cron::system())];
     #[cfg(not(target_os = "linux"))]
     let sources = Vec::new();
     sources
@@ -134,7 +140,17 @@ fn sources() -> Vec<Box<dyn ScheduledSource>> {
 
 /// Where the list comes from, as the tab's band says it.
 pub fn sources_note() -> &'static str {
-    "From the user's systemd timers"
+    "From the user's systemd timers and the cron tables the user can read"
+}
+
+/// Why `task` can only be viewed here, as its side panel says it (a cron
+/// job); empty for a task its source could change or run.
+pub fn view_only(task: &ScheduledTask) -> &'static str {
+    match task.source.as_str() {
+        #[cfg(any(target_os = "linux", test))]
+        cron::ID => cron::VIEW_ONLY,
+        _ => "",
+    }
 }
 
 /// What a source is called in a notice.
@@ -142,6 +158,8 @@ fn label(id: &str) -> &str {
     match id {
         #[cfg(any(target_os = "linux", test))]
         systemd_timers::ID => "systemd user timers",
+        #[cfg(any(target_os = "linux", test))]
+        cron::ID => "cron tables",
         other => other,
     }
 }
@@ -233,5 +251,22 @@ mod tests {
         let (tasks, notices) = noticed(&sources);
         assert!(tasks.is_empty());
         assert_eq!(notices, ["systemd user timers: boom"]);
+    }
+
+    #[test]
+    fn without_systemd_the_cron_jobs_still_show_and_the_timers_source_is_named_unreadable() {
+        let no_systemctl = Arc::new(RecordingRunner::default());
+        no_systemctl.answer("No such file or directory");
+        let crontab = Arc::new(RecordingRunner::default());
+        crontab.prepare(When::Nth(0), 0, "0 9 * * * backup-notes\n");
+        let sources: Vec<Box<dyn ScheduledSource>> = vec![
+            Box::new(systemd_timers::SystemdTimers::over(no_systemctl, 0)),
+            Box::new(cron::Cron::over(crontab, crate::fs_root::fixture("cron-none"))),
+        ];
+        let (tasks, notices) = noticed(&sources);
+        let seen: Vec<_> = tasks.iter().map(|t| (t.source.as_str(), t.trigger.as_str(), t.program.as_str())).collect();
+        assert_eq!(seen, [(cron::ID, "0 9 * * *", "backup-notes")]);
+        assert_eq!(notices, ["systemd user timers: systemd is not running here"]);
+        assert_eq!(view_only(&tasks[0]), cron::VIEW_ONLY, "its panel says why it has no switch and no Run now");
     }
 }

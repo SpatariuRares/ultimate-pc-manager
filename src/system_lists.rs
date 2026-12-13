@@ -135,8 +135,11 @@ pub struct ScheduledRow {
     /// there. An action carries it instead of an index.
     pub id: String,
     pub name: String,
-    /// What the task starts (a systemd timer: the unit it activates).
+    /// What the task starts (a systemd timer: the unit it activates; a
+    /// cron job: its command).
     pub starts: String,
+    /// When it runs, as the system gives it (a cron job: its schedule).
+    pub trigger: String,
     pub last_run: String,
     pub next_run: String,
     /// Whether it is on; `None` when the system did not say.
@@ -145,6 +148,8 @@ pub struct ScheduledRow {
     pub can_change: bool,
     /// Whether its source can run it now.
     pub can_run: bool,
+    /// Why the task can only be viewed here (a cron job); empty otherwise.
+    pub view_only: String,
 }
 
 /// One startup entry as the Startup apps page shows it.
