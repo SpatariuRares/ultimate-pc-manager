@@ -255,6 +255,8 @@ pub struct TaskApp {
     /// Closing was confirmed: the app closes once the add-ons' current
     /// steps end ([`AddonHost::can_close`]).
     closing: bool,
+    /// The MCP endpoint, listening while "Answer AI clients (MCP)" is on.
+    mcp: crate::mcp::endpoint::Switch,
 }
 
 impl TaskApp {
@@ -289,6 +291,7 @@ impl TaskApp {
         }
         crate::theme::install_fonts(&cc.egui_ctx);
         app.apply_theme(&cc.egui_ctx);
+        app.follow_mcp_switch();
         app
     }
 
@@ -337,6 +340,7 @@ impl TaskApp {
             shot_sent_at: None,
             close_questions: None,
             closing: false,
+            mcp: crate::mcp::endpoint::Switch::new(crate::mcp::endpoint::address()),
         };
         app.process_table_saved = app.settings.process_table.clone();
         app
@@ -581,6 +585,19 @@ impl TaskApp {
         self.sampler.interval_ms.store(self.settings.interval_ms(), Ordering::Relaxed);
         if self.settings.hide_microsoft && !hide_was_on {
             self.ask_signatures();
+        }
+        self.follow_mcp_switch();
+    }
+
+    /// Opens the MCP endpoint while "Answer AI clients (MCP)" is on (not
+    /// while taking a screenshot) and closes it while it is off; tells in
+    /// the status line why it could not open.
+    fn follow_mcp_switch(&mut self) {
+        let on = self.settings.mcp && self.screenshot.is_none();
+        let (latest, availability) = (self.latest.clone(), self.availability);
+        let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> { std::sync::Arc::new(crate::mcp::live::Live { latest, availability }) };
+        if let Some(problem) = self.mcp.follow(on, readers) {
+            self.say(problem);
         }
     }
 
@@ -2736,6 +2753,34 @@ mod tests {
         app.pull_samples();
         let seq = std::thread::spawn(move || latest.get().seq).join().expect("reader thread");
         assert_eq!(seq, 7);
+    }
+
+    #[test]
+    fn the_ai_clients_switch_answers_from_the_snapshot_the_pages_show_while_on() {
+        use crate::mcp::endpoint::{connect, test_address, Switch};
+        use std::io::{BufRead, Write};
+        let address = test_address();
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.mcp = Switch::new(Some(address.clone()));
+        app.adopt_settings(app.settings.clone());
+        assert!(connect(&address).is_err(), "off by default: nothing listens");
+        let mut on = app.settings.clone();
+        on.mcp = true;
+        app.adopt_settings(on);
+        feed.send(Snapshot { mem_total: 8 << 30, mem_used: 2 << 30, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        let mut link = connect(&address).expect("on: the app answers");
+        writeln!(link.writer, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"system_summary"}}}}"#).unwrap();
+        link.writer.flush().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(link.reader).read_line(&mut line).expect("a reply");
+        let reply: serde_json::Value = serde_json::from_str(&line).expect("JSON");
+        assert_eq!(reply["result"]["structuredContent"]["memory"]["total_bytes"], 8u64 << 30, "{reply}");
+        let mut off = app.settings.clone();
+        off.mcp = false;
+        app.adopt_settings(off);
+        assert!(connect(&address).is_err(), "off again: nothing listens");
+        crate::mcp::endpoint::forget_test_address(&address);
     }
 
     #[test]

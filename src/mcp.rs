@@ -27,6 +27,9 @@ pub trait Readers {
 
 mod system_summary;
 
+pub mod endpoint;
+pub mod live;
+
 /// The arguments of a `tools/call`, by name.
 pub type Arguments = Map<String, Value>;
 
