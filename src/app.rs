@@ -149,7 +149,7 @@ pub fn next_repaint(interval_ms: u64, held_or_pending: bool) -> Duration {
 /// shown. Nothing shown reads them while the window is `hidden` (minimized
 /// or not visible), but the drives stay wanted while `mcp_on` (MCP's
 /// system summary and performance snapshot list them) or while an add-on
-/// reads them in the background (Disk Space's pending scan).
+/// reads them in the background (such as a pending disk scan).
 pub fn wanted_parts(page: Page, inspector_open: bool, hidden: bool, mcp_on: bool, disk_reads: &crate::addons::DiskReads) -> Wanted {
     let background_disks = mcp_on || disk_reads.background;
     if hidden {
@@ -168,8 +168,8 @@ pub fn wanted_parts(page: Page, inspector_open: bool, hidden: bool, mcp_on: bool
 /// The milliseconds between two refreshes of the process list (0: on every
 /// tick, at the update speed): `minimized_ms` while the window is `hidden`,
 /// unless something in the background reads every process sample (the MCP
-/// endpoint, while `mcp_on`; an add-on, while `addon_reads_processes`, like
-/// Flight Recorder recording).
+/// endpoint, while `mcp_on`; an add-on, while `addon_reads_processes`, such
+/// as one that is recording).
 pub fn process_list_interval_ms(hidden: bool, mcp_on: bool, addon_reads_processes: bool, minimized_ms: u64) -> u64 {
     if hidden && !mcp_on && !addon_reads_processes {
         minimized_ms
@@ -1910,7 +1910,7 @@ mod tests {
 
     #[test]
     fn hidden_the_process_list_slows_to_the_minimized_rate_and_restoring_refreshes_it_at_once() {
-        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        let app = TaskApp::headless(Settings::default(), Snapshot::default());
         app.pace_process_list(false);
         assert_eq!(app.sampler.process_interval_ms(), 0, "visible: at the update speed");
         app.pace_process_list(true);
