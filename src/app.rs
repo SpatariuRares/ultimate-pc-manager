@@ -1272,7 +1272,7 @@ impl TaskApp {
         });
         match spawned {
             Ok(_) => self.pages.processes.watch_restart(rx),
-            Err(_) => self.say(crate::platform::EXPLORER_NOT_RESTARTED.to_string()),
+            Err(_) => self.say(tr(crate::platform::EXPLORER_NOT_RESTARTED)),
         }
     }
 
@@ -1531,7 +1531,7 @@ impl TaskApp {
                 });
                 match spawned {
                     Ok(_) => self.pages.processes.watch_dump(rx),
-                    Err(_) => self.say(process_actions::DUMP_FAILED),
+                    Err(_) => self.say(process_actions::dump_failed()),
                 }
             }
             Action::UacVirtualization(pids) => {
@@ -2275,8 +2275,8 @@ mod tests {
         let mut draw = || crate::test_ui::texts(&crate::test_ui::run(&ctx, (1200.0, 800.0), vec![], |ui| app.dialogs(ui.ctx(), &mut Vec::new())));
         draw();
         let texts = draw();
-        assert!(texts.iter().any(|t| t == SHOW_MICROSOFT_QUESTION), "{texts:?}");
-        assert_eq!(SHOW_MICROSOFT_QUESTION, "Processes does not list this process while Hide Microsoft Services and Processes is on. Turn it off?");
+        assert!(texts.iter().any(|t| t == crate::i18n::t(SHOW_MICROSOFT_QUESTION)), "{texts:?}");
+        assert_eq!(crate::i18n::t(SHOW_MICROSOFT_QUESTION), "Processes does not list this process while Hide Microsoft Services and Processes is on. Turn it off?");
         // "Turn it off": the option goes off and Processes shows the process.
         app.show_microsoft_and_go();
         assert!(!app.settings.hide_microsoft);
@@ -2337,7 +2337,7 @@ mod tests {
     fn a_restart_of_explorer_that_could_not_end_or_restart_it_says_why() {
         use crate::system_actions::Request;
         let ctx = egui::Context::default();
-        for said in [crate::platform::EXPLORER_NOT_ENDED, crate::platform::EXPLORER_NOT_RESTARTED] {
+        for said in [tr(crate::platform::EXPLORER_NOT_ENDED), tr(crate::platform::EXPLORER_NOT_RESTARTED)] {
             let mut app = with_windows_process(false);
             app.message = None;
             app.recording().fail(Request::RestartExplorer(4242), said);
@@ -2373,9 +2373,9 @@ mod tests {
         let mut app = with_windows_process(false);
         app.message = None;
         let asked = Request::Dump { pid: 4242, name: "Code.exe".into(), dir: std::env::temp_dir() };
-        app.recording().fail(asked.clone(), process_actions::DUMP_FAILED);
+        app.recording().fail(asked.clone(), process_actions::dump_failed());
         app.run_action(&ctx, Action::Dump { pid: 4242, name: "Code.exe".into() });
-        assert_eq!(frames_until_said(&mut app).as_deref(), Some(process_actions::DUMP_FAILED));
+        assert_eq!(frames_until_said(&mut app).as_deref(), Some(process_actions::dump_failed()));
         assert_eq!(app.pages.processes.dump_question, None);
         assert_eq!(app.recording().requests(), [asked]);
     }
@@ -2391,8 +2391,8 @@ mod tests {
         let mut draw = || crate::test_ui::texts(&crate::test_ui::run(&ctx, (1200.0, 800.0), vec![], |ui| app.dialogs(ui.ctx(), &mut Vec::new())));
         draw();
         let texts = draw();
-        assert!(texts.iter().any(|t| t == DUMP_QUESTION), "{texts:?}");
-        assert_eq!(DUMP_QUESTION, "Show it in File Explorer?");
+        assert!(texts.iter().any(|t| t == crate::i18n::t(DUMP_QUESTION)), "{texts:?}");
+        assert_eq!(crate::i18n::t(DUMP_QUESTION), "Show it in File Explorer?");
         // Yes: File Explorer shows the file; No: nothing.
         let mut actions = Vec::new();
         app.pages.processes.answer_dump(true, &mut actions);

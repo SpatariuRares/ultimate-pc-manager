@@ -1,6 +1,7 @@
 //! Process actions on Windows.
 
-use super::{Affinity, AFFINITY_FAILED, DUMP_FAILED, UAC_FAILED};
+use super::{Affinity, affinity_failed, dump_failed, uac_failed};
+use crate::i18n::{t as tr, tf};
 use crate::availability::SystemFacility;
 use crate::win_ffi::{wide, Handle};
 use windows_sys::Win32::Foundation::CloseHandle;
@@ -38,23 +39,23 @@ pub fn write_dump_file(pid: u32, path: &std::path::Path) -> Result<(), String> {
     let written = unsafe {
         let h = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE, 0, pid);
         if h.is_null() {
-            return Err(DUMP_FAILED.into());
+            return Err(dump_failed().into());
         }
         let h = Handle(h);
-        let file = std::fs::File::create(&path).map_err(|_| DUMP_FAILED.to_string())?;
+        let file = std::fs::File::create(&path).map_err(|_| dump_failed().to_string())?;
         let ok = MiniDumpWriteDump(h.0, pid, file.as_raw_handle() as HANDLE, FULL, std::ptr::null(), std::ptr::null(), std::ptr::null()) != 0;
         drop(file);
         ok
     };
     if !written {
         let _ = std::fs::remove_file(&path);
-        return Err(DUMP_FAILED.into());
+        return Err(dump_failed().into());
     }
     Ok(())
 }
 
 /// UAC virtualization: the process `pid`'s token has it switched the other
-/// way (TokenVirtualizationEnabled); [`UAC_FAILED`] when Windows refuses.
+/// way (TokenVirtualizationEnabled); [`uac_failed`] when Windows refuses.
 pub fn toggle_uac_virtualization(pid: u32) -> Result<(), String> {
     use windows_sys::Win32::Security::{GetTokenInformation, SetTokenInformation, TokenVirtualizationEnabled, TOKEN_ADJUST_DEFAULT, TOKEN_QUERY};
     use windows_sys::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -64,22 +65,22 @@ pub fn toggle_uac_virtualization(pid: u32) -> Result<(), String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
-            return Err(UAC_FAILED.into());
+            return Err(uac_failed().into());
         }
         let h = Handle(h);
         let mut token = std::ptr::null_mut();
         if OpenProcessToken(h.0, TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &mut token) == 0 {
-            return Err(UAC_FAILED.into());
+            return Err(uac_failed().into());
         }
         let token = Handle(token);
         let size = std::mem::size_of::<u32>() as u32;
         let (mut on, mut got) = (0u32, 0u32);
         if GetTokenInformation(token.0, TokenVirtualizationEnabled, (&mut on as *mut u32).cast(), size, &mut got) == 0 {
-            return Err(UAC_FAILED.into());
+            return Err(uac_failed().into());
         }
         let flipped = u32::from(on == 0);
         if SetTokenInformation(token.0, TokenVirtualizationEnabled, (&flipped as *const u32).cast(), size) == 0 {
-            return Err(UAC_FAILED.into());
+            return Err(uac_failed().into());
         }
         Ok(())
     }
@@ -101,7 +102,7 @@ pub fn end_process(pid: u32, force: bool, tree: bool) -> Result<(), String> {
         Ok(())
     } else {
         let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(if msg.is_empty() { "The process could not be ended.".into() } else { msg })
+        Err(if msg.is_empty() { tr("processes.errors.notEnded").into() } else { msg })
     }
 }
 
@@ -133,7 +134,7 @@ pub fn set_priority(pid: u32, which: &str) -> Result<(), String> {
     unsafe {
         let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
         if h.is_null() {
-            return Err("Access denied: this process can't be changed.".into());
+            return Err(tr("processes.errors.denied").into());
         }
         let ok = SetPriorityClass(h, class) != 0;
         CloseHandle(h);
@@ -191,11 +192,11 @@ pub fn set_affinity(pid: u32, mask: u64) -> Result<(), String> {
     unsafe {
         let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
         if h.is_null() {
-            return Err(AFFINITY_FAILED.into());
+            return Err(affinity_failed().into());
         }
         let h = Handle(h);
         if SetProcessAffinityMask(h.0, mask as usize) == 0 {
-            return Err(AFFINITY_FAILED.into());
+            return Err(affinity_failed().into());
         }
         Ok(())
     }
@@ -217,19 +218,23 @@ fn suspend_or_resume(pid: u32, suspend: bool) -> Result<(), String> {
     unsafe {
         let module = GetModuleHandleW(lib.as_ptr());
         if module.is_null() {
-            return Err("Windows did not provide the call to suspend processes.".into());
+            return Err(tr("processes.errors.noSuspendCall").into());
         }
         let call: SuspendCall = match GetProcAddress(module, name.as_ptr().cast()) {
             Some(f) => std::mem::transmute::<unsafe extern "system" fn() -> isize, SuspendCall>(f),
-            None => return Err("Windows did not provide the call to suspend processes.".into()),
+            None => return Err(tr("processes.errors.noSuspendCall").into()),
         };
         let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid);
         if h.is_null() {
-            return Err("Access denied: this process can't be changed.".into());
+            return Err(tr("processes.errors.denied").into());
         }
         let h = Handle(h);
         let status = call(h.0);
-        if status >= 0 { Ok(()) } else { Err(format!("The process could not be {} (0x{status:08x}).", if suspend { "suspended" } else { "resumed" })) }
+        if status >= 0 {
+            return Ok(());
+        }
+        let code = format!("0x{status:08x}");
+        Err(if suspend { tf("processes.errors.notSuspended", &[("code", &code)]) } else { tf("processes.errors.notResumed", &[("code", &code)]) })
     }
 }
 
@@ -252,7 +257,7 @@ pub fn set_efficiency(pid: u32) -> Result<(), String> {
     unsafe {
         let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
         if h.is_null() {
-            return Err("Access denied: this process can't be changed.".into());
+            return Err(tr("processes.errors.denied").into());
         }
         let h = Handle(h);
         let state = PROCESS_POWER_THROTTLING_STATE {
