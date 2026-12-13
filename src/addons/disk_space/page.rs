@@ -686,7 +686,7 @@ fn legend(ui: &mut Ui, v: &View, t: &Theme) {
         let p = ui.painter();
         let y = rect.center().y;
         swatch(p, Pos2::new(rect.left() + 5.0, y), Some(category));
-        p.text(Pos2::new(rect.left() + 18.0, y), Align2::LEFT_CENTER, category.shown(), FontId::proportional(13.0), t.text);
+        p.text(Pos2::new(rect.left() + 18.0, y), Align2::LEFT_CENTER, category.label(), FontId::proportional(13.0), t.text);
         let size_ink = if bytes == 0 { t.faint } else { t.text };
         p.text(Pos2::new(rect.right(), y), Align2::RIGHT_CENTER, text::size(bytes), FontId::proportional(13.0), size_ink);
         p.text(Pos2::new(rect.right() - 66.0, y), Align2::RIGHT_CENTER, text::files(files), FontId::proportional(12.0), t.faint);

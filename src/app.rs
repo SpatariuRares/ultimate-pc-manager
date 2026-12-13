@@ -69,7 +69,7 @@ pub fn nav_items(host: &AddonHost) -> Vec<NavItem> {
 /// add-on's from the registry.
 pub fn page_name(host: &AddonHost, page: Page) -> &'static str {
     if let Page::Core(core) = page {
-        return core.name();
+        return core.label();
     }
     let id = page.id();
     host.entries().find(|(e, _)| e.id() == id).map_or(id, |(e, _)| e.name())
@@ -845,7 +845,7 @@ impl TaskApp {
                             self.run_dialog.get_or_insert_with(String::new);
                             ui.close();
                         }
-                        if ui.button(Core::Settings.name()).clicked() {
+                        if ui.button(Core::Settings.label()).clicked() {
                             self.page = Page::Core(Core::Settings);
                             ui.close();
                         }

@@ -114,20 +114,20 @@ impl Source {
         matches!(self, Source::Registry | Source::Msi)
     }
 
-    /// Its label on the page: [`Source::label`], with the words that are
+    /// Its label on the page: [`Source::english_label`], with the words that are
     /// not a program's name in the active language.
-    pub fn shown_label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Source::Registry => tr("installedApps.source.registry"),
             Source::Bundle => tr("installedApps.source.bundle"),
             Source::Cask => tr("installedApps.source.cask"),
             Source::DesktopEntry => tr("installedApps.source.desktopEntry"),
-            other => other.label(),
+            other => other.english_label(),
         }
     }
 
     /// Its label in English, for the system report and the CSV export.
-    pub fn label(self) -> &'static str {
+    pub fn english_label(self) -> &'static str {
         match self {
             Source::Registry => "Registry",
             Source::Msi => "MSI",
@@ -981,7 +981,7 @@ fn batches(apps: &[App]) -> Vec<Vec<App>> {
 
 /// The label of the Linux source of a batch of its rows ("pacman").
 fn package_source(batch: &[App]) -> Option<&'static str> {
-    batch.first().filter(|a| a.source.catalog().is_some()).map(|a| a.source.label())
+    batch.first().filter(|a| a.source.catalog().is_some()).map(|a| a.source.english_label())
 }
 
 /// The names of a batch's apps: "A", "A and B".
@@ -1435,11 +1435,11 @@ mod tests {
         assert_eq!(msi.scope_text(), "Machine: everyone on this PC");
         assert_eq!(msix.scope_text(), "Current user");
 
-        assert_eq!(machine64.source.label(), "Registry");
-        assert_eq!(machine32.source.label(), "Registry");
-        assert_eq!(user.source.label(), "Registry");
-        assert_eq!(msi.source.label(), "MSI");
-        assert_eq!(msix.source.label(), "MSIX");
+        assert_eq!(machine64.source.english_label(), "Registry");
+        assert_eq!(machine32.source.english_label(), "Registry");
+        assert_eq!(user.source.english_label(), "Registry");
+        assert_eq!(msi.source.english_label(), "MSI");
+        assert_eq!(msix.source.english_label(), "MSIX");
 
         assert_eq!(machine64.registry_key(), "Audacity_is1");
         assert_eq!(machine32.registry_key(), "7-Zip");
@@ -1604,7 +1604,7 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
                     serde_json::json!({
                         "name": a.name, "publisher": a.publisher, "version": a.version, "available": a.available,
                         "installed": a.installed, "last_used": a.last_used.map(ymd), "size": a.size(),
-                        "measured": a.size_measured.is_some(), "scope": a.scope_label(), "source": a.source.label(),
+                        "measured": a.size_measured.is_some(), "scope": a.scope_label(), "source": a.source.english_label(),
                         "winget": a.winget_id, "folder": a.folder(), "modify": a.can_modify(), "repair": a.can_repair(),
                         "blocker": a.uninstall_blocker(),
                     })
@@ -1615,7 +1615,7 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
         let no_folder = apps.iter().filter(|a| a.folder().is_none()).count();
         println!("without a folder: {no_folder}");
         for a in apps.iter().take(400) {
-            println!("{:<55} | {:<8} | {:<14} | {:<10} | used {:<10} | {} | {}", a.name.chars().take(55).collect::<String>(), a.source.label(), a.version.chars().take(14).collect::<String>(), a.installed, a.last_used.map(ymd).unwrap_or_default(), a.available, a.folder().unwrap_or_default());
+            println!("{:<55} | {:<8} | {:<14} | {:<10} | used {:<10} | {} | {}", a.name.chars().take(55).collect::<String>(), a.source.english_label(), a.version.chars().take(14).collect::<String>(), a.installed, a.last_used.map(ymd).unwrap_or_default(), a.available, a.folder().unwrap_or_default());
         }
     }
 }

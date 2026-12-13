@@ -1569,9 +1569,9 @@
         "macos": "macOS asks for administrator permission"
       },
       "unloadAsked": {
-        "windows": "Windows will be asked to stop \"{0}\".",
-        "linux": "The system will be asked to stop \"{0}\".",
-        "macos": "macOS will be asked to stop \"{0}\"."
+        "windows": "Windows will be asked to stop \"{service}\".",
+        "linux": "The system will be asked to stop \"{service}\".",
+        "macos": "macOS will be asked to stop \"{service}\"."
       },
       "checkOnOpen": {
         "windows": "Check Windows Update when the page opens",
@@ -1599,19 +1599,19 @@
         "macos": "Searches for driver updates"
       },
       "downloadFrom": {
-        "windows": "From {0}, released {1}. {2} download from Windows Update.",
-        "linux": "From {0}, released {1}. {2} download.",
-        "macos": "From {0}, released {1}. {2} download."
+        "windows": "From {provider}, released {date}. {size} download from Windows Update.",
+        "linux": "From {provider}, released {date}. {size} download.",
+        "macos": "From {provider}, released {date}. {size} download."
       },
       "alsoOffers": {
-        "windows": "Windows Update also offers {0} {1}, {2}",
-        "linux": "Also offered: {0} {1}, {2}",
-        "macos": "Also offered: {0} {1}, {2}"
+        "windows": "Windows Update also offers {name} {version}, {comparison}",
+        "linux": "Also offered: {name} {version}, {comparison}",
+        "macos": "Also offered: {name} {version}, {comparison}"
       },
       "olderOffer": {
-        "windows": "Windows Update offers the older {0}",
-        "linux": "An older {0} is offered",
-        "macos": "An older {0} is offered"
+        "windows": "Windows Update offers the older {version}",
+        "linux": "An older {version} is offered",
+        "macos": "An older {version} is offered"
       },
       "notCompared": {
         "windows": "Not compared with Windows Update yet.",
@@ -1624,9 +1624,9 @@
         "macos": "A newer driver is offered"
       },
       "olderThanThis": {
-        "windows": "Windows Update offers {0}, which is older than this one.",
-        "linux": "The update offered, {0}, is older than this one.",
-        "macos": "The update offered, {0}, is older than this one."
+        "windows": "Windows Update offers {version}, which is older than this one.",
+        "linux": "The update offered, {version}, is older than this one.",
+        "macos": "The update offered, {version}, is older than this one."
       },
       "nothingNewer": {
         "windows": "Nothing newer on Windows Update",
@@ -1639,24 +1639,24 @@
         "macos": "Offered"
       },
       "makerFirst": {
-        "windows": "Graphics drivers usually reach {0}'s site before Windows Update.",
-        "linux": "Graphics drivers usually reach {0}'s site before the system's updates.",
-        "macos": "Graphics drivers usually reach {0}'s site before the system's updates."
+        "windows": "Graphics drivers usually reach {maker}'s site before Windows Update.",
+        "linux": "Graphics drivers usually reach {maker}'s site before the system's updates.",
+        "macos": "Graphics drivers usually reach {maker}'s site before the system's updates."
       },
       "makerMay": {
-        "windows": "This driver is from {0}. Windows Update has nothing newer; the maker's site may.",
-        "linux": "This driver is from {0}. Nothing newer is offered; the maker's site may.",
-        "macos": "This driver is from {0}. Nothing newer is offered; the maker's site may."
+        "windows": "This driver is from {date}. Windows Update has nothing newer; the maker's site may.",
+        "linux": "This driver is from {date}. Nothing newer is offered; the maker's site may.",
+        "macos": "This driver is from {date}. Nothing newer is offered; the maker's site may."
       },
       "olderConfirm": {
-        "windows": "Windows Update offers {0} ({1}).",
-        "linux": "Offered: {0} ({1}).",
-        "macos": "Offered: {0} ({1})."
+        "windows": "Windows Update offers {model} ({version}).",
+        "linux": "Offered: {model} ({version}).",
+        "macos": "Offered: {model} ({version})."
       },
       "detailsLine": {
-        "windows": "Windows Update offers: {0} ({1}, {2})",
-        "linux": "Update offered: {0} ({1}, {2})",
-        "macos": "Update offered: {0} ({1}, {2})"
+        "windows": "Windows Update offers: {title} ({version}, {comparison})",
+        "linux": "Update offered: {title} ({version}, {comparison})",
+        "macos": "Update offered: {title} ({version}, {comparison})"
       },
       "notChecked": {
         "windows": "Drivers have not been checked for updates yet",
@@ -1884,6 +1884,11 @@
         "windows": "Move to trash",
         "linux": "Move to trash",
         "macos": "Move to trash"
+      },
+      "reasons": {
+        "gio": {
+          "linux": "needs gio"
+        }
       }
     },
     "trash": {
@@ -2671,6 +2676,21 @@
         "windows": "Installing needs the internet and winget (App Installer). Some installers ask for administrator rights through their own UAC prompt; this app does not start as administrator.",
         "linux": "Searching and installing needs the internet and Flatpak. Apps of your own Flatpak installation install without a prompt; changes to the system's installation ask for permission through pkexec. Your distribution's packages come through PackageKit, when it is installed: for their changes the system asks for permission itself. Snap apps come through snapd, when it is installed. AUR packages are offered when paru or yay is installed: each is built as you only after you confirm you have read its PKGBUILD, and installed through pkexec.",
         "macos": "Searching and installing needs the internet and Homebrew (brew.sh). Homebrew runs with your own rights; an app's installer may ask for your password itself."
+      },
+      "reasons": {
+        "winget": {
+          "windows": "needs winget"
+        },
+        "homebrew": {
+          "windows": "needs Homebrew",
+          "linux": "needs Homebrew",
+          "macos": "needs Homebrew"
+        },
+        "flatpak": {
+          "windows": "needs Flatpak",
+          "linux": "needs Flatpak",
+          "macos": "needs Flatpak"
+        }
       }
     }
   },
@@ -3632,6 +3652,15 @@
       "blocked": "Blocked wait chains",
       "deadlocks": "Deadlock cycles",
       "truncated": "Chains truncated"
+    }
+  },
+  "availability": {
+    "unavailable": "Not available on this system: {reason}.",
+    "notRead": "Not available on this system.",
+    "reasons": {
+      "cpuClocksRoot": {
+        "macos": "needs root"
+      }
     }
   }
 }

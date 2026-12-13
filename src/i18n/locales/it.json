@@ -1569,9 +1569,9 @@
         "macos": "macOS chiede l'autorizzazione di amministratore"
       },
       "unloadAsked": {
-        "windows": "Verrà chiesto a Windows di arrestare \"{0}\".",
-        "linux": "Verrà chiesto al sistema di arrestare \"{0}\".",
-        "macos": "Verrà chiesto a macOS di arrestare \"{0}\"."
+        "windows": "Verrà chiesto a Windows di arrestare \"{service}\".",
+        "linux": "Verrà chiesto al sistema di arrestare \"{service}\".",
+        "macos": "Verrà chiesto a macOS di arrestare \"{service}\"."
       },
       "checkOnOpen": {
         "windows": "Controlla Windows Update all'apertura della pagina",
@@ -1599,19 +1599,19 @@
         "macos": "Cerca aggiornamenti dei driver"
       },
       "downloadFrom": {
-        "windows": "Da {0}, pubblicato il {1}. Download di {2} da Windows Update.",
-        "linux": "Da {0}, pubblicato il {1}. Download di {2}.",
-        "macos": "Da {0}, pubblicato il {1}. Download di {2}."
+        "windows": "Da {provider}, pubblicato il {date}. Download di {size} da Windows Update.",
+        "linux": "Da {provider}, pubblicato il {date}. Download di {size}.",
+        "macos": "Da {provider}, pubblicato il {date}. Download di {size}."
       },
       "alsoOffers": {
-        "windows": "Windows Update offre anche {0} {1}, {2}",
-        "linux": "Offerto anche: {0} {1}, {2}",
-        "macos": "Offerto anche: {0} {1}, {2}"
+        "windows": "Windows Update offre anche {name} {version}, {comparison}",
+        "linux": "Offerto anche: {name} {version}, {comparison}",
+        "macos": "Offerto anche: {name} {version}, {comparison}"
       },
       "olderOffer": {
-        "windows": "Windows Update offre la versione più vecchia {0}",
-        "linux": "È offerta la versione più vecchia {0}",
-        "macos": "È offerta la versione più vecchia {0}"
+        "windows": "Windows Update offre la versione più vecchia {version}",
+        "linux": "È offerta la versione più vecchia {version}",
+        "macos": "È offerta la versione più vecchia {version}"
       },
       "notCompared": {
         "windows": "Non ancora confrontato con Windows Update.",
@@ -1624,9 +1624,9 @@
         "macos": "È offerto un driver più recente"
       },
       "olderThanThis": {
-        "windows": "Windows Update offre {0}, che è più vecchio di questo.",
-        "linux": "L'aggiornamento offerto, {0}, è più vecchio di questo.",
-        "macos": "L'aggiornamento offerto, {0}, è più vecchio di questo."
+        "windows": "Windows Update offre {version}, che è più vecchio di questo.",
+        "linux": "L'aggiornamento offerto, {version}, è più vecchio di questo.",
+        "macos": "L'aggiornamento offerto, {version}, è più vecchio di questo."
       },
       "nothingNewer": {
         "windows": "Niente di più recente su Windows Update",
@@ -1639,24 +1639,24 @@
         "macos": "Offerto"
       },
       "makerFirst": {
-        "windows": "I driver grafici di solito arrivano sul sito di {0} prima che su Windows Update.",
-        "linux": "I driver grafici di solito arrivano sul sito di {0} prima che negli aggiornamenti del sistema.",
-        "macos": "I driver grafici di solito arrivano sul sito di {0} prima che negli aggiornamenti del sistema."
+        "windows": "I driver grafici di solito arrivano sul sito di {maker} prima che su Windows Update.",
+        "linux": "I driver grafici di solito arrivano sul sito di {maker} prima che negli aggiornamenti del sistema.",
+        "macos": "I driver grafici di solito arrivano sul sito di {maker} prima che negli aggiornamenti del sistema."
       },
       "makerMay": {
-        "windows": "Questo driver è del {0}. Windows Update non ha niente di più recente; il sito del produttore potrebbe averlo.",
-        "linux": "Questo driver è del {0}. Non è offerto niente di più recente; il sito del produttore potrebbe averlo.",
-        "macos": "Questo driver è del {0}. Non è offerto niente di più recente; il sito del produttore potrebbe averlo."
+        "windows": "Questo driver è del {date}. Windows Update non ha niente di più recente; il sito del produttore potrebbe averlo.",
+        "linux": "Questo driver è del {date}. Non è offerto niente di più recente; il sito del produttore potrebbe averlo.",
+        "macos": "Questo driver è del {date}. Non è offerto niente di più recente; il sito del produttore potrebbe averlo."
       },
       "olderConfirm": {
-        "windows": "Windows Update offre {0} ({1}).",
-        "linux": "Offerto: {0} ({1}).",
-        "macos": "Offerto: {0} ({1})."
+        "windows": "Windows Update offre {model} ({version}).",
+        "linux": "Offerto: {model} ({version}).",
+        "macos": "Offerto: {model} ({version})."
       },
       "detailsLine": {
-        "windows": "Windows Update offre: {0} ({1}, {2})",
-        "linux": "Aggiornamento offerto: {0} ({1}, {2})",
-        "macos": "Aggiornamento offerto: {0} ({1}, {2})"
+        "windows": "Windows Update offre: {title} ({version}, {comparison})",
+        "linux": "Aggiornamento offerto: {title} ({version}, {comparison})",
+        "macos": "Aggiornamento offerto: {title} ({version}, {comparison})"
       },
       "notChecked": {
         "windows": "Gli aggiornamenti dei driver non sono ancora stati cercati",
@@ -1884,6 +1884,11 @@
         "windows": "Sposta nel cestino",
         "linux": "Sposta nel cestino",
         "macos": "Sposta nel cestino"
+      },
+      "reasons": {
+        "gio": {
+          "linux": "richiede gio"
+        }
       }
     },
     "trash": {
@@ -2671,6 +2676,21 @@
         "windows": "L'installazione richiede internet e winget (App Installer). Alcuni programmi di installazione chiedono i diritti di amministratore con la propria richiesta UAC; questa app non si avvia come amministratore.",
         "linux": "La ricerca e l'installazione richiedono internet e Flatpak. Le app della tua installazione Flatpak si installano senza richieste; le modifiche all'installazione di sistema chiedono il permesso tramite pkexec. I pacchetti della tua distribuzione arrivano tramite PackageKit, se installato: per le loro modifiche il sistema chiede il permesso da sé. Le app Snap arrivano tramite snapd, se installato. I pacchetti AUR sono offerti se è installato paru o yay: ognuno viene compilato con il tuo utente solo dopo che confermi di aver letto il suo PKGBUILD, e installato tramite pkexec.",
         "macos": "La ricerca e l'installazione richiedono internet e Homebrew (brew.sh). Homebrew funziona con i tuoi diritti; il programma di installazione di un'app può chiedere la password da sé."
+      },
+      "reasons": {
+        "winget": {
+          "windows": "richiede winget"
+        },
+        "homebrew": {
+          "windows": "richiede Homebrew",
+          "linux": "richiede Homebrew",
+          "macos": "richiede Homebrew"
+        },
+        "flatpak": {
+          "windows": "richiede Flatpak",
+          "linux": "richiede Flatpak",
+          "macos": "richiede Flatpak"
+        }
       }
     }
   },
@@ -3632,6 +3652,15 @@
       "blocked": "Catene di attesa bloccate",
       "deadlocks": "Cicli di deadlock",
       "truncated": "Catene troncate"
+    }
+  },
+  "availability": {
+    "unavailable": "Non disponibile su questo sistema: {reason}.",
+    "notRead": "Non disponibile su questo sistema.",
+    "reasons": {
+      "cpuClocksRoot": {
+        "macos": "richiede root"
+      }
     }
   }
 }

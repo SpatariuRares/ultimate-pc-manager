@@ -27,15 +27,9 @@ pub const SOURCE: SystemFacility = system::SOURCE;
 /// Flatpak on Linux). Installed Apps' updates need winget too.
 pub const FACILITIES: &[SystemFacility] = system::FACILITIES;
 
-/// Why Homebrew is missing, as "Not available on this system" names it.
-pub const HOMEBREW_MISSING: &str = "needs Homebrew";
-
-/// Why Flatpak is missing, as "Not available on this system" names it.
-pub const FLATPAK_MISSING: &str = "needs Flatpak";
-
-/// The reasons the Package Manager names for its system facilities: why
-/// Homebrew and Flatpak are missing on every system, and why winget is on
-/// Windows.
+/// The reasons the Package Manager names for its system facilities, as
+/// catalog keys: why Homebrew and Flatpak are missing on every system, and
+/// why winget is on Windows.
 pub const REASONS: &[(SystemFacility, &str)] = system::REASONS;
 
 /// What it needs on the running system: the tools of its package source.
@@ -45,7 +39,7 @@ pub fn requirements() -> Requirements {
 
 #[cfg(windows)]
 mod windows {
-    use super::{SystemFacility, Requirements, FLATPAK_MISSING, HOMEBREW_MISSING};
+    use super::{SystemFacility, Requirements};
 
     pub const DESCRIPTION: &str = "packageManager.words.description.windows";
 
@@ -54,11 +48,11 @@ mod windows {
     /// winget: the source's tool, which Installed Apps' updates use too.
     pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Winget];
 
-    /// Why winget is missing, as "Not available on this system" names it.
-    const WINGET_MISSING: &str = "needs winget";
-
-    pub const REASONS: &[(SystemFacility, &str)] =
-        &[(SystemFacility::Winget, WINGET_MISSING), (SystemFacility::Homebrew, HOMEBREW_MISSING), (SystemFacility::Flatpak, FLATPAK_MISSING)];
+    pub const REASONS: &[(SystemFacility, &str)] = &[
+        (SystemFacility::Winget, "packageManager.words.reasons.winget.windows"),
+        (SystemFacility::Homebrew, "packageManager.words.reasons.homebrew.windows"),
+        (SystemFacility::Flatpak, "packageManager.words.reasons.flatpak.windows"),
+    ];
 
     /// The note under its requirements.
     const NEEDS: &str = "packageManager.words.needs.windows";
@@ -75,7 +69,7 @@ mod windows {
 /// yay.
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{SystemFacility, Requirements, FLATPAK_MISSING, HOMEBREW_MISSING};
+    use super::{SystemFacility, Requirements};
 
     pub const DESCRIPTION: &str = "packageManager.words.description.linux";
 
@@ -84,7 +78,8 @@ mod linux {
     /// Flatpak: the source's command.
     pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Flatpak];
 
-    pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Homebrew, HOMEBREW_MISSING), (SystemFacility::Flatpak, FLATPAK_MISSING)];
+    pub const REASONS: &[(SystemFacility, &str)] =
+        &[(SystemFacility::Homebrew, "packageManager.words.reasons.homebrew.linux"), (SystemFacility::Flatpak, "packageManager.words.reasons.flatpak.linux")];
 
     /// The note under its requirements.
     const NEEDS: &str = "packageManager.words.needs.linux";
@@ -96,7 +91,7 @@ mod linux {
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{SystemFacility, Requirements, FLATPAK_MISSING, HOMEBREW_MISSING};
+    use super::{SystemFacility, Requirements};
 
     pub const DESCRIPTION: &str = "packageManager.words.description.macos";
 
@@ -104,7 +99,8 @@ mod macos {
 
     pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Homebrew];
 
-    pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Homebrew, HOMEBREW_MISSING), (SystemFacility::Flatpak, FLATPAK_MISSING)];
+    pub const REASONS: &[(SystemFacility, &str)] =
+        &[(SystemFacility::Homebrew, "packageManager.words.reasons.homebrew.macos"), (SystemFacility::Flatpak, "packageManager.words.reasons.flatpak.macos")];
 
     /// The note under its requirements.
     const NEEDS: &str = "packageManager.words.needs.macos";
@@ -121,7 +117,6 @@ mod tests {
 
     #[test]
     fn without_homebrew_the_reason_reads_as_before() {
-        assert_eq!(HOMEBREW_MISSING, "needs Homebrew");
         assert_eq!(unavailable_error(SystemFacility::Homebrew), "Not available on this system: needs Homebrew.");
     }
 

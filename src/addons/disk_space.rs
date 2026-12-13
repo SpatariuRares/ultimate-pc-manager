@@ -344,7 +344,7 @@ impl View {
                 present.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.category.index().cmp(&b.category.index())));
                 present
                     .into_iter()
-                    .map(|t| Row { label: t.category.shown().into(), bytes: t.bytes, detail: Some(text::files(t.files)), path: None, category: Some(t.category) })
+                    .map(|t| Row { label: t.category.label().into(), bytes: t.bytes, detail: Some(text::files(t.files)), path: None, category: Some(t.category) })
                     .collect()
             }
         }
@@ -610,8 +610,8 @@ impl DiskSpace {
         let detail = match key {
             nav::Key::Folder(p) => text::files(t.find(p).map_or(0, |n| t.files(n))),
             nav::Key::ThisFolder => text::files(t.loose(level).1),
-            nav::Key::File(_) => piece.category.shown().to_string(),
-            nav::Key::Rest => tf("diskSpace.mostly", &[("category", &piece.category.shown())]),
+            nav::Key::File(_) => piece.category.label().to_string(),
+            nav::Key::Rest => tf("diskSpace.mostly", &[("category", &piece.category.label())]),
         };
         let path = actions::item(key, &t.path(level)).map(|p| path_text(&p));
         Some(Chip { key: key.clone(), name: piece.label.clone(), detail, bytes: piece.bytes, path, at: nav.point() })

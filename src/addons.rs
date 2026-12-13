@@ -540,7 +540,7 @@ impl Core {
     }
 
     /// The shown name, in the active language.
-    pub fn name(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         crate::i18n::t(self.key())
     }
 
@@ -576,7 +576,7 @@ impl Entry {
     /// The page's shown name.
     pub fn name(&self) -> &'static str {
         match self {
-            Entry::Core(core) => core.name(),
+            Entry::Core(core) => core.label(),
             Entry::Addon(a) => a.name(),
         }
     }

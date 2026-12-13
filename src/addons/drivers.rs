@@ -76,7 +76,7 @@ pub use system::SystemAdapter;
 // What the add-on says on this system: its line, its needs and the tab of
 // the drivers that come with the system (the Security band's words are
 // read by `engine::security_words`).
-pub use system::{requirements, BUILTIN_TAB, DESCRIPTION_KEY};
+pub use system::{requirements, DESCRIPTION_KEY};
 #[cfg(test)]
 pub use system::DESCRIPTION;
 // The system facilities its adapter implements on this system, declared
@@ -1550,7 +1550,7 @@ mod adapter_tests {
         until("the refresh lists the driver the offer now equals", || !shown(&mut host).contains("New: 2.0.0.0"));
         let page = shown(&mut host);
         assert!(page.contains("Up to date"), "{page}");
-        assert!(page.contains(&page::fill(crate::i18n::t(system::WORDS.updates.older_offer), &["2.0.0.0"])), "{page}");
+        assert!(page.contains(&crate::i18n::tf(system::WORDS.updates.older_offer, &[("version", &"2.0.0.0")])), "{page}");
         assert_eq!(adapter.devices_asked(), 2);
     }
 

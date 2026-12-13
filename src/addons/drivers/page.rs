@@ -21,9 +21,8 @@ use super::engine::{self as drivers, AfterInstall, DeviceDriver, DriverUpdate, H
 use super::engine::{virustotal_url, BUSY_TEXT};
 use super::problems;
 use super::signature::{signature_text, Signature, SignatureBook};
-use crate::i18n::english;
 use super::store::{self, Flags, Selection, StoreFigures, StoreList, StorePackage};
-use crate::i18n::{t as tr, tf, tn};
+use crate::i18n::{english, t as tr, tf, tn};
 use crate::platform::{csv_field, csv_text_field, Action, AddonContext};
 use crate::theme;
 use crate::widgets::parts::{self, BandArea, Mark, StatusBand};
@@ -31,7 +30,6 @@ use crate::widgets::{confirm_window, long_date, parse_date, separator, short_tim
 use crate::page_perf::{display, fit};
 
 /// The tab of the drivers that come with the system.
-use super::BUILTIN_TAB;
 
 /// What the Drivers page says that depends on the system: each system's
 /// adapter module states its own (`WORDS`), and the running system's is
@@ -39,6 +37,13 @@ use super::BUILTIN_TAB;
 /// system does not offer are never drawn there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageWords {
+    /// The tab of the drivers that come with the system.
+    pub builtin_tab: &'static str,
+    /// Plural keys (for `tn`): the band's headline once updates are found,
+    /// the install dialog's line, and what the page says while they install.
+    pub ready_headline: &'static str,
+    pub install_confirm: &'static str,
+    pub installing: &'static str,
     /// The subtitles of the kernel tiles counting every driver and the
     /// third-party ones.
     pub kernel_drivers_tile: &'static str,
@@ -69,14 +74,14 @@ pub struct PageWords {
     pub restart_to_finish: &'static str,
     /// Under a button that changes the system: who asks for the rights.
     pub admin_prompt: &'static str,
-    /// The unload dialog's first line; `{0}` is the service.
+    /// The unload dialog's first line; `{service}` is the service.
     pub unload_asked: &'static str,
     /// What the update search says; drawn only where it is offered.
     pub updates: UpdateWords,
 }
 
 /// What the Drivers page and its settings say about the update search, on
-/// one system. `{0}`, `{1}` and `{2}` are filled by [`fill`].
+/// one system. Their placeholders are named and filled with `tf`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UpdateWords {
     /// The setting that searches when the page opens.
@@ -89,27 +94,27 @@ pub struct UpdateWords {
     pub check_explained: &'static str,
     /// Under "Check for updates".
     pub searches: &'static str,
-    /// The one newer driver: {0} maker, {1} date, {2} download size.
+    /// The one newer driver: {provider}, {date}, {size} (the download).
     pub download_from: &'static str,
-    /// An older offer left out: {0} device, {1} version, {2} why.
+    /// An older offer left out: {name} (the device), {version}, {comparison} (why).
     pub also_offers: &'static str,
-    /// A row's line: {0} the older version offered.
+    /// A row's line: {version}, the older one offered.
     pub older_offer: &'static str,
     /// The side panel before the first check.
     pub not_compared: &'static str,
     /// The side panel when a newer driver is offered.
     pub newer_available: &'static str,
-    /// The side panel when the offer is older: {0} its version.
+    /// The side panel when the offer is older: {version}.
     pub older_than_this: &'static str,
     /// The side panel when nothing is offered.
     pub nothing_newer: &'static str,
     /// The comparison's offered column.
     pub offered_column: &'static str,
-    /// Graphics drivers: {0} the maker.
+    /// Graphics drivers: {maker}.
     pub maker_first: &'static str,
-    /// An old driver: {0} its date.
+    /// An old driver: {date}.
     pub maker_may: &'static str,
-    /// The older-install dialog: {0} model, {1} version.
+    /// The older-install dialog: {model}, {version}.
     pub older_confirm: &'static str,
     /// The band's headline before the first check.
     pub not_checked: &'static str,
@@ -117,13 +122,8 @@ pub struct UpdateWords {
     pub install_title: &'static str,
     /// The install dialog's warning, if any (firmware must not be cut off).
     pub install_warning: Option<&'static str>,
-    /// The copied details: {0} title, {1} version, {2} newer or not.
+    /// The copied details: {title}, {version}, {comparison} (newer or not).
     pub details_line: &'static str,
-}
-
-/// `template` with `{0}`, `{1}`, ... replaced by `args` in order.
-pub fn fill(template: &str, args: &[&str]) -> String {
-    args.iter().enumerate().fold(template.to_string(), |text, (i, arg)| text.replace(&format!("{{{i}}}"), arg))
 }
 
 /// The page's words on the system the app runs on.
@@ -1030,7 +1030,7 @@ impl DriversPage {
 
         // ------------------------------------------------ scope row
         ui.horizontal(|ui| {
-            let mut scopes = vec![(Scope::Hardware, tr("drivers.tabs.hardware"), view.hardware_count), (Scope::Builtin, tr(BUILTIN_TAB), view.builtin_count)];
+            let mut scopes = vec![(Scope::Hardware, tr("drivers.tabs.hardware"), view.hardware_count), (Scope::Builtin, tr(WORDS.builtin_tab), view.builtin_count)];
             // The scope shows only while there is a problem to list (or it is the chosen one).
             if view.problem_count > 0 || self.drv_ui.scope == Scope::Problems {
                 scopes.push((Scope::Problems, tr("drivers.tabs.problems"), view.problem_count));
@@ -1062,7 +1062,7 @@ impl DriversPage {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 for (s, n) in &view.kernel_counts {
-                    ui.selectable_value(&mut self.drv_ui.kernel_filter, *s, format!("{}  {}", tr(s.label()), n));
+                    ui.selectable_value(&mut self.drv_ui.kernel_filter, *s, format!("{}  {}", s.label(), n));
                 }
                 ui.add_space(12.0);
                 let shown = view.kernel_rows.len();
@@ -1206,7 +1206,7 @@ impl DriversPage {
         } else if newer.is_empty() {
             (Mark::Tick, tr(WORDS.updates.all_up_to_date).to_string())
         } else {
-            (Mark::Dot(th.amber), super::system::ready_headline(n))
+            (Mark::Dot(th.amber), tn(WORDS.ready_headline, n as u64, &[]))
         };
         let mut band = StatusBand::new(mark, &headline).actions_width(270.0);
         if busy.is_some() {
@@ -1260,7 +1260,7 @@ impl DriversPage {
                     if n == 1 && !newer[0].date.is_empty() {
                         let u = newer[0];
                         ui.label(
-                            RichText::new(fill(tr(WORDS.updates.download_from), &[&u.provider, &long_date(&u.date), &fmt_size(u.size as u64)]))
+                            RichText::new(tf(WORDS.updates.download_from, &[("provider", &u.provider), ("date", &long_date(&u.date)), ("size", &fmt_size(u.size as u64))]))
                                 .size(12.0)
                                 .color(th.label),
                         );
@@ -1288,7 +1288,7 @@ impl DriversPage {
                             let have = dev
                                 .map(|d| tf("drivers.band.olderThanYours", &[("version", &d.version)]))
                                 .unwrap_or_else(|| tr("drivers.band.notNewer").into());
-                            ui.label(RichText::new(fill(tr(WORDS.updates.also_offers), &[&name, &u.version, &have])).size(12.5).color(th.soft));
+                            ui.label(RichText::new(tf(WORDS.updates.also_offers, &[("name", &name), ("version", &u.version), ("comparison", &have)])).size(12.5).color(th.soft));
                             if offered.install_updates && ui.link(RichText::new(tr("drivers.band.installAnyway")).size(12.5)).clicked() {
                                 self.drv_ui.confirm_older = Some((*u).clone());
                             }
@@ -1421,7 +1421,7 @@ impl DriversPage {
                 let p = ui.painter();
                 parts::row_fill(p, r, selected, resp.hovered());
                 let sub = row.sub.map(|s| match s {
-                    Sub::OlderOffer => (fill(tr(WORDS.updates.older_offer), &[upd.map(|u| u.version.as_str()).unwrap_or_default()]), th.faint),
+                    Sub::OlderOffer => (tf(WORDS.updates.older_offer, &[("version", &upd.map(|u| u.version.as_str()).unwrap_or_default())]), th.faint),
                     Sub::CheckMaker => (tn("drivers.list.checkMaker", row.check.unwrap_or_default() as u64, &[]), th.amber),
                     Sub::Folded => (tn("drivers.list.folded", row.count as u64, &[]), th.faint),
                     Sub::NotConnected => (tr("drivers.list.notConnected").to_string(), th.faint),
@@ -1481,7 +1481,7 @@ impl DriversPage {
                     ui.separator();
                     ui.label(RichText::new(tr("drivers.actions.device")).size(11.5).color(th.faint));
                     for action in device_actions {
-                        if crate::widgets::admin_menu_item(ui, tr(action.label()), idle).clicked() {
+                        if crate::widgets::admin_menu_item(ui, action.label(), idle).clicked() {
                             device_pick = Some(DeviceConfirm::new(action, d));
                             ui.close();
                         }
@@ -1564,7 +1564,7 @@ impl DriversPage {
                         tick(ui.painter(), r.center());
                         ui.label(RichText::new(tr("drivers.list.upToDate")).strong().color(th.green));
                     });
-                    ui.label(RichText::new(fill(tr(WORDS.updates.older_than_this), &[&u.version])).size(12.0).color(th.label));
+                    ui.label(RichText::new(tf(WORDS.updates.older_than_this, &[("version", &u.version)])).size(12.0).color(th.label));
                     if offered.install_updates && parts::admin_button(ui, &tf("drivers.panel.installAnyway", &[("version", &u.version)]), false, idle).clicked() {
                         self.drv_ui.confirm_older = Some(u.clone());
                     }
@@ -1581,13 +1581,13 @@ impl DriversPage {
                 // Without an update search there is nothing to compare the maker's site with.
             } else if let Some((maker, url)) = maker_downloads(d) {
                 ui.add_space(4.0);
-                ui.label(RichText::new(fill(tr(WORDS.updates.maker_first), &[maker])).size(12.0).color(th.label));
+                ui.label(RichText::new(tf(WORDS.updates.maker_first, &[("maker", &maker)])).size(12.0).color(th.label));
                 if ui.link(tf("drivers.panel.makerDownloads", &[("maker", &maker)])).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                 }
             } else if check_the_maker(d, today(), self.old_years).is_some() {
                 ui.add_space(4.0);
-                ui.label(RichText::new(fill(tr(WORDS.updates.maker_may), &[&long_date(&d.date)])).size(12.0).color(th.label));
+                ui.label(RichText::new(tf(WORDS.updates.maker_may, &[("date", &long_date(&d.date))])).size(12.0).color(th.label));
                 if ui.link(tr("drivers.panel.searchNewer")).clicked() {
                     actions.push(Action::SearchOnline(format!("{} {} driver", d.provider, d.name)));
                 }
@@ -1600,7 +1600,7 @@ impl DriversPage {
                 ui.add_space(4.0);
                 ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
                     for action in [drivers::DeviceAction::Rollback, drivers::DeviceAction::toggle_for(d), drivers::DeviceAction::Restart] {
-                        if parts::admin_button(ui, tr(action.label()), false, idle).clicked() {
+                        if parts::admin_button(ui, action.label(), false, idle).clicked() {
                             self.drv_ui.confirm_device = Some(DeviceConfirm::new(action, d));
                         }
                     }
@@ -1720,7 +1720,7 @@ impl DriversPage {
                     d.service.as_str(),
                     tr(d.state_label()),
                     tr(d.start_type),
-                    tr(d.kind.label()),
+                    d.kind.label(),
                     if d.version.is_empty() { "\u{2014}" } else { d.version.as_str() },
                     if d.vendor.is_empty() { "\u{2014}" } else { d.vendor.as_str() },
                     signature_label.as_str(),
@@ -2096,7 +2096,7 @@ impl DriversPage {
         if let Some(service) = self.drv_ui.confirm_unload.clone() {
             let spec = ConfirmWindow { admin: true, busy: Some((tr(BUSY_TEXT), idle)), ..ConfirmWindow::new(tr("drivers.dialogs.unloadTitle"), tr("drivers.dialogs.unload")) };
             let decided = confirm_window(&ctx, spec, |ui| {
-                ui.label(fill(tr(WORDS.unload_asked), &[&service]));
+                ui.label(tf(WORDS.unload_asked, &[("service", &service)]));
                 ui.label(RichText::new(tf("drivers.dialogs.unloadEffect", &[("restart", &tr(drivers::words().system_restarts))])).color(th.label));
             });
             if decided == Some(true) {
@@ -2110,7 +2110,7 @@ impl DriversPage {
             let label = tf("drivers.dialogs.installVersion", &[("version", &u.version)]);
             let spec = ConfirmWindow { admin: true, restore_point: Some(&mut self.restore_point), busy: Some((tr(BUSY_TEXT), idle)), ..ConfirmWindow::new(tr("drivers.dialogs.olderTitle"), &label) };
             let decided = confirm_window(&ctx, spec, |ui| {
-                ui.label(fill(tr(WORDS.updates.older_confirm), &[&u.model, &u.version]));
+                ui.label(tf(WORDS.updates.older_confirm, &[("model", &u.model), ("version", &u.version)]));
                 ui.label(RichText::new(tr("drivers.dialogs.olderNote")).color(th.label));
             });
             if decided == Some(true) {
@@ -2121,13 +2121,13 @@ impl DriversPage {
             }
         }
         if let Some(mut confirm) = self.drv_ui.confirm_device.clone() {
-            let title = tf(confirm.action.ask(), &[("name", &confirm.name)]);
+            let title = tf(confirm.action.ask_key(), &[("name", &confirm.name)]);
             let spec = ConfirmWindow {
                 admin: true,
                 restore_point: Some(&mut self.restore_point),
                 strong_warning: confirm.warning.as_deref().map(|w| (w, &mut confirm.understood)),
                 busy: Some((tr(BUSY_TEXT), idle)),
-                ..ConfirmWindow::new(&title, tr(confirm.action.label()))
+                ..ConfirmWindow::new(&title, confirm.action.label())
             };
             let consequence = tr(confirm.action.consequence());
             let decided = confirm_window(&ctx, spec, |ui| {
@@ -2145,10 +2145,10 @@ impl DriversPage {
         if let Some(job) = self.drv_ui.confirm_job.clone().filter(|j| !matches!(j, drivers::Redo::Remove { .. })) {
             let (title, what, label) = match &job {
                 drivers::Redo::Remove { .. } => ("", String::new(), ""),
-                drivers::Redo::Updates(ids) => (tr(WORDS.updates.install_title), super::system::install_confirm(ids.len()), tr("drivers.dialogs.install")),
+                drivers::Redo::Updates(ids) => (tr(WORDS.updates.install_title), tn(WORDS.install_confirm, ids.len() as u64, &[]), tr("drivers.dialogs.install")),
                 drivers::Redo::Inf(path) => (tr("drivers.dialogs.infTitle"), tf("drivers.dialogs.infWhat", &[("path", &path)]), tr("drivers.dialogs.install")),
                 // Device actions have their own dialog (`confirm_device`).
-                drivers::Redo::Device(action, _) => (tr(action.label()), tr(action.consequence()).to_string(), tr(action.label())),
+                drivers::Redo::Device(action, _) => (action.label(), tr(action.consequence()).to_string(), action.label()),
             };
             let installs_updates = matches!(job, drivers::Redo::Updates(_));
             // Only Windows makes a restore point before installing updates
@@ -2360,7 +2360,7 @@ fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Optio
     for d in kernel {
         let depends: Vec<String> = d.depends_services.iter().cloned().chain(d.depends_groups.iter().map(|g| format!("group {g}"))).collect();
         let text = [
-            "Kernel driver", &d.display, english(d.kind.label()), &d.vendor, &d.version, "", english(d.state_label()),
+            "Kernel driver", &d.display, english(d.kind.key()), &d.vendor, &d.version, "", english(d.state_label()),
             &d.service, "", &d.path, english(d.start_type),
         ];
         let mut cells: Vec<String> = text.iter().map(|x| csv_text_field(x)).collect();
@@ -2480,7 +2480,7 @@ fn device_details(d: &DeviceDriver, u: Option<&DriverUpdate>, signature: Option<
     }
     if let Some(u) = u {
         let what = tr(if u.worth_installing() { "drivers.copy.newer" } else { "drivers.copy.notNewer" });
-        s.push_str(&format!("{}\n", fill(tr(WORDS.updates.details_line), &[&u.title, &u.version, what])));
+        s.push_str(&format!("{}\n", tf(WORDS.updates.details_line, &[("title", &u.title), ("version", &u.version), ("comparison", &what)])));
     }
     s
 }
@@ -2603,7 +2603,7 @@ fn kernel_detail_rows(d: &KernelDriver, admin: bool, signature: Option<&Signatur
         (tr("drivers.columns.driver"), d.display.clone()),
         (tr("drivers.kernel.serviceName"), d.service.clone()),
         (tr("drivers.columns.state"), tr(d.state_label()).into()),
-        (tr("drivers.kernel.kind"), tr(d.kind.label()).into()),
+        (tr("drivers.kernel.kind"), d.kind.label().into()),
         (tr("drivers.columns.startType"), tr(d.start_type).into()),
         (tr("drivers.columns.version"), or_dash(&d.version)),
         (tr("drivers.columns.vendor"), or_dash(&d.vendor)),

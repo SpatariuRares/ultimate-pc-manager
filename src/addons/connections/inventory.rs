@@ -535,9 +535,17 @@ pub use system::read_granted;
 pub use system::read_owners_elevated;
 /// The owning PID of each socket, by inode, read with administrator permission.
 pub type GrantedOwners = HashMap<u64, u32>;
-/// Why the running system cannot fill the Local IPC scope, as (the note
-/// beside the disabled scope, the screen-reader summary's last sentence);
-/// None where it reads the local sockets (Linux).
+/// Why a system cannot fill the Local IPC scope: its words, as catalog keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IpcGap {
+    /// The note beside the disabled scope.
+    pub note: &'static str,
+    /// The screen-reader summary's last sentence.
+    pub summary: &'static str,
+}
+
+/// Why the running system cannot fill the Local IPC scope; None where it
+/// reads the local sockets (Linux).
 pub use system::LOCAL_IPC_GAP;
 /// Whether the Application column names the services of a Service Host
 /// alone (Windows) or of every process that runs one (Linux).

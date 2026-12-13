@@ -3,9 +3,8 @@
 use super::*;
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
 
-/// Why the Local IPC scope is disabled (the note shown beside it, the
-/// last sentence of the screen-reader summary), as catalog keys.
-pub const LOCAL_IPC_GAP: Option<(&str, &str)> = Some(("connections.ipc.gap.note.windows", "connections.ipc.gap.summary.windows"));
+/// Why the Local IPC scope is disabled, as catalog keys.
+pub const LOCAL_IPC_GAP: Option<super::IpcGap> = Some(super::IpcGap { note: "connections.ipc.gap.note.windows", summary: "connections.ipc.gap.summary.windows" });
 /// Only a Service Host (svchost.exe) is named with the services it runs.
 pub const SERVICES_OF_HOSTS_ONLY: bool = true;
 

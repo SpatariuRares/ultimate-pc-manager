@@ -137,27 +137,13 @@ pub fn requirements() -> crate::addons::Requirements {
     }
 }
 
-/// The tab of the drivers that come with the system.
-pub const BUILTIN_TAB: &str = "drivers.sys.builtinTab.macos";
-
-/// The band's headline once `n` updates are found.
-pub fn ready_headline(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.readyHeadline.macos", n as u64, &[])
-}
-
-/// The install dialog's line for `n` updates.
-pub fn install_confirm(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.installConfirm.macos", n as u64, &[])
-}
-
-/// What the page says while `n` updates install.
-pub fn installing(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.installing.macos", n as u64, &[])
-}
-
 /// The Drivers page's words on macOS. A Mac has no driver store, no driver
 /// updates and no placeholder date: those words are never drawn here.
 pub const WORDS: super::page::PageWords = super::page::PageWords {
+    builtin_tab: "drivers.sys.builtinTab.macos",
+    ready_headline: "drivers.sys.readyHeadline.macos",
+    install_confirm: "drivers.sys.installConfirm.macos",
+    installing: "drivers.sys.installing.macos",
     kernel_drivers_tile: "drivers.sys.kernelDriversTile.macos",
     kernel_third_party_tile: "drivers.sys.kernelThirdPartyTile.macos",
     kernel_reading: "drivers.sys.kernelReading.macos",
@@ -485,7 +471,7 @@ mod tests {
         }
         assert_eq!(DESCRIPTION, "Devices, kernel and system extensions, their versions and signatures.", "no updates on a Mac");
         assert_eq!(tr(DESCRIPTION_KEY), DESCRIPTION, "the catalog says it");
-        assert_eq!(tr(BUILTIN_TAB), "Built into the Mac");
+        assert_eq!(tr(WORDS.builtin_tab), "Built into the Mac");
     }
 
     #[test]
@@ -496,7 +482,7 @@ mod tests {
         let u = w.updates;
         let update_words = [u.check_on_open, u.select_hint, u.all_up_to_date, u.check_explained, u.searches, u.download_from, u.also_offers, u.older_offer, u.not_compared, u.newer_available, u.older_than_this, u.nothing_newer, u.offered_column, u.maker_first, u.maker_may, u.older_confirm, u.details_line].map(tr);
         let page_words = [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish, w.admin_prompt, w.unload_asked].map(tr);
-        let counted = [ready_headline(2), install_confirm(2), installing(2)];
+        let counted = [w.ready_headline, w.install_confirm, w.installing].map(|key| crate::i18n::tn(key, 2, &[]));
         for text in page_words.into_iter().chain(update_words).chain(counted.iter().map(String::as_str)) {
             for windows in ["Windows", "Microsoft", "service control manager"] {
                 assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");

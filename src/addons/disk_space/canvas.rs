@@ -37,8 +37,8 @@ fn height(width: f32, room: f32) -> f32 {
 /// (a single file says its own type).
 pub fn hover_text(p: &Piece) -> String {
     let kind = match p.key {
-        Key::File(_) => p.category.shown().to_string(),
-        _ => tf("diskSpace.mostly", &[("category", &p.category.shown())]),
+        Key::File(_) => p.category.label().to_string(),
+        _ => tf("diskSpace.mostly", &[("category", &p.category.label())]),
     };
     format!("{}\n{} \u{00b7} {kind}", p.label, text::size(p.bytes))
 }

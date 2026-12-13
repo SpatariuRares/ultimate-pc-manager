@@ -27,7 +27,7 @@ pub fn summary_text(chosen: Scope, rows: &[Row], ipc: &[IpcSocket]) -> String {
     let in_scope: Vec<Row> = rows.iter().filter(|r| scope::contains(chosen, r)).cloned().collect();
     let processes: HashSet<u32> = in_scope.iter().map(|r| r.pid).collect();
     let local_ipc = match super::inventory::LOCAL_IPC_GAP {
-        Some((_, summary)) => tr(summary).to_string(),
+        Some(gap) => tr(gap.summary).to_string(),
         None => tf("connections.a11y.ipcCount", &[("count", &ipc.len())]),
     };
     tf(
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn the_summary_counts_only_the_rows_in_the_chosen_scope() {
         let gap = match crate::addons::connections::inventory::LOCAL_IPC_GAP {
-            Some((_, summary)) => crate::i18n::t(summary).to_string(),
+            Some(gap) => crate::i18n::t(gap.summary).to_string(),
             None => "0 local IPC sockets.".into(),
         };
         assert_eq!(summary_text(Scope::Udp, &rows(), &[]), format!("Scope UDP. 1 connections, 0 listening, 0 public listeners, across 1 processes. {gap}"));

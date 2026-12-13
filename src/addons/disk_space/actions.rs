@@ -33,6 +33,15 @@ use windows as system;
 /// reasons it names, next to its per-system code.
 pub use system::{FACILITIES, REASONS};
 
+/// The words of the actions that differ per system, as catalog keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Words {
+    /// Shows an item in the system's file manager.
+    pub reveal: &'static str,
+    /// Moves an item to the trash.
+    pub trash: &'static str,
+}
+
 /// Said when the item is no longer where the scan found it.
 pub const MOVED: &str = "diskSpace.actions.moved";
 /// Said for a piece that is no single item ("N other items").
@@ -65,10 +74,10 @@ impl Verb {
     /// Its words on the button and in the context menu on this system.
     pub fn label(self) -> &'static str {
         match self {
-            Verb::ShowInExplorer => tr(system::reveal_label()),
+            Verb::ShowInExplorer => tr(system::WORDS.reveal),
             Verb::OpenFolder => tr("diskSpace.actions.openFolder"),
             Verb::CopyPath => tr("diskSpace.actions.copyPath"),
-            Verb::MoveToTrash => tr(system::trash_label()),
+            Verb::MoveToTrash => tr(system::WORDS.trash),
         }
     }
 }

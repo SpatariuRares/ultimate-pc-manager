@@ -34,7 +34,7 @@ use crate::platform::uninstaller::root_command;
 use crate::platform::{AddonContext, Ran};
 
 /// The Local IPC scope is filled: the Unix-domain sockets are read.
-pub const LOCAL_IPC_GAP: Option<(&str, &str)> = None;
+pub const LOCAL_IPC_GAP: Option<super::IpcGap> = None;
 /// Every process in a systemd service unit is named with its unit.
 pub const SERVICES_OF_HOSTS_ONLY: bool = false;
 

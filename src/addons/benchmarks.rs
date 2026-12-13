@@ -43,7 +43,7 @@ pub enum Test {
 impl Test {
     /// Its short name, as in "%1 test failed: %2": its identity, the name
     /// its runs are saved under and the engine knows it by (English; see
-    /// [`Test::shown`] for the shown one).
+    /// [`Test::label`] for the shown one).
     pub fn name(self) -> &'static str {
         match self {
             Test::Cpu => "CPU",
@@ -54,15 +54,20 @@ impl Test {
         }
     }
 
-    /// Its short name as shown, in the active language.
-    pub fn shown(self) -> &'static str {
+    /// The catalog key of its shown short name.
+    pub fn key(self) -> &'static str {
         match self {
-            Test::Cpu => tr("benchmarks.tests.cpu"),
-            Test::Gpu => tr("benchmarks.tests.gpu"),
-            Test::Memory => tr("benchmarks.tests.memory"),
-            Test::Disk => tr("benchmarks.tests.disk"),
-            Test::Internet => tr("benchmarks.tests.internet"),
+            Test::Cpu => "benchmarks.tests.cpu",
+            Test::Gpu => "benchmarks.tests.gpu",
+            Test::Memory => "benchmarks.tests.memory",
+            Test::Disk => "benchmarks.tests.disk",
+            Test::Internet => "benchmarks.tests.internet",
         }
+    }
+
+    /// Its short name as shown, in the active language.
+    pub fn label(self) -> &'static str {
+        tr(self.key())
     }
 
     /// What it does, in one line.
@@ -102,7 +107,7 @@ impl Test {
 /// The shown name of the test the engine knows as `name` (unknown names
 /// are shown as they are).
 pub fn shown_test(name: &str) -> &str {
-    [Test::Cpu, Test::Gpu, Test::Memory, Test::Disk, Test::Internet].into_iter().find(|t| t.name() == name).map_or(name, |t| t.shown())
+    [Test::Cpu, Test::Gpu, Test::Memory, Test::Disk, Test::Internet].into_iter().find(|t| t.name() == name).map_or(name, |t| t.label())
 }
 
 /// The shown name of the figure saved as `name` (unknown names are shown
@@ -473,7 +478,7 @@ impl Benchmarks {
             let bar_width = (ui.available_width() - 56.0 - 90.0 - 28.0).max(80.0);
             egui::Grid::new("bench-scores").num_columns(3).min_col_width(56.0).spacing([14.0, 12.0]).show(ui, |ui| {
                 for test in score::SCORED {
-                    ui.label(RichText::new(test.shown()).color(t.soft));
+                    ui.label(RichText::new(test.label()).color(t.soft));
                     let s = self.last_scored(test).and_then(|r| r.score);
                     let (fill, mark) = score::bar(s.unwrap_or(0.0));
                     parts::bullet_bar(ui, bar_width, fill, test_color(&t, test), Some(mark), None);
@@ -506,7 +511,7 @@ impl Benchmarks {
     /// The open Clear History question: "Clear CPU benchmark history?".
     pub fn clear_question(&self) -> Option<String> {
         let test = self.selected.test()?;
-        self.clear_asked.then(|| tf("benchmarks.history.clearQuestion", &[("test", &test.shown())]))
+        self.clear_asked.then(|| tf("benchmarks.history.clearQuestion", &[("test", &test.label())]))
     }
 
     /// The answer to Clear History: removes the selected test's runs when
@@ -993,7 +998,7 @@ struct Prefs {
 
 /// The heading of a test's history: "CPU history".
 fn history_title(test: Test) -> String {
-    tf("benchmarks.history.title", &[("test", &test.shown())])
+    tf("benchmarks.history.title", &[("test", &test.label())])
 }
 
 /// The columns of a test's history: Run, its figures with their units,

@@ -63,17 +63,22 @@ impl Category {
         }
     }
 
-    /// Its name as shown, in the active language.
-    pub fn shown(self) -> &'static str {
+    /// The catalog key of its shown name.
+    pub fn key(self) -> &'static str {
         match self {
-            Category::Media => crate::i18n::t("diskSpace.category.media"),
-            Category::Documents => crate::i18n::t("diskSpace.category.documents"),
-            Category::Code => crate::i18n::t("diskSpace.category.code"),
-            Category::Archives => crate::i18n::t("diskSpace.category.archives"),
-            Category::Applications => crate::i18n::t("diskSpace.category.applications"),
-            Category::System => crate::i18n::t("diskSpace.category.system"),
-            Category::Other => crate::i18n::t("diskSpace.category.other"),
+            Category::Media => "diskSpace.category.media",
+            Category::Documents => "diskSpace.category.documents",
+            Category::Code => "diskSpace.category.code",
+            Category::Archives => "diskSpace.category.archives",
+            Category::Applications => "diskSpace.category.applications",
+            Category::System => "diskSpace.category.system",
+            Category::Other => "diskSpace.category.other",
         }
+    }
+
+    /// Its name as shown, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
     }
 
     /// Its fixed colour (r, g, b) in the legend and the drawings: the

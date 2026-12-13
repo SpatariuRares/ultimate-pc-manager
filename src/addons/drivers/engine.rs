@@ -244,7 +244,7 @@ impl KernelScope {
     }
 
     /// Its label's catalog key.
-    pub fn label(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Self::All => "drivers.scope.all",
             Self::Loaded => "drivers.scope.loaded",
@@ -253,6 +253,11 @@ impl KernelScope {
             Self::FileSystem => FILE_SYSTEM,
             Self::Unsigned => "drivers.scope.unsigned",
         }
+    }
+
+    /// Its label, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
     }
 
     /// `signature` is what the signature check found for this driver's file.
@@ -310,12 +315,17 @@ pub enum KernelKind {
 
 impl KernelKind {
     /// Its label's catalog key.
-    pub fn label(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Self::Kernel => "drivers.kind.kernel",
             Self::FileSystem => FILE_SYSTEM,
             Self::Other(label) => label,
         }
+    }
+
+    /// Its label, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
     }
 }
 
@@ -544,7 +554,7 @@ pub enum DeviceAction {
 
 impl DeviceAction {
     /// The button and menu label's catalog key.
-    pub fn label(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             DeviceAction::Disable => "drivers.device.disable",
             DeviceAction::Enable => "drivers.device.enable",
@@ -553,8 +563,13 @@ impl DeviceAction {
         }
     }
 
+    /// Its label, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
+    }
+
     /// The confirm dialog's title's catalog key (`{name}`: the device).
-    pub fn ask(self) -> &'static str {
+    pub fn ask_key(self) -> &'static str {
         match self {
             DeviceAction::Disable => "drivers.device.askDisable",
             DeviceAction::Enable => "drivers.device.askEnable",
@@ -940,7 +955,7 @@ impl Hub {
         if ids.is_empty() {
             return;
         }
-        let busy = confirming(&super::system::installing(ids.len()));
+        let busy = confirming(&crate::i18n::tn(super::system::WORDS.installing, ids.len() as u64, &[]));
         let items = update_queue_items(&ids);
         let job = ActionJob { busy, uninterruptible: true, queue: Some(items), redo: Some(Redo::Updates(ids.clone())) };
         self.act(job, move |adapter| adapter.install_updates(&ids, restore_point), |done: UpdatesInstalled| {
@@ -2380,7 +2395,7 @@ mod kernel_scope_tests {
 
     #[test]
     fn scopes_keep_a_fixed_order_and_labels() {
-        let labels: Vec<&str> = KernelScope::ALL.iter().map(|s| crate::i18n::t(s.label())).collect();
+        let labels: Vec<&str> = KernelScope::ALL.iter().map(|s| s.label()).collect();
         assert_eq!(labels, ["All", "Loaded", "Not loaded", "Third-party", "File system"]);
         assert_eq!(KernelScope::default(), KernelScope::All);
     }
@@ -2465,7 +2480,7 @@ mod kernel_scope_tests {
     fn the_file_system_scope_follows_the_service_type_not_its_label() {
         let fs = KernelDriver { kind: KernelKind::FileSystem, ..Default::default() };
         assert!(KernelScope::FileSystem.matches(&fs, None));
-        assert_eq!(crate::i18n::t(KernelKind::FileSystem.label()), "File system");
+        assert_eq!(KernelKind::FileSystem.label(), "File system");
         assert!(!KernelScope::FileSystem.matches(&KernelDriver::default(), None), "a plain kernel driver");
     }
 
@@ -2483,7 +2498,7 @@ mod kernel_scope_tests {
         let unsigned: Vec<&str> = list.iter().filter(|d| KernelScope::Unsigned.matches(d, book.of(&d.path))).map(|d| d.service.as_str()).collect();
         assert_eq!(unsigned, ["vbox"], "not checked and could not check are not unsigned");
         assert_eq!(KernelScope::Unsigned.count(&list, &book), 1);
-        assert_eq!(KernelScope::SHOWN.map(|s| crate::i18n::t(s.label())), ["All", "Loaded", "Not loaded", "Third-party", "File system", "Unsigned"]);
+        assert_eq!(KernelScope::SHOWN.map(|s| s.label()), ["All", "Loaded", "Not loaded", "Third-party", "File system", "Unsigned"]);
         assert_eq!(KernelScope::Unsigned.count(&list, &SignatureBook::default()), 0, "nothing is unsigned before a check says so");
         assert_eq!(KernelScope::parse("Unsigned"), Some(KernelScope::Unsigned));
         assert_eq!(serde_json::to_value(KernelScope::Unsigned).unwrap(), "unsigned");

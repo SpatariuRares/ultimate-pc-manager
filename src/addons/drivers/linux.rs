@@ -743,29 +743,15 @@ pub fn requirements() -> crate::addons::Requirements {
     crate::addons::Requirements { admin: true, network: true, programs: &["fwupdmgr", "pkexec", "modprobe"], ..crate::addons::Requirements::default() }
 }
 
-/// The tab of the drivers that come with the system.
-pub const BUILTIN_TAB: &str = "drivers.sys.builtinTab.linux";
-
-/// The band's headline once `n` updates are found.
-pub fn ready_headline(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.readyHeadline.linux", n as u64, &[])
-}
-
-/// The install dialog's line for `n` updates.
-pub fn install_confirm(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.installConfirm.linux", n as u64, &[])
-}
-
-/// What the page says while `n` updates install.
-pub fn installing(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.installing.linux", n as u64, &[])
-}
-
 /// The Drivers page's words on Linux: they name no system's facility. The
 /// driver updates here are firmware updates from fwupd, which match no
 /// listed driver. Linux has no driver store and no placeholder date: those
 /// words are never drawn.
 pub const WORDS: super::page::PageWords = super::page::PageWords {
+    builtin_tab: "drivers.sys.builtinTab.linux",
+    ready_headline: "drivers.sys.readyHeadline.linux",
+    install_confirm: "drivers.sys.installConfirm.linux",
+    installing: "drivers.sys.installing.linux",
     kernel_drivers_tile: "drivers.sys.kernelDriversTile.linux",
     kernel_third_party_tile: "drivers.sys.kernelThirdPartyTile.linux",
     kernel_reading: "drivers.sys.kernelReading.linux",
@@ -907,7 +893,7 @@ mod tests {
         let u = w.updates;
         let update_words = [u.check_on_open, u.select_hint, u.all_up_to_date, u.check_explained, u.searches, u.download_from, u.also_offers, u.older_offer, u.not_compared, u.newer_available, u.older_than_this, u.nothing_newer, u.offered_column, u.maker_first, u.maker_may, u.older_confirm, u.details_line].map(tr);
         let page_words = [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish, w.admin_prompt, w.unload_asked].map(tr);
-        let counted = [ready_headline(2), install_confirm(2), installing(2)];
+        let counted = [w.ready_headline, w.install_confirm, w.installing].map(|key| crate::i18n::tn(key, 2, &[]));
         for text in page_words.into_iter().chain(update_words).chain(counted.iter().map(String::as_str)) {
             for windows in ["Windows", "Microsoft", "service control manager"] {
                 assert!(!text.contains(windows), "no {windows:?} on Linux: {text}");

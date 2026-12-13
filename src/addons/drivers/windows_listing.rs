@@ -377,11 +377,11 @@ mod tests {
 
     #[test]
     fn every_service_type_has_its_own_kind() {
-        assert_eq!(crate::i18n::t(kernel_kind_from_type(1).label()), "Kernel");
-        assert_eq!(crate::i18n::t(kernel_kind_from_type(2).label()), "File system");
-        assert_eq!(crate::i18n::t(kernel_kind_from_type(8).label()), "Recognizer");
-        assert_eq!(crate::i18n::t(kernel_kind_from_type(4).label()), "Adapter");
-        assert_eq!(crate::i18n::t(kernel_kind_from_type(2 | 8).label()), "File system");
+        assert_eq!(kernel_kind_from_type(1).label(), "Kernel");
+        assert_eq!(kernel_kind_from_type(2).label(), "File system");
+        assert_eq!(kernel_kind_from_type(8).label(), "Recognizer");
+        assert_eq!(kernel_kind_from_type(4).label(), "Adapter");
+        assert_eq!(kernel_kind_from_type(2 | 8).label(), "File system");
     }
 
     #[test]

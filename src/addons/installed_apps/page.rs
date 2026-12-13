@@ -381,7 +381,7 @@ fn details_text(a: &App) -> String {
         format!("{}: {}", tr("installedApps.page.facts.lastOpened"), a.last_used.map(apps::ymd).unwrap_or_else(|| tr("installedApps.page.details.notSeen").into())),
         format!("{}: {}", tr("installedApps.page.facts.size"), fmt_size(a.size())),
         format!("{}: {}", tr("installedApps.page.facts.scope"), a.scope_text()),
-        format!("{}: {}", tr("installedApps.page.facts.source"), a.source.shown_label()),
+        format!("{}: {}", tr("installedApps.page.facts.source"), a.source.label()),
     ];
     // A Store app has no registry key: no line for it.
     if !a.registry_key().is_empty() {
@@ -454,9 +454,9 @@ impl AppsPage {
         let message = st.message.clone();
         let output = st.output.clone();
         // The sources that could not be read, named under the list.
-        let unread: Vec<String> = st.unread.iter().map(|u| format!("{}: {}.", u.source.shown_label(), u.why)).collect();
+        let unread: Vec<String> = st.unread.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
         // And those that could not check for newer versions.
-        let unchecked: Vec<String> = st.unchecked.iter().map(|u| format!("{}: {}.", u.source.shown_label(), u.why)).collect();
+        let unchecked: Vec<String> = st.unchecked.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
         let no_source = st.no_source;
         drop(st);
         let idle = busy.is_none();
@@ -1095,7 +1095,7 @@ impl AppsPage {
             egui::Grid::new("apps-compare").striped(false).num_columns(2).spacing([22.0, 4.0]).min_col_width(half).max_col_width(half).show(ui, |ui| {
                 ui.label(RichText::new(tr("installedApps.page.side.installed")).size(12.0).color(th.label));
                 let origin = match a.source.catalog() {
-                    Some(_) => tf("installedApps.page.side.from", &[("source", &a.source.shown_label())]),
+                    Some(_) => tf("installedApps.page.side.from", &[("source", &a.source.label())]),
                     None if a.winget_source == "msstore" => tr("installedApps.page.side.onWingetStore").into(),
                     None => tr("installedApps.page.side.onWinget").into(),
                 };
@@ -1110,7 +1110,7 @@ impl AppsPage {
             let w = ui.available_width();
             version(ui, if a.version.is_empty() { "\u{2014}" } else { &a.version }, "", th.text, 14.0, w);
             if a.source.catalog().is_some() {
-                let said = if checked { tf("installedApps.page.side.noNewerFrom", &[("source", &a.source.shown_label())]) } else { tr("installedApps.page.side.sourceCantTell").to_string() };
+                let said = if checked { tf("installedApps.page.side.noNewerFrom", &[("source", &a.source.label())]) } else { tr("installedApps.page.side.sourceCantTell").to_string() };
                 ui.label(RichText::new(said).size(12.0).color(th.label));
             } else if checked && !a.winget_id.is_empty() {
                 ui.horizontal(|ui| {
@@ -1167,7 +1167,7 @@ impl AppsPage {
             );
             fact(tr("installedApps.page.facts.scope"), a.scope_text());
             fact(tr("installedApps.page.facts.installed"), if a.installed.is_empty() { String::new() } else { long_date(&a.installed) });
-            fact(tr("installedApps.page.facts.source"), a.source.shown_label().into());
+            fact(tr("installedApps.page.facts.source"), a.source.label().into());
             // A Linux row's package id (a desktop entry's id is its file, below).
             if a.source.catalog().is_some() && a.source != Source::DesktopEntry {
                 fact(tr("installedApps.page.facts.package"), a.package.clone());
@@ -1337,7 +1337,7 @@ impl AppsPage {
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
                         for a in &targets {
-                            ui.label(RichText::new(format!("\u{2022} {}  {}", display_name(&a.name, &a.version), a.source.shown_label())).color(th.soft));
+                            ui.label(RichText::new(format!("\u{2022} {}  {}", display_name(&a.name, &a.version), a.source.label())).color(th.soft));
                         }
                     });
                 } else {
@@ -1402,7 +1402,7 @@ fn apps_csv(list: &[App]) -> String {
             a.installed.clone(),
             a.size_reported.to_string(),
             a.scope_label().into(),
-            a.source.label().into(),
+            a.source.english_label().into(),
             a.available.clone(),
             a.last_used.map(apps::ymd).unwrap_or_default(),
             a.size_measured.map(|m| m.to_string()).unwrap_or_default(),

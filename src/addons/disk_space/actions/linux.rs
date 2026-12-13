@@ -7,17 +7,10 @@ use crate::availability::SystemFacility;
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::MoveToTrash];
 
 /// Why the trash is missing on Linux: the tool it is moved to with.
-pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::MoveToTrash, "needs gio")];
+pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::MoveToTrash, "diskSpace.actions.reasons.gio.linux")];
 
-/// The catalog key of the words of the action that shows an item in the system's file manager.
-pub fn reveal_label() -> &'static str {
-    "diskSpace.actions.reveal.linux"
-}
-
-/// The catalog key of the words of the action that moves an item to the trash.
-pub fn trash_label() -> &'static str {
-    "diskSpace.actions.trash.linux"
-}
+/// The actions' words on this system.
+pub const WORDS: super::Words = super::Words { reveal: "diskSpace.actions.reveal.linux", trash: "diskSpace.actions.trash.linux" };
 
 /// The program and arguments that move `path` to the trash. `gio trash`
 /// follows the FreeDesktop trash rules (the trash of the item's own drive,

@@ -130,26 +130,12 @@ pub fn requirements() -> crate::addons::Requirements {
     crate::addons::Requirements { admin: true, network: true, programs: &["PowerShell", "pnputil", "sc"], note: Some(crate::i18n::t(NEEDS)), ..crate::addons::Requirements::default() }
 }
 
-/// The tab of the drivers that come with the system.
-pub const BUILTIN_TAB: &str = "drivers.sys.builtinTab.windows";
-
-/// The band's headline once `n` updates are found.
-pub fn ready_headline(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.readyHeadline.windows", n as u64, &[])
-}
-
-/// The install dialog's line for `n` updates.
-pub fn install_confirm(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.installConfirm.windows", n as u64, &[])
-}
-
-/// What the page says while `n` updates install.
-pub fn installing(n: usize) -> String {
-    crate::i18n::tn("drivers.sys.installing.windows", n as u64, &[])
-}
-
 /// The Drivers page's words on Windows.
 pub const WORDS: super::page::PageWords = super::page::PageWords {
+    builtin_tab: "drivers.sys.builtinTab.windows",
+    ready_headline: "drivers.sys.readyHeadline.windows",
+    install_confirm: "drivers.sys.installConfirm.windows",
+    installing: "drivers.sys.installing.windows",
     kernel_drivers_tile: "drivers.sys.kernelDriversTile.windows",
     kernel_third_party_tile: "drivers.sys.kernelThirdPartyTile.windows",
     kernel_reading: "drivers.sys.kernelReading.windows",
@@ -725,7 +711,7 @@ mod pc_tests {
         let list = SystemAdapter::from_context(&crate::platform::AddonContext::system(crate::availability::Availability::this_system())).kernel().expect("kernel drivers");
         assert!(list.iter().all(|d| d.state_code.is_some()), "every state was read");
         assert!(list.iter().any(|d| crate::i18n::t(d.state_label()) == "Running"));
-        assert!(list.iter().any(|d| crate::i18n::t(d.kind.label()) == "File system"));
+        assert!(list.iter().any(|d| d.kind.label() == "File system"));
         assert!(list.iter().any(|d| !d.group.is_empty()), "some service has a load order group");
         let with_deps: Vec<_> = list.iter().filter(|d| !d.depends_on_text().is_empty()).collect();
         assert!(!with_deps.is_empty(), "some driver depends on a service or group");
@@ -750,7 +736,7 @@ mod words_tests {
         }
         assert_eq!(DESCRIPTION, "Installed drivers, their versions and available updates.", "as it was");
         assert_eq!(tr(DESCRIPTION_KEY), DESCRIPTION, "the catalog says it");
-        assert_eq!(tr(BUILTIN_TAB), "Windows built-in");
+        assert_eq!(tr(WORDS.builtin_tab), "Windows built-in");
     }
 
     #[test]
@@ -766,32 +752,32 @@ mod words_tests {
         assert_eq!(tr(w.update_column), "Windows Update");
         assert_eq!(tr(w.restart_to_finish), "Restart Windows to finish installing drivers.");
         assert_eq!(tr(w.admin_prompt), "Windows asks for administrator permission");
-        assert_eq!(tr(w.unload_asked), "Windows will be asked to stop \"{0}\".");
+        assert_eq!(tr(w.unload_asked), "Windows will be asked to stop \"{service}\".");
     }
 
     #[test]
     fn the_update_search_reads_as_it_did_on_windows() {
-        use super::super::page::fill;
+        use crate::i18n::tf;
         let u = WORDS.updates;
         assert_eq!(tr(u.check_on_open), "Check Windows Update when the page opens");
         assert_eq!(tr(u.select_hint), "Select a driver to see its details and what Windows Update offers for it.");
         assert_eq!(tr(u.all_up_to_date), "All drivers are up to date on Windows Update");
         assert_eq!(tr(u.check_explained), "Checking compares every driver with Windows Update. It takes up to a minute and needs no administrator rights.");
         assert_eq!(tr(u.searches), "Searches Windows Update");
-        assert_eq!(fill(tr(u.download_from), &["Acme", "12 March 2026", "3.1 MB"]), "From Acme, released 12 March 2026. 3.1 MB download from Windows Update.");
-        assert_eq!(fill(tr(u.also_offers), &["Alpha NIC", "1.0", "which is older"]), "Windows Update also offers Alpha NIC 1.0, which is older");
-        assert_eq!(fill(tr(u.older_offer), &["1.0"]), "Windows Update offers the older 1.0");
+        assert_eq!(tf(u.download_from, &[("provider", &"Acme"), ("date", &"12 March 2026"), ("size", &"3.1 MB")]), "From Acme, released 12 March 2026. 3.1 MB download from Windows Update.");
+        assert_eq!(tf(u.also_offers, &[("name", &"Alpha NIC"), ("version", &"1.0"), ("comparison", &"which is older")]), "Windows Update also offers Alpha NIC 1.0, which is older");
+        assert_eq!(tf(u.older_offer, &[("version", &"1.0")]), "Windows Update offers the older 1.0");
         assert_eq!(tr(u.not_compared), "Not compared with Windows Update yet.");
         assert_eq!(tr(u.newer_available), "A newer driver is on Windows Update");
-        assert_eq!(fill(tr(u.older_than_this), &["1.0"]), "Windows Update offers 1.0, which is older than this one.");
+        assert_eq!(tf(u.older_than_this, &[("version", &"1.0")]), "Windows Update offers 1.0, which is older than this one.");
         assert_eq!(tr(u.nothing_newer), "Nothing newer on Windows Update");
         assert_eq!(tr(u.offered_column), "On Windows Update");
-        assert_eq!(fill(tr(u.maker_first), &["NVIDIA"]), "Graphics drivers usually reach NVIDIA's site before Windows Update.");
-        assert_eq!(fill(tr(u.maker_may), &["12 March 2020"]), "This driver is from 12 March 2020. Windows Update has nothing newer; the maker's site may.");
-        assert_eq!(fill(tr(u.older_confirm), &["Alpha", "1.0"]), "Windows Update offers Alpha (1.0).");
+        assert_eq!(tf(u.maker_first, &[("maker", &"NVIDIA")]), "Graphics drivers usually reach NVIDIA's site before Windows Update.");
+        assert_eq!(tf(u.maker_may, &[("date", &"12 March 2020")]), "This driver is from 12 March 2020. Windows Update has nothing newer; the maker's site may.");
+        assert_eq!(tf(u.older_confirm, &[("model", &"Alpha"), ("version", &"1.0")]), "Windows Update offers Alpha (1.0).");
         assert_eq!(install_confirm(2), "Windows Update will download and install 2 driver updates.");
-        assert_eq!(fill(tr(u.details_line), &["Alpha 1.0", "1.0", "newer"]), "Windows Update offers: Alpha 1.0 (1.0, newer)");
-        assert_eq!(fill(tr(WORDS.unload_asked), &["acme"]), "Windows will be asked to stop \"acme\".");
+        assert_eq!(tf(u.details_line, &[("title", &"Alpha 1.0"), ("version", &"1.0"), ("comparison", &"newer")]), "Windows Update offers: Alpha 1.0 (1.0, newer)");
+        assert_eq!(tf(WORDS.unload_asked, &[("service", &"acme")]), "Windows will be asked to stop \"acme\".");
     }
 
     #[test]

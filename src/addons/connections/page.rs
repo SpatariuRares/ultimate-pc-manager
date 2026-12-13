@@ -202,8 +202,8 @@ pub fn draw_scopes(ui: &mut Ui, inv: &Inventory, chosen: &mut Scope, find: &mut 
         let count = |s: Scope| if s == Scope::LocalIpc { inv.ipc.len() } else { scope::count(s, &inv.rows) };
         let items: Vec<(Scope, &str, usize)> = Scope::offered().into_iter().map(|s| (s, s.label(), count(s))).collect();
         let mut group = ScopeGroup::new(*chosen, &items).alert(Scope::Public);
-        if let Some((note, _)) = inventory::LOCAL_IPC_GAP {
-            group = group.unavailable(tr(LOCAL_IPC), tr(note), tr(note));
+        if let Some(gap) = inventory::LOCAL_IPC_GAP {
+            group = group.unavailable(tr(LOCAL_IPC), tr(gap.note), tr(gap.note));
         }
         let scopes = group.show(ui);
         if let Some(s) = scopes.clicked {
