@@ -7,11 +7,9 @@
 3067 src/widgets/parts.rs
 2819 src/addons/power_freq.rs
 2295 src/addons/benchmarks.rs
-2072 src/addons/installed_apps/page.rs
 2010 src/addons/disk_space/tests.rs
 1925 src/addons/flight_recorder.rs
 1749 src/page_perf.rs
-1735 src/addons/installed_apps/apps.rs
 1697 src/addons/disk_space/canvas.rs
 1498 src/addons/disk_space.rs
 1491 src/sensors/service.rs
