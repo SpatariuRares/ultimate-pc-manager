@@ -453,6 +453,9 @@ impl TaskApp {
     /// the page asks for one, then the page.
     fn draw_core_page(&mut self, core: Core, ui: &mut Ui, actions: &mut Vec<Action>) {
         let Some(title) = self.pages.page_mut(core).map(|p| p.title()) else { return };
+        if core == Core::Settings {
+            self.pages.settings.ai_clients = self.ai_clients();
+        }
         if let Some(title) = title {
             self.header(ui, title);
         }
@@ -602,6 +605,13 @@ impl TaskApp {
         if let Some(problem) = self.mcp.follow(on, readers) {
             self.say(problem);
         }
+    }
+
+    /// What Settings › General › AI clients shows: the endpoint's real
+    /// status and this program's own path plus `--mcp`.
+    fn ai_clients(&self) -> crate::page_settings::AiClients {
+        let command = std::env::current_exe().ok().map(|exe| crate::mcp::endpoint::command_line(&exe));
+        crate::page_settings::AiClients { status: self.mcp.status(), command }
     }
 
     pub fn set_speed(&mut self, idx: usize) {
@@ -2783,6 +2793,38 @@ mod tests {
         off.mcp = false;
         app.adopt_settings(off);
         assert!(connect(&address).is_err(), "off again: nothing listens");
+        crate::mcp::endpoint::forget_test_address(&address);
+    }
+
+    #[test]
+    fn settings_shows_the_apps_own_command_line_and_the_endpoints_real_status() {
+        use crate::mcp::endpoint::{command_line, connect, test_address, Switch};
+        let address = test_address();
+        let (mut app, _feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.mcp = Switch::new(Some(address.clone()));
+        app.page = Page::Core(Core::Settings);
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut words = |app: &mut TaskApp| crate::test_ui::texts(&crate::test_ui::run(&ctx, (1400.0, 2400.0), vec![], |ui| app.draw_page(ui, &mut Vec::new())));
+        let exe = std::env::current_exe().expect("the test's own path");
+        let shown = words(&mut app);
+        assert!(shown.iter().any(|w| *w == command_line(&exe)), "{shown:?}");
+        assert!(shown.iter().any(|w| w == "Not answering"), "{shown:?}");
+        let mut on = app.settings.clone();
+        on.mcp = true;
+        app.adopt_settings(on);
+        let shown = words(&mut app);
+        assert!(shown.iter().any(|w| w == "Waiting for an AI client"), "{shown:?}");
+        let _client = connect(&address).expect("on");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut shown = words(&mut app);
+        while !shown.iter().any(|w| w == "1 AI client connected") && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            shown = words(&mut app);
+        }
+        assert!(shown.iter().any(|w| w == "1 AI client connected"), "{shown:?}");
+        let mut off = app.settings.clone();
+        off.mcp = false;
+        app.adopt_settings(off);
         crate::mcp::endpoint::forget_test_address(&address);
     }
 

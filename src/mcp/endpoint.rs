@@ -134,19 +134,61 @@ fn accept_all(server: &sys::Server, stopping: &AtomicBool, open: &Arc<Mutex<Hash
     }
 }
 
+impl Endpoint {
+    /// How many AI clients are connected now.
+    pub fn clients(&self) -> usize {
+        lock(&self.open).len()
+    }
+}
+
+/// The command line an AI client starts: the app at `exe`, then `--mcp`.
+/// The path is quoted when it has spaces.
+pub fn command_line(exe: &Path) -> String {
+    let path = exe.display().to_string();
+    if path.chars().any(char::is_whitespace) {
+        format!("\"{path}\" --mcp")
+    } else {
+        format!("{path} --mcp")
+    }
+}
+
+/// What the endpoint is doing, as Settings shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Status {
+    /// The system gives no place for the endpoint: it can never listen.
+    Unavailable,
+    /// The switch is off: nothing listens.
+    #[default]
+    Off,
+    /// Listening, with this many AI clients connected.
+    Listening(usize),
+    /// Turned on but could not start, and why.
+    Failed(String),
+}
+
 /// The endpoint following the Settings switch: listening while it is on,
 /// gone while it is off.
 pub struct Switch {
     address: Option<PathBuf>,
     endpoint: Option<Endpoint>,
-    /// Starting failed while on; not tried again until turned off and on.
-    failed: bool,
+    /// Why starting failed while on; not tried again until turned off and on.
+    failed: Option<String>,
 }
 
 impl Switch {
     /// Off, for the endpoint at `address` (none: it can never start).
     pub fn new(address: Option<PathBuf>) -> Self {
-        Switch { address, endpoint: None, failed: false }
+        Switch { address, endpoint: None, failed: None }
+    }
+
+    /// What the endpoint is doing now.
+    pub fn status(&self) -> Status {
+        match (&self.address, &self.endpoint, &self.failed) {
+            (None, _, _) => Status::Unavailable,
+            (_, Some(endpoint), _) => Status::Listening(endpoint.clients()),
+            (_, None, Some(why)) => Status::Failed(why.clone()),
+            (_, None, None) => Status::Off,
+        }
     }
 
     /// Starts or stops the endpoint as `on` says; why it could not start,
@@ -154,10 +196,10 @@ impl Switch {
     pub fn follow(&mut self, on: bool, readers: impl FnOnce() -> Arc<dyn Readers + Send + Sync>) -> Option<String> {
         if !on {
             self.endpoint = None;
-            self.failed = false;
+            self.failed = None;
             return None;
         }
-        if self.endpoint.is_some() || self.failed {
+        if self.endpoint.is_some() || self.failed.is_some() {
             return None;
         }
         let started = match &self.address {
@@ -170,8 +212,9 @@ impl Switch {
                 None
             }
             Err(e) => {
-                self.failed = true;
-                Some(format!("AI clients (MCP) could not be answered: {e}"))
+                let why = format!("AI clients (MCP) could not be answered: {e}");
+                self.failed = Some(why.clone());
+                Some(why)
             }
         }
     }
@@ -438,6 +481,65 @@ mod tests {
         assert_eq!(switch.follow(true, || panic!("already listening, not started again")), None);
         switch.follow(false, named_pc);
         assert!(connect(&address.0).is_err(), "off again: nothing listens");
+    }
+
+    /// The switch's status once it settles, waiting up to two seconds for
+    /// a connection to be taken or to end.
+    fn settled(switch: &Switch, want: &Status) -> Status {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let now = switch.status();
+            if &now == want || std::time::Instant::now() > until {
+                return now;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_status_counts_the_ai_clients_connected_while_on() {
+        let address = TestAddress::new();
+        let mut switch = Switch::new(Some(address.0.clone()));
+        assert_eq!(switch.status(), Status::Off);
+        switch.follow(true, named_pc);
+        assert_eq!(switch.status(), Status::Listening(0));
+        let first = connect(&address.0).expect("on");
+        let second = connect(&address.0).expect("on");
+        assert_eq!(settled(&switch, &Status::Listening(2)), Status::Listening(2));
+        (first.close)();
+        drop(first);
+        assert_eq!(settled(&switch, &Status::Listening(1)), Status::Listening(1), "a client that left is not counted");
+        drop(second);
+        switch.follow(false, named_pc);
+        assert_eq!(switch.status(), Status::Off);
+    }
+
+    #[test]
+    fn the_status_says_why_the_endpoint_could_not_start_until_turned_off() {
+        let address = TestAddress::new();
+        let _other_app = Endpoint::start(&address.0, named_pc()).expect("listening");
+        let mut switch = Switch::new(Some(address.0.clone()));
+        let said = switch.follow(true, named_pc).expect("could not start");
+        assert_eq!(switch.status(), Status::Failed(said));
+        switch.follow(false, named_pc);
+        assert_eq!(switch.status(), Status::Off);
+    }
+
+    #[test]
+    fn without_a_place_for_the_endpoint_the_status_is_unavailable() {
+        let mut switch = Switch::new(None);
+        assert_eq!(switch.status(), Status::Unavailable);
+        switch.follow(true, named_pc);
+        assert_eq!(switch.status(), Status::Unavailable);
+    }
+
+    #[test]
+    fn the_command_line_is_the_apps_path_then_mcp_quoted_when_it_has_spaces() {
+        assert_eq!(command_line(Path::new("/opt/upm/ultimate-pc-manager")), "/opt/upm/ultimate-pc-manager --mcp");
+        assert_eq!(
+            command_line(Path::new(r"C:\Program Files\Ultimate PC Manager\ultimate-pc-manager.exe")),
+            r#""C:\Program Files\Ultimate PC Manager\ultimate-pc-manager.exe" --mcp"#
+        );
     }
 
     #[test]
