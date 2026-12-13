@@ -21,6 +21,7 @@
     },
     "cards": {
       "general": "Come l'app si avvia e si aggiorna.",
+      "appearance": "La lingua, il tema, le unità in cui sono mostrati i valori e i colori dei grafici.",
       "about": "Il progetto vive di donazioni.",
       "openAddon": "Apri {name}"
     },
@@ -90,7 +91,8 @@
       "networkSpeed": "Velocità di rete",
       "networkSpeedHint": "Bit al secondo (Mbps) o byte al secondo (MB/s)",
       "bytes": "MB/s",
-      "bits": "Mbps"
+      "bits": "Mbps",
+      "graphColours": "Colori dei grafici"
     },
     "about": {
       "donate": "Offrimi un caffè",
@@ -3896,7 +3898,9 @@
       "pick": "Scegli un colore tuo",
       "same": "uguale",
       "useDefault": "Usa predefinito",
-      "note": "Puoi scegliere un colore tuo per un grafico dalla sua riga."
+      "note": "Puoi scegliere un colore tuo per un grafico dalla sua riga.",
+      "defaultIs": "Predefinito {color}",
+      "subWithDefault": "{sub} · predefinito {color}"
     },
     "panel": {
       "title": "Grafico CPU",

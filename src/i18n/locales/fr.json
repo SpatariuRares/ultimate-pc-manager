@@ -21,6 +21,7 @@
     },
     "cards": {
       "general": "Le démarrage de l'application et son actualisation.",
+      "appearance": "La langue, le thème, les unités d'affichage des valeurs et les couleurs des graphiques.",
       "about": "Le projet vit grâce aux dons.",
       "openAddon": "Ouvrir {name}"
     },
@@ -90,7 +91,8 @@
       "networkSpeed": "Vitesse réseau",
       "networkSpeedHint": "Bits par seconde (Mbit/s) ou octets par seconde (Mo/s)",
       "bytes": "Mo/s",
-      "bits": "Mbit/s"
+      "bits": "Mbit/s",
+      "graphColours": "Couleurs des graphiques"
     },
     "about": {
       "donate": "Offrez-moi un café",
@@ -3896,7 +3898,9 @@
       "pick": "Choisir votre propre couleur",
       "same": "identique",
       "useDefault": "Utiliser la couleur par défaut",
-      "note": "Vous pouvez choisir votre propre couleur pour un graphique depuis sa ligne."
+      "note": "Vous pouvez choisir votre propre couleur pour un graphique depuis sa ligne.",
+      "defaultIs": "Par défaut : {color}",
+      "subWithDefault": "{sub} · par défaut : {color}"
     },
     "panel": {
       "title": "Graphique CPU",

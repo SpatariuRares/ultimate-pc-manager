@@ -21,6 +21,7 @@
     },
     "cards": {
       "general": "Cum pornește aplicația și cum se reîmprospătează.",
+      "appearance": "Limba, tema, unitățile în care sunt afișate cifrele și culorile graficelor.",
       "about": "Proiectul trăiește din donații.",
       "openAddon": "Deschide {name}"
     },
@@ -90,7 +91,8 @@
       "networkSpeed": "Viteza rețelei",
       "networkSpeedHint": "Biți pe secundă (Mbps) sau octeți pe secundă (MB/sec)",
       "bytes": "MB/sec",
-      "bits": "Mbps"
+      "bits": "Mbps",
+      "graphColours": "Culorile graficelor"
     },
     "about": {
       "donate": "Cumpără-mi o cafea",
@@ -3896,7 +3898,9 @@
       "pick": "Alege propria culoare",
       "same": "la fel",
       "useDefault": "Folosește implicita",
-      "note": "Poți alege propria culoare pentru un grafic din rândul lui."
+      "note": "Poți alege propria culoare pentru un grafic din rândul lui.",
+      "defaultIs": "Implicită {color}",
+      "subWithDefault": "{sub} · implicită {color}"
     },
     "panel": {
       "title": "Grafic CPU",

@@ -21,6 +21,7 @@
     },
     "cards": {
       "general": "应用如何启动和刷新。",
+      "appearance": "语言、应用主题、数值所用的单位和图表颜色。",
       "about": "本项目依靠捐赠维持。",
       "openAddon": "打开{name}"
     },
@@ -90,7 +91,8 @@
       "networkSpeed": "网络速度",
       "networkSpeedHint": "以每秒比特数（Mbps）或每秒字节数（MB/秒）显示",
       "bytes": "MB/秒",
-      "bits": "Mbps"
+      "bits": "Mbps",
+      "graphColours": "图表颜色"
     },
     "about": {
       "donate": "请我喝杯咖啡",
@@ -3896,7 +3898,9 @@
       "pick": "选择自定义颜色",
       "same": "同",
       "useDefault": "使用默认值",
-      "note": "你可以在某个图表所在的行中为它选择自定义颜色。"
+      "note": "你可以在某个图表所在的行中为它选择自定义颜色。",
+      "defaultIs": "默认颜色 {color}",
+      "subWithDefault": "{sub} · 默认颜色 {color}"
     },
     "panel": {
       "title": "CPU 图表",
