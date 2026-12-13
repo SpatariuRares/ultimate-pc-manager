@@ -196,6 +196,8 @@ Command-line options:
 | `--drivers-scope <scope>` | Opens Drivers on Kernel modules with that scope (`all`, `loaded`, `not-loaded`, `third-party` or `file-system`; `--drivers-scope=<scope>` works too), without saving it. `--page` wins. An invalid value is reported in the status line as "<value> (valid scopes: all, loaded, not-loaded, third-party, file-system)" and the page opens on its saved scope. |
 | `--screenshot <file.png>` | Waits for the first two performance samples, saves an image of the window to the given file and closes the app. It does not wait for the lists that load in the background (drivers, installed apps): on those pages the capture may show "Reading…". |
 | `--theme dark\|light` | Uses the dark or light theme only for this run, without changing the saved one (useful with `--screenshot`). A theme chosen in Settings while the app is running is saved. |
+| `--mcp` | Opens no window: connects an AI client to the running app over MCP (see [AI clients (MCP)](#ai-clients-mcp)). |
+| `--help` | Prints the options and exits. |
 
 Example, a capture of the Drivers page, also in the light theme:
 
@@ -203,6 +205,51 @@ Example, a capture of the Drivers page, also in the light theme:
 cargo run --release -- --page "Drivers" --screenshot shots\drivers.png
 cargo run --release -- --page "Drivers" --theme light --screenshot shots\drivers-light.png
 ```
+
+## AI clients (MCP)
+
+An AI assistant that speaks the Model Context Protocol (MCP) can read what the
+app shows: it calls read-only tools and can change nothing on the PC.
+
+| Tool | What it answers |
+|---|---|
+| `system_summary` | The system, processor, memory, mounted disks and up time. |
+| `services` | Each service with its state and start type. |
+| `startup_apps` | Each startup app with its state and source. |
+| `processes` | Every process with its name, PID, CPU, memory, disk and network use. |
+| `top_processes` | The top N processes by CPU, memory, disk or network. |
+| `performance_snapshot` | The current processor, memory, disk, network and graphics load. |
+| `app_history` | The CPU time and disk traffic each program used while the app was open. |
+
+A figure the system cannot give is reported as unavailable, with the system
+facility behind it (for example `cpu_clocks`) and why; a figure the app samples
+is unavailable until its first sample. Neither is ever reported as zero.
+
+1. Open the app and turn on **Settings › General › AI clients › Answer AI
+   clients (MCP)**. It is off by default. While it is on and the app is open,
+   the app answers on a local endpoint only your user can open: a named pipe
+   on Windows, a Unix socket on Linux and macOS (mode 0600, in a folder of
+   mode 0700). There is no network listener.
+2. Add the app with `--mcp` to your AI client's MCP servers, with the full
+   path of the program, for example:
+
+   ```json
+   {
+     "mcpServers": {
+       "ultimate-pc-manager": {
+         "command": "C:\\Program Files\\Ultimate PC Manager\\ultimate-pc-manager.exe",
+         "args": ["--mcp"]
+       }
+     }
+   }
+   ```
+
+`--mcp` opens no window: it forwards the client's messages to the running app
+and its answers back, over standard input and output, and exits when the
+client closes its input or the app stops answering. When the app is not open
+or the switch is off, the client gets a JSON-RPC error (code -32000) that says
+so, and `--mcp` exits with code 1. The figures reach only the client that
+started `--mcp`.
 
 ## Test
 

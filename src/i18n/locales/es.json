@@ -45,6 +45,23 @@
       "hideMicrosoft": "Ocultar servicios y procesos de Microsoft",
       "hideMicrosoftNote": "Oculta los servicios y procesos cuyo archivo de programa tiene una firma verificada de Microsoft Windows.",
       "askEfficiency": "Preguntar antes de aplicar el modo de eficiencia",
+      "aiClients": {
+        "title": "Clientes de IA",
+        "answer": "Responder a clientes de IA (MCP)",
+        "answerNote": "Mientras la aplicación está abierta, un cliente de IA iniciado con --mcp puede leer este PC (solo lectura, nunca se envía por la red)",
+        "status": "Estado",
+        "notAnswering": "Sin responder",
+        "waiting": "Esperando a un cliente de IA",
+        "connected_one": "{count} cliente de IA conectado",
+        "connected_other": "{count} clientes de IA conectados",
+        "couldNotStart": "No se pudo iniciar",
+        "couldNotAnswer": "No se pudo responder a los clientes de IA (MCP): {error}",
+        "failedHint": "{why}. Desactiva y vuelve a activar el interruptor para intentarlo de nuevo.",
+        "commandLine": "Línea de comandos",
+        "commandNote": "El comando que debes añadir a los servidores MCP de tu cliente de IA",
+        "copy": "Copiar",
+        "copied": "Copiado"
+      },
       "window": "Ventana",
       "alwaysOnTop": "Siempre encima",
       "alwaysOnTopHint": "Mantiene la aplicación por encima de otras ventanas"
@@ -3725,7 +3742,8 @@
     "reasons": {
       "cpuClocksRoot": {
         "macos": "necesita permisos de root"
-      }
+      },
+      "processNetworkUsage": "la aplicación no lee el uso de red de cada proceso"
     }
   },
   "colors": {

@@ -45,6 +45,23 @@
       "hideMicrosoft": "隐藏 Microsoft 服务和进程",
       "hideMicrosoftNote": "隐藏程序文件带有已验证 Microsoft Windows 签名的服务和进程。",
       "askEfficiency": "应用效率模式前先询问",
+      "aiClients": {
+        "title": "AI 客户端",
+        "answer": "响应 AI 客户端 (MCP)",
+        "answerNote": "应用打开期间，以 --mcp 启动的 AI 客户端可以读取此电脑的信息（只读，绝不通过网络发送）",
+        "status": "状态",
+        "notAnswering": "未响应",
+        "waiting": "正在等待 AI 客户端",
+        "connected_one": "已连接 {count} 个 AI 客户端",
+        "connected_other": "已连接 {count} 个 AI 客户端",
+        "couldNotStart": "无法启动",
+        "couldNotAnswer": "无法响应 AI 客户端 (MCP)：{error}",
+        "failedHint": "{why}。关闭开关后再打开即可重试。",
+        "commandLine": "命令行",
+        "commandNote": "要添加到 AI 客户端 MCP 服务器中的命令",
+        "copy": "复制",
+        "copied": "已复制"
+      },
       "window": "窗口",
       "alwaysOnTop": "窗口置顶",
       "alwaysOnTopHint": "让应用保持在其他窗口之上"
@@ -3725,7 +3742,8 @@
     "reasons": {
       "cpuClocksRoot": {
         "macos": "需要 root 权限"
-      }
+      },
+      "processNetworkUsage": "本应用不读取每个进程的网络使用情况"
     }
   },
   "colors": {

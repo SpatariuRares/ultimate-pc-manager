@@ -45,6 +45,23 @@
       "hideMicrosoft": "Nascondi servizi e processi Microsoft",
       "hideMicrosoftNote": "Nasconde i servizi e i processi il cui file di programma ha una firma Microsoft Windows verificata.",
       "askEfficiency": "Chiedi prima di applicare la modalità efficienza",
+      "aiClients": {
+        "title": "Client AI",
+        "answer": "Rispondi ai client AI (MCP)",
+        "answerNote": "Mentre l'app è aperta, un client AI avviato con --mcp può leggere questo PC (sola lettura, nulla viene inviato in rete)",
+        "status": "Stato",
+        "notAnswering": "Non risponde",
+        "waiting": "In attesa di un client AI",
+        "connected_one": "{count} client AI connesso",
+        "connected_other": "{count} client AI connessi",
+        "couldNotStart": "Avvio non riuscito",
+        "couldNotAnswer": "Impossibile rispondere ai client AI (MCP): {error}",
+        "failedHint": "{why}. Spegni e riaccendi l'interruttore per riprovare.",
+        "commandLine": "Riga di comando",
+        "commandNote": "Il comando da aggiungere ai server MCP del tuo client AI",
+        "copy": "Copia",
+        "copied": "Copiato"
+      },
       "window": "Finestra",
       "alwaysOnTop": "Sempre in primo piano",
       "alwaysOnTopHint": "Tiene l'app sopra le altre finestre"
@@ -3725,7 +3742,8 @@
     "reasons": {
       "cpuClocksRoot": {
         "macos": "richiede root"
-      }
+      },
+      "processNetworkUsage": "l'app non legge l'uso di rete di ogni processo"
     }
   },
   "colors": {

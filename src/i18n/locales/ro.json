@@ -45,6 +45,23 @@
       "hideMicrosoft": "Ascunde serviciile și procesele Microsoft",
       "hideMicrosoftNote": "Ascunde serviciile și procesele al căror fișier de program are o semnătură Microsoft Windows verificată.",
       "askEfficiency": "Întreabă înainte să aplici modul Eficiență",
+      "aiClients": {
+        "title": "Clienți AI",
+        "answer": "Răspunde clienților AI (MCP)",
+        "answerNote": "Cât timp aplicația este deschisă, un client AI pornit cu --mcp poate citi acest PC (doar citire, nimic nu este trimis prin rețea)",
+        "status": "Stare",
+        "notAnswering": "Nu răspunde",
+        "waiting": "Se așteaptă un client AI",
+        "connected_one": "{count} client AI conectat",
+        "connected_other": "{count} clienți AI conectați",
+        "couldNotStart": "Nu a putut porni",
+        "couldNotAnswer": "Nu s-a putut răspunde clienților AI (MCP): {error}",
+        "failedHint": "{why}. Oprește și pornește comutatorul pentru a încerca din nou.",
+        "commandLine": "Linie de comandă",
+        "commandNote": "Comanda de adăugat la serverele MCP ale clientului AI",
+        "copy": "Copiază",
+        "copied": "Copiat"
+      },
       "window": "Fereastră",
       "alwaysOnTop": "Mereu deasupra",
       "alwaysOnTopHint": "Ține aplicația deasupra celorlalte ferestre"
@@ -3725,7 +3742,8 @@
     "reasons": {
       "cpuClocksRoot": {
         "macos": "necesită root"
-      }
+      },
+      "processNetworkUsage": "aplicația nu citește utilizarea rețelei pentru fiecare proces"
     }
   },
   "colors": {

@@ -1,13 +1,12 @@
 //! App history: the CPU time and disk traffic each program used since the
-//! app opened. The page owns the totals and counts them on every sample.
-
-use std::collections::BTreeMap;
-use std::time::Instant;
+//! app opened. The totals live in [`AppHistory`]; the page counts them on
+//! every sample and shows them.
 
 use egui::{Align, Layout, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::addons::Core;
+use crate::app_history::{AppHistory, ProgramUsage};
 use crate::core_page::{page_title, CorePage, PageCtx, SampleSlot};
 use crate::list_pages::{summary_band, GAP};
 use crate::platform::Action;
@@ -20,21 +19,20 @@ fn delete_question() -> &'static str {
     tr("history.question")
 }
 
+#[derive(Default)]
 pub struct AppHistoryPage {
-    /// Per program name, (CPU seconds, disk bytes).
-    totals: BTreeMap<String, (f64, f64)>,
-    /// When the totals started: the moment the app was built, or the last
-    /// "Delete usage history".
-    since: Instant,
-    /// When the previous sample arrived; a sample counts the time since it.
-    last_sample_at: Option<Instant>,
+    /// The totals, shared with whoever else reads them (see [`AppHistory`]).
+    history: AppHistory,
     /// Delete usage history was clicked and waits for its answer.
     asking_delete: bool,
 }
 
-impl Default for AppHistoryPage {
-    fn default() -> Self {
-        AppHistoryPage { totals: BTreeMap::new(), since: Instant::now(), last_sample_at: None, asking_delete: false }
+impl AppHistoryPage {
+    /// The totals this page counts and shows; clones share them.
+    // Read by the MCP endpoint inside the running app (#358, #360).
+    #[allow(dead_code)]
+    pub fn history(&self) -> AppHistory {
+        self.history.clone()
     }
 }
 
@@ -43,21 +41,10 @@ impl CorePage for AppHistoryPage {
         SampleSlot::AppHistory
     }
 
-    /// Adds what every process used since the previous sample (counted
-    /// from the second sample on, at most 10 seconds' worth).
+    /// Adds what every process used since the previous sample (see
+    /// [`AppHistory::record`]).
     fn on_sample(&mut self, ctx: &PageCtx) {
-        let s = ctx.snapshot;
-        let now = Instant::now();
-        if let Some(prev) = self.last_sample_at {
-            let dt = now.duration_since(prev).as_secs_f64().min(10.0);
-            let ncpu = s.cpu_per_core.len().max(1) as f64;
-            for p in &s.procs {
-                let e = self.totals.entry(p.name.clone()).or_default();
-                e.0 += p.cpu as f64 / 100.0 * ncpu * dt;
-                e.1 += (p.disk_read + p.disk_write) * dt;
-            }
-        }
-        self.last_sample_at = Some(now);
+        self.history.record(ctx.snapshot);
     }
 
     fn draw(&mut self, ui: &mut Ui, _ctx: &PageCtx, _actions: &mut Vec<Action>) {
@@ -81,19 +68,16 @@ impl CorePage for AppHistoryPage {
                 });
             });
             if delete {
-                self.totals.clear();
-                self.since = Instant::now();
+                self.history.clear();
             }
             if delete || cancel {
                 self.asking_delete = false;
             }
         }
         ui.add_space(GAP);
-        let mins = self.since.elapsed().as_secs() / 60;
+        let mins = self.history.since().elapsed().as_secs() / 60;
         summary_band(ui, Mark::None, &history_headline(mins), tr("history.note"));
-        let mut rows: Vec<(String, f64, f64)> = self.totals.iter().map(|(k, v)| (k.clone(), v.0, v.1)).collect();
-        rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        rows.retain(|r| r.1 >= 0.01 || r.2 > 0.0);
+        let rows = listed(self.history.usage());
         design_table(ui, |ui| {
             TableBuilder::new(ui)
                 .resizable(true)
@@ -111,15 +95,15 @@ impl CorePage for AppHistoryPage {
                 })
                 .body(|body| {
                     body.rows(TABLE_ROW_HEIGHT, rows.len(), |mut row| {
-                        let (name, cpu, disk) = &rows[row.index()];
+                        let r = &rows[row.index()];
                         row.col(|ui| {
-                            cell_text(ui, name, CellInk::Main, false);
+                            cell_text(ui, &r.name, CellInk::Main, false);
                         });
                         row.col(|ui| {
-                            cell_text(ui, &cpu_time(*cpu), CellInk::Main, false);
+                            cell_text(ui, &cpu_time(r.cpu_seconds), CellInk::Main, false);
                         });
                         row.col(|ui| {
-                            cell_text(ui, &disk_traffic(*disk), CellInk::Main, false);
+                            cell_text(ui, &disk_traffic(r.disk_bytes), CellInk::Main, false);
                         });
                     });
                 });
@@ -127,9 +111,16 @@ impl CorePage for AppHistoryPage {
     }
 }
 
+/// The programs the page lists: those that used some CPU time or disk.
+/// The MCP `app_history` tool lists the same ones.
+pub(crate) fn listed(mut rows: Vec<ProgramUsage>) -> Vec<ProgramUsage> {
+    rows.retain(|r| r.cpu_seconds >= 0.01 || r.disk_bytes > 0.0);
+    rows
+}
+
 /// A program's CPU time as h:mm:ss; under a second is "< 0:00:01", not a
 /// zero, and none at all (a row kept for its disk traffic) is left blank.
-fn cpu_time(seconds: f64) -> String {
+pub(crate) fn cpu_time(seconds: f64) -> String {
     match seconds {
         s if s < 0.01 => String::new(),
         s if s < 1.0 => "< 0:00:01".to_string(),
@@ -141,13 +132,13 @@ fn cpu_time(seconds: f64) -> String {
 }
 
 /// A program's disk traffic; none is left blank rather than "0 B".
-fn disk_traffic(bytes: f64) -> String {
+pub(crate) fn disk_traffic(bytes: f64) -> String {
     if bytes > 0.0 { Format::active().bytes(bytes as u64) } else { String::new() }
 }
 
 /// "Resource usage since 12 minutes ago"; "since just now" in the first
 /// minute.
-fn history_headline(minutes: u64) -> String {
+pub(crate) fn history_headline(minutes: u64) -> String {
     if minutes == 0 {
         return tr("history.sinceNow").to_string();
     }
@@ -228,21 +219,6 @@ mod tests {
     }
 
     #[test]
-    fn a_long_gap_between_samples_counts_at_most_ten_seconds() {
-        let mut env = Env::new();
-        let mut page = AppHistoryPage::default();
-        let ui = ui_ctx();
-        sample(&mut page, &mut env, busy("busy.exe"));
-        // The app was suspended for a minute (a laptop asleep, say): the
-        // next sample arrives 60 seconds after the previous one.
-        page.last_sample_at = Instant::now().checked_sub(std::time::Duration::from_secs(60));
-        sample(&mut page, &mut env, busy("busy.exe"));
-        let shown = texts(&ui, &mut page, &env.ctx());
-        // Two cores at 100% for 10 seconds is 20 seconds of CPU time.
-        assert!(has(&shown, "0:00:20"), "{shown:?}");
-    }
-
-    #[test]
     fn delete_usage_history_clears_the_totals() {
         let mut env = Env::new();
         let mut page = AppHistoryPage::default();
@@ -251,6 +227,8 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(60));
         sample(&mut page, &mut env, busy("busy.exe"));
         assert!(has(&texts(&ui, &mut page, &env.ctx()), "busy.exe"));
+        let shared = page.history();
+        let since_before = shared.since();
         click(&ui, &mut page, &env.ctx(), "Delete usage history");
         let asked = texts(&ui, &mut page, &env.ctx());
         assert!(has(&asked, "busy.exe"), "nothing is deleted before the answer: {asked:?}");
@@ -263,6 +241,8 @@ mod tests {
         let shown = texts(&ui, &mut page, &env.ctx());
         assert!(!has(&shown, "busy.exe") && !has(&shown, delete_question()), "{shown:?}");
         assert!(has(&shown, "Resource usage since just now"));
+        assert!(shared.usage().is_empty(), "whoever else reads the totals sees them deleted too");
+        assert!(shared.since() > since_before, "and counted from the delete on");
     }
 
     #[test]

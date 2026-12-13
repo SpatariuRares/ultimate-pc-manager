@@ -9,14 +9,15 @@ use crate::addons::overview::{Act, Detail, Intensity, Overview, Row, Switch};
 use crate::addons::{AddonHost, Core, Tier};
 use crate::app::{nav_items, page_name, Page};
 use crate::core_page::{page_title, CorePage, PageCtx};
-use crate::i18n::{t as tr, tf};
+use crate::i18n::{t as tr, tf, tn};
+use crate::mcp::endpoint::Status;
 use crate::platform::{Action, PageContext};
 use crate::settings::{Settings, SPEEDS};
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{
     category_heading, facts, group_heading, link_button, neutral_note, outline_button, panel, primary_button, row_fill, segmented,
     set_settings_query, setting_combo, setting_note, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
-    tag, warm_note, BandArea, Mark, SidePanel, StatusBand,
+    tag, warm_note, code_well, status_word, BandArea, Mark, SidePanel, StatusBand,
 };
 use crate::widgets::{need_icon, tick};
 
@@ -100,6 +101,26 @@ pub struct SettingsPage {
     counts: HashMap<&'static str, usize>,
     show_addons: bool,
     addon_selected: Option<&'static str>,
+    /// General's AI clients rows.
+    pub ai_clients: AiClientRows,
+}
+
+/// What General's AI clients rows show, which the app sets each frame, and
+/// what they remember between frames.
+#[derive(Default)]
+pub struct AiClientRows {
+    pub shown: AiClients,
+    /// When Copy was last clicked (the app's input time).
+    copied_at: Option<f64>,
+}
+
+/// The endpoint's status and the command line an AI client starts, for
+/// Settings › General › AI clients.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AiClients {
+    pub status: Status,
+    /// The app's own path plus `--mcp`; None when the path is unknown.
+    pub command: Option<String>,
 }
 
 impl SettingsPage {
@@ -502,7 +523,7 @@ impl SettingsPage {
         let mut counts = HashMap::new();
         for cat in cats {
             let shown = match cat {
-                SettingsCat::General => settings_card(ui, tr("settings.categories.general"), tr("settings.cards.general"), None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability)),
+                SettingsCat::General => settings_card(ui, tr("settings.categories.general"), tr("settings.cards.general"), None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability, &mut self.ai_clients, actions)),
                 SettingsCat::Appearance => settings_card(ui, tr("settings.categories.appearance"), tr("settings.cards.appearance"), None, |ui| appearance_rows(ui, s)),
                 SettingsCat::Addon(id) => {
                     let (_, name, blurb) = addons.iter().copied().find(|a| a.0 == id).unwrap_or((id, id, ""));
@@ -583,7 +604,7 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
 
 /// General: update speed and start page, the Processes switches, then
 /// the window. The start page needs the add-on host for the page names.
-fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability) {
+fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability, ai: &mut AiClientRows, actions: &mut Vec<Action>) {
     group_heading(ui, tr("settings.general.startAndRefresh"));
     let current = SPEEDS.get(s.speed).map(|s| tr(s.0)).unwrap_or("");
     setting_combo(ui, "speed", tr("settings.general.speed"), Some(tr("settings.general.speedHint")), current, |ui| {
@@ -617,8 +638,67 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availab
     if availability.is_available(SystemFacility::ProcessEfficiency) {
         setting_switch(ui, tr("settings.general.askEfficiency"), None, &mut s.ask_efficiency);
     }
+    ai_client_rows(ui, s, ai, actions);
     group_heading(ui, tr("settings.general.window"));
     setting_switch(ui, tr("settings.general.alwaysOnTop"), Some(tr("settings.general.alwaysOnTopHint")), &mut s.always_on_top);
+}
+
+/// AI clients: the switch, what the endpoint is doing and the command
+/// line to give an AI client, with its copy button. Hidden when the system
+/// gives no place for the endpoint.
+fn ai_client_rows(ui: &mut Ui, s: &mut Settings, rows: &mut AiClientRows, actions: &mut Vec<Action>) {
+    let AiClientRows { shown: ai, copied_at } = rows;
+    if ai.status == Status::Unavailable {
+        return;
+    }
+    let t = theme::of_ui(ui);
+    group_heading(ui, tr("settings.general.aiClients.title"));
+    setting_switch(ui, tr("settings.general.aiClients.answer"), Some(tr("settings.general.aiClients.answerNote")), &mut s.answer_ai_clients);
+    let (word, dot, ink) = status_look(&ai.status, &t);
+    if setting_row(ui, tr("settings.general.aiClients.status"), None, |ui| status_word(ui, &word, dot, ink)).is_some() {
+        if let Status::Failed(why) = &ai.status {
+            warm_note(ui, &tf("settings.general.aiClients.failedHint", &[("why", why)]));
+            ui.add_space(8.0);
+        }
+    }
+    if let Some(command) = &ai.command {
+        let now = ui.input(|i| i.time);
+        let label = copy_word(*copied_at, now);
+        let shown = setting_row(ui, tr("settings.general.aiClients.commandLine"), Some(tr("settings.general.aiClients.commandNote")), |ui| {
+            if outline_button(ui, label, true).clicked() {
+                actions.push(Action::Copy(command.clone()));
+                *copied_at = Some(now);
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FOR));
+            }
+        });
+        if shown.is_some() {
+            code_well(ui, command);
+            ui.add_space(8.0);
+        }
+    }
+}
+
+/// How long Copy reads "Copied" after a click, in seconds.
+const COPIED_FOR: f64 = 1.6;
+
+/// The Copy button's word: "Copied" for [`COPIED_FOR`] after a click at
+/// `copied_at`, else "Copy".
+fn copy_word(copied_at: Option<f64>, now: f64) -> &'static str {
+    match copied_at {
+        Some(at) if now - at < COPIED_FOR => tr("settings.general.aiClients.copied"),
+        _ => tr("settings.general.aiClients.copy"),
+    }
+}
+
+/// What the endpoint is doing: the word, its dot and the word's ink
+/// (grey off, amber waiting, green connected, red failed).
+fn status_look(status: &Status, t: &Theme) -> (String, Color32, Color32) {
+    match status {
+        Status::Unavailable | Status::Off => (tr("settings.general.aiClients.notAnswering").into(), t.faint, t.label),
+        Status::Listening(0) => (tr("settings.general.aiClients.waiting").into(), t.amber, t.text),
+        Status::Listening(n) => (tn("settings.general.aiClients.connected", *n as u64, &[]), t.green, t.text),
+        Status::Failed(_) => (tr("settings.general.aiClients.couldNotStart").into(), t.red, t.red),
+    }
 }
 
 #[cfg(test)]
@@ -761,6 +841,101 @@ mod tests {
         for w in ["Highlight Process Updates", "Show Task Manager in Reports", "Hide Microsoft Services and Processes", "Ask before applying Efficiency mode"] {
             assert!(words.iter().any(|x| x == w), "{w:?} in {words:?}");
         }
+    }
+
+    #[test]
+    fn settings_general_has_the_ai_clients_switch_off() {
+        let words = Bench::new().words();
+        let at = words.iter().position(|x| x == "Answer AI clients (MCP)").unwrap_or_else(|| panic!("the switch in {words:?}"));
+        assert!(words.iter().any(|x| x == tr("settings.general.aiClients.answerNote")), "{words:?}");
+        assert_eq!(words[at..].iter().find(|x| *x == "On" || *x == "Off").map(String::as_str), Some("Off"), "{words:?}");
+    }
+
+    const COMMAND: &str = "/opt/upm/ultimate-pc-manager --mcp";
+
+    fn ai_bench(status: Status) -> Bench {
+        let mut b = Bench::new();
+        b.page.ai_clients.shown = AiClients { status, command: Some(COMMAND.into()) };
+        b
+    }
+
+    #[test]
+    fn settings_general_shows_the_command_line_for_an_ai_client_and_copies_it() {
+        let mut b = ai_bench(Status::Off);
+        let words = b.words();
+        assert!(words.iter().any(|w| w == COMMAND), "{words:?}");
+        assert_eq!(b.click("Copy"), [Action::Copy(COMMAND.into())]);
+        let words = b.words();
+        assert!(words.iter().any(|w| w == "Copied") && !words.iter().any(|w| w == "Copy"), "the button says it copied: {words:?}");
+    }
+
+    #[test]
+    fn the_copy_button_says_copied_for_a_moment_after_a_click() {
+        assert_eq!(copy_word(None, 5.0), "Copy");
+        assert_eq!(copy_word(Some(5.0), 5.0), "Copied");
+        assert_eq!(copy_word(Some(5.0), 5.0 + COPIED_FOR - 0.01), "Copied");
+        assert_eq!(copy_word(Some(5.0), 5.0 + COPIED_FOR + 0.01), "Copy");
+    }
+
+    #[test]
+    fn settings_general_says_what_the_endpoint_is_doing_with_a_coloured_dot() {
+        let t = Theme::of(Mode::Dark);
+        for (status, said, dot) in [
+            (Status::Off, "Not answering", t.faint),
+            (Status::Listening(0), "Waiting for an AI client", t.amber),
+            (Status::Listening(1), "1 AI client connected", t.green),
+            (Status::Listening(3), "3 AI clients connected", t.green),
+            (Status::Failed("AI clients (MCP) could not be answered: busy".into()), "Could not start", t.red),
+        ] {
+            assert_eq!(status_look(&status, &t).1, dot, "{status:?}");
+            let words = ai_bench(status.clone()).words();
+            assert!(words.iter().any(|w| w == said), "{status:?} says {said:?}: {words:?}");
+        }
+    }
+
+    #[test]
+    fn a_start_failure_is_explained_in_a_warm_note() {
+        let mut b = ai_bench(Status::Failed("AI clients (MCP) could not be answered: busy".into()));
+        b.words();
+        let out = b.frame(vec![]).0;
+        let note = texts(&out).into_iter().find(|w| w.starts_with("AI clients (MCP) could not be answered: busy")).expect("the reason is shown");
+        assert!(note.ends_with("Turn the switch off and on to try again."), "{note:?}");
+        let warm = Theme::of(Mode::Dark).warm_note;
+        let fills = crate::test_ui::flat_shapes(&out).into_iter().filter_map(|s| match s {
+            egui::Shape::Rect(r) => Some(r.fill),
+            _ => None,
+        });
+        assert!(fills.into_iter().any(|f| f == warm), "on the warm note's fill");
+    }
+
+    #[test]
+    fn the_command_line_sits_in_the_text_well() {
+        let mut b = ai_bench(Status::Off);
+        b.words();
+        let well = Theme::of(Mode::Dark).well;
+        let fills: Vec<_> = crate::test_ui::flat_shapes(&b.frame(vec![]).0).into_iter().filter_map(|s| match s {
+            egui::Shape::Rect(r) => Some(r.fill),
+            _ => None,
+        }).collect();
+        assert!(fills.contains(&well), "{fills:?}");
+    }
+
+    #[test]
+    fn without_a_place_for_the_endpoint_the_ai_clients_feature_is_hidden() {
+        let words = ai_bench(Status::Unavailable).words();
+        for w in ["AI clients", "Answer AI clients (MCP)", COMMAND, "Copy"] {
+            assert!(!words.iter().any(|x| x == w), "{w:?} hidden: {words:?}");
+        }
+        assert!(words.iter().any(|x| x == "Always on top"), "the rest stays: {words:?}");
+    }
+
+    #[test]
+    fn without_the_apps_path_the_command_line_is_not_shown() {
+        let mut b = ai_bench(Status::Off);
+        b.page.ai_clients.shown.command = None;
+        let words = b.words();
+        assert!(words.iter().any(|x| x == "Answer AI clients (MCP)"), "{words:?}");
+        assert!(!words.iter().any(|x| x == "Copy"), "{words:?}");
     }
 
     #[test]

@@ -45,6 +45,23 @@
       "hideMicrosoft": "Hide Microsoft Services and Processes",
       "hideMicrosoftNote": "Hides services and processes whose program file carries a verified Microsoft Windows signature.",
       "askEfficiency": "Ask before applying Efficiency mode",
+      "aiClients": {
+        "title": "AI clients",
+        "answer": "Answer AI clients (MCP)",
+        "answerNote": "While the app is open, an AI client started with --mcp can read this PC (read-only, never sent over the network)",
+        "status": "Status",
+        "notAnswering": "Not answering",
+        "waiting": "Waiting for an AI client",
+        "connected_one": "{count} AI client connected",
+        "connected_other": "{count} AI clients connected",
+        "couldNotStart": "Could not start",
+        "couldNotAnswer": "AI clients (MCP) could not be answered: {error}",
+        "failedHint": "{why}. Turn the switch off and on to try again.",
+        "commandLine": "Command line",
+        "commandNote": "The command to add to your AI client's MCP servers",
+        "copy": "Copy",
+        "copied": "Copied"
+      },
       "window": "Window",
       "alwaysOnTop": "Always on top",
       "alwaysOnTopHint": "Keep the app above other windows"
@@ -3725,7 +3742,8 @@
     "reasons": {
       "cpuClocksRoot": {
         "macos": "needs root"
-      }
+      },
+      "processNetworkUsage": "the app does not read each process's network use"
     }
   },
   "colors": {
