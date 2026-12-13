@@ -79,6 +79,8 @@ system_facilities! {
     ProcessDump,
     /// The graphics usage of each process.
     ProcessGpuUsage,
+    /// The network use of each process (read on no system yet).
+    ProcessNetworkUsage,
     /// The count of handles each process holds.
     ProcessHandleCounts,
     /// The architecture a process was built for, as the system tells it.
@@ -216,7 +218,8 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::ProcessHandleCounts
         | SystemFacility::ProcessArchitecture
         | SystemFacility::OpenHandles
-        | SystemFacility::ProcessRegistryKeys => Owner::ProcessFacts,
+        | SystemFacility::ProcessRegistryKeys
+        | SystemFacility::ProcessNetworkUsage => Owner::ProcessFacts,
         SystemFacility::FileSignatures | SystemFacility::MicrosoftSignatures => Owner::Signatures,
         SystemFacility::FileVersionInfo => Owner::VersionInfo,
         SystemFacility::ServiceListing | SystemFacility::ServiceControl => Owner::Services,

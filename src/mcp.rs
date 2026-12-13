@@ -25,7 +25,9 @@ pub trait Readers {
     fn system_facts(&self, snapshot: &Snapshot) -> Vec<(&'static str, String)>;
 }
 
+mod processes;
 mod system_summary;
+mod top_processes;
 
 /// The arguments of a `tools/call`, by name.
 pub type Arguments = Map<String, Value>;
@@ -52,7 +54,7 @@ pub struct Answer {
 }
 
 /// Every tool the server offers, in list order: the read-only set.
-const TOOLS: &[Tool] = &[system_summary::TOOL];
+const TOOLS: &[Tool] = &[system_summary::TOOL, processes::TOOL, top_processes::TOOL];
 
 /// The input schema of a tool that takes no arguments.
 pub fn no_arguments_schema() -> Value {
@@ -208,7 +210,7 @@ pub(crate) mod tests {
     /// Every tool the server offers, all of them read-only. A ticket that
     /// adds a read-only tool adds its name here; nothing that changes the
     /// system is ever listed.
-    const READ_ONLY_TOOLS: &[&str] = &["system_summary"];
+    const READ_ONLY_TOOLS: &[&str] = &["system_summary", "processes", "top_processes"];
 
     /// Fixed readers: a snapshot, the facts System Info would show for it
     /// and the system facilities the test gives.
