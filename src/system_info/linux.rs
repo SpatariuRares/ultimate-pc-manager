@@ -134,7 +134,7 @@ pub fn graphics(root: &FsRoot) -> Option<String> {
         let driver = uevent(root, &dir, "DRIVER").unwrap_or_default();
         let maker = maker(pci.vendor);
         let by_driver = uevent(root, &dir, "PCI_SLOT_NAME").and_then(|slot| root.read(&format!("proc/driver/nvidia/gpus/{slot}/information"))).and_then(|info| info.lines().find_map(|l| l.strip_prefix("Model:")).map(|m| m.trim().to_string()));
-        let name = by_driver.or_else(|| card_name(&ids, &pci)).unwrap_or_else(|| if maker.is_empty() { "Graphics".to_string() } else { format!("{maker} graphics") });
+        let name = by_driver.or_else(|| card_name(&ids, &pci)).unwrap_or_else(|| if maker.is_empty() { crate::i18n::t("systemInfo.values.graphics").to_string() } else { crate::i18n::tf("systemInfo.values.makerGraphics", &[("maker", &maker)]) });
         let vram: u64 = device("mem_info_vram_total").and_then(|v| v.parse().ok()).unwrap_or(0);
         let version = if driver == "nvidia" { root.read("sys/module/nvidia/version") } else { None };
         let driver = match (version, driver.is_empty()) {

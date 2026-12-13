@@ -3086,7 +3086,22 @@
       "atLogin": "At login",
       "disabledAtBoot": "Disabled at boot",
       "disabledAtLogin": "Disabled at login",
-      "onDemand": "On demand"
+      "onDemand": "On demand",
+      "maintenance": "Maintenance",
+      "refreshing": "Refreshing",
+      "reload": "Reload",
+      "reloadSignal": "Reload-signal",
+      "reloadNotify": "Reload-notify",
+      "enabledRuntime": "Enabled-runtime",
+      "linked": "Linked",
+      "linkedRuntime": "Linked-runtime",
+      "alias": "Alias",
+      "maskedRuntime": "Masked-runtime",
+      "transient": "Transient",
+      "bad": "Bad",
+      "inactive": "Inactive",
+      "hotplugged": "Hotplugged",
+      "scheduled": "Scheduled"
     },
     "errors": {
       "openList": "Can't open the service list.",
@@ -3333,7 +3348,9 @@
       "disabled": "Disabled",
       "slotsUsed": "{used} of {total} used",
       "driver": "driver {version}",
-      "systemDisk": "system disk"
+      "systemDisk": "system disk",
+      "graphics": "Graphics",
+      "makerGraphics": "{maker} graphics"
     },
     "bands": {
       "upTo": "up to {speed}",

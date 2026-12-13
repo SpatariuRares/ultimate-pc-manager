@@ -3086,7 +3086,22 @@
       "atLogin": "All'accesso",
       "disabledAtBoot": "Disattivato all'avvio",
       "disabledAtLogin": "Disattivato all'accesso",
-      "onDemand": "Su richiesta"
+      "onDemand": "Su richiesta",
+      "maintenance": "Manutenzione",
+      "refreshing": "Aggiornamento",
+      "reload": "Ricaricamento",
+      "reloadSignal": "Ricaricamento (segnale)",
+      "reloadNotify": "Ricaricamento (notifica)",
+      "enabledRuntime": "Abilitato (runtime)",
+      "linked": "Collegato",
+      "linkedRuntime": "Collegato (runtime)",
+      "alias": "Alias",
+      "maskedRuntime": "Mascherato (runtime)",
+      "transient": "Temporaneo",
+      "bad": "Non valido",
+      "inactive": "Inattivo",
+      "hotplugged": "Collegato a caldo",
+      "scheduled": "Pianificato"
     },
     "errors": {
       "openList": "Impossibile aprire l'elenco dei servizi.",
@@ -3333,7 +3348,9 @@
       "disabled": "Disabilitato",
       "slotsUsed": "{used} di {total} occupati",
       "driver": "driver {version}",
-      "systemDisk": "disco di sistema"
+      "systemDisk": "disco di sistema",
+      "graphics": "Grafica",
+      "makerGraphics": "Grafica {maker}"
     },
     "bands": {
       "upTo": "fino a {speed}",
