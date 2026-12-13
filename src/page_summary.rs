@@ -36,8 +36,8 @@ impl SummaryPage {
         self.view = Some(SummaryView::build(ctx, self.frame.as_deref()));
     }
 
-    /// The view, rebuilt first if the pause, the network units or "Show Task
-    /// Manager in Reports" changed since it was built (the figures stay
+    /// The view, rebuilt first if the pause, the network units, "Show Task
+    /// Manager in Reports" or the language changed since it was built (the figures stay
     /// those of the last sample).
     pub fn view(&mut self, ctx: &PageCtx) -> &SummaryView {
         if self.view.as_ref().map(|v| v.built) != Some(Built::of(ctx.settings)) {
@@ -378,7 +378,8 @@ impl crate::app::TaskApp {
 pub(crate) fn summary_sub(cpu: f32, freq_mhz: u64, memory: f64, procs: usize) -> String {
     let speed = if freq_mhz > 0 { format!(" at {}", crate::metrics::fmt_ghz(freq_mhz as f32)) } else { String::new() };
     let procs = if procs == 1 { "1 process".to_string() } else { format!("{procs} processes") };
-    format!("CPU {cpu:.1}%{speed} \u{b7} memory {memory:.1}% \u{b7} {procs}")
+    let f = crate::locale_format::Format::active();
+    format!("CPU {}{speed} \u{b7} memory {} \u{b7} {procs}", f.percent(cpu as f64, 1), f.percent(memory, 1))
 }
 
 #[cfg(test)]
@@ -470,6 +471,26 @@ mod tests {
         let drawn = draw_in(&ctx, &mut page, &page_ctx);
         assert!(has(&drawn.texts, "99%"), "the new sample is drawn: {:?}", drawn.texts);
         assert!(!has(&drawn.texts, "15%"));
+    }
+
+    #[test]
+    fn switching_to_italian_redraws_the_figures_with_a_decimal_comma_without_a_new_sample() {
+        let settings = Settings::default();
+        let empty = Lent::default();
+        let snap = sample();
+        let mut page = SummaryPage::default();
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let page_ctx = empty.ctx(&settings, &snap);
+        page.on_sample(&page_ctx);
+        let drawn = draw_in(&ctx, &mut page, &page_ctx);
+        assert!(has(&drawn.texts, "8.0%") && has(&drawn.texts, "5.6 GB"), "English first: {:?}", drawn.texts);
+        crate::i18n::apply_choice("it");
+        let drawn = draw_in(&ctx, &mut page, &page_ctx);
+        crate::i18n::apply_choice("");
+        for wanted in ["8,0%", "5,6 GB", "25,0 GB / 64,0 GB"] {
+            assert!(has(&drawn.texts, wanted), "{wanted} is drawn in Italian: {:?}", drawn.texts);
+        }
+        assert!(!has(&drawn.texts, "8.0%"));
     }
 
     #[test]
