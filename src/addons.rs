@@ -512,20 +512,31 @@ impl Core {
         }
     }
 
-    /// The shown name.
-    pub fn name(self) -> &'static str {
+    /// The catalog key of its shown name.
+    const fn key(self) -> &'static str {
         match self {
-            Core::Summary => "Summary",
-            Core::Performance => "Performance",
-            Core::Processes => "Processes",
-            Core::SystemInfo => "System Info",
-            Core::AppHistory => "App history",
-            Core::Startup => "Startup apps",
-            Core::Users => "Users",
-            Core::Services => "Services",
-            Core::Settings => "Settings",
-            Core::Colors => "Colors",
+            Core::Summary => "shell.pages.summary",
+            Core::Performance => "shell.pages.performance",
+            Core::Processes => "shell.pages.processes",
+            Core::SystemInfo => "shell.pages.systemInfo",
+            Core::AppHistory => "shell.pages.appHistory",
+            Core::Startup => "shell.pages.startup",
+            Core::Users => "shell.pages.users",
+            Core::Services => "shell.pages.services",
+            Core::Settings => "shell.pages.settings",
+            Core::Colors => "shell.pages.colors",
         }
+    }
+
+    /// The shown name, in the active language.
+    pub fn name(self) -> &'static str {
+        crate::i18n::t(self.key())
+    }
+
+    /// The English name, whatever the language: what `--page` and the page
+    /// names saved by older versions match.
+    pub fn english_name(self) -> &'static str {
+        crate::i18n::catalogs().t(crate::i18n::ENGLISH, self.key())
     }
 
     /// The core page with this id, if any.
@@ -562,7 +573,7 @@ impl Entry {
     /// The page's English name (see [`english_name`]).
     pub fn english_name(&self) -> &'static str {
         match self {
-            Entry::Core(core) => core.name(),
+            Entry::Core(core) => core.english_name(),
             Entry::Addon(a) => english_name(a.as_ref()),
         }
     }
@@ -2779,6 +2790,19 @@ mod tests {
         assert_eq!(found, ["disk-space", "installed-apps", "disk-space"]);
         let reasons: Vec<_> = off.iter().map(|u| u.reason.as_str()).collect();
         assert_eq!(reasons, ["The Drivers add-on is off."], "the system report stays English");
+    }
+
+    #[test]
+    fn with_italian_active_core_pages_show_italian_names_and_english_names_still_find_their_page() {
+        crate::i18n::apply_choice("it");
+        let host = AddonHost::standard();
+        let names: Vec<_> = host.entries().filter(|(e, _)| matches!(e, Entry::Core(_))).map(|(e, _)| e.name()).take(2).collect();
+        let found = ["System Info", "Info di sistema", "Colors"].map(|name| host.resolve_page(name));
+        let english = Core::SystemInfo.english_name();
+        crate::i18n::apply_choice("");
+        assert_eq!(names, ["Riepilogo", "Prestazioni"]);
+        assert_eq!(found, ["system-info", "system-info", "colors"]);
+        assert_eq!(english, "System Info");
     }
 
     #[test]

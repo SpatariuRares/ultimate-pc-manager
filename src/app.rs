@@ -69,27 +69,10 @@ pub fn nav_items(host: &AddonHost) -> Vec<NavItem> {
 /// add-on's from the registry.
 pub fn page_name(host: &AddonHost, page: Page) -> &'static str {
     if let Page::Core(core) = page {
-        return core_name(core);
+        return core.name();
     }
     let id = page.id();
     host.entries().find(|(e, _)| e.id() == id).map_or(id, |(e, _)| e.name())
-}
-
-/// A core page's name in the active language ([`Core::name`] stays the
-/// English one `--page` and the registry match).
-pub fn core_name(core: Core) -> &'static str {
-    tr(match core {
-        Core::Summary => "shell.pages.summary",
-        Core::Performance => "shell.pages.performance",
-        Core::Processes => "shell.pages.processes",
-        Core::SystemInfo => "shell.pages.systemInfo",
-        Core::AppHistory => "shell.pages.appHistory",
-        Core::Startup => "shell.pages.startup",
-        Core::Users => "shell.pages.users",
-        Core::Services => "shell.pages.services",
-        Core::Settings => "shell.pages.settings",
-        Core::Colors => "shell.pages.colors",
-    })
 }
 
 /// How the native providers did in the current sample. The status bar, the
@@ -862,7 +845,7 @@ impl TaskApp {
                             self.run_dialog.get_or_insert_with(String::new);
                             ui.close();
                         }
-                        if ui.button(core_name(Core::Settings)).clicked() {
+                        if ui.button(Core::Settings.name()).clicked() {
                             self.page = Page::Core(Core::Settings);
                             ui.close();
                         }
