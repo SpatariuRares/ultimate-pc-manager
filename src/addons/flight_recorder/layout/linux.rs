@@ -3,11 +3,11 @@
 
 use super::SystemWords;
 
-/// The page's texts on Linux.
+/// The page's texts on Linux (catalog keys).
 pub const WORDS: SystemWords = SystemWords {
-    explanation: "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines the system reports.",
-    npu_note: "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
-    no_npu_note: "No NPU reported by the system: the panel stays empty, not at 0%.",
-    save_hint: "Stop opens the Save dialog on a dated name. Cancel it and the trace waits here as unsaved.",
-    gpu_engines_by: "the system",
+    explanation: "flightRecorder.system.explanation.linux",
+    npu_note: "flightRecorder.system.npuNote.linux",
+    no_npu_note: "flightRecorder.system.noNpuNote.linux",
+    save_hint: "flightRecorder.system.saveHint.linux",
+    gpu_engines_by: "flightRecorder.system.gpuEnginesBy.linux",
 };
