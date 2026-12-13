@@ -42,3 +42,45 @@ printf '1.0 102400\n3.0 204800\n8.0 153600\n' | sh scripts/measure-idle.sh --sta
 | 2026-12-13 | macOS, Apple Silicon | release | baseline | 4.9% / 0.9% / 13.8% | 108 MB / 132 MB | 246 MB (about 54 MB graphics) |
 | | Linux | release | baseline | not measured yet | | |
 | | Windows | release | baseline | not measured yet | | |
+
+## Graphics and memory breakdown (#383)
+
+Measured on 2026-12-13, macOS (Apple Silicon, 10 logical CPUs, Retina display at 2 pixels per point), release build of `origin/feat/idle-usage-378` at `ebf1abc`, default window (1335 x 812 points), start page, nothing touched, `sh scripts/measure-idle.sh <pid>` with the defaults. The textures held by egui were read from a temporary, uncommitted build that printed `ctx.fonts(|f| f.font_image_size())` and `ctx.tex_manager().read().allocated()` 10 s and 70 s after start (both readings were the same).
+
+Whole process: CPU 4.2% / 0.1% / 17.0% (avg / min / max), RSS 105.5 MB avg / 106.4 MB peak, footprint 219 MB. The footprint varies between runs (246 MB in the baseline above), so compare runs made back to back.
+
+### `footprint <pid>`, largest categories
+
+| Category | Dirty | What it is |
+|---|---|---|
+| IOSurface (20 regions) | 83 MB | The window's drawable buffers: one buffer is 2670 x 1624 px x 4 B = 17.3 MB, so about 4.8 buffers (OpenGL swap chain and the compositor's copies). Scales with the window's pixel size. |
+| Owned physical footprint (unmapped) (graphics) | 54 MB | Memory the OpenGL driver allocates for the process (the "about 54 MB graphics" of the baseline). |
+| MALLOC_SMALL | 31 MB | The Rust heap (samples, process lists, egui state). |
+| Owned physical footprint (unmapped) | 20 MB | Other driver and system allocations. |
+| IOAccelerator (graphics) | 14 MB | GPU command and vertex buffers. |
+| MALLOC_LARGE | 4 MB | The CPU copy of the font atlas (see below). |
+
+### What the app itself holds
+
+| Part | Size | Notes |
+|---|---|---|
+| Font atlas | 16384 x 64 px, RGBA: 4.0 MB on the CPU, the same again on the GPU | epaint makes the atlas as wide as the GPU allows (`max_texture_side` 16384 here) and doubles its height as glyphs are added (initial height 32). |
+| Other textures | 21 textures, 0.8 MB | 19 page icons (96 x 96 px, mipmapped, dark set only: the light set is loaded only after a theme switch), the sidebar logo (360 x 53 px), and egui's own. Process icons (32 x 32 px, about 4 KB each) load only when Processes is opened. |
+| Fonts loaded | Inter Regular 412 KB, Inter SemiBold 420 KB, Space Grotesk Medium 117 KB, plus egui's defaults | All bundled with `include_bytes!` and handed over with `FontData::from_static`: read-only pages of the binary (clean `__TEXT`, not counted in the footprint), no heap copy. |
+| CJK font (`src/cjk_font.rs`) | 0 at idle in English; 23.5 MB on the heap with Chinese active (Hiragino Sans GB on this Mac; PingFang is not installed here, STHeiti files are about 56 MB) | Read whole with `std::fs::read` the first frame Chinese is active and kept for the session. |
+| Performance history | about 35 series x 900 points x 4 B; a `VecDeque<f32>` grows to 1024 slots, so about 140 KB | `PERF_HISTORY` = 900, the span the Performance graphs draw (`plot` uses `PERF_HISTORY - 1` as its x range). |
+| Short histories (`cpu_hist`, `mem_hist`) | 2 x 60 points, under 1 KB | `widgets::HISTORY` = 60, the span of the Summary sparklines. |
+| App history | one entry per program name, a few KB | Totals only, no time series. |
+
+### Findings
+
+- About 151 MB of the 219 MB footprint is graphics (IOSurface, the driver's unmapped memory and IOAccelerator). The textures the app creates are about 5 MB of it (font atlas 4 MB, icons and logo 0.8 MB), counted twice (CPU and GPU), so roughly 10 MB. The rest belongs to the window's drawable buffers and the OpenGL driver, sized by the window and the renderer, not by what the app draws.
+- No clear win was found that keeps the UI the same:
+  - Font atlas: a narrower atlas (a lower `max_texture_side`) holds the same glyphs in the same number of pixels, only taller, so it saves nothing; and the atlas is already only as tall as the glyphs need, rounded up to a power of two.
+  - Icons: each is loaded once, on first use, for the active theme only; nothing loaded is never shown. Smaller files (48 px) would save about 0.5 MB and could soften them at 18 pt on a 2x screen.
+  - History buffers: each is as long as the graph that shows it, and together they are under 200 KB.
+- Left open, outside this ticket's "same look, clear win" bar:
+  - The renderer: eframe's default is OpenGL (glow), deprecated on macOS. The wgpu (Metal) renderer might hold fewer and smaller buffers, but it is a renderer change that needs its own visual check on all three systems.
+  - The CJK font with Chinese active: 23.5 MB on the heap for a file of several faces; keeping only the face used, or mapping the file instead of reading it, would lower it.
+
+No code changed for #383, so the footprint before and after is the same: 219 MB in the run above.
