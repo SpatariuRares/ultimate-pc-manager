@@ -79,6 +79,8 @@ system_facilities! {
     ProcessDump,
     /// The graphics usage of each process.
     ProcessGpuUsage,
+    /// The use and memory of each graphics card as a whole.
+    GpuUsage,
     /// The network use of each process (read on no system yet).
     ProcessNetworkUsage,
     /// The count of handles each process holds.
@@ -171,7 +173,8 @@ enum Owner {
     WaitChain,
     /// The tracing of a process's file activity.
     FileActivity,
-    /// The GPU counters reader (the graphics usage of each process).
+    /// The GPU counters reader (the graphics cards' use, as a whole and by
+    /// each process).
     GpuCounters,
     /// The per-process facts reader (handles, architecture, open resources).
     ProcessFacts,
@@ -214,7 +217,7 @@ fn owner(facility: SystemFacility) -> Owner {
         | SystemFacility::ProcessDump => Owner::ProcessActions,
         SystemFacility::ProcessWaitChain => Owner::WaitChain,
         SystemFacility::ProcessFileActivity => Owner::FileActivity,
-        SystemFacility::ProcessGpuUsage => Owner::GpuCounters,
+        SystemFacility::ProcessGpuUsage | SystemFacility::GpuUsage => Owner::GpuCounters,
         SystemFacility::ProcessHandleCounts
         | SystemFacility::ProcessArchitecture
         | SystemFacility::OpenHandles

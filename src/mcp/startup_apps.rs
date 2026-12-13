@@ -2,13 +2,13 @@
 //! read from the same system lists the Startup apps page reads. It never
 //! enables or disables an entry.
 
-use super::{expect_no_arguments, no_arguments_schema, unavailable, Answer, Arguments, Readers, Tool};
+use super::{expect_no_arguments, list_read, list_unavailable, no_arguments_schema, unavailable, Answer, Arguments, Readers, Tool};
 use crate::availability::SystemFacility;
 use serde_json::json;
 
 pub const TOOL: Tool = Tool {
     name: "startup_apps",
-    description: "The apps that start with the system, as the Startup apps page lists them: name, state (enabled or disabled), source (where the entry lives) and command. Read-only: it cannot enable or disable an entry. A list the system cannot give is an object {\"unavailable\": {\"facility\", \"reason\"}} instead of a list.",
+    description: "The apps that start with the system, as the Startup apps page lists them: name, state (enabled or disabled) and source (where the entry lives). Read-only: it cannot enable or disable an entry. A list the system cannot give is an object {\"unavailable\": {\"facility\", \"reason\"}} instead of a list.",
     input_schema: no_arguments_schema,
     call,
 };
@@ -17,24 +17,21 @@ fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> 
     expect_no_arguments(arguments)?;
     let availability = readers.availability();
     // A system without startup entries is not read, as on the page.
-    if let Some(reason) = availability.unavailable_text(SystemFacility::StartupEntries) {
-        let structured = json!({"startup_apps": unavailable(availability, SystemFacility::StartupEntries), "notices": []});
-        return Ok(Answer { structured, summary: format!("Startup apps are not available: {reason}") });
+    if !availability.is_available(SystemFacility::StartupEntries) {
+        return Ok(list_unavailable(KEY, "Startup apps", unavailable(availability, SystemFacility::StartupEntries)));
     }
     let list = readers.system_lists().list_startup();
     let state = |enabled: bool| if enabled { "Enabled" } else { "Disabled" };
-    let entries = list
-        .rows
-        .iter()
-        .map(|r| json!({"name": r.name, "state": state(r.enabled), "source": r.location, "command": r.command}))
-        .collect::<Vec<_>>();
+    // Name, state and source only: an entry's command line can carry paths
+    // and arguments the user never meant to share (US17).
+    let entries = list.rows.iter().map(|r| json!({"name": r.name, "state": state(r.enabled), "source": r.location})).collect::<Vec<_>>();
     let enabled = list.rows.iter().filter(|r| r.enabled).count();
-    let mut summary = format!("{} startup apps: {enabled} enabled, {} disabled.", list.rows.len(), list.rows.len() - enabled);
-    for notice in &list.notices {
-        summary += &format!(" Not read: {notice}.");
-    }
-    Ok(Answer { structured: json!({"startup_apps": entries, "notices": list.notices}), summary })
+    let summary = format!("{} startup apps: {enabled} enabled, {} disabled.", list.rows.len(), list.rows.len() - enabled);
+    Ok(list_read(KEY, entries, &list.notices, summary))
 }
+
+/// Where the answer puts the list.
+const KEY: &str = "startup_apps";
 
 #[cfg(test)]
 mod tests {
@@ -67,8 +64,8 @@ mod tests {
         assert_eq!(
             s["startup_apps"],
             json!([
-                {"name": "Dropbox", "state": "Enabled", "source": "HKCU\\Run", "command": "C:\\Dropbox\\Dropbox.exe /home"},
-                {"name": "Teams", "state": "Disabled", "source": "Startup folder", "command": "Teams.exe"},
+                {"name": "Dropbox", "state": "Enabled", "source": "HKCU\\Run"},
+                {"name": "Teams", "state": "Disabled", "source": "Startup folder"},
             ])
         );
         assert_eq!(s["notices"], json!([]));
@@ -90,7 +87,7 @@ mod tests {
         let without = Fixed { availability: Availability::everything_without(&[SystemFacility::StartupEntries]), ..two_entries() };
         let result = startup_apps(&without);
         let list = &result["structuredContent"]["startup_apps"];
-        assert_eq!(list["unavailable"]["facility"], "StartupEntries", "{list}");
+        assert_eq!(list["unavailable"]["facility"], "startup_entries", "{list}");
         assert_eq!(list["unavailable"]["reason"].as_str(), without.availability.unavailable_text(SystemFacility::StartupEntries).as_deref());
         assert_eq!(without.lists.startup_reads(), 0, "a facility the system lacks is not read");
         assert!(result["content"][0]["text"].as_str().unwrap().starts_with("Startup apps are not available"), "{result}");

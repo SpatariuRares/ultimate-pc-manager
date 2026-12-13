@@ -1,7 +1,7 @@
 //! The `performance_snapshot` tool: the current load of the processor,
 //! memory, disks, network and graphics, from the sampler's latest snapshot.
 
-use super::{expect_no_arguments, figure, no_arguments_schema, Answer, Arguments, Readers, Tool};
+use super::{expect_no_arguments, figure, no_arguments_schema, not_sampled, sampled, Answer, Arguments, Readers, Tool, NOT_SAMPLED};
 use crate::availability::SystemFacility;
 use crate::sampler::Snapshot;
 use crate::widgets::{fmt_bytes, fmt_rate};
@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 pub const TOOL: Tool = Tool {
     name: "performance_snapshot",
-    description: "The PC's current performance from the app's latest snapshot: processor use (total and per logical processor, percent) and speed, memory and swap (bytes), disk read and write (bytes per second, mounted volumes and physical disks), network receive and send (bytes per second, every interface summed) and each graphics card's use and memory. A figure the system cannot give is an object {\"unavailable\": {\"facility\", \"reason\"}} instead of a value.",
+    description: "The PC's current performance from the app's latest snapshot: processor use (total and per logical processor, percent) and speed, memory and swap (bytes), disk read and write (bytes per second, mounted volumes and physical disks), network receive and send (bytes per second, every interface summed) and each graphics card's use and memory. A figure the system cannot give is an object {\"unavailable\": {\"facility\", \"reason\"}} instead of a value; before the app's first sample every section is {\"unavailable\": {\"reason\"}}.",
     input_schema: no_arguments_schema,
     call,
 };
@@ -41,6 +41,10 @@ fn cards(s: &Snapshot) -> Vec<Card> {
 fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> {
     expect_no_arguments(arguments)?;
     let s = readers.snapshot();
+    if !sampled(&s) {
+        let structured = json!({"cpu": not_sampled(), "memory": not_sampled(), "disks": not_sampled(), "network": not_sampled(), "gpus": not_sampled()});
+        return Ok(Answer { structured, summary: NOT_SAMPLED.to_string() });
+    }
     let availability = readers.availability();
     let speed = Some(s.cpu_freq_mhz).filter(|mhz| *mhz > 0);
     let commit = |n: u64| figure(Some(n).filter(|_| s.perf.commit_limit > 0), availability, SystemFacility::CommitCharge);
@@ -56,9 +60,9 @@ fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> 
         .iter()
         .map(|c| json!({"name": c.name, "usage_percent": c.usage, "dedicated_memory_bytes": c.dedicated, "shared_memory_bytes": c.shared}))
         .collect();
-    // The graphics cards' use is read by the GPU counters reader, the owner
-    // of this facility. No card (no driver) is an empty list, not a gap.
-    let gpu_facility = SystemFacility::ProcessGpuUsage;
+    // Each card as a whole, read by the GPU counters reader. No card (no
+    // driver) is an empty list, not a gap.
+    let gpu_facility = SystemFacility::GpuUsage;
     let structured = json!({
         "cpu": {
             "usage_percent": percent(s.cpu_total),
@@ -123,6 +127,7 @@ mod tests {
     fn loaded_pc() -> Fixed {
         Fixed {
             snapshot: Snapshot {
+                seq: 1,
                 cpu_total: 37.46,
                 cpu_per_core: vec![80.0, 40.0, 20.0, 9.84],
                 cpu_freq_mhz: 3_200,
@@ -183,16 +188,33 @@ mod tests {
 
     #[test]
     fn a_gpu_and_other_figures_the_system_cannot_give_are_unavailable_with_their_facility() {
-        let missing = [SystemFacility::ProcessGpuUsage, SystemFacility::DiskCounters, SystemFacility::CpuClocks, SystemFacility::CommitCharge];
+        let missing = [SystemFacility::GpuUsage, SystemFacility::DiskCounters, SystemFacility::CpuClocks, SystemFacility::CommitCharge];
         let without = Fixed { availability: Availability::everything_without(&missing), ..loaded_pc() };
         let result = call(&without, "performance_snapshot", json!({}));
         let s = &result["structuredContent"];
-        for (figure, facility) in [(&s["gpus"], "ProcessGpuUsage"), (&s["disks"]["physical"], "DiskCounters"), (&s["cpu"]["speed_mhz"], "CpuClocks"), (&s["memory"]["commit_bytes"], "CommitCharge"), (&s["memory"]["commit_limit_bytes"], "CommitCharge")] {
+        for (figure, facility) in [(&s["gpus"], "gpu_usage"), (&s["disks"]["physical"], "disk_counters"), (&s["cpu"]["speed_mhz"], "cpu_clocks"), (&s["memory"]["commit_bytes"], "commit_charge"), (&s["memory"]["commit_limit_bytes"], "commit_charge")] {
             assert_eq!(figure["unavailable"]["facility"], facility, "{figure}");
             assert!(figure["unavailable"]["reason"].is_string(), "{figure}");
         }
         assert_eq!(s["cpu"]["usage_percent"], 37.5, "the figures every system gives stay");
         assert!(result["content"][0]["text"].as_str().unwrap().ends_with("GPU not available."), "{result}");
+    }
+
+    #[test]
+    fn the_cards_use_is_its_own_facility_not_each_processs_gpu_usage() {
+        let without_per_process = Fixed { availability: Availability::everything_without(&[SystemFacility::ProcessGpuUsage]), ..loaded_pc() };
+        let result = call(&without_per_process, "performance_snapshot", json!({}));
+        assert_eq!(result["structuredContent"]["gpus"][0]["usage_percent"], 63.0, "the card's use stays: {result}");
+    }
+
+    #[test]
+    fn before_the_first_sample_every_figure_is_not_sampled_never_zero() {
+        let result = call(&readers(), "performance_snapshot", json!({}));
+        let s = &result["structuredContent"];
+        for section in ["cpu", "memory", "disks", "network", "gpus"] {
+            assert_eq!(s[section], json!({"unavailable": {"reason": crate::mcp::NOT_SAMPLED}}), "{section}: {s}");
+        }
+        assert_eq!(result["content"][0]["text"], crate::mcp::NOT_SAMPLED);
     }
 
     #[test]

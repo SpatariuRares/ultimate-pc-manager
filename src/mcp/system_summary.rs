@@ -1,14 +1,14 @@
 //! The `system_summary` tool: the system, its processor, memory, disks and
 //! up time, read from System Info's facts and the sampler's snapshot.
 
-use super::{expect_no_arguments, figure, no_arguments_schema, Answer, Arguments, Readers, Tool};
+use super::{expect_no_arguments, figure, no_arguments_schema, not_sampled, sampled, sampled_figure, Answer, Arguments, Readers, Tool};
 use crate::availability::SystemFacility;
 use crate::widgets::{fmt_bytes, fmt_uptime};
 use serde_json::json;
 
 pub const TOOL: Tool = Tool {
     name: "system_summary",
-    description: "The PC's system (name, operating system, kernel, architecture), processor, memory, mounted disks and up time. A figure the system cannot give is an object {\"unavailable\": {\"facility\", \"reason\"}} instead of a value.",
+    description: "The PC's system (name, operating system, kernel, architecture), processor, memory, mounted disks and up time. A figure the system cannot give is an object {\"unavailable\": {\"facility\", \"reason\"}} instead of a value; a figure the app samples is {\"unavailable\": {\"reason\"}} before its first sample.",
     input_schema: no_arguments_schema,
     call,
 };
@@ -21,12 +21,15 @@ fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> 
     let fact = |name: &str| facts.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone());
     // The machine's facts System Info shows; one it does not show is not given.
     let machine = |name: &str| figure(fact(name), availability, SystemFacility::MachineInformation);
+    let sampled = sampled(&s);
     let nonzero = |n: u64| Some(n).filter(|n| *n > 0);
     let cores = fact("Cores").and_then(|c| c.parse::<u64>().ok());
-    let logical = nonzero(s.cpu_per_core.len() as u64);
-    let speed = nonzero(s.cpu_freq_mhz).filter(|_| availability.is_available(SystemFacility::CpuClocks));
-    let total = nonzero(s.mem_total);
-    let memory = |n: u64| figure(total.map(|_| n), availability, SystemFacility::MachineInformation);
+    let logical = nonzero(s.cpu_per_core.len() as u64).filter(|_| sampled);
+    let speed = nonzero(s.cpu_freq_mhz).filter(|_| sampled && availability.is_available(SystemFacility::CpuClocks));
+    // Memory, swap, disks, the processors' count and up time come from the
+    // sampler, which reads them on every system (no system facility is
+    // behind them): before its first sample they are not sampled yet.
+    let sampled_or = |value: serde_json::Value| sampled_figure(&s, value);
     let structured = json!({
         "system": {
             "computer_name": machine("Computer name"),
@@ -38,25 +41,25 @@ fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> 
         "cpu": {
             "name": machine("Processor"),
             "cores": figure(cores, availability, SystemFacility::MachineInformation),
-            "logical_processors": figure(logical, availability, SystemFacility::MachineInformation),
-            "speed_mhz": figure(speed, availability, SystemFacility::CpuClocks),
+            "logical_processors": if sampled { figure(logical, availability, SystemFacility::MachineInformation) } else { not_sampled() },
+            "speed_mhz": if sampled { figure(speed, availability, SystemFacility::CpuClocks) } else { not_sampled() },
         },
         "memory": {
-            "total_bytes": memory(s.mem_total),
-            "used_bytes": memory(s.mem_used),
-            "available_bytes": memory(s.mem_avail),
-            "swap_total_bytes": s.swap_total,
-            "swap_used_bytes": s.swap_used,
+            "total_bytes": sampled_or(s.mem_total.into()),
+            "used_bytes": sampled_or(s.mem_used.into()),
+            "available_bytes": sampled_or(s.mem_avail.into()),
+            "swap_total_bytes": sampled_or(s.swap_total.into()),
+            "swap_used_bytes": sampled_or(s.swap_used.into()),
         },
-        "disks": s.disks.iter().map(|d| json!({
+        "disks": sampled_or(s.disks.iter().map(|d| json!({
             "name": d.name,
             "mount": d.mount,
             "file_system": d.fs,
             "total_bytes": d.total,
             "free_bytes": d.free,
             "removable": d.removable,
-        })).collect::<Vec<_>>(),
-        "uptime_seconds": s.uptime,
+        })).collect::<Vec<_>>().into()),
+        "uptime_seconds": sampled_or(s.uptime.into()),
     });
     // The text names only what is given: a missing figure is left out.
     let name = fact("Computer name").unwrap_or_else(|| "This PC".into());
@@ -77,10 +80,11 @@ fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> 
     if !processor.is_empty() {
         summary += &format!(" Processor: {}.", processor.join(", "));
     }
-    if let Some(total) = total {
-        summary += &format!(" Memory: {} of {} used.", fmt_bytes(s.mem_used), fmt_bytes(total));
+    if sampled {
+        summary += &format!(" Memory: {} of {} used. Disks: {}. Up time: {}.", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total), s.disks.len(), fmt_uptime(s.uptime));
+    } else {
+        summary += " Memory, disks and up time: not sampled yet.";
     }
-    summary += &format!(" Disks: {}. Up time: {}.", s.disks.len(), fmt_uptime(s.uptime));
     Ok(Answer { structured, summary })
 }
 
@@ -98,6 +102,7 @@ mod tests {
     fn workstation() -> Fixed {
         Fixed {
             snapshot: Snapshot {
+                seq: 1,
                 cpu_per_core: vec![0.0; 12],
                 cpu_freq_mhz: 3_600,
                 mem_total: 16 * GB,
@@ -161,16 +166,31 @@ mod tests {
         let without_clocks = Fixed { availability: Availability::everything_without(&[SystemFacility::CpuClocks]), ..workstation() };
         let result = summary(&without_clocks);
         let speed = &result["structuredContent"]["cpu"]["speed_mhz"];
-        assert_eq!(speed["unavailable"]["facility"], "CpuClocks", "{speed}");
+        assert_eq!(speed["unavailable"]["facility"], "cpu_clocks", "{speed}");
         assert_eq!(speed["unavailable"]["reason"].as_str(), without_clocks.availability.unavailable_text(SystemFacility::CpuClocks).as_deref());
         assert!(!result["content"][0]["text"].as_str().unwrap().contains("GHz"), "no speed in the text either");
 
-        let unread = summary(&readers());
+        let unread = summary(&Fixed { availability: Availability::everything_without(&[SystemFacility::MachineInformation]), ..workstation() });
         let s = &unread["structuredContent"];
-        for missing in [&s["system"]["computer_name"], &s["cpu"]["name"], &s["cpu"]["logical_processors"], &s["cpu"]["speed_mhz"], &s["memory"]["total_bytes"]] {
-            assert!(missing["unavailable"]["facility"].is_string(), "unavailable, not zero: {missing}");
+        for missing in [&s["system"]["computer_name"], &s["cpu"]["name"], &s["cpu"]["cores"]] {
+            assert_eq!(missing["unavailable"]["facility"], "machine_information", "unavailable, not zero: {missing}");
         }
-        assert_eq!(s["memory"]["total_bytes"]["unavailable"]["facility"], "MachineInformation");
+        assert_eq!(s["memory"]["total_bytes"], 16 * GB, "memory is the sampler's, not the machine information's");
+    }
+
+    #[test]
+    fn before_the_first_sample_memory_swap_disks_and_up_time_are_not_sampled_never_zero() {
+        let not_yet = Fixed { snapshot: Snapshot { seq: 0, ..workstation().snapshot }, ..workstation() };
+        let result = summary(&not_yet);
+        let s = &result["structuredContent"];
+        let not_sampled = json!({"unavailable": {"reason": crate::mcp::NOT_SAMPLED}});
+        for figure in [&s["memory"]["total_bytes"], &s["memory"]["used_bytes"], &s["memory"]["available_bytes"], &s["memory"]["swap_total_bytes"], &s["memory"]["swap_used_bytes"], &s["disks"], &s["uptime_seconds"], &s["cpu"]["logical_processors"], &s["cpu"]["speed_mhz"]] {
+            assert_eq!(figure, &not_sampled, "{s}");
+        }
+        assert_eq!(s["system"]["computer_name"], "workstation", "the machine's facts are there before any sample");
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.ends_with("Memory, disks and up time: not sampled yet."), "{text}");
+        assert!(!text.contains("Up time: 0"), "{text}");
     }
 
     #[test]

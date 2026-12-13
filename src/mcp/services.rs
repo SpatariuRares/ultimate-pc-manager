@@ -2,7 +2,7 @@
 //! from the same system lists the Services page reads. It never starts,
 //! stops or changes a service.
 
-use super::{expect_no_arguments, no_arguments_schema, unavailable, Answer, Arguments, Readers, Tool};
+use super::{expect_no_arguments, list_read, list_unavailable, no_arguments_schema, unavailable, unavailable_because, Answer, Arguments, Readers, Tool};
 use crate::availability::SystemFacility;
 use serde_json::json;
 
@@ -18,16 +18,11 @@ fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> 
     let availability = readers.availability();
     // A system that cannot list its services is not read, as on the page.
     if !availability.is_available(SystemFacility::ServiceListing) {
-        let structured = json!({"services": unavailable(availability, SystemFacility::ServiceListing), "notices": []});
-        let reason = availability.unavailable_text(SystemFacility::ServiceListing).unwrap_or_default();
-        return Ok(Answer { structured, summary: format!("Services are not available: {reason}") });
+        return Ok(list_unavailable(KEY, "Services", unavailable(availability, SystemFacility::ServiceListing)));
     }
     let list = match readers.system_lists().list_services() {
         Ok(list) => list,
-        Err(reason) => {
-            let structured = json!({"services": {"unavailable": {"facility": format!("{:?}", SystemFacility::ServiceListing), "reason": reason}}, "notices": []});
-            return Ok(Answer { structured, summary: format!("Services are not available: {reason}") });
-        }
+        Err(reason) => return Ok(list_unavailable(KEY, "Services", unavailable_because(SystemFacility::ServiceListing, &reason))),
     };
     let services = list
         .rows
@@ -35,12 +30,12 @@ fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> 
         .map(|r| json!({"name": r.name, "display_name": r.display, "state": r.status, "start_type": r.start_type, "source": r.source, "scope": r.scope}))
         .collect::<Vec<_>>();
     let running = list.rows.iter().filter(|r| r.status.eq_ignore_ascii_case("running")).count();
-    let mut summary = format!("{} services: {running} running, {} stopped or in another state.", list.rows.len(), list.rows.len() - running);
-    for notice in &list.notices {
-        summary += &format!(" Not read: {notice}.");
-    }
-    Ok(Answer { structured: json!({"services": services, "notices": list.notices}), summary })
+    let summary = format!("{} services: {running} running, {} stopped or in another state.", list.rows.len(), list.rows.len() - running);
+    Ok(list_read(KEY, services, &list.notices, summary))
 }
+
+/// Where the answer puts the list.
+const KEY: &str = "services";
 
 #[cfg(test)]
 mod tests {
@@ -98,14 +93,14 @@ mod tests {
         let without = Fixed { availability: Availability::everything_without(&[SystemFacility::ServiceListing]), ..two_services() };
         let result = services(&without);
         let list = &result["structuredContent"]["services"];
-        assert_eq!(list["unavailable"]["facility"], "ServiceListing", "{list}");
+        assert_eq!(list["unavailable"]["facility"], "service_listing", "{list}");
         assert_eq!(list["unavailable"]["reason"].as_str(), without.availability.unavailable_text(SystemFacility::ServiceListing).as_deref());
         assert_eq!(without.lists.service_reads(), 0, "a facility the system lacks is not read");
 
         let failing = two_services();
         failing.lists.fail_services("Access denied");
         let result = services(&failing);
-        assert_eq!(result["structuredContent"]["services"], json!({"unavailable": {"facility": "ServiceListing", "reason": "Access denied"}}));
+        assert_eq!(result["structuredContent"]["services"], json!({"unavailable": {"facility": "service_listing", "reason": "Access denied"}}));
         assert_eq!(result["content"][0]["text"], "Services are not available: Access denied");
     }
 

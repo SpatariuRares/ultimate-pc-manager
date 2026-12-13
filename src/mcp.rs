@@ -2,9 +2,6 @@
 //! one message per line, answering MCP `initialize`, `tools/list` and
 //! `tools/call` with read-only tools.
 
-// Wired to the running app in a later step (#356).
-#![cfg_attr(not(test), allow(dead_code))]
-
 use crate::availability::{Availability, SystemFacility};
 use crate::sampler::Snapshot;
 use crate::system_lists::SystemLists;
@@ -82,11 +79,104 @@ pub fn expect_no_arguments(arguments: &Arguments) -> Result<(), String> {
     }
 }
 
+/// The name AI clients read a system facility by: part of the contract,
+/// never renamed, and never the enum's own name, which may change.
+pub fn facility_name(facility: SystemFacility) -> &'static str {
+    use SystemFacility::*;
+    match facility {
+        Winget => "winget",
+        Homebrew => "homebrew",
+        Flatpak => "flatpak",
+        ProgramLaunch => "program_launch",
+        Elevation => "elevation",
+        Notifications => "notifications",
+        ServiceListing => "service_listing",
+        ServiceControl => "service_control",
+        ProcessControl => "process_control",
+        ProcessEfficiency => "process_efficiency",
+        ProcessAffinity => "process_affinity",
+        ProcessFileActivity => "process_file_activity",
+        ProcessWaitChain => "process_wait_chain",
+        ProcessUacVirtualization => "process_uac_virtualization",
+        ProcessDump => "process_dump",
+        ProcessGpuUsage => "process_gpu_usage",
+        GpuUsage => "gpu_usage",
+        ProcessNetworkUsage => "process_network_usage",
+        ProcessHandleCounts => "process_handle_counts",
+        ProcessArchitecture => "process_architecture",
+        FileSignatures => "file_signatures",
+        MicrosoftSignatures => "microsoft_signatures",
+        FileVersionInfo => "file_version_info",
+        StartupEntries => "startup_entries",
+        PowerOptionsPanel => "power_options_panel",
+        DriverStore => "driver_store",
+        FilterDrivers => "filter_drivers",
+        UninstallRegistry => "uninstall_registry",
+        OpenHandles => "open_handles",
+        ProcessRegistryKeys => "process_registry_keys",
+        MachineInformation => "machine_information",
+        MoveToTrash => "move_to_trash",
+        CpuClocks => "cpu_clocks",
+        CommitCharge => "commit_charge",
+        CpuPower => "cpu_power",
+        FirmwareDetails => "firmware_details",
+        VendorLibraries => "vendor_libraries",
+        DiskCounters => "disk_counters",
+        GraphicsAdapters => "graphics_adapters",
+    }
+}
+
 /// A figure the system cannot give, in place of its value: the system
 /// facility behind it and why it is missing. Never reported as zero.
 pub fn unavailable(availability: Availability, facility: SystemFacility) -> Value {
     let reason = availability.unavailable_text(facility).unwrap_or_else(crate::availability::not_read_on_this_system);
-    json!({"unavailable": {"facility": format!("{facility:?}"), "reason": reason}})
+    unavailable_because(facility, &reason)
+}
+
+/// [`unavailable`] with the reason a reader gave (a list that failed to read).
+pub fn unavailable_because(facility: SystemFacility, reason: &str) -> Value {
+    json!({"unavailable": {"facility": facility_name(facility), "reason": reason}})
+}
+
+/// Why a figure from the sampler is missing before its first sample.
+pub const NOT_SAMPLED: &str = "Not sampled yet: the app has not taken its first sample.";
+
+/// A figure from the sampler before its first sample, in place of its
+/// value: unavailable with no system facility missing. Never reported as
+/// zero.
+pub fn not_sampled() -> Value {
+    json!({"unavailable": {"reason": NOT_SAMPLED}})
+}
+
+/// Whether the snapshot is a sample: the sampler numbers them from 1, and
+/// the snapshot before the first is the empty default.
+pub fn sampled(snapshot: &Snapshot) -> bool {
+    snapshot.seq > 0
+}
+
+/// The figure the sampler gives, or [`not_sampled`] before its first sample.
+pub fn sampled_figure<T: Into<Value>>(snapshot: &Snapshot, value: T) -> Value {
+    if sampled(snapshot) {
+        value.into()
+    } else {
+        not_sampled()
+    }
+}
+
+/// A system list (services, startup apps) the system cannot give: `missing`
+/// under `key`, no notices, and a text that says why.
+pub fn list_unavailable(key: &str, what: &str, missing: Value) -> Answer {
+    let summary = format!("{what} are not available: {}", missing["unavailable"]["reason"].as_str().unwrap_or_default());
+    Answer { structured: json!({key: missing, "notices": []}), summary }
+}
+
+/// A system list as read: its rows under `key` and the sources it could not
+/// read as notices, each named in the text after `summary`.
+pub fn list_read(key: &str, rows: Vec<Value>, notices: &[String], mut summary: String) -> Answer {
+    for notice in notices {
+        summary += &format!(" Not read: {notice}.");
+    }
+    Answer { structured: json!({key: rows, "notices": notices}), summary }
 }
 
 /// The figure when the system gives it, else [`unavailable`].
@@ -278,6 +368,25 @@ pub(crate) mod tests {
     /// The JSON-RPC error code of a reply.
     pub(crate) fn code(reply: &Value) -> i64 {
         reply["error"]["code"].as_i64().unwrap_or_else(|| panic!("no error code in {reply}"))
+    }
+
+    #[test]
+    fn every_system_facility_has_a_stable_snake_case_name_for_ai_clients() {
+        let names: Vec<&str> = SystemFacility::ALL.iter().map(|f| facility_name(*f)).collect();
+        assert_eq!(
+            names,
+            [
+                "winget", "homebrew", "flatpak", "program_launch", "elevation", "notifications", "service_listing", "service_control",
+                "process_control", "process_efficiency", "process_affinity", "process_file_activity", "process_wait_chain",
+                "process_uac_virtualization", "process_dump", "process_gpu_usage", "gpu_usage", "process_network_usage",
+                "process_handle_counts", "process_architecture", "file_signatures", "microsoft_signatures", "file_version_info",
+                "startup_entries", "power_options_panel", "driver_store", "filter_drivers", "uninstall_registry", "open_handles",
+                "process_registry_keys", "machine_information", "move_to_trash", "cpu_clocks", "commit_charge", "cpu_power",
+                "firmware_details", "vendor_libraries", "disk_counters", "graphics_adapters",
+            ]
+        );
+        let missing = unavailable(Availability::nothing(), SystemFacility::CpuClocks);
+        assert_eq!(missing["unavailable"]["facility"], "cpu_clocks", "the shape carries the name: {missing}");
     }
 
     #[test]

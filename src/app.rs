@@ -2778,7 +2778,7 @@ mod tests {
         let mut on = app.settings.clone();
         on.mcp = true;
         app.adopt_settings(on);
-        feed.send(Snapshot { mem_total: 8 << 30, mem_used: 2 << 30, ..Default::default() }).expect("sent");
+        feed.send(Snapshot { seq: 1, mem_total: 8 << 30, mem_used: 2 << 30, ..Default::default() }).expect("sent");
         app.pull_samples();
         let mut link = connect(&address).expect("on: the app answers");
         writeln!(link.writer, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"system_summary"}}}}"#).unwrap();

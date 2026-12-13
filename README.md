@@ -209,8 +209,21 @@ cargo run --release -- --page "Drivers" --theme light --screenshot shots\drivers
 ## AI clients (MCP)
 
 An AI assistant that speaks the Model Context Protocol (MCP) can read what the
-app shows: it calls read-only tools (for now `system_summary`) and can change
-nothing on the PC.
+app shows: it calls read-only tools and can change nothing on the PC.
+
+| Tool | What it answers |
+|---|---|
+| `system_summary` | The system, processor, memory, mounted disks and up time. |
+| `services` | Each service with its state and start type. |
+| `startup_apps` | Each startup app with its state and source. |
+| `processes` | Every process with its name, PID, CPU, memory, disk and network use. |
+| `top_processes` | The top N processes by CPU, memory, disk or network. |
+| `performance_snapshot` | The current processor, memory, disk, network and graphics load. |
+| `app_history` | The CPU time and disk traffic each program used while the app was open. |
+
+A figure the system cannot give is reported as unavailable, with the system
+facility behind it (for example `cpu_clocks`) and why; a figure the app samples
+is unavailable until its first sample. Neither is ever reported as zero.
 
 1. Open the app and turn on **Settings › General › AI clients › Answer AI
    clients (MCP)**. It is off by default. While it is on and the app is open,

@@ -2,7 +2,7 @@
 //! snapshot by a chosen resource.
 
 use super::processes::{cpu_percent, row};
-use super::{unavailable, Answer, Arguments, Readers, Tool};
+use super::{not_sampled, sampled, unavailable, Answer, Arguments, Readers, Tool, NOT_SAMPLED};
 use crate::availability::SystemFacility;
 use crate::sampler::ProcRow;
 use crate::widgets::{fmt_bytes, fmt_rate};
@@ -13,7 +13,7 @@ const MAX_COUNT: u64 = 100;
 
 pub const TOOL: Tool = Tool {
     name: "top_processes",
-    description: "The top N processes from the app's latest snapshot by a resource (cpu, memory, disk or network), busiest first, with the same fields as the processes tool. When the system cannot give the chosen figure, the list is empty and \"unavailable\" names the facility and why.",
+    description: "The top N processes from the app's latest snapshot by a resource (cpu, memory, disk or network), busiest first, with the same fields as the processes tool (before the app's first sample the list is {\"unavailable\": {\"reason\"}}). When the system cannot give the chosen figure, the list is empty and \"unavailable\" names the facility and why.",
     input_schema,
     call,
 };
@@ -39,25 +39,23 @@ impl Resource {
         }
     }
 
-    /// A process's use of it, to rank by (network is never read).
-    fn key(self, p: &ProcRow) -> f64 {
+    /// How a process's use of it is ranked and written, or None for a
+    /// figure the sampler reads on no system (network).
+    fn measure(self) -> Option<Measure> {
         match self {
-            Resource::Cpu => f64::from(p.cpu),
-            Resource::Memory => p.mem as f64,
-            Resource::Disk => p.disk_read + p.disk_write,
-            Resource::Network => 0.0,
+            Resource::Cpu => Some(Measure { key: |p| f64::from(p.cpu), text: |p| format!("{:.1}% CPU", cpu_percent(p)) }),
+            Resource::Memory => Some(Measure { key: |p| p.mem as f64, text: |p| fmt_bytes(p.mem) }),
+            Resource::Disk => Some(Measure { key: |p| p.disk_read + p.disk_write, text: |p| fmt_rate(p.disk_read + p.disk_write) }),
+            Resource::Network => None,
         }
     }
+}
 
-    /// A process's use of it, as the text writes it.
-    fn text(self, p: &ProcRow) -> String {
-        match self {
-            Resource::Cpu => format!("{:.1}% CPU", cpu_percent(p)),
-            Resource::Memory => fmt_bytes(p.mem),
-            Resource::Disk => fmt_rate(p.disk_read + p.disk_write),
-            Resource::Network => String::new(),
-        }
-    }
+/// A process's use of a resource: the figure it is ranked by and how the
+/// text writes it.
+struct Measure {
+    key: fn(&ProcRow) -> f64,
+    text: fn(&ProcRow) -> String,
 }
 
 fn input_schema() -> Value {
@@ -93,23 +91,26 @@ fn parse(arguments: &Arguments) -> Result<(usize, Resource), String> {
 fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> {
     let (count, resource) = parse(arguments)?;
     let name = resource.name();
-    let s = readers.snapshot();
     let availability = readers.availability();
-    if resource == Resource::Network {
+    let Some(measure) = resource.measure() else {
         // The sampler reads no process's network use: a ranking would only order zeros.
         let missing = unavailable(availability, SystemFacility::ProcessNetworkUsage)["unavailable"].take();
         let summary = format!("Network use per process is not available: {}", missing["reason"].as_str().unwrap_or_default());
         return Ok(Answer { structured: json!({"resource": name, "processes": [], "unavailable": missing}), summary });
+    };
+    let s = readers.snapshot();
+    if !sampled(&s) {
+        return Ok(Answer { structured: json!({"resource": name, "processes": not_sampled()}), summary: NOT_SAMPLED.to_string() });
     }
     let mut ranked: Vec<&ProcRow> = s.procs.iter().collect();
     // Busiest first; a tie goes to the lower PID, so the order is stable.
-    ranked.sort_by(|a, b| resource.key(b).total_cmp(&resource.key(a)).then(a.pid.cmp(&b.pid)));
+    ranked.sort_by(|a, b| (measure.key)(b).total_cmp(&(measure.key)(a)).then(a.pid.cmp(&b.pid)));
     ranked.truncate(count);
     let structured = json!({"resource": name, "processes": ranked.iter().map(|p| row(p, availability)).collect::<Vec<_>>()});
     let summary = if ranked.is_empty() {
         "No processes in the latest snapshot.".to_string()
     } else {
-        let listed = ranked.iter().map(|p| format!("{} (PID {}) {}", p.name, p.pid, resource.text(p))).collect::<Vec<_>>();
+        let listed = ranked.iter().map(|p| format!("{} (PID {}) {}", p.name, p.pid, (measure.text)(p))).collect::<Vec<_>>();
         format!("Top {} of {} processes by {name}: {}.", ranked.len(), s.procs.len(), listed.join(", "))
     };
     Ok(Answer { structured, summary })
@@ -149,7 +150,7 @@ mod tests {
         let result = call(&busy_pc(), "top_processes", json!({"count": 3, "resource": "network"}));
         let s = &result["structuredContent"];
         assert_eq!(s["processes"], json!([]), "no ranking on a figure the app cannot read");
-        assert_eq!(s["unavailable"]["facility"], "ProcessNetworkUsage", "{s}");
+        assert_eq!(s["unavailable"]["facility"], "process_network_usage", "{s}");
         assert!(result["content"][0]["text"].as_str().unwrap().contains("not available"), "{result}");
     }
 

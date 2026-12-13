@@ -1,14 +1,14 @@
 //! The `processes` tool: every process of the sampler's latest snapshot
 //! with its name, PID, CPU, memory, disk and network use.
 
-use super::{expect_no_arguments, figure, no_arguments_schema, Answer, Arguments, Readers, Tool};
+use super::{expect_no_arguments, figure, no_arguments_schema, not_sampled, sampled, Answer, Arguments, Readers, Tool, NOT_SAMPLED};
 use crate::availability::{Availability, SystemFacility};
 use crate::sampler::ProcRow;
 use serde_json::{json, Value};
 
 pub const TOOL: Tool = Tool {
     name: "processes",
-    description: "Every running process from the app's latest snapshot: name, PID, CPU (percent of the whole machine), memory (bytes), disk read and write (bytes per second) and network use. A figure the system cannot give is an object {\"unavailable\": {\"facility\", \"reason\"}} instead of a value.",
+    description: "Every running process from the app's latest snapshot: name, PID, CPU (percent of the whole machine), memory (bytes), disk read and write (bytes per second) and network use. A figure the system cannot give is an object {\"unavailable\": {\"facility\", \"reason\"}} instead of a value; before the app's first sample the list is {\"unavailable\": {\"reason\"}}.",
     input_schema: no_arguments_schema,
     call,
 };
@@ -40,6 +40,9 @@ fn rate(bytes_per_sec: f64) -> u64 {
 fn call(readers: &dyn Readers, arguments: &Arguments) -> Result<Answer, String> {
     expect_no_arguments(arguments)?;
     let s = readers.snapshot();
+    if !sampled(&s) {
+        return Ok(Answer { structured: json!({"processes": not_sampled()}), summary: NOT_SAMPLED.to_string() });
+    }
     let availability = readers.availability();
     let structured = json!({"processes": s.procs.iter().map(|p| row(p, availability)).collect::<Vec<_>>()});
     // The busiest; a tie goes to the lower PID.
@@ -67,6 +70,7 @@ pub(crate) mod tests {
         let proc = |pid: u32, name: &str, cpu: f32, mem: u64, disk_read: f64, disk_write: f64| ProcRow { pid, name: name.into(), cpu, mem, disk_read, disk_write, ..Default::default() };
         Fixed {
             snapshot: Snapshot {
+                seq: 1,
                 procs: vec![
                     proc(101, "firefox", 42.5, 900 * MB, 1_000.0, 2_000.0),
                     proc(202, "postgres", 3.25, 2_048 * MB, 50_000.0, 10_000.0),
@@ -104,7 +108,7 @@ pub(crate) mod tests {
     fn a_process_network_use_the_app_cannot_read_is_unavailable_never_zero() {
         let result = call(&busy_pc(), "processes", json!({}));
         let network = &result["structuredContent"]["processes"][0]["network_bytes_per_sec"];
-        assert_eq!(network["unavailable"]["facility"], "ProcessNetworkUsage", "{network}");
+        assert_eq!(network["unavailable"]["facility"], "process_network_usage", "{network}");
         assert!(network["unavailable"]["reason"].is_string(), "{network}");
         let without = Fixed { availability: Availability::nothing(), ..busy_pc() };
         let reason = &call(&without, "processes", json!({}))["structuredContent"]["processes"][0]["network_bytes_per_sec"]["unavailable"]["reason"];
@@ -115,7 +119,19 @@ pub(crate) mod tests {
     fn processes_has_a_short_text_summary() {
         let result = call(&busy_pc(), "processes", json!({}));
         assert_eq!(result["content"][0]["text"], "4 processes. Busiest on the processor: firefox (PID 101) at 42.5% CPU.");
-        assert_eq!(call(&readers(), "processes", json!({}))["content"][0]["text"], "No processes in the latest snapshot.");
+        let mut sampled_empty = readers();
+        sampled_empty.snapshot.seq = 1;
+        assert_eq!(call(&sampled_empty, "processes", json!({}))["content"][0]["text"], "No processes in the latest snapshot.");
+    }
+
+    #[test]
+    fn before_the_first_sample_the_processes_are_not_sampled_never_an_empty_list() {
+        let result = call(&readers(), "processes", json!({}));
+        assert_eq!(result["structuredContent"]["processes"], json!({"unavailable": {"reason": crate::mcp::NOT_SAMPLED}}));
+        assert_eq!(result["content"][0]["text"], crate::mcp::NOT_SAMPLED);
+        let top = call(&readers(), "top_processes", json!({"count": 3, "resource": "cpu"}));
+        assert_eq!(top["structuredContent"]["processes"], json!({"unavailable": {"reason": crate::mcp::NOT_SAMPLED}}));
+        assert_eq!(top["content"][0]["text"], crate::mcp::NOT_SAMPLED);
     }
 
     #[test]

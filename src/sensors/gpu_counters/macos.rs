@@ -17,9 +17,9 @@ use crate::perfdata::counter;
 use crate::sensors::model::{CounterSet, Instance};
 use crate::availability::SystemFacility;
 
-/// The system facilities this reader implements here: none, the accelerators'
-/// statistics are not per process.
-pub const FACILITIES: &[SystemFacility] = &[];
+/// The system facilities this reader implements here: the graphics usage of
+/// each card as a whole; the accelerators' statistics are not per process.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::GpuUsage];
 
 /// The I/O Kit class of the GPUs.
 const ACCELERATOR: &str = "IOAccelerator";
