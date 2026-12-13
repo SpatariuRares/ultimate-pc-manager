@@ -32,9 +32,14 @@ pub trait Readers {
 }
 
 mod app_history;
+mod processes;
 mod services;
 mod startup_apps;
 mod system_summary;
+mod top_processes;
+
+pub mod endpoint;
+pub mod live;
 
 /// The arguments of a `tools/call`, by name.
 pub type Arguments = Map<String, Value>;
@@ -61,7 +66,7 @@ pub struct Answer {
 }
 
 /// Every tool the server offers, in list order: the read-only set.
-const TOOLS: &[Tool] = &[system_summary::TOOL, services::TOOL, startup_apps::TOOL, app_history::TOOL];
+const TOOLS: &[Tool] = &[system_summary::TOOL, services::TOOL, startup_apps::TOOL, processes::TOOL, top_processes::TOOL, app_history::TOOL];
 
 /// The input schema of a tool that takes no arguments.
 pub fn no_arguments_schema() -> Value {
@@ -219,7 +224,7 @@ pub(crate) mod tests {
     /// Every tool the server offers, all of them read-only. A ticket that
     /// adds a read-only tool adds its name here; nothing that changes the
     /// system is ever listed.
-    const READ_ONLY_TOOLS: &[&str] = &["system_summary", "services", "startup_apps", "app_history"];
+    const READ_ONLY_TOOLS: &[&str] = &["system_summary", "services", "startup_apps", "processes", "top_processes", "app_history"];
 
     /// Fixed readers: a snapshot, the facts System Info would show for it
     /// and the system facilities the test gives.

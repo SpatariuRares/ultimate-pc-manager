@@ -601,9 +601,14 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availab
     if availability.is_available(SystemFacility::ProcessEfficiency) {
         setting_switch(ui, "Ask before applying Efficiency mode", None, &mut s.ask_efficiency);
     }
+    group_heading(ui, "AI clients");
+    setting_switch(ui, "Answer AI clients (MCP)", Some(MCP_NOTE), &mut s.mcp);
     group_heading(ui, "Window");
     setting_switch(ui, "Always on top", Some("Keep the app above other windows"), &mut s.always_on_top);
 }
+
+/// What "Answer AI clients (MCP)" does.
+const MCP_NOTE: &str = "While the app is open, an AI client started with --mcp can read this PC (read-only, never sent over the network)";
 
 #[cfg(test)]
 mod tests {
@@ -745,6 +750,14 @@ mod tests {
         for w in ["Highlight Process Updates", "Show Task Manager in Reports", "Hide Microsoft Services and Processes", "Ask before applying Efficiency mode"] {
             assert!(words.iter().any(|x| x == w), "{w:?} in {words:?}");
         }
+    }
+
+    #[test]
+    fn settings_general_has_the_ai_clients_switch_off() {
+        let words = Bench::new().words();
+        let at = words.iter().position(|x| x == "Answer AI clients (MCP)").unwrap_or_else(|| panic!("the switch in {words:?}"));
+        assert!(words.iter().any(|x| x == MCP_NOTE), "{words:?}");
+        assert_eq!(words[at..].iter().find(|x| *x == "On" || *x == "Off").map(String::as_str), Some("Off"), "{words:?}");
     }
 
     #[test]

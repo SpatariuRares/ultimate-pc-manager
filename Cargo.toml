@@ -32,6 +32,11 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Power",
     "Win32_System_Time",
     "Win32_Security",
+    # MCP endpoint: the named pipe's owner-only security descriptor (SDDL).
+    "Win32_Security_Authorization",
+    "Win32_System_Pipes",
+    # `--help` from the release build (no console of its own).
+    "Win32_System_Console",
     # WinVerifyTrust and catalogs: who signed a program file.
     "Win32_Security_WinTrust",
     "Win32_Security_Cryptography",
