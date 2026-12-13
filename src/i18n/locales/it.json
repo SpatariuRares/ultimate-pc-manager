@@ -141,6 +141,155 @@
     "use": {
       "disk": "Solo al salvataggio",
       "when": "A ogni campione durante la registrazione"
+    },
+    "record": {
+      "button": "Registra",
+      "hover": "Avvia la registrazione",
+      "stop": "Ferma",
+      "stopHover": "Ferma la registrazione",
+      "alreadyRecording": "È già in corso la registrazione di una traccia.",
+      "paused": "Gli aggiornamenti sono in pausa: scegli una velocità di aggiornamento per registrare.",
+      "saveOrDiscardFirst": "Salva o scarta l'ultima traccia prima di registrare di nuovo.",
+      "stopRecordingFirst": "Ferma la registrazione prima di aprire una riproduzione.",
+      "closeReplayFirst": "Chiudi la riproduzione prima di avviare una registrazione.",
+      "limitReached": "Raggiunto il limite di acquisizione sicuro: ferma per salvare i campioni raccolti.",
+      "limitShare": "Quota usata del limite di acquisizione sicuro ({samples})."
+    },
+    "save": {
+      "button": "Salva…",
+      "failed": "Impossibile salvare la traccia di Flight Recorder. Chiudere e scartare la traccia acquisita?",
+      "discard": "Scarta",
+      "cancel": "Annulla",
+      "noSamples": "La registrazione non ha acquisito campioni.",
+      "alreadyExists": "Esiste già una registrazione in quel percorso.",
+      "tooLarge": "La registrazione è troppo grande per salvarla in sicurezza.",
+      "folderNotCreated": "Impossibile creare la cartella della registrazione.",
+      "notWritten": "Impossibile scrivere il file della registrazione.",
+      "notPublished": "Impossibile pubblicare il file della registrazione.",
+      "unsaved": "Traccia di Flight Recorder non salvata",
+      "saved": "Salvato {path}",
+      "couldNotSave": "Impossibile salvare: {error}"
+    },
+    "off": {
+      "recording": "È in corso una registrazione. Salvare prima la traccia?",
+      "unsaved": "L'ultima traccia non è salvata. Salvarla prima?"
+    },
+    "export": {
+      "button": "Esporta come CSV",
+      "hover": "Esporta la traccia come CSV",
+      "nothing": "Registra o apri una traccia per esportarla."
+    },
+    "replay": {
+      "button": "Riproduci…",
+      "close": "Chiudi riproduzione",
+      "position": "Posizione della riproduzione",
+      "recorded": "Registrata il {date}",
+      "unknownMachine": "Computer sconosciuto",
+      "nothingLive": "Riproduzione di una registrazione. Niente in questa pagina è in diretta finché non chiudi la riproduzione.",
+      "pickerTitle": "Scegli una traccia di Flight Recorder da riprodurre",
+      "pickerFailed": "Impossibile aprire la selezione del file da riprodurre.",
+      "otherPlatform": "Quella traccia è stata registrata su un'altra piattaforma.",
+      "newerVersion": "Quella traccia è stata salvata da una versione più recente dell'app.",
+      "notATrace": "Quel file non è una traccia di Flight Recorder valida.",
+      "tooManySamples": "Quella traccia contiene troppi campioni.",
+      "noSamples": "Quella traccia non contiene campioni.",
+      "notAtZero": "La traccia deve iniziare dall'istante zero.",
+      "outOfOrder": "Gli istanti della traccia non sono in ordine.",
+      "invalidValue": "La traccia contiene un valore non valido.",
+      "cellsMismatch": "I campioni della traccia non corrispondono alla sua intestazione.",
+      "fileTooLarge": "Quel file di traccia è troppo grande da aprire."
+    },
+    "mode": {
+      "live": "IN DIRETTA",
+      "recording": "REGISTRAZIONE",
+      "replay": "RIPRODUZIONE"
+    },
+    "page": {
+      "thisMachine": "Questo computer",
+      "hardware": "{performance} core per le prestazioni  •  {efficiency} core per l'efficienza  •  {gpu} motori GPU",
+      "legend": "Linea continua: carico %. Tratteggiata: frequenza effettiva (core) o frequenza GPU. Punteggiata rossa: temperatura, dove esiste il sensore. Core per l'efficienza compare come settimo pannello solo sui processori ibridi.",
+      "recordings": "Registrazioni",
+      "format": "Formato",
+      "name": "Nome",
+      "folder": "Cartella",
+      "limit": "Limite",
+      "formatLine": "Traccia di Flight Recorder (.{extension}): un file JSON, intestazione più campioni da 00:00",
+      "documents": "Documenti (Impostazioni › Componenti aggiuntivi)",
+      "limitLine_one": "{samples} ({hours} ora a 1 s)",
+      "limitLine_other": "{samples} ({hours} ore a 1 s)",
+      "saving": "Salvataggio",
+      "opening": "Aprire una traccia",
+      "openingHint": "Riproduci… controlla il file prima di riprodurlo e rifiuta quello danneggiato indicando il motivo, ad es. \"{example}\"",
+      "export": "Esportazione",
+      "samples_one": "{samples} campione",
+      "samples_other": "{samples} campioni",
+      "pressure": "Pressure stall, ultimi 10 s: {figures}"
+    },
+    "panels": {
+      "performanceCores": "Core per le prestazioni",
+      "efficiencyCores": "Core per l'efficienza",
+      "gpuCores": "Core GPU",
+      "neuralEngine": "Neural Engine",
+      "mediaEngine": "Media Engine",
+      "thermals": "Temperature",
+      "memory": "Memoria",
+      "logicalProcessors_one": "{count} processore logico",
+      "logicalProcessors_other": "{count} processori logici",
+      "coresNote": "Una cella per core logico, più chiara = più occupata.",
+      "coresClock": "Tratteggiata: frequenza effettiva.",
+      "coresTemperature": "Punteggiata: temperatura CPU.",
+      "coresNoTemperature": "Nessun sensore di temperatura CPU letto qui.",
+      "gpuNote_one": "{count} motore: quello che {by} segnala.",
+      "gpuNote_other": "Tutti i {count} motori che {by} segnala.",
+      "gpuClock": "Tratteggiata: frequenza GPU.",
+      "gpuTemperature": "Punteggiata: temperatura GPU.",
+      "mediaNote": "I motori video, contati anche tra i motori GPU.",
+      "memoryNote": "In uso come quota della memoria installata.",
+      "memoryValue": "{used} di {total}",
+      "memoryInUse": "Memoria in uso",
+      "unavailable": "Non disponibile",
+      "thermalsNote": "Una cella per sensore; il più caldo è cerchiato. Segue °C / °F.",
+      "hottest": "{name} (il più caldo)",
+      "sensors_one": "{count} sensore",
+      "sensors_other": "{count} sensori"
+    },
+    "settings": {
+      "storage": "Archiviazione",
+      "saveIn": "Salva le tracce in",
+      "useDocuments": "Usa Documenti",
+      "chooseFolder": "Scegli la cartella per le tracce di Flight Recorder",
+      "choose": "Scegli",
+      "summary": "Riepilogo",
+      "tile": "Mostra un riquadro in Riepilogo",
+      "tileHint": "Durante la registrazione"
+    },
+    "traceFile": "Traccia di Flight Recorder",
+    "system": {
+      "explanation": {
+        "windows": "Registra acquisisce ogni serie di questa pagina mentre lavori altrove nell'app. I core della CPU sono mostrati uno per uno; le griglie GPU, Neural Engine e Media Engine mostrano i motori hardware che Windows segnala.",
+        "linux": "Registra acquisisce ogni serie di questa pagina mentre lavori altrove nell'app. I core della CPU sono mostrati uno per uno; le griglie GPU, Neural Engine e Media Engine mostrano i motori hardware che il sistema segnala.",
+        "macos": "Registra acquisisce ogni serie di questa pagina mentre lavori altrove nell'app. I core della CPU sono mostrati uno per uno; le griglie GPU, Neural Engine e Media Engine mostrano i motori hardware che macOS segnala."
+      },
+      "npuNote": {
+        "windows": "Una cella per NPU segnalata da DXCore. Tratteggiata: frequenza del motore. Punteggiata: temperatura NPU, dove segnalata.",
+        "linux": "Una cella per NPU segnalata dal sistema. Tratteggiata: frequenza del motore. Punteggiata: temperatura NPU, dove segnalata.",
+        "macos": "Una cella per NPU segnalata dal sistema. Tratteggiata: frequenza del motore. Punteggiata: temperatura NPU, dove segnalata."
+      },
+      "noNpuNote": {
+        "windows": "Nessun adattatore NPU segnalato da DXCore: il pannello resta vuoto, non a 0%.",
+        "linux": "Nessuna NPU segnalata dal sistema: il pannello resta vuoto, non a 0%.",
+        "macos": "Senza root macOS non segnala il carico del Neural Engine: il pannello resta vuoto, non a 0%."
+      },
+      "saveHint": {
+        "windows": "Ferma apre la finestra Salva di Windows su un nome datato. Se la annulli, la traccia resta qui come non salvata.",
+        "linux": "Ferma apre la finestra Salva su un nome datato. Se la annulli, la traccia resta qui come non salvata.",
+        "macos": "Ferma apre il pannello Salva su un nome datato. Se lo annulli, la traccia resta qui come non salvata."
+      },
+      "gpuEnginesBy": {
+        "windows": "Windows",
+        "linux": "il sistema",
+        "macos": "macOS"
+      }
     }
   },
   "connections": {

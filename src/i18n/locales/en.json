@@ -141,6 +141,155 @@
     "use": {
       "disk": "Only when saving",
       "when": "Every sample while recording"
+    },
+    "record": {
+      "button": "Record",
+      "hover": "Start recording",
+      "stop": "Stop",
+      "stopHover": "Stop recording",
+      "alreadyRecording": "A trace is already being recorded.",
+      "paused": "Updates are paused: choose an update speed to record.",
+      "saveOrDiscardFirst": "Save or discard the last trace before recording again.",
+      "stopRecordingFirst": "Stop the recording before opening a replay.",
+      "closeReplayFirst": "Close the replay before starting a recording.",
+      "limitReached": "Safe capture limit reached; stop to save the samples collected.",
+      "limitShare": "Share of the safe capture limit used ({samples})."
+    },
+    "save": {
+      "button": "Save…",
+      "failed": "The Flight Recorder trace could not be saved. Close and discard the captured trace?",
+      "discard": "Discard",
+      "cancel": "Cancel",
+      "noSamples": "The recording captured no samples.",
+      "alreadyExists": "A recording already exists at that path.",
+      "tooLarge": "The recording is too large to save safely.",
+      "folderNotCreated": "The recording folder could not be created.",
+      "notWritten": "The recording file could not be written.",
+      "notPublished": "The recording file could not be published.",
+      "unsaved": "Unsaved Flight Recorder trace",
+      "saved": "Saved {path}",
+      "couldNotSave": "Could not save: {error}"
+    },
+    "off": {
+      "recording": "A recording is running. Save the trace first?",
+      "unsaved": "The last trace is not saved. Save it first?"
+    },
+    "export": {
+      "button": "Export as CSV",
+      "hover": "Export the trace as CSV",
+      "nothing": "Record or open a trace to export it."
+    },
+    "replay": {
+      "button": "Replay…",
+      "close": "Close Replay",
+      "position": "Replay position",
+      "recorded": "Recorded {date}",
+      "unknownMachine": "Unknown machine",
+      "nothingLive": "Replaying a recorded run. Nothing on this page is live until the replay is closed.",
+      "pickerTitle": "Choose a Flight Recorder trace to replay",
+      "pickerFailed": "The Replay file picker could not be opened.",
+      "otherPlatform": "That trace was recorded on a different platform.",
+      "newerVersion": "That trace was saved by a newer version of the app.",
+      "notATrace": "That file is not a valid Flight Recorder trace.",
+      "tooManySamples": "That trace contains too many samples.",
+      "noSamples": "That trace contains no samples.",
+      "notAtZero": "The trace must begin at timestamp zero.",
+      "outOfOrder": "The trace's timestamps are out of order.",
+      "invalidValue": "The trace contains an invalid value.",
+      "cellsMismatch": "The trace's samples do not match its header.",
+      "fileTooLarge": "That trace file is too large to open."
+    },
+    "mode": {
+      "live": "LIVE",
+      "recording": "RECORDING",
+      "replay": "REPLAY"
+    },
+    "page": {
+      "thisMachine": "This machine",
+      "hardware": "{performance} performance cores  •  {efficiency} efficiency cores  •  {gpu} GPU engines",
+      "legend": "Solid line: load %. Dashed: effective clock (cores) or GPU clock. Dotted red: temperature, where the sensor exists. Efficiency cores appears as a seventh panel only on hybrid processors.",
+      "recordings": "Recordings",
+      "format": "Format",
+      "name": "Name",
+      "folder": "Folder",
+      "limit": "Limit",
+      "formatLine": "Flight Recorder trace (.{extension}): one JSON file, header plus samples from 00:00",
+      "documents": "Documents (Settings › Add-ons)",
+      "limitLine_one": "{samples} ({hours} hour at 1 s)",
+      "limitLine_other": "{samples} ({hours} hours at 1 s)",
+      "saving": "Saving",
+      "opening": "Opening a trace",
+      "openingHint": "Replay… checks the file before it plays and refuses a broken one with the reason, e.g. \"{example}\"",
+      "export": "Export",
+      "samples_one": "{samples} sample",
+      "samples_other": "{samples} samples",
+      "pressure": "Pressure stall, last 10 s: {figures}"
+    },
+    "panels": {
+      "performanceCores": "Performance cores",
+      "efficiencyCores": "Efficiency cores",
+      "gpuCores": "GPU cores",
+      "neuralEngine": "Neural Engine",
+      "mediaEngine": "Media Engine",
+      "thermals": "Thermals",
+      "memory": "Memory",
+      "logicalProcessors_one": "{count} logical processor",
+      "logicalProcessors_other": "{count} logical processors",
+      "coresNote": "One cell per logical core, brighter = busier.",
+      "coresClock": "Dashed: effective clock.",
+      "coresTemperature": "Dotted: CPU temperature.",
+      "coresNoTemperature": "No CPU temperature sensor read here.",
+      "gpuNote_one": "The {count} engine {by} reports.",
+      "gpuNote_other": "All {count} engines {by} reports.",
+      "gpuClock": "Dashed: GPU clock.",
+      "gpuTemperature": "Dotted: GPU temperature.",
+      "mediaNote": "The video engines, also counted among the GPU engines.",
+      "memoryNote": "In use as a share of installed memory.",
+      "memoryValue": "{used} of {total}",
+      "memoryInUse": "Memory in use",
+      "unavailable": "Unavailable",
+      "thermalsNote": "One cell per sensor; the hottest is ringed. Follows °C / °F.",
+      "hottest": "{name} (hottest)",
+      "sensors_one": "{count} sensor",
+      "sensors_other": "{count} sensors"
+    },
+    "settings": {
+      "storage": "Storage",
+      "saveIn": "Save traces in",
+      "useDocuments": "Use Documents",
+      "chooseFolder": "Choose the folder for Flight Recorder traces",
+      "choose": "Choose",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "While recording"
+    },
+    "traceFile": "Flight Recorder trace",
+    "system": {
+      "explanation": {
+        "windows": "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines Windows reports.",
+        "linux": "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines the system reports.",
+        "macos": "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines macOS reports."
+      },
+      "npuNote": {
+        "windows": "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
+        "linux": "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
+        "macos": "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported."
+      },
+      "noNpuNote": {
+        "windows": "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.",
+        "linux": "No NPU reported by the system: the panel stays empty, not at 0%.",
+        "macos": "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%."
+      },
+      "saveHint": {
+        "windows": "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved.",
+        "linux": "Stop opens the Save dialog on a dated name. Cancel it and the trace waits here as unsaved.",
+        "macos": "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved."
+      },
+      "gpuEnginesBy": {
+        "windows": "Windows",
+        "linux": "the system",
+        "macos": "macOS"
+      }
     }
   },
   "connections": {

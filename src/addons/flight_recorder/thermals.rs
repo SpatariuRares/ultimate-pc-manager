@@ -10,10 +10,8 @@ use crate::sensors::model::{Group, Unit};
 use crate::sensors::Frame;
 
 /// Under the panel's cells (the approved prototype's text).
-pub const NOTE: &str = "One cell per sensor; the hottest is ringed. Follows \u{00b0}C / \u{00b0}F.";
-
-/// After the hottest cell's name (the approved prototype's "GPU (hottest)").
-pub const HOTTEST: &str = " (hottest)";
+/// A catalog key: translate it where it is shown.
+pub const NOTE: &str = "flightRecorder.panels.thermalsNote";
 
 /// The temperatures a trace may hold, in °C (as Replay checks them).
 pub const BOUNDS: std::ops::RangeInclusive<f32> = -100.0..=250.0;
@@ -129,11 +127,7 @@ impl Feed {
 
 /// "1 sensor", "3 sensors".
 pub fn sub(n: usize) -> String {
-    if n == 1 {
-        "1 sensor".into()
-    } else {
-        format!("{n} sensors")
-    }
+    crate::i18n::tn("flightRecorder.panels.sensors", n as u64, &[])
 }
 
 /// The panel for `names` at `celsius`, its line the hottest over time
@@ -143,7 +137,7 @@ pub fn panel(names: &[String], celsius: &[f32], history: Vec<f32>, fahrenheit: b
     let Some(top) = hottest(celsius) else {
         return PanelView { slot: Slot::Thermals, value: NO_VALUE.into(), series: Vec::new(), cells: Vec::new(), names: Vec::new(), sub: String::new(), note: String::new() };
     };
-    let names = names.iter().enumerate().map(|(i, n)| if i == top { format!("{n}{HOTTEST}") } else { n.clone() }).collect();
+    let names = names.iter().enumerate().map(|(i, n)| if i == top { crate::i18n::tf("flightRecorder.panels.hottest", &[("name", n)]) } else { n.clone() }).collect();
     let peak = history.iter().copied().fold(celsius[top], f32::max);
     let max = if peak > 100.0 { peak * 1.1 } else { 100.0 };
     PanelView {
@@ -153,7 +147,7 @@ pub fn panel(names: &[String], celsius: &[f32], history: Vec<f32>, fahrenheit: b
         cells: celsius.to_vec(),
         names,
         sub: sub(celsius.len()),
-        note: NOTE.into(),
+        note: crate::i18n::t(NOTE).into(),
     }
 }
 

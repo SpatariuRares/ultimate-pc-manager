@@ -2,34 +2,38 @@
 //! of it is shown, and finding the sample at a replay position.
 
 use super::trace::{Panel, Sample, Trace};
+use crate::i18n::{t as tr, tf};
+
+// The messages below are catalog keys: translate them (`tr`) where they
+// are handed out.
 
 /// A trace recorded on a system the app does not run on (a trace from
 /// any supported system opens on all of them).
-pub const OTHER_PLATFORM: &str = "That trace was recorded on a different platform.";
+pub const OTHER_PLATFORM: &str = "flightRecorder.replay.otherPlatform";
 
 /// A trace written by a newer version of the format.
-pub const NEWER_VERSION: &str = "That trace was saved by a newer version of the app.";
+pub const NEWER_VERSION: &str = "flightRecorder.replay.newerVersion";
 
 /// A file that is not valid trace JSON (the parser's reason follows).
-pub const NOT_A_TRACE: &str = "That file is not a valid Flight Recorder trace.";
+pub const NOT_A_TRACE: &str = "flightRecorder.replay.notATrace";
 
 /// More samples than any recording can hold
-pub const TOO_MANY_SAMPLES: &str = "That trace contains too many samples.";
+pub const TOO_MANY_SAMPLES: &str = "flightRecorder.replay.tooManySamples";
 
 /// A trace with no samples.
-pub const NO_SAMPLES: &str = "That trace contains no samples.";
+pub const NO_SAMPLES: &str = "flightRecorder.replay.noSamples";
 
 /// A first sample that is not at 00:00
-pub const NOT_AT_ZERO: &str = "The trace must begin at timestamp zero.";
+pub const NOT_AT_ZERO: &str = "flightRecorder.replay.notAtZero";
 
 /// A timestamp earlier than the one before it.
-pub const OUT_OF_ORDER: &str = "The trace's timestamps are out of order.";
+pub const OUT_OF_ORDER: &str = "flightRecorder.replay.outOfOrder";
 
 /// A value that is not a number or is out of its bounds.
-pub const INVALID_VALUE: &str = "The trace contains an invalid value.";
+pub const INVALID_VALUE: &str = "flightRecorder.replay.invalidValue";
 
 /// Samples whose panels or cells differ from the header's.
-pub const CELLS_MISMATCH: &str = "The trace's samples do not match its header.";
+pub const CELLS_MISMATCH: &str = "flightRecorder.replay.cellsMismatch";
 
 /// The most samples a trace may hold: the safe capture limit.
 pub const MAX_SAMPLES: usize = super::recorder::SAFE_CAPTURE_LIMIT;
@@ -39,22 +43,22 @@ pub const MAX_SAMPLES: usize = super::recorder::SAFE_CAPTURE_LIMIT;
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// A file over [`MAX_FILE_BYTES`]: refused before it is read.
-pub const FILE_TOO_LARGE: &str = "That trace file is too large to open.";
+pub const FILE_TOO_LARGE: &str = "flightRecorder.replay.fileTooLarge";
 
 /// The open dialog's title
-pub const PICKER_TITLE: &str = "Choose a Flight Recorder trace to replay";
+pub const PICKER_TITLE: &str = "flightRecorder.replay.pickerTitle";
 
 /// The open dialog failed to show
-pub const PICKER_FAILED: &str = "The Replay file picker could not be opened.";
+pub const PICKER_FAILED: &str = "flightRecorder.replay.pickerFailed";
 
 /// Record pressed during a replay
-pub const CLOSE_REPLAY_FIRST: &str = "Close the replay before starting a recording.";
+pub const CLOSE_REPLAY_FIRST: &str = "flightRecorder.record.closeReplayFirst";
 
 /// Shown on the REPLAY card
-pub const NOTHING_LIVE: &str = "Replaying a recorded run. Nothing on this page is live until the replay is closed.";
+pub const NOTHING_LIVE: &str = "flightRecorder.replay.nothingLive";
 
 /// The machine of a trace that names none
-pub const UNKNOWN_MACHINE: &str = "Unknown machine";
+pub const UNKNOWN_MACHINE: &str = "flightRecorder.replay.unknownMachine";
 
 /// Reads and checks the trace file at `path`.
 pub fn open_trace_file(path: &std::path::Path) -> Result<Trace, String> {
@@ -63,11 +67,11 @@ pub fn open_trace_file(path: &std::path::Path) -> Result<Trace, String> {
 
 /// Reads and checks the trace file at `path`, refusing one over `max_bytes`.
 pub fn open_trace_file_within(path: &std::path::Path, max_bytes: u64) -> Result<Trace, String> {
-    let size = std::fs::metadata(path).map_err(|e| format!("{NOT_A_TRACE} {e}"))?.len();
+    let size = std::fs::metadata(path).map_err(|e| format!("{} {e}", tr(NOT_A_TRACE)))?.len();
     if size > max_bytes {
-        return Err(FILE_TOO_LARGE.into());
+        return Err(tr(FILE_TOO_LARGE).into());
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{NOT_A_TRACE} {e}"))?;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{} {e}", tr(NOT_A_TRACE)))?;
     open_trace(&text)
 }
 
@@ -75,15 +79,15 @@ pub fn open_trace_file_within(path: &std::path::Path, max_bytes: u64) -> Result<
 /// the error. The platform and version are checked before the rest, so a
 /// newer trace is named as such even when this build cannot read it.
 pub fn open_trace(text: &str) -> Result<Trace, String> {
-    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("{NOT_A_TRACE} {e}"))?;
+    let json: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("{} {e}", tr(NOT_A_TRACE)))?;
     let header = &json["header"];
     if header["platform"].as_str().is_some_and(|p| super::trace::System::named(p).is_none()) {
-        return Err(OTHER_PLATFORM.into());
+        return Err(tr(OTHER_PLATFORM).into());
     }
     if header["formatVersion"].as_u64().is_some_and(|v| v > u64::from(super::trace::FORMAT_VERSION)) {
-        return Err(NEWER_VERSION.into());
+        return Err(tr(NEWER_VERSION).into());
     }
-    let trace: Trace = serde_json::from_value(json).map_err(|e| format!("{NOT_A_TRACE} {e}"))?;
+    let trace: Trace = serde_json::from_value(json).map_err(|e| format!("{} {e}", tr(NOT_A_TRACE)))?;
     check(&trace)?;
     Ok(trace)
 }
@@ -102,37 +106,37 @@ fn primary_fits(panel: Panel, v: f32) -> bool {
 pub fn check(trace: &Trace) -> Result<(), String> {
     let samples = &trace.samples;
     if samples.len() > MAX_SAMPLES {
-        return Err(TOO_MANY_SAMPLES.into());
+        return Err(tr(TOO_MANY_SAMPLES).into());
     }
     let Some(first) = samples.first() else {
-        return Err(NO_SAMPLES.into());
+        return Err(tr(NO_SAMPLES).into());
     };
     if first.t_ms != 0 {
-        return Err(NOT_AT_ZERO.into());
+        return Err(tr(NOT_AT_ZERO).into());
     }
     if samples.windows(2).any(|w| w[1].t_ms < w[0].t_ms) {
-        return Err(OUT_OF_ORDER.into());
+        return Err(tr(OUT_OF_ORDER).into());
     }
     let header = &trace.header;
     let thermals = header.panels.iter().find(|p| p.panel == Panel::Thermals).map_or(0, |p| p.cells.len());
     if !header.sensor_keys.is_empty() && header.sensor_keys.len() != thermals {
-        return Err(CELLS_MISMATCH.into());
+        return Err(tr(CELLS_MISMATCH).into());
     }
     for s in samples {
         let pressure_out = s.figures.pressures().iter().any(|(_, v)| v.is_some_and(|v| !(0.0..=100.0).contains(&v)));
         if s.memory_used_bytes > header.memory_total_bytes || s.hottest_c.is_some_and(|c| !super::thermals::BOUNDS.contains(&c)) || pressure_out {
-            return Err(INVALID_VALUE.into());
+            return Err(tr(INVALID_VALUE).into());
         }
         if s.panels.len() != header.panels.len() {
-            return Err(CELLS_MISMATCH.into());
+            return Err(tr(CELLS_MISMATCH).into());
         }
         for (p, h) in s.panels.iter().zip(&header.panels) {
             if p.panel != h.panel || p.series.is_empty() || p.series.len() > 3 || p.series.iter().any(|v| v.len() != h.cells.len()) {
-                return Err(CELLS_MISMATCH.into());
+                return Err(tr(CELLS_MISMATCH).into());
             }
             let finite = p.series.iter().flatten().all(|v| v.is_finite());
             if !finite || !p.series[0].iter().all(|&v| primary_fits(p.panel, v)) {
-                return Err(INVALID_VALUE.into());
+                return Err(tr(INVALID_VALUE).into());
             }
         }
     }
@@ -195,7 +199,7 @@ impl Replay {
     pub fn machine(&self) -> &str {
         let m = self.trace.header.machine.trim();
         if m.is_empty() {
-            UNKNOWN_MACHINE
+            tr(UNKNOWN_MACHINE)
         } else {
             m
         }
@@ -203,7 +207,7 @@ impl Replay {
 
     /// "Recorded %1", with the recording's date and time.
     pub fn recorded_label(&self) -> String {
-        format!("Recorded {}", self.trace.header.recorded.replacen('T', " ", 1))
+        tf("flightRecorder.replay.recorded", &[("date", &self.trace.header.recorded.replacen('T', " ", 1))])
     }
 }
 
@@ -234,7 +238,7 @@ mod tests {
     fn a_trace_from_a_system_this_app_does_not_run_on_is_refused() {
         let mut t = good();
         t.header.platform = "freebsd".into();
-        assert_eq!(rejected(&t), OTHER_PLATFORM);
+        assert_eq!(rejected(&t), tr(OTHER_PLATFORM));
     }
 
     /// Runs on every CI system: a trace written by each system's code path
@@ -264,7 +268,7 @@ mod tests {
         let mut json: serde_json::Value = serde_json::from_str(&good().to_json()).unwrap();
         json["header"]["platform"] = "linux".into();
         json["header"]["formatVersion"] = (FORMAT_VERSION + 1).into();
-        assert_eq!(open_trace(&json.to_string()).unwrap_err(), NEWER_VERSION);
+        assert_eq!(open_trace(&json.to_string()).unwrap_err(), tr(NEWER_VERSION));
     }
 
     #[test]
@@ -273,13 +277,13 @@ mod tests {
         json["header"]["formatVersion"] = (FORMAT_VERSION + 1).into();
         json["header"]["somethingNew"] = "unknown to this build".into();
         json["samples"][0]["tMs"] = "a shape this build cannot read".into();
-        assert_eq!(open_trace(&json.to_string()).unwrap_err(), NEWER_VERSION);
+        assert_eq!(open_trace(&json.to_string()).unwrap_err(), tr(NEWER_VERSION));
     }
 
     #[test]
     fn a_file_that_is_not_json_is_refused() {
-        assert!(open_trace("{\"header\": [").unwrap_err().starts_with(NOT_A_TRACE));
-        assert!(open_trace("hello").unwrap_err().starts_with(NOT_A_TRACE));
+        assert!(open_trace("{\"header\": [").unwrap_err().starts_with(tr(NOT_A_TRACE)));
+        assert!(open_trace("hello").unwrap_err().starts_with(tr(NOT_A_TRACE)));
     }
 
     #[test]
@@ -299,7 +303,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!(small_cap, Err("That trace file is too large to open.".to_string()));
         assert_eq!(roomy, Ok(good()));
-        assert_ne!(FILE_TOO_LARGE, TOO_MANY_SAMPLES);
+        assert_ne!(tr(FILE_TOO_LARGE), tr(TOO_MANY_SAMPLES));
     }
 
     #[test]
@@ -312,7 +316,7 @@ mod tests {
     fn a_trace_without_samples_is_refused() {
         let mut t = good();
         t.samples.clear();
-        assert_eq!(rejected(&t), NO_SAMPLES);
+        assert_eq!(rejected(&t), tr(NO_SAMPLES));
     }
 
     #[test]
@@ -326,7 +330,7 @@ mod tests {
     fn timestamps_out_of_order_are_refused() {
         let mut t = good();
         t.samples[2].t_ms = 400;
-        assert_eq!(rejected(&t), OUT_OF_ORDER);
+        assert_eq!(rejected(&t), tr(OUT_OF_ORDER));
         let mut t = good();
         t.samples[2].t_ms = 500;
         assert_eq!(open_trace(&t.to_json()), Ok(t), "two samples in the same millisecond are in order");
@@ -336,22 +340,22 @@ mod tests {
     fn a_nan_value_is_refused() {
         let mut t = good();
         t.samples[1].panels[0].series[0][1] = f32::NAN;
-        assert_eq!(check(&t), Err(INVALID_VALUE.to_string()));
+        assert_eq!(check(&t), Err(tr(INVALID_VALUE).to_string()));
         // Written as JSON, a NaN becomes null: that is no trace either.
-        assert!(rejected(&t).starts_with(NOT_A_TRACE));
+        assert!(rejected(&t).starts_with(tr(NOT_A_TRACE)));
     }
 
     #[test]
     fn values_out_of_bounds_are_refused() {
         let mut t = good();
         t.samples[1].panels[0].series[0][0] = 150.0;
-        assert_eq!(rejected(&t), INVALID_VALUE, "a load over 100%");
+        assert_eq!(rejected(&t), tr(INVALID_VALUE), "a load over 100%");
         let mut t = good();
         t.samples[1].panels[0].series[0][0] = -1.0;
-        assert_eq!(rejected(&t), INVALID_VALUE, "a negative load");
+        assert_eq!(rejected(&t), tr(INVALID_VALUE), "a negative load");
         let mut t = good();
         t.samples[1].memory_used_bytes = 1001;
-        assert_eq!(rejected(&t), INVALID_VALUE, "more memory in use than the total");
+        assert_eq!(rejected(&t), tr(INVALID_VALUE), "more memory in use than the total");
         let mut t = good();
         t.header.panels.push(PanelHeader { panel: Panel::Thermals, cells: vec!["CPU".into()] });
         for s in &mut t.samples {
@@ -360,14 +364,14 @@ mod tests {
         assert_eq!(open_trace(&t.to_json()), Ok(t), "a temperature is not a percentage");
         let mut t = good();
         t.samples[1].hottest_c = Some(400.0);
-        assert_eq!(rejected(&t), INVALID_VALUE, "a hottest temperature out of bounds");
+        assert_eq!(rejected(&t), tr(INVALID_VALUE), "a hottest temperature out of bounds");
         t.samples[1].hottest_c = Some(88.0);
         assert_eq!(open_trace(&t.to_json()), Ok(t), "one in bounds");
         let mut t = good();
         t.samples[1].figures.pressure_io_full = Some(250.0);
-        assert_eq!(rejected(&t), INVALID_VALUE, "a pressure figure is a share of time, at most 100%");
+        assert_eq!(rejected(&t), tr(INVALID_VALUE), "a pressure figure is a share of time, at most 100%");
         t.samples[1].figures.pressure_io_full = Some(-1.0);
-        assert_eq!(rejected(&t), INVALID_VALUE, "and never negative");
+        assert_eq!(rejected(&t), tr(INVALID_VALUE), "and never negative");
         t.samples[1].figures.pressure_io_full = Some(12.5);
         assert_eq!(open_trace(&t.to_json()), Ok(t), "one in bounds");
     }
@@ -376,19 +380,19 @@ mod tests {
     fn cells_that_do_not_match_the_header_are_refused() {
         let mut t = good();
         t.samples[1].panels[0].series[0].push(5.0);
-        assert_eq!(rejected(&t), CELLS_MISMATCH, "a cell more than the header names");
+        assert_eq!(rejected(&t), tr(CELLS_MISMATCH), "a cell more than the header names");
         let mut t = good();
         t.samples[1].panels[0].series[0].pop();
-        assert_eq!(rejected(&t), CELLS_MISMATCH, "a cell less");
+        assert_eq!(rejected(&t), tr(CELLS_MISMATCH), "a cell less");
         let mut t = good();
         t.samples[1].panels.clear();
-        assert_eq!(rejected(&t), CELLS_MISMATCH, "a panel missing");
+        assert_eq!(rejected(&t), tr(CELLS_MISMATCH), "a panel missing");
         let mut t = good();
         t.samples[1].panels.push(PanelSample { panel: Panel::GpuCores, series: vec![vec![1.0]] });
-        assert_eq!(rejected(&t), CELLS_MISMATCH, "a panel the header does not name");
+        assert_eq!(rejected(&t), tr(CELLS_MISMATCH), "a panel the header does not name");
         let mut t = good();
         t.samples[1].panels[0].series.clear();
-        assert_eq!(rejected(&t), CELLS_MISMATCH, "no series");
+        assert_eq!(rejected(&t), tr(CELLS_MISMATCH), "no series");
     }
 
     #[test]
@@ -401,7 +405,7 @@ mod tests {
         }
         assert_eq!(open_trace(&t.to_json()), Ok(t.clone()), "names and keys come back");
         t.header.sensor_keys.pop();
-        assert_eq!(rejected(&t), CELLS_MISMATCH, "a key missing");
+        assert_eq!(rejected(&t), tr(CELLS_MISMATCH), "a key missing");
     }
 
     #[test]
