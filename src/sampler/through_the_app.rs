@@ -775,10 +775,10 @@ fn each_tick_fills_the_parts_the_app_last_wanted() {
     sampler.set_wanted(Wanted::NONE);
     sampler.refresh();
     sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
-    sampler.set_wanted(Wanted { facts: true, services: false });
+    sampler.set_wanted(Wanted { facts: true, ..Wanted::NONE });
     sampler.refresh();
     sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
-    assert_eq!(*seen.lock().unwrap(), [Wanted::ALL, Wanted::NONE, Wanted { facts: true, services: false }], "everything until the app says otherwise, then what it said");
+    assert_eq!(*seen.lock().unwrap(), [Wanted::ALL, Wanted::NONE, Wanted { facts: true, ..Wanted::NONE }], "everything until the app says otherwise, then what it said");
 }
 
 #[test]
@@ -789,9 +789,9 @@ fn turning_a_part_on_takes_a_sample_at_once_also_while_paused() {
     sampler.set_wanted(Wanted::NONE);
     sampler.set_wanted(Wanted::NONE);
     assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "turning parts off takes no sample");
-    sampler.set_wanted(Wanted { facts: true, services: false });
+    sampler.set_wanted(Wanted { facts: true, ..Wanted::NONE });
     let snap = sampler.rx.recv_timeout(PROMPTLY).expect("a part turned on samples at once");
     assert_eq!((snap.seq, snap.forced), (2, true), "as Refresh does, so it counts while paused");
-    sampler.set_wanted(Wanted { facts: true, services: false });
+    sampler.set_wanted(Wanted { facts: true, ..Wanted::NONE });
     assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "the same parts again take no sample");
 }
