@@ -569,6 +569,12 @@ impl Addon for FlightRecorder {
         Arc::strong_count(&self.alive) - 1
     }
 
+    /// A recording keeps the disks' throughput of every sample, which the
+    /// sampler sums from the process list.
+    fn reads_process_samples(&self) -> bool {
+        self.is_recording()
+    }
+
     /// It records sensors for other pages (Power & Freq's "Record with
     /// Flight Recorder") and holds the recording that turning off or closing
     /// would lose.
@@ -761,6 +767,16 @@ mod tests {
         assert_eq!(fr.record(NORMAL, &sample(10.0)), Ok(()));
         assert!(fr.is_recording());
         fr.stop();
+    }
+
+    #[test]
+    fn a_recording_reads_every_process_sample_and_nothing_else_does() {
+        let mut fr = started();
+        assert!(!fr.reads_process_samples(), "not before Record");
+        fr.record(NORMAL, &sample(10.0)).unwrap();
+        assert!(fr.reads_process_samples(), "its disk throughput is summed from the process list");
+        fr.finish().expect("a trace");
+        assert!(!fr.reads_process_samples(), "nor after Stop");
     }
 
     #[test]

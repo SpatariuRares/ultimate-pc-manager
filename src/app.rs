@@ -165,6 +165,19 @@ pub fn wanted_parts(page: Page, inspector_open: bool, hidden: bool, mcp_on: bool
     Wanted { facts: processes, services: processes, disks: background_disks || shown_disks }
 }
 
+/// The milliseconds between two refreshes of the process list (0: on every
+/// tick, at the update speed): `minimized_ms` while the window is `hidden`,
+/// unless something in the background reads every process sample (the MCP
+/// endpoint, while `mcp_on`; an add-on, while `addon_reads_processes`, like
+/// Flight Recorder recording).
+pub fn process_list_interval_ms(hidden: bool, mcp_on: bool, addon_reads_processes: bool, minimized_ms: u64) -> u64 {
+    if hidden && !mcp_on && !addon_reads_processes {
+        minimized_ms
+    } else {
+        0
+    }
+}
+
 /// What the sampler calls after each sample it sends: a frame at once, so
 /// the sample is drawn without waiting. One frame: egui follows a zero
 /// delay request with a second frame, which would draw the sample twice;
@@ -440,7 +453,7 @@ impl TaskApp {
     /// service. Samples reach the app when the test calls `pull_samples`.
     #[cfg(test)]
     pub fn headless_over(settings: Settings, sensors: crate::sensors::SensorService, mut fill: impl FnMut(&mut Snapshot) + Send + 'static) -> Self {
-        let sampler = Sampler::start_with(settings.interval_ms(), sensors.clone(), Box::new(|| {}), move || Box::new(move |snap: &mut Snapshot, _: Wanted| fill(snap)));
+        let sampler = Sampler::start_with(settings.interval_ms(), sensors.clone(), Box::new(|| {}), move || Box::new(move |snap: &mut Snapshot, _: Wanted, _| fill(snap)));
         let addons = AddonHost::over_sensors(sensors);
         Self::recording_build(settings, sampler, addons)
     }
@@ -713,6 +726,14 @@ impl TaskApp {
         self.sampler.set_wanted(wanted_parts(self.page, inspector_open, hidden, self.answers_ai_clients(), &disk_reads));
     }
 
+    /// Tells the sampler how often to refresh the process list (see
+    /// [`process_list_interval_ms`]); `hidden`: the window is minimized or
+    /// not visible. Restored, the list is refreshed at once.
+    pub(crate) fn pace_process_list(&self, hidden: bool) {
+        let ms = process_list_interval_ms(hidden, self.answers_ai_clients(), self.addons.reads_process_samples(), crate::sampler::MINIMIZED_PROCESS_MS);
+        self.sampler.set_process_interval_ms(ms);
+    }
+
     pub(crate) fn end_frame(&mut self) {
         let dropped = self.addons.end_frame();
         if dropped.contains(&crate::addons::leases::Surface::Summary) {
@@ -800,6 +821,7 @@ impl eframe::App for TaskApp {
         let egui_minimized = ctx.input(|i| i.viewport().minimized);
         let hidden = self.screenshot.is_none() && crate::window_state::hidden(egui_minimized, crate::window_state::native_hidden(frame));
         self.want_sample_parts(hidden);
+        self.pace_process_list(hidden);
         if hidden {
             return;
         }
@@ -1884,6 +1906,32 @@ mod tests {
         assert_eq!(app.run_dialog, None, "N alone opens nothing");
         press(&mut app, egui::Key::N, egui::Modifiers::CTRL | egui::Modifiers::COMMAND);
         assert_eq!(app.run_dialog.as_deref(), Some(""), "Ctrl+N opens an empty Run new task");
+    }
+
+    #[test]
+    fn hidden_the_process_list_slows_to_the_minimized_rate_and_restoring_refreshes_it_at_once() {
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.pace_process_list(false);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "visible: at the update speed");
+        app.pace_process_list(true);
+        assert_eq!(app.sampler.process_interval_ms(), crate::sampler::MINIMIZED_PROCESS_MS, "hidden: every 5 s");
+        assert!(!app.sampler.take_refresh(), "slowing down takes no sample");
+        app.pace_process_list(false);
+        assert_eq!(app.sampler.process_interval_ms(), 0);
+        assert!(app.sampler.take_refresh(), "restored: the list is refreshed at once");
+    }
+
+    #[test]
+    fn with_mcp_on_or_an_addon_reading_every_process_sample_the_process_list_keeps_the_update_speed() {
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        // The switch alone, without opening the endpoint.
+        app.settings.answer_ai_clients = true;
+        app.pace_process_list(true);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "MCP on, hidden: at the update speed");
+        let ms = crate::sampler::MINIMIZED_PROCESS_MS;
+        assert_eq!(process_list_interval_ms(true, false, true, ms), 0, "Flight Recorder recording");
+        assert_eq!(process_list_interval_ms(true, false, false, ms), ms, "nothing reads it in the background");
+        assert_eq!(process_list_interval_ms(false, false, false, ms), 0, "visible");
     }
 
     #[test]

@@ -160,6 +160,47 @@ mod tests {
         assert_eq!(history.usage()[0].cpu_seconds, 20.0);
     }
 
+    /// A program's CPU share, in percent of a one-processor machine, in
+    /// the second after `second`: 10% at rest, 80% from 12 s to 31 s.
+    fn load(second: u64) -> f32 {
+        if (12..31).contains(&second) {
+            80.0
+        } else {
+            10.0
+        }
+    }
+
+    /// The CPU seconds App History counts over 60 s sampled every second,
+    /// the process list refreshed every `every` seconds: a refresh gives the
+    /// average share since the one before, and the samples in between
+    /// carry it, as the sampler does.
+    fn counted_over_a_minute(every: u64) -> f64 {
+        use crate::sampler::ProcessPart;
+        let history = AppHistory::new();
+        let t0 = Instant::now();
+        let mut carried = ProcessPart::of(&running("busy", 0.0, 0.0, 1));
+        for second in 0..=60u64 {
+            let mut snap = Snapshot { cpu_per_core: vec![0.0], ..Default::default() };
+            if second > 0 && second % every == 0 {
+                let share = (second - every..second).map(load).sum::<f32>() / every as f32;
+                carried = ProcessPart::of(&running("busy", share, 0.0, 1));
+            }
+            carried.put(&mut snap);
+            history.record_at(&snap, t0 + Duration::from_secs(second));
+        }
+        history.usage()[0].cpu_seconds
+    }
+
+    #[test]
+    fn a_minimized_stretch_counts_what_the_visible_one_does_within_one_refresh_of_the_process_list() {
+        let visible = counted_over_a_minute(1);
+        assert!((visible - 19.3).abs() < 1e-3, "10% for 60 s and 70% more for 19 s: {visible}");
+        let minimized = counted_over_a_minute(crate::sampler::MINIMIZED_PROCESS_MS / 1000);
+        // The carried shares lag by one refresh: at most 5 s at the share the
+        // stretch ends with (10% of a processor, 0.5 CPU seconds).
+        assert!((minimized - visible).abs() <= 0.5 + 1e-3, "minimized {minimized} against visible {visible}");
+    }
+
     #[test]
     fn clear_empties_the_totals_and_starts_since_again() {
         let history = AppHistory::new();
