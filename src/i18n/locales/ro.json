@@ -36,6 +36,14 @@
         "slow": "Lentă — 0,5/sec",
         "paused": "În pauză"
       },
+      "minimizedProcessList": "Lista proceselor când fereastra este minimizată",
+      "minimizedProcessListHint": "Cât de des este citită lista proceselor cât timp fereastra este minimizată",
+      "minimizedRates": {
+        "updateSpeed": "La viteza de actualizare",
+        "every5s": "La fiecare 5 s",
+        "every15s": "La fiecare 15 s",
+        "every60s": "La fiecare 60 s"
+      },
       "startPage": "Pagina de pornire implicită",
       "startPageHint": "Pagina afișată când se deschide aplicația",
       "lastUsed": "Ultima folosită",

@@ -36,6 +36,14 @@
         "slow": "慢速 — 每秒 0.5 次",
         "paused": "已暂停"
       },
+      "minimizedProcessList": "窗口最小化时的进程列表",
+      "minimizedProcessListHint": "窗口最小化时读取进程列表的频率",
+      "minimizedRates": {
+        "updateSpeed": "与更新速度相同",
+        "every5s": "每 5 秒",
+        "every15s": "每 15 秒",
+        "every60s": "每 60 秒"
+      },
       "startPage": "默认起始页面",
       "startPageHint": "应用打开时显示的页面",
       "lastUsed": "上次使用的页面",

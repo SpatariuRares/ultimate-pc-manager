@@ -36,6 +36,14 @@
         "slow": "Lente — 0,5/s",
         "paused": "En pause"
       },
+      "minimizedProcessList": "Liste des processus si la fenêtre est réduite",
+      "minimizedProcessListHint": "Fréquence de lecture de la liste des processus lorsque la fenêtre est réduite",
+      "minimizedRates": {
+        "updateSpeed": "À la vitesse de mise à jour",
+        "every5s": "Toutes les 5 s",
+        "every15s": "Toutes les 15 s",
+        "every60s": "Toutes les 60 s"
+      },
       "startPage": "Page de démarrage par défaut",
       "startPageHint": "La page affichée à l'ouverture de l'application",
       "lastUsed": "Dernière utilisée",

@@ -36,6 +36,14 @@
         "slow": "Lenta — 0,5/s",
         "paused": "In pausa"
       },
+      "minimizedProcessList": "Elenco processi a finestra ridotta",
+      "minimizedProcessListHint": "Quanto spesso viene letto l'elenco dei processi mentre la finestra è ridotta",
+      "minimizedRates": {
+        "updateSpeed": "Alla velocità di aggiornamento",
+        "every5s": "Ogni 5 s",
+        "every15s": "Ogni 15 s",
+        "every60s": "Ogni 60 s"
+      },
       "startPage": "Pagina iniziale",
       "startPageHint": "La pagina mostrata quando l'app si apre",
       "lastUsed": "Ultima usata",
