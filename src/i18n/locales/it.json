@@ -985,6 +985,815 @@
     "use": {
       "network": "Durante il controllo degli aggiornamenti",
       "disk": "Durante l'installazione"
+    },
+    "kinds": {
+      "display": "Schede video",
+      "network": "Rete",
+      "sound": "Audio",
+      "input": "Mouse, tastiere e controller",
+      "bluetooth": "Bluetooth",
+      "cameras": "Fotocamere",
+      "printers": "Stampanti",
+      "storage": "Archiviazione",
+      "usb": "USB",
+      "system": "Chipset e sistema",
+      "software": "Componenti software",
+      "monitors": "Monitor",
+      "security": "Sicurezza",
+      "ports": "Porte",
+      "other": "Altro"
+    },
+    "notes": {
+      "reading": "Lettura dei driver…",
+      "failed": "Impossibile elencare i driver",
+      "nothingReported": "Nessun driver segnalato",
+      "noMatchingDrivers": "Nessun driver corrispondente.",
+      "noProblem": "Nessun dispositivo ha problemi.",
+      "noDriversHere": "Nessun driver qui.",
+      "noMatch": "Nessun driver o produttore corrisponde a ciò che hai scritto.",
+      "storeReading": "Lettura dell'archivio driver…",
+      "storeFailed": "Impossibile leggere l'archivio driver",
+      "storeNothingReported": "L'archivio driver non contiene pacchetti",
+      "noPackagesHere": "Nessun pacchetto qui.",
+      "storeNoMatch": "Nessun pacchetto, INF, fornitore o dispositivo corrisponde a ciò che hai scritto.",
+      "filtersReading": "Lettura dei filtri…",
+      "filtersFailed": "Impossibile elencare i filtri",
+      "filtersNoMatch": "Nessun filtro corrisponde a ciò che hai scritto.",
+      "noFilters": "Nessun filtro caricato.",
+      "kernelNoMatch": "Nessun nome di driver, nome visualizzato o fornitore corrisponde al filtro."
+    },
+    "hints": {
+      "device": "Cerca un driver o un produttore",
+      "kernel": "Nome del driver, servizio o fornitore",
+      "filter": "Nome del filtro",
+      "store": "Pacchetto, INF, fornitore o dispositivo"
+    },
+    "panel": {
+      "selectDevice": "Seleziona un dispositivo per vederne i dettagli.",
+      "selectKernel": "Seleziona un modulo del kernel per vedere dove si trova, quanta memoria occupa e se si può scaricare.",
+      "connected": "connesso, {status}",
+      "notConnected": "non connesso",
+      "installUpdate": "Installa aggiornamento",
+      "someNeedRestart": "{who}. Alcuni driver richiedono un riavvio.",
+      "installAnyway": "Installa comunque {version}…",
+      "makerDownloads": "Apri i download dei driver {maker}",
+      "searchNewer": "Cerca un driver più recente",
+      "protected": "Dispositivo protetto ({kind}): disattivarlo, riavviarlo o ripristinarne il driver chiede una conferma più forte."
+    },
+    "band": {
+      "showThem": "Mostrali",
+      "keepUsing": "Puoi continuare a usare l'app mentre è in corso.",
+      "makerSite": "Le schede video e alcuni altri dispositivi possono avere driver più recenti sul sito del produttore.",
+      "showDriver": "Mostra questo driver",
+      "needsRestart": "Richiede un riavvio per completare.",
+      "needsShutdown": "Richiede uno spegnimento per completare: un riavvio non basta.",
+      "andMore": "e altri {count}",
+      "olderThanYours": "che è più vecchio del {version} che hai, quindi è escluso.",
+      "notNewer": "che non è più recente del driver installato, quindi è escluso.",
+      "installAnyway": "Installalo comunque",
+      "check": "Cerca aggiornamenti",
+      "install_one": "Installa aggiornamento",
+      "install_other": "Installa {count} aggiornamenti",
+      "checkAgain": "Controlla di nuovo",
+      "checkedAt": "Controllato oggi alle {time}"
+    },
+    "say": {
+      "noPath": "Il percorso del file non è disponibile per questo elemento.",
+      "fileNotFound": "Il file {path} non è stato trovato.",
+      "shaCopied": "SHA-256 copiato.",
+      "saved": "Salvato {path}",
+      "notSaved": "Impossibile salvare: {error}"
+    },
+    "kernel": {
+      "unknownAmount": "una quantità sconosciuta",
+      "memoryNote": "Non è stato possibile leggere l'elenco dei moduli del kernel caricati, quindi la memoria del kernel non è nota.",
+      "shown_one": "{count} visibile",
+      "shown_other": "{count} visibili",
+      "updated": "Aggiornato {time}",
+      "drivers": "Driver",
+      "loaded": "Caricati",
+      "loadedSub": "Collegati al kernel ora",
+      "thirdParty": "Di terze parti",
+      "memory": "Memoria del kernel",
+      "memorySub": "Occupata dalle immagini dei driver caricati",
+      "serviceName": "Nome del servizio",
+      "kind": "Tipo",
+      "loadIndex": "Indice di caricamento",
+      "loadOrderGroup": "Gruppo di caricamento",
+      "dependsOn": "Dipende da",
+      "location": "Percorso",
+      "unload": "Scaricamento",
+      "group": "{group} (gruppo)"
+    },
+    "menu": {
+      "more": "Altre azioni",
+      "installInf": "Installa da un file INF…",
+      "scan": "Rileva modifiche hardware",
+      "exportCsv": "Esporta l'elenco in CSV…"
+    },
+    "page": {
+      "lastOutput": "Output dell'ultimo strumento",
+      "showDisconnected": "Mostra non connessi",
+      "security": "Sicurezza"
+    },
+    "tabs": {
+      "hardware": "Driver hardware",
+      "problems": "Problemi",
+      "kernel": "Moduli del kernel",
+      "store": "Archivio driver",
+      "filters": "Driver filtro"
+    },
+    "columns": {
+      "class": "Classe",
+      "driver": "Driver",
+      "maker": "Produttore",
+      "version": "Versione",
+      "date": "Data",
+      "name": "Nome",
+      "state": "Stato",
+      "startType": "Avvio",
+      "type": "Tipo",
+      "vendor": "Fornitore",
+      "signature": "Firma",
+      "filter": "Filtro",
+      "altitude": "Altitudine",
+      "instances": "Istanze",
+      "frame": "Frame",
+      "package": "Pacchetto",
+      "provider": "Fornitore",
+      "signer": "Firmatario",
+      "usedBy": "Usato da"
+    },
+    "list": {
+      "checkMaker_one": "{count} anno: controlla il produttore",
+      "checkMaker_other": "{count} anni: controlla il produttore",
+      "folded_one": "{count} voce raggruppata in una",
+      "folded_other": "{count} voci raggruppate in una",
+      "notConnected": "Non connesso",
+      "new": "Nuovo: {version}",
+      "upToDate": "Aggiornato"
+    },
+    "actions": {
+      "openFolder": "Apri la cartella del driver",
+      "copyDetails": "Copia dettagli",
+      "searchOnline": "Cerca online",
+      "device": "Dispositivo",
+      "openDeviceManager": "Apri in Gestione dispositivi",
+      "openFileLocation": "Apri percorso file",
+      "openDeviceManagerShort": "Apri Gestione dispositivi",
+      "advanced": "Avanzate",
+      "copyService": "Copia nome del servizio",
+      "copySha": "Copia SHA-256",
+      "virusTotal": "Cerca su VirusTotal",
+      "unload": "Scarica…"
+    },
+    "details": {
+      "maker": "Produttore",
+      "version": "Versione",
+      "released": "Pubblicato",
+      "package": "Pacchetto",
+      "entries": "Voci",
+      "identicalEntries_one": "{count} voce identica",
+      "identicalEntries_other": "{count} voci identiche"
+    },
+    "problems": {
+      "code": "Codice {code}: {explanation}",
+      "try": "Prova:",
+      "fixDriver": "Aggiorna o reinstalla il driver",
+      "fixRestart": "Riavvia il dispositivo",
+      "fixEnable": "Attiva il dispositivo",
+      "unknown": "Windows ha segnalato un problema con questo dispositivo.",
+      "band_one": "{count} dispositivo ha un problema",
+      "band_other": "{count} dispositivi hanno un problema",
+      "code1": "Il dispositivo non è configurato correttamente.",
+      "code3": "Il driver potrebbe essere danneggiato, oppure il PC ha poca memoria.",
+      "code10": "Il dispositivo non si avvia.",
+      "code12": "Il dispositivo non trova abbastanza risorse libere da usare.",
+      "code14": "Il dispositivo non può funzionare correttamente finché il PC non si riavvia.",
+      "code16": "Windows non riesce a identificare tutte le risorse usate dal dispositivo.",
+      "code18": "I driver di questo dispositivo vanno reinstallati.",
+      "code19": "Il registro contiene informazioni incomplete o danneggiate sul dispositivo.",
+      "code21": "Windows sta rimuovendo il dispositivo.",
+      "code22": "Il dispositivo è disattivato.",
+      "code24": "Il dispositivo non funziona correttamente o non ha tutti i driver installati.",
+      "code28": "Nessun driver installato.",
+      "code29": "Il dispositivo è disattivato perché il firmware non gli ha dato risorse.",
+      "code31": "Windows non riesce a caricare i driver necessari a questo dispositivo.",
+      "code32": "Un servizio driver di questo dispositivo è disattivato.",
+      "code33": "Windows non riesce a capire quali risorse servono al dispositivo.",
+      "code34": "Windows non riesce a determinare le impostazioni del dispositivo.",
+      "code35": "Il firmware di questo PC non ha abbastanza informazioni per configurare il dispositivo.",
+      "code36": "Il dispositivo chiede un interrupt già in uso.",
+      "code37": "Windows non riesce ad avviare il driver del dispositivo.",
+      "code38": "Windows non riesce a caricare il driver perché una copia precedente è ancora in memoria.",
+      "code39": "Windows non riesce a caricare il driver: potrebbe essere danneggiato o mancante.",
+      "code40": "Windows non raggiunge il dispositivo perché la sua voce di servizio nel registro manca o è errata.",
+      "code41": "Windows ha caricato il driver ma non trova il dispositivo.",
+      "code42": "Windows non riesce a caricare il driver perché un altro dispositivo ha lo stesso identificatore.",
+      "code43": "Windows ha arrestato il dispositivo perché ha segnalato problemi.",
+      "code44": "Un'applicazione o un servizio ha spento il dispositivo.",
+      "code45": "Il dispositivo non è connesso.",
+      "code46": "Windows non può usare il dispositivo perché il PC si sta spegnendo.",
+      "code47": "Windows non può usare il dispositivo perché è stato preparato per la rimozione sicura.",
+      "code48": "Windows ha bloccato il software di questo dispositivo per problemi noti.",
+      "code49": "Windows non può avviare nuovi dispositivi perché le impostazioni di sistema sono troppo grandi.",
+      "code50": "Windows non riesce ad applicare tutte le proprietà del dispositivo.",
+      "code51": "Il dispositivo aspetta che si avvii un altro dispositivo.",
+      "code52": "Windows non riesce a verificare la firma digitale del driver.",
+      "code53": "Il dispositivo è riservato al debugger del kernel di Windows.",
+      "code54": "Il dispositivo si è guastato e Windows lo sta reimpostando."
+    },
+    "store": {
+      "devices_one": "{count} dispositivo",
+      "devices_other": "{count} dispositivi",
+      "removeCount": "Rimuovi {count}…",
+      "removeOld": "Rimuovi pacchetti vecchi",
+      "remove": "Rimuovi…",
+      "backUpSelected": "Backup selezionati",
+      "backUpAll": "Backup driver…",
+      "force": "Rimuovi anche se in uso…",
+      "removeSelectedNote": "Mai forzato. I pacchetti in uso vengono rifiutati.",
+      "removeOldNote": "Solo i pacchetti segnati come Vecchio e non In uso.",
+      "unknown": "sconosciuto",
+      "packages": "pacchetti",
+      "thirdParty": "di terze parti",
+      "old": "vecchi",
+      "used": "occupati",
+      "canBeFreed": "liberabili",
+      "noDevice": "Nessun dispositivo",
+      "originalInf": "INF originale",
+      "size": "Dimensione",
+      "flags": "Segni",
+      "flagOld": "Vecchio",
+      "flagInUse": "In uso",
+      "flagInbox": "Di sistema",
+      "inUseReason": "un dispositivo lo usa",
+      "notRemovedInUse": "Non rimosso: un dispositivo lo usa.",
+      "notInStore": "non è nell'archivio driver",
+      "removed_one": "Rimosso {count} pacchetto.",
+      "removed_other": "Rimossi {count} pacchetti.",
+      "removedFreed_one": "Rimosso {count} pacchetto, liberati {size}.",
+      "removedFreed_other": "Rimossi {count} pacchetti, liberati {size}.",
+      "notRemoved": "Non rimosso: {name} ({why})",
+      "restoreNote": "Ripristina un backup con “Installa da un file INF…”, un INF per pacchetto.",
+      "backedUp_one": "Backup di {count} pacchetto driver in {folder}.",
+      "backedUp_other": "Backup di {count} pacchetti driver in {folder}.",
+      "notBackedUp": "Backup non riuscito: {name} ({why})"
+    },
+    "dialogs": {
+      "sendSha": "Invia SHA-256",
+      "sendShaAsk": "Inviare lo SHA-256 di questo file a VirusTotal? Il file non viene caricato.",
+      "askedOnce": "Chiesto una sola volta. Disattivato per impostazione predefinita in Impostazioni › Componenti aggiuntivi › Driver.",
+      "unloadTitle": "Scaricare questo driver?",
+      "unload": "Scarica",
+      "unloadEffect": "I dispositivi che lo usano smettono di funzionare finché non viene ricaricato o finché {restart}.",
+      "installVersion": "Installa {version}",
+      "olderTitle": "Installare un driver più vecchio?",
+      "olderNote": "Non è più recente del driver che hai. Installalo solo per tornare a quella versione.",
+      "install": "Installa",
+      "infTitle": "Installare questo pacchetto driver?",
+      "infWhat": "{path} verrà aggiunto e installato sui dispositivi compatibili.",
+      "restoreTitle": "Punto di ripristino non creato",
+      "continue": "Continua",
+      "restoreAsk": "Continuare senza un nuovo punto di ripristino?",
+      "removeOld_one": "Rimuovere {count} pacchetto vecchio?",
+      "removeOld_other": "Rimuovere {count} pacchetti vecchi?",
+      "removeForced": "Rimuovere {name} anche se in uso?",
+      "removeOne": "Rimuovere {name}?",
+      "removePackages_one": "Rimuovere {count} pacchetto driver?",
+      "removePackages_other": "Rimuovere {count} pacchetti driver?",
+      "removeEvenInUse": "Rimuovi anche se in uso",
+      "remove": "Rimuovi",
+      "aDeviceStops": "Un dispositivo smette di funzionare e potrebbe non tornare finché non reinstalli il suo driver.",
+      "devicesStop": "{devices}: smette di funzionare e potrebbe non tornare finché non reinstalli il suo driver.",
+      "inUseRefused": "In uso: verrà rifiutato",
+      "runsPnputil": "Esegue pnputil /delete-driver {name} /uninstall /force.",
+      "backUpAll": "Backup di tutti i driver di terze parti",
+      "backUpSelected_one": "Backup di {count} pacchetto selezionato",
+      "backUpSelected_other": "Backup di {count} pacchetti selezionati",
+      "backUp_one": "Backup di {count} pacchetto",
+      "backUp_other": "Backup di {count} pacchetti",
+      "folder": "Cartella",
+      "chooseFolder": "Scegli una cartella",
+      "browse": "Sfoglia…",
+      "datedSubfolder": "Viene creata una sottocartella con la data ({folder}).",
+      "backUpTo": "Backup dei driver in",
+      "choose": "Scegli"
+    },
+    "compare": {
+      "installed": "Installato",
+      "download": "Download",
+      "onThisPc": "Su questo PC"
+    },
+    "copy": {
+      "device": "Dispositivo",
+      "class": "Classe",
+      "manufacturer": "Produttore",
+      "service": "Servizio",
+      "status": "Stato",
+      "instanceId": "ID istanza",
+      "hardwareIds": "ID hardware",
+      "newer": "più recente",
+      "notNewer": "non più recente"
+    },
+    "status": {
+      "notConnected": "Non connesso",
+      "disabled": "Disattivato",
+      "problem": "Problema (codice {code})",
+      "working": "Funzionante",
+      "notStarted": "Non avviato"
+    },
+    "state": {
+      "stopped": "Arrestato",
+      "startPending": "Avvio in corso",
+      "stopPending": "Arresto in corso",
+      "running": "In esecuzione",
+      "continuePending": "Ripresa in corso",
+      "pausePending": "Pausa in corso",
+      "paused": "In pausa"
+    },
+    "unload": {
+      "notLoaded": "Non caricato.",
+      "offered": "Offerto.",
+      "unreadable": "Non offerto: non è stato possibile leggere la sua configurazione.",
+      "mostRefuse": "Offerto: la maggior parte dei driver rifiuta la richiesta mentre il sistema è in funzione."
+    },
+    "scope": {
+      "all": "Tutti",
+      "loaded": "Caricati",
+      "notLoaded": "Non caricati",
+      "thirdParty": "Di terze parti",
+      "unsigned": "Non firmati"
+    },
+    "kind": {
+      "kernel": "Kernel",
+      "fileSystem": "File system",
+      "recognizer": "Riconoscitore",
+      "adapter": "Adattatore"
+    },
+    "device": {
+      "disable": "Disattiva dispositivo",
+      "enable": "Attiva dispositivo",
+      "restart": "Riavvia dispositivo",
+      "rollback": "Ripristina driver precedente",
+      "askDisable": "Disattivare {name}?",
+      "askEnable": "Attivare {name}?",
+      "askRestart": "Riavviare {name}?",
+      "askRollback": "Ripristinare il driver precedente di {name}?",
+      "disableConsequence": "Il dispositivo smette di funzionare finché non lo riattivi.",
+      "restartConsequence": "Il dispositivo si ferma per un momento e riparte.",
+      "storage": "dispositivo di archiviazione",
+      "display": "scheda video",
+      "system": "dispositivo di sistema",
+      "strongWarning": "Dispositivo protetto ({kind}): potresti perdere lo schermo o il disco di avvio finché {restart}."
+    },
+    "engine": {
+      "busy": "È in corso un'altra operazione sui driver. Attendi che finisca.",
+      "installingPackage": "Installazione del pacchetto driver",
+      "removing_one": "Rimozione di {count} pacchetto driver",
+      "removing_other": "Rimozione di {count} pacchetti driver",
+      "removalFailed": "Rimozione non riuscita: {error}",
+      "nothingToBackUp": "Non c'è nessun pacchetto driver di terze parti di cui fare il backup.",
+      "backingUp_one": "Backup di {count} pacchetto driver",
+      "backingUp_other": "Backup di {count} pacchetti driver",
+      "backupFailed": "Backup non riuscito: {error}",
+      "cancelled": "Annullato: non è cambiato nulla.",
+      "disabling": "Disattivazione del dispositivo",
+      "enabling": "Attivazione del dispositivo",
+      "restarting": "Riavvio del dispositivo",
+      "rollingBack": "Ripristino del driver precedente",
+      "scanning": "Rilevamento delle modifiche hardware",
+      "unloading": "Richiesta di scaricamento al driver",
+      "cannotRead": "Impossibile leggere {path}: {error}",
+      "unsupported": "Questo sistema non può farlo.",
+      "readingSecurity": "Lettura delle impostazioni di sicurezza…"
+    },
+    "setting": {
+      "on": "Attivo",
+      "off": "Disattivo",
+      "unreadable": "non leggibile"
+    },
+    "filters": {
+      "needsAdmin": "Servono i diritti di amministratore per elencare i filtri.",
+      "intro": "Minifiltri del file system caricati ora, come li mostra fltmc.",
+      "readOnly": "Sola lettura: scaricare un filtro può disattivare il software di sicurezza.",
+      "side": "I driver filtro sono elencati solo a scopo informativo.",
+      "answered": "Il Filter Manager ha risposto {code}."
+    },
+    "signature": {
+      "signed": "Firmato",
+      "unsigned": "Non firmato",
+      "couldNotCheck": "Impossibile verificare: {reason}",
+      "notChecked": "Non verificato",
+      "doesNotVerify": "la firma non è valida ({why})"
+    },
+    "win": {
+      "cancelled": "Annullato alla richiesta di Windows: non è cambiato nulla.",
+      "restoreCreated": "Punto di ripristino creato.",
+      "restoreOff": "Ripristino configurazione di sistema è disattivato sull'unità {drive}.",
+      "restoreRecent": "Windows ha già creato un punto di ripristino nelle ultime 24 ore.",
+      "restoreFailedWhy": "Impossibile creare il punto di ripristino: {error}",
+      "restoreFailed": "Impossibile creare il punto di ripristino.",
+      "installFailed": "Installazione non riuscita: {error}",
+      "aborted": "{title} (interrotto)",
+      "installedFailed": "Installati {count}; non riusciti: {failed}",
+      "installedWithErrors_one": "Installato {count} aggiornamento driver ({errors} con errori).",
+      "installedWithErrors_other": "Installati {count} aggiornamenti driver ({errors} con errori).",
+      "installed_one": "Installato {count} aggiornamento driver.",
+      "installed_other": "Installati {count} aggiornamenti driver.",
+      "noPreviousDriver": "Per questo dispositivo non è conservato alcun driver precedente.",
+      "done": "Fatto.",
+      "restartToFinish": "Riavvia Windows per completare.",
+      "refused": "Windows ha rifiutato: {why}",
+      "doneRestart": "Fatto. Riavvia Windows per completare.",
+      "infInstalled": "Pacchetto driver installato.",
+      "infNotNeeded": "Il pacchetto è stato aggiunto, ma nessun dispositivo ne aveva bisogno (il suo driver non è più recente o non corrisponde).",
+      "scanFinished": "Rilevamento hardware completato.",
+      "unloadAsked": "È stato chiesto al driver di scaricarsi.",
+      "notLoaded": "Il driver non è caricato.",
+      "refusedUnload": "Il driver ha rifiutato di scaricarsi; resta caricato finché Windows non si riavvia.",
+      "dependents": "Non scaricato: altri driver dipendono da lui.",
+      "finishedWithCode": "Terminato con codice {code}. Vedi l'output qui sotto."
+    },
+    "linux": {
+      "modulesUnread": "Non è stato possibile leggere l'elenco dei moduli caricati del kernel.",
+      "otherModulesUseIt": "Non offerto: altri moduli lo usano.",
+      "inUse": "Non offerto: è in uso.",
+      "cannotUnload": "Non offerto: il kernel non può scaricarlo.",
+      "notSettled": "Non offerto: si sta caricando o scaricando.",
+      "mounted": "Non offerto: lo usa un file system montato.",
+      "storage": "Non offerto: gestisce un dispositivo di archiviazione.",
+      "graphics": "Non offerto: gestisce una scheda video in uso.",
+      "network": "Non offerto: gestisce una connessione di rete in uso.",
+      "fwupdMissing": "Gli aggiornamenti firmware richiedono fwupd, che non è installato: installa il pacchetto \"fwupd\".",
+      "exitCode": "codice di uscita di fwupdmgr {code}.",
+      "didNotStart": "fwupdmgr non si è avviato ({why}).",
+      "stopped": "è stato interrotto.",
+      "problem": {
+        "acPower": "collega il computer alla corrente",
+        "battery": "prima carica la batteria",
+        "lid": "apri il coperchio del portatile",
+        "pending": "un aggiornamento aspetta già il riavvio del computer",
+        "inProgress": "un altro suo aggiornamento è in corso",
+        "inUse": "il dispositivo è in uso",
+        "display": "collega uno schermo",
+        "unreachable": "il dispositivo non è raggiungibile",
+        "locked": "il suo firmware è bloccato",
+        "insecure": "le impostazioni firmware del sistema non sono sicure",
+        "lowerPriority": "un altro dispositivo installa questo aggiornamento",
+        "license": "il dispositivo non ha una licenza per farlo",
+        "emulated": "il dispositivo è emulato",
+        "other": "Non offerto ora: fwupd segnala \"{problem}\".",
+        "notNow": "Non offerto ora: {why}."
+      },
+      "devicesUnread": "Non è stato possibile leggere l'elenco dei dispositivi del kernel.",
+      "refreshFailed": "Impossibile aggiornare l'elenco degli aggiornamenti firmware: {why}",
+      "checkFailed": "Impossibile cercare aggiornamenti firmware: {why}",
+      "badId": "\"{id}\" non è un ID di dispositivo firmware: non è stato installato nulla.",
+      "rereadFailed": "Non è stato possibile rileggere gli aggiornamenti firmware: {why} Non è stato installato nulla.",
+      "noLongerOffered": "Il dispositivo {id} non è stato aggiornato: fwupd non offre più un aggiornamento.",
+      "notUpdatedWhy": "{name} non è stato aggiornato. {why}",
+      "promptClosedNothing": "La richiesta di autorizzazione è stata chiusa: non è stato installato nulla.",
+      "promptClosedFor": "La richiesta di autorizzazione per {name} è stata chiusa: non è stato aggiornato.",
+      "notUpdated": "{name} non è stato aggiornato: {why}",
+      "mayNotBeUpdated": "{name} potrebbe non essere aggiornato: non è stato possibile rileggere i dispositivi di fwupd.",
+      "leftAt": "{name} non è stato aggiornato: fwupd lo ha lasciato alla versione {version}.",
+      "installed_one": "Installato {count} aggiornamento firmware.",
+      "installed_other": "Installati {count} aggiornamenti firmware.",
+      "shutDown": "Spegni il computer e riaccendilo per completare {name}.",
+      "notUnloaded": "\"{service}\" non è stato scaricato: {why}",
+      "notLoaded": "non è caricato.",
+      "notUnloadedBecause": "\"{service}\" non è stato scaricato. {why}",
+      "unloaded": "\"{service}\" è stato scaricato.",
+      "passwordClosed": "La richiesta della password è stata chiusa: non è cambiato nulla.",
+      "notUnloadedCode": "\"{service}\" non è stato scaricato (codice di uscita di modprobe {code}).",
+      "pkexecDidNotStart": "pkexec non si è avviato ({why})."
+    },
+    "cli": {
+      "invalidScope": "{value} (ambiti validi: {valid})"
+    },
+    "macos": {
+      "profileNotRun": "Non è stato possibile eseguire il profilo hardware (system_profiler).",
+      "toolsNotRun": "Non è stato possibile eseguire gli strumenti delle estensioni (kmutil, systemextensionsctl).",
+      "profileUnreadable": "Non è stato possibile leggere il profilo hardware: {error}"
+    },
+    "startType": {
+      "boot": "Avvio del sistema",
+      "system": "Sistema",
+      "automatic": "Automatico",
+      "manual": "Manuale",
+      "disabled": "Disattivato",
+      "unknown": "Sconosciuto",
+      "loaded": "Caricato",
+      "systemExtension": "Estensione di sistema"
+    },
+    "description": {
+      "windows": "Driver installati, le loro versioni e gli aggiornamenti disponibili.",
+      "linux": "Driver installati e le loro versioni.",
+      "macos": "Dispositivi, estensioni del kernel e di sistema, le loro versioni e firme."
+    },
+    "needs": {
+      "windows": "La ricerca di aggiornamenti dei driver richiede internet e il servizio Windows Update. I diritti di amministratore vengono chiesti tramite UAC solo per installare, rilevare modifiche hardware, scaricare driver, rimuovere pacchetti driver, fare il backup dei driver, disattivare, attivare, riavviare un dispositivo o ripristinarne il driver precedente, e creare un punto di ripristino (con PowerShell, pnputil e sc): non avviare questa app come amministratore. Leggere elenchi, problemi, firme, archivio driver, impostazioni di sicurezza e driver filtro richiede solo i diritti normali. \nInternet è usato anche da \"Cerca su VirusTotal\", disattivato per impostazione predefinita, che invia solo lo SHA-256 di un file.",
+      "macos": "Leggere i dispositivi (il profilo hardware), le estensioni del kernel caricate, le estensioni di sistema, le loro firme e le impostazioni di sicurezza (SIP e Gatekeeper) richiede solo i diritti normali; non viene cambiato nulla. \nInternet è usato solo da \"Cerca su VirusTotal\", disattivato per impostazione predefinita, che invia solo lo SHA-256 di un file."
+    },
+    "sys": {
+      "kernelDriversTile": {
+        "windows": "Registrati in Windows",
+        "linux": "Moduli del kernel noti al sistema",
+        "macos": "Estensioni del kernel e di sistema"
+      },
+      "kernelThirdPartyTile": {
+        "windows": "Non forniti da Microsoft",
+        "linux": "Non forniti con il sistema",
+        "macos": "Non di Apple"
+      },
+      "kernelReading": {
+        "windows": "Richiesta a Gestione controllo servizi di ogni driver registrato su questo computer.",
+        "linux": "Lettura dei moduli del kernel…",
+        "macos": "Lettura delle estensioni del kernel e di sistema su questo Mac…"
+      },
+      "nothingReported": {
+        "windows": "Windows non ha pubblicato registrazioni di driver.",
+        "linux": "Il sistema non ha segnalato driver.",
+        "macos": "macOS non ha segnalato dispositivi o estensioni."
+      },
+      "storeNothingReported": {
+        "windows": "Windows non ha segnalato pacchetti driver di terze parti.",
+        "linux": "Il sistema non ha segnalato pacchetti driver.",
+        "macos": "macOS non ha segnalato pacchetti driver."
+      },
+      "storeInboxNote": {
+        "windows": "Pacchetto integrato (Microsoft): non offerto per la rimozione.",
+        "linux": "Pacchetto del sistema: non offerto per la rimozione.",
+        "macos": "Pacchetto di macOS: non offerto per la rimozione."
+      },
+      "storeStripNote": {
+        "windows": "Letto senza diritti di amministratore. I pacchetti integrati di Microsoft non sono mai offerti per la rimozione.",
+        "linux": "Letto senza diritti di amministratore. I pacchetti del sistema non sono mai offerti per la rimozione.",
+        "macos": "Letto senza diritti di amministratore. I pacchetti di macOS non sono mai offerti per la rimozione."
+      },
+      "shippedWithSystem": {
+        "windows": "Con Windows"
+      },
+      "driverRow": {
+        "windows": "Servizio",
+        "linux": "Driver",
+        "macos": "Servizio"
+      },
+      "updateColumn": {
+        "windows": "Windows Update",
+        "linux": "Aggiornamenti",
+        "macos": "Aggiornamenti"
+      },
+      "restartToFinish": {
+        "windows": "Riavvia Windows per completare l'installazione dei driver.",
+        "linux": "Riavvia il computer per completare l'installazione degli aggiornamenti firmware.",
+        "macos": "Riavvia il Mac per completare l'installazione dei driver."
+      },
+      "adminPrompt": {
+        "windows": "Windows chiede l'autorizzazione di amministratore",
+        "linux": "Il sistema chiede l'autorizzazione",
+        "macos": "macOS chiede l'autorizzazione di amministratore"
+      },
+      "unloadAsked": {
+        "windows": "Verrà chiesto a Windows di arrestare \"{0}\".",
+        "linux": "Verrà chiesto al sistema di arrestare \"{0}\".",
+        "macos": "Verrà chiesto a macOS di arrestare \"{0}\"."
+      },
+      "checkOnOpen": {
+        "windows": "Controlla Windows Update all'apertura della pagina",
+        "linux": "Cerca aggiornamenti firmware all'apertura della pagina",
+        "macos": "Cerca aggiornamenti dei driver all'apertura della pagina"
+      },
+      "selectHint": {
+        "windows": "Seleziona un driver per vederne i dettagli e cosa offre Windows Update.",
+        "linux": "Seleziona un driver per vederne i dettagli.",
+        "macos": "Seleziona un driver per vederne i dettagli e l'aggiornamento offerto."
+      },
+      "allUpToDate": {
+        "windows": "Tutti i driver sono aggiornati su Windows Update",
+        "linux": "Tutti i dispositivi hanno il firmware più recente",
+        "macos": "Tutti i driver sono aggiornati"
+      },
+      "checkExplained": {
+        "windows": "Il controllo confronta ogni driver con Windows Update. Richiede fino a un minuto e nessun diritto di amministratore.",
+        "linux": "Il controllo chiede a fwupd gli aggiornamenti firmware per i dispositivi di questo PC, dopo aver scaricato il suo elenco più recente da internet. Non richiede diritti di amministratore.",
+        "macos": "Il controllo confronta ogni driver con gli aggiornamenti offerti. Richiede fino a un minuto e nessun diritto di amministratore."
+      },
+      "searches": {
+        "windows": "Cerca su Windows Update",
+        "linux": "Cerca aggiornamenti firmware",
+        "macos": "Cerca aggiornamenti dei driver"
+      },
+      "downloadFrom": {
+        "windows": "Da {0}, pubblicato il {1}. Download di {2} da Windows Update.",
+        "linux": "Da {0}, pubblicato il {1}. Download di {2}.",
+        "macos": "Da {0}, pubblicato il {1}. Download di {2}."
+      },
+      "alsoOffers": {
+        "windows": "Windows Update offre anche {0} {1}, {2}",
+        "linux": "Offerto anche: {0} {1}, {2}",
+        "macos": "Offerto anche: {0} {1}, {2}"
+      },
+      "olderOffer": {
+        "windows": "Windows Update offre la versione più vecchia {0}",
+        "linux": "È offerta la versione più vecchia {0}",
+        "macos": "È offerta la versione più vecchia {0}"
+      },
+      "notCompared": {
+        "windows": "Non ancora confrontato con Windows Update.",
+        "linux": "Aggiornamenti non ancora cercati.",
+        "macos": "Aggiornamenti non ancora cercati."
+      },
+      "newerAvailable": {
+        "windows": "C'è un driver più recente su Windows Update",
+        "linux": "È offerto un driver più recente",
+        "macos": "È offerto un driver più recente"
+      },
+      "olderThanThis": {
+        "windows": "Windows Update offre {0}, che è più vecchio di questo.",
+        "linux": "L'aggiornamento offerto, {0}, è più vecchio di questo.",
+        "macos": "L'aggiornamento offerto, {0}, è più vecchio di questo."
+      },
+      "nothingNewer": {
+        "windows": "Niente di più recente su Windows Update",
+        "linux": "Non è offerto niente di più recente",
+        "macos": "Non è offerto niente di più recente"
+      },
+      "offeredColumn": {
+        "windows": "Su Windows Update",
+        "linux": "Offerto",
+        "macos": "Offerto"
+      },
+      "makerFirst": {
+        "windows": "I driver grafici di solito arrivano sul sito di {0} prima che su Windows Update.",
+        "linux": "I driver grafici di solito arrivano sul sito di {0} prima che negli aggiornamenti del sistema.",
+        "macos": "I driver grafici di solito arrivano sul sito di {0} prima che negli aggiornamenti del sistema."
+      },
+      "makerMay": {
+        "windows": "Questo driver è del {0}. Windows Update non ha niente di più recente; il sito del produttore potrebbe averlo.",
+        "linux": "Questo driver è del {0}. Non è offerto niente di più recente; il sito del produttore potrebbe averlo.",
+        "macos": "Questo driver è del {0}. Non è offerto niente di più recente; il sito del produttore potrebbe averlo."
+      },
+      "olderConfirm": {
+        "windows": "Windows Update offre {0} ({1}).",
+        "linux": "Offerto: {0} ({1}).",
+        "macos": "Offerto: {0} ({1})."
+      },
+      "detailsLine": {
+        "windows": "Windows Update offre: {0} ({1}, {2})",
+        "linux": "Aggiornamento offerto: {0} ({1}, {2})",
+        "macos": "Aggiornamento offerto: {0} ({1}, {2})"
+      },
+      "notChecked": {
+        "windows": "Gli aggiornamenti dei driver non sono ancora stati cercati",
+        "linux": "Gli aggiornamenti firmware non sono ancora stati cercati",
+        "macos": "Gli aggiornamenti dei driver non sono ancora stati cercati"
+      },
+      "installTitle": {
+        "windows": "Installare gli aggiornamenti dei driver?",
+        "linux": "Installare gli aggiornamenti firmware?",
+        "macos": "Installare gli aggiornamenti dei driver?"
+      },
+      "searching": {
+        "windows": "Ricerca di aggiornamenti dei driver su Windows Update…",
+        "linux": "Ricerca di aggiornamenti firmware…",
+        "macos": "Ricerca di aggiornamenti dei driver…"
+      },
+      "searchFailed": {
+        "windows": "Impossibile controllare Windows Update",
+        "linux": "Impossibile cercare aggiornamenti firmware",
+        "macos": "Impossibile cercare aggiornamenti dei driver"
+      },
+      "confirmPrompt": {
+        "windows": "conferma la richiesta di Windows",
+        "linux": "conferma la richiesta di autorizzazione",
+        "macos": "conferma la richiesta di amministratore"
+      },
+      "startedAtBoot": {
+        "windows": "Non offerto: Windows lo ha caricato all'avvio, e il kernel rifiuta di arrestare un driver che ha avviato da sé.",
+        "linux": "Non offerto: il sistema lo ha caricato all'avvio, e il kernel rifiuta di arrestare un driver che ha avviato da sé.",
+        "macos": "Non offerto: macOS lo ha caricato all'avvio, e il kernel rifiuta di arrestare un driver che ha avviato da sé."
+      },
+      "unloadAsksRights": {
+        "windows": "Richiede i diritti di amministratore (li chiede Windows); la maggior parte dei driver rifiuta la richiesta mentre il sistema è in funzione.",
+        "linux": "Richiede i diritti di amministratore (li chiede il sistema).",
+        "macos": "Richiede i diritti di amministratore (li chiede macOS); la maggior parte dei driver rifiuta la richiesta mentre il sistema è in funzione."
+      },
+      "enableConsequence": {
+        "windows": "Windows riavvia il dispositivo.",
+        "linux": "Il sistema riavvia il dispositivo.",
+        "macos": "macOS riavvia il dispositivo."
+      },
+      "rollbackConsequence": {
+        "windows": "Windows torna al driver precedente che ha conservato per questo dispositivo.",
+        "linux": "Il sistema torna al driver precedente che ha conservato per questo dispositivo.",
+        "macos": "macOS torna al driver precedente che ha conservato per questo dispositivo."
+      },
+      "systemRestarts": {
+        "windows": "Windows non si riavvia",
+        "linux": "il computer non si riavvia",
+        "macos": "il Mac non si riavvia"
+      },
+      "shipsWithSystem": {
+        "windows": "è fornito con Windows",
+        "linux": "è fornito con il sistema",
+        "macos": "è fornito con macOS"
+      },
+      "bothUnreadable": {
+        "windows": "Windows non ci ha permesso di leggere queste impostazioni, quindi non tiriamo a indovinare.",
+        "linux": "Queste impostazioni non vengono lette su questo sistema, quindi non tiriamo a indovinare.",
+        "macos": "macOS non ci ha comunicato queste impostazioni, quindi non tiriamo a indovinare."
+      },
+      "firstUnreadable": {
+        "windows": "Windows non ci ha permesso di leggere Integrità della memoria, quindi non tiriamo a indovinare.",
+        "linux": "Non è stato possibile leggere i controlli delle firme dei driver, quindi non tiriamo a indovinare.",
+        "macos": "macOS non ci ha comunicato se Protezione dell'integrità del sistema è attiva, quindi non tiriamo a indovinare."
+      },
+      "secondUnreadable": {
+        "windows": "Windows non ci ha permesso di leggere l'elenco di blocco dei driver vulnerabili, quindi non tiriamo a indovinare.",
+        "linux": "Non è stato possibile leggere la protezione del kernel, quindi non tiriamo a indovinare.",
+        "macos": "macOS non ci ha comunicato se Gatekeeper è attivo, quindi non tiriamo a indovinare."
+      },
+      "firstOff": {
+        "windows": "Integrità della memoria è disattivata: Windows non isola il kernel dal codice non sicuro.",
+        "linux": "I controlli delle firme dei driver sono disattivati: possono caricarsi driver senza una firma valida.",
+        "macos": "Protezione dell'integrità del sistema è disattivata: macOS non protegge i propri file e il kernel dalle modifiche."
+      },
+      "secondOff": {
+        "windows": "L'elenco di blocco è disattivato: Windows non blocca i driver vulnerabili noti.",
+        "linux": "La protezione del kernel è disattivata: il kernel in esecuzione può essere modificato.",
+        "macos": "Gatekeeper è disattivato: le app di qualsiasi provenienza si aprono senza controllo."
+      },
+      "readOnly": {
+        "windows": "Sola lettura: modificale in Sicurezza di Windows.",
+        "linux": "Sola lettura: questa pagina non le modifica mai.",
+        "macos": "Sola lettura: modificale in Impostazioni di Sistema (SIP solo da Recovery di macOS)."
+      },
+      "noDriver": {
+        "linux": "Nessuno: non ha un driver associato"
+      },
+      "installWarning": {
+        "linux": "Non scollegare il dispositivo né l'alimentazione durante l'installazione."
+      },
+      "first": {
+        "linux": "Controlli delle firme dei driver",
+        "macos": "Protezione dell'integrità del sistema",
+        "windows": "Integrità della memoria"
+      },
+      "second": {
+        "linux": "Protezione del kernel",
+        "macos": "Gatekeeper",
+        "windows": "Elenco di blocco dei driver vulnerabili"
+      },
+      "link": {
+        "windows": "Apri Sicurezza di Windows",
+        "macos": "Apri Privacy e sicurezza"
+      },
+      "builtinTab": {
+        "windows": "Integrati in Windows",
+        "linux": "Integrati nel sistema",
+        "macos": "Integrati nel Mac"
+      },
+      "readyHeadline": {
+        "windows_one": "{count} driver più recente è pronto per questo PC",
+        "windows_other": "{count} driver più recenti sono pronti per questo PC",
+        "linux_one": "{count} aggiornamento firmware è pronto per questo PC",
+        "linux_other": "{count} aggiornamenti firmware sono pronti per questo PC",
+        "macos_one": "{count} driver più recente è pronto per questo PC",
+        "macos_other": "{count} driver più recenti sono pronti per questo PC"
+      },
+      "installConfirm": {
+        "windows_one": "Windows Update scaricherà e installerà {count} aggiornamento driver.",
+        "windows_other": "Windows Update scaricherà e installerà {count} aggiornamenti driver.",
+        "linux_one": "Verrà scaricato e installato {count} aggiornamento firmware.",
+        "linux_other": "Verranno scaricati e installati {count} aggiornamenti firmware.",
+        "macos_one": "Verrà scaricato e installato {count} aggiornamento driver.",
+        "macos_other": "Verranno scaricati e installati {count} aggiornamenti driver."
+      },
+      "installing": {
+        "windows_one": "Installazione di {count} aggiornamento driver",
+        "windows_other": "Installazione di {count} aggiornamenti driver",
+        "linux_one": "Installazione di {count} aggiornamento firmware",
+        "linux_other": "Installazione di {count} aggiornamenti firmware",
+        "macos_one": "Installazione di {count} aggiornamento driver",
+        "macos_other": "Installazione di {count} aggiornamenti driver"
+      }
+    },
+    "summary": {
+      "newer_one": "{count} driver più recente",
+      "newer_other": "{count} driver più recenti"
+    },
+    "settings": {
+      "updates": "Aggiornamenti",
+      "makerYears": "Suggerisci di controllare il sito del produttore per i driver più vecchi di",
+      "years": "anni",
+      "kernelModules": "Moduli del kernel",
+      "offerVirusTotal": "Offri \"Cerca su VirusTotal\"",
+      "offerVirusTotalHint": "Invia a VirusTotal solo lo SHA-256 del file dopo che hai acconsentito una volta; il file non viene caricato",
+      "summary": "Riepilogo",
+      "summaryTile": "Mostra un riquadro in Riepilogo",
+      "summaryTileHint": "Driver più recenti, dopo il controllo"
     }
   },
   "diskSpace": {
