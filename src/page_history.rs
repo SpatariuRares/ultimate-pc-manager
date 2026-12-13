@@ -11,11 +11,14 @@ use crate::addons::Core;
 use crate::core_page::{page_title, CorePage, PageCtx, SampleSlot};
 use crate::list_pages::{summary_band, GAP};
 use crate::platform::Action;
-use crate::widgets::fmt_bytes;
+use crate::i18n::{t as tr, tn};
+use crate::locale_format::Format;
 use crate::widgets::parts::{self, cell_text, column_heading, design_table, sort_heading, CellInk, Mark, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT};
 
 /// What Delete usage history asks before it wipes the totals.
-const DELETE_QUESTION: &str = "Delete the usage history? Every total counted so far is lost.";
+fn delete_question() -> &'static str {
+    tr("history.question")
+}
 
 pub struct AppHistoryPage {
     /// Per program name, (CPU seconds, disk bytes).
@@ -59,9 +62,9 @@ impl CorePage for AppHistoryPage {
 
     fn draw(&mut self, ui: &mut Ui, _ctx: &PageCtx, _actions: &mut Vec<Action>) {
         ui.horizontal(|ui| {
-            page_title(ui, Core::AppHistory.id(), "App history");
+            page_title(ui, Core::AppHistory.id(), tr("history.title"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if parts::header_button(ui, "Delete usage history", true).clicked() {
+                if parts::header_button(ui, tr("history.delete"), true).clicked() {
                     self.asking_delete = true;
                 }
             });
@@ -70,11 +73,11 @@ impl CorePage for AppHistoryPage {
             let (mut delete, mut cancel) = (false, false);
             egui::Modal::new(egui::Id::new("delete-usage-history")).show(ui.ctx(), |ui| {
                 ui.set_max_width(420.0);
-                ui.label(DELETE_QUESTION);
+                ui.label(delete_question());
                 ui.add_space(10.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    delete = parts::destructive_button(ui, "Delete", true).clicked();
-                    cancel = parts::outline_button(ui, "Cancel", true).clicked();
+                    delete = parts::destructive_button(ui, tr("history.confirm"), true).clicked();
+                    cancel = parts::outline_button(ui, tr("history.cancel"), true).clicked();
                 });
             });
             if delete {
@@ -87,7 +90,7 @@ impl CorePage for AppHistoryPage {
         }
         ui.add_space(GAP);
         let mins = self.since.elapsed().as_secs() / 60;
-        summary_band(ui, Mark::None, &history_headline(mins), "Counted only while this app is open.");
+        summary_band(ui, Mark::None, &history_headline(mins), tr("history.note"));
         let mut rows: Vec<(String, f64, f64)> = self.totals.iter().map(|(k, v)| (k.clone(), v.0, v.1)).collect();
         rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         rows.retain(|r| r.1 >= 0.01 || r.2 > 0.0);
@@ -100,11 +103,11 @@ impl CorePage for AppHistoryPage {
                 .column(Column::remainder())
                 .header(TABLE_HEADER_HEIGHT, |mut h| {
                     // Always by CPU time, most first: that column carries the mark.
-                    h.col(|ui| column_heading(ui, "Name"));
+                    h.col(|ui| column_heading(ui, tr("history.columns.name")));
                     h.col(|ui| {
-                        sort_heading(ui, "CPU time", Some(true));
+                        sort_heading(ui, tr("history.columns.cpuTime"), Some(true));
                     });
-                    h.col(|ui| column_heading(ui, "Disk read + write"));
+                    h.col(|ui| column_heading(ui, tr("history.columns.disk")));
                 })
                 .body(|body| {
                     body.rows(TABLE_ROW_HEIGHT, rows.len(), |mut row| {
@@ -139,17 +142,16 @@ fn cpu_time(seconds: f64) -> String {
 
 /// A program's disk traffic; none is left blank rather than "0 B".
 fn disk_traffic(bytes: f64) -> String {
-    if bytes > 0.0 { fmt_bytes(bytes as u64) } else { String::new() }
+    if bytes > 0.0 { Format::active().bytes(bytes as u64) } else { String::new() }
 }
 
 /// "Resource usage since 12 minutes ago"; "since just now" in the first
 /// minute.
 fn history_headline(minutes: u64) -> String {
     if minutes == 0 {
-        return "Resource usage since just now".to_string();
+        return tr("history.sinceNow").to_string();
     }
-    let unit = if minutes == 1 { "minute" } else { "minutes" };
-    format!("Resource usage since {minutes} {unit} ago")
+    tn("history.since", minutes, &[])
 }
 
 #[cfg(test)]
@@ -252,14 +254,14 @@ mod tests {
         click(&ui, &mut page, &env.ctx(), "Delete usage history");
         let asked = texts(&ui, &mut page, &env.ctx());
         assert!(has(&asked, "busy.exe"), "nothing is deleted before the answer: {asked:?}");
-        assert!(has(&asked, DELETE_QUESTION), "{asked:?}");
+        assert!(has(&asked, delete_question()), "{asked:?}");
         click(&ui, &mut page, &env.ctx(), "Cancel");
         let kept = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&kept, "busy.exe") && !has(&kept, DELETE_QUESTION), "Cancel keeps the totals: {kept:?}");
+        assert!(has(&kept, "busy.exe") && !has(&kept, delete_question()), "Cancel keeps the totals: {kept:?}");
         click(&ui, &mut page, &env.ctx(), "Delete usage history");
         click(&ui, &mut page, &env.ctx(), "Delete");
         let shown = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&shown, "busy.exe") && !has(&shown, DELETE_QUESTION), "{shown:?}");
+        assert!(!has(&shown, "busy.exe") && !has(&shown, delete_question()), "{shown:?}");
         assert!(has(&shown, "Resource usage since just now"));
     }
 
@@ -277,5 +279,28 @@ mod tests {
         assert_eq!(history_headline(0), "Resource usage since just now");
         assert_eq!(history_headline(1), "Resource usage since 1 minute ago");
         assert_eq!(history_headline(12), "Resource usage since 12 minutes ago");
+    }
+
+    #[test]
+    fn with_italian_active_app_history_speaks_italian() {
+        let env = Env::new();
+        crate::i18n::apply_choice("it");
+        let shown = texts(&ui_ctx(), &mut AppHistoryPage::default(), &env.ctx());
+        let headline = (history_headline(1), history_headline(12));
+        crate::i18n::apply_choice("");
+        for w in ["Cronologia app", "Utilizzo delle risorse da adesso", "Contato solo mentre l'app è aperta.", "Nome", "Tempo CPU", "Lettura + scrittura disco", "Elimina cronologia utilizzo"] {
+            assert!(has(&shown, w), "{w} in {shown:?}");
+        }
+        assert_eq!(headline.0, "Utilizzo delle risorse da 1 minuto fa");
+        assert_eq!(headline.1, "Utilizzo delle risorse da 12 minuti fa");
+    }
+
+    #[test]
+    fn with_italian_active_the_disk_traffic_writes_a_decimal_comma() {
+        crate::i18n::apply_choice("it");
+        let traffic = disk_traffic(3.5 * MIB);
+        crate::i18n::apply_choice("");
+        assert_eq!(traffic, "3,5 MB");
+        assert_eq!(disk_traffic(3.5 * MIB), "3.5 MB");
     }
 }

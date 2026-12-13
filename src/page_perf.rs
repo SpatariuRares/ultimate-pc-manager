@@ -18,6 +18,7 @@ use crate::settings::Settings;
 use crate::perfdata::{self, StaticInfo};
 use crate::sampler::Snapshot;
 use crate::theme::{self, Mode, Theme};
+use crate::i18n::{t as tr, tf, tn};
 use crate::locale_format::Format;
 use crate::widgets::{cpu_brand, fmt_uptime, local_ip, refresh_button};
 
@@ -30,9 +31,6 @@ pub const PERF_HISTORY: usize = 900;
 const PPU: f32 = 16.0;
 
 static EMPTY: VecDeque<f32> = VecDeque::new();
-
-/// The label of Memory's second graph.
-const HARD_FAULTS: &str = "Hard faults, pages read from disk (file-backed paging included)";
 
 /// The display face (Space Grotesk) used for titles, figures and device names.
 pub fn display(size: f32) -> FontId {
@@ -122,16 +120,25 @@ fn pct1(v: f32) -> String {
 /// stall information: the share of the last 10 seconds some task waited).
 fn pressure_row(st: &mut Stats, pressure: Option<f32>) {
     if let Some(p) = pressure {
-        st.row("Pressure:", pct1(p));
+        st.row(tr("performance.stats.pressure"), pct1(p));
+    }
+}
+
+/// A memory pressure level as the page names it.
+fn pressure_level(level: perfdata::PressureLevel) -> &'static str {
+    match level {
+        perfdata::PressureLevel::Normal => tr("performance.pressure.normal"),
+        perfdata::PressureLevel::Warning => tr("performance.pressure.warning"),
+        perfdata::PressureLevel::Critical => tr("performance.pressure.critical"),
     }
 }
 
 fn letters(d: &perfdata::DiskInfo) -> String {
     if d.letters.is_empty() {
-        format!("Disk {}", d.number)
+        tf("performance.devices.disk", &[("number", &d.number)])
     } else {
         let l: Vec<String> = d.letters.iter().map(|c| format!("{c}:")).collect();
-        format!("Disk {} ({})", d.number, l.join(", "))
+        tf("performance.devices.diskLetters", &[("number", &d.number), ("letters", &l.join(", "))])
     }
 }
 
@@ -185,7 +192,7 @@ impl Stats {
         self.section = name;
     }
     fn group(&mut self, k: &str, v: &str) {
-        let name = if self.section.is_empty() { "Now" } else { self.section };
+        let name = if self.section.is_empty() { tr("performance.groups.now") } else { self.section };
         let entry = (k.trim_end_matches(':').to_string(), v.to_string());
         match self.groups.iter_mut().find(|(n, _)| *n == name) {
             Some((_, rows)) => rows.push(entry),
@@ -319,26 +326,26 @@ impl PerformancePage {
     /// The "Performance" menu added to the menu bar on this page.
     pub fn menu(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
         let frame = self.frame(ctx);
-        ui.menu_button("Performance", |ui| {
-            ui.menu_button("Change graph to", |ui| {
+        ui.menu_button(tr("performance.title"), |ui| {
+            ui.menu_button(tr("performance.menu.changeGraph"), |ui| {
                 let logical = ctx.settings.perf_logical;
-                if ui.button(format!("{}Overall utilization", if logical { "   " } else { "\u{2022} " })).clicked() {
+                if ui.button(format!("{}{}", if logical { "   " } else { "\u{2022} " }, tr("performance.menu.overall"))).clicked() {
                     actions.push(Action::PerfSetting(PerfSetting::Logical(false)));
                     ui.close();
                 }
-                if ui.button(format!("{}Logical processors", if logical { "\u{2022} " } else { "   " })).clicked() {
+                if ui.button(format!("{}{}", if logical { "\u{2022} " } else { "   " }, tr("performance.menu.logical"))).clicked() {
                     actions.push(Action::PerfSetting(PerfSetting::Logical(true)));
                     ui.close();
                 }
             });
             let mut k = ctx.settings.perf_kernel;
-            if ui.checkbox(&mut k, "Show kernel times").changed() {
+            if ui.checkbox(&mut k, tr("performance.menu.kernel")).changed() {
                 actions.push(Action::PerfSetting(PerfSetting::Kernel(k)));
             }
             ui.separator();
-            if ui.button("Copy").clicked() {
+            if ui.button(tr("performance.menu.copy")).clicked() {
                 ui.ctx().copy_text(frame.copy_text());
-                actions.push(Action::Say("Copied".into()));
+                actions.push(Action::Say(tr("performance.menu.copied").into()));
                 ui.close();
             }
         });
@@ -353,7 +360,7 @@ impl CorePage for PerformancePage {
             if !crate::widgets::icons::draw(ui.painter(), r.center(), crate::addons::Core::Performance.id()) {
                 crate::widgets::plain_icon(ui.painter(), r.center(), t.label);
             }
-            ui.label(egui::RichText::new("Performance").font(t.fonts.page_title.clone()).color(t.text));
+            ui.label(egui::RichText::new(tr("performance.title")).font(t.fonts.page_title.clone()).color(t.text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if refresh_button(ui).clicked() {
                     actions.push(Action::Refresh);
@@ -442,16 +449,16 @@ impl<'a> Frame<'a> {
         let mut v = vec![
             Dev {
                 item: PerfItem::Cpu,
-                title: "CPU".into(),
+                title: tr("performance.devices.cpu").into(),
                 line1: pct1(s.cpu_total),
-                line2: format!("{} logical processors", s.cpu_per_core.len()),
+                line2: tn("performance.devices.logicalProcessors", s.cpu_per_core.len() as u64, &[]),
                 max: 100.0,
                 color: self.graphs().cpu,
                 icon: Icon::Cpu,
             },
             Dev {
                 item: PerfItem::Memory,
-                title: "Memory".into(),
+                title: tr("performance.devices.memory").into(),
                 line1: format!("{} / {}", fmt_size(s.mem_used), fmt_size(s.mem_total)),
                 line2: pct1(if s.mem_total > 0 { s.mem_used as f32 * 100.0 / s.mem_total as f32 } else { 0.0 }),
                 max: 100.0,
@@ -471,8 +478,8 @@ impl<'a> Frame<'a> {
             let fixed = info.disks.iter().find(|d| d.number == n);
             v.push(Dev {
                 item: PerfItem::Disk(n),
-                title: fixed.map(|d| d.model.clone()).unwrap_or_else(|| format!("Disk {n}")),
-                line1: fixed.map(letters).unwrap_or_else(|| format!("Disk {n}")),
+                title: fixed.map(|d| d.model.clone()).unwrap_or_else(|| tf("performance.devices.disk", &[("number", &n)])),
+                line1: fixed.map(letters).unwrap_or_else(|| tf("performance.devices.disk", &[("number", &n)])),
                 line2: pct1(live.map(|d| d.active).unwrap_or(0.0)),
                 max: 100.0,
                 color: self.graphs().disk,
@@ -483,9 +490,9 @@ impl<'a> Frame<'a> {
         let crate::metrics::Adapters { rx_bps: rx, tx_bps: tx, .. } = crate::metrics::combine_adapters(&s.net);
         v.push(Dev {
             item: PerfItem::Network,
-            title: "Network".into(),
-            line1: format!("{k} network interface{}", if k == 1 { "" } else { "s" }),
-            line2: format!("S: {}  R: {}", self.rate(tx), self.rate(rx)),
+            title: tr("performance.devices.network").into(),
+            line1: tn("performance.devices.interfaces", k as u64, &[]),
+            line2: tf("performance.devices.sentReceived", &[("sent", &self.rate(tx)), ("received", &self.rate(rx))]),
             max: auto_max(self.hist("net.r"), 1024.0),
             color: self.graphs().network,
             icon: Icon::Net,
@@ -495,7 +502,7 @@ impl<'a> Frame<'a> {
             v.push(Dev {
                 item: PerfItem::Gpu(g.luid),
                 title: g.name.clone(),
-                line1: "GPU adapter".into(),
+                line1: tr("performance.devices.gpuAdapter").into(),
                 line2: pct1(util),
                 max: 100.0,
                 color: self.graphs().gpu,
@@ -505,8 +512,8 @@ impl<'a> Frame<'a> {
         if s.perf.cpu_power_w.is_some() || !self.hist("power").is_empty() {
             v.push(Dev {
                 item: PerfItem::Power,
-                title: "CPU Power".into(),
-                line1: "CPU package".into(),
+                title: tr("performance.devices.cpuPower").into(),
+                line1: tr("performance.devices.cpuPackage").into(),
                 line2: watts(s.perf.cpu_power_w.unwrap_or(0.0)),
                 max: auto_max(self.hist("power"), 10.0),
                 color: self.graphs().power,
@@ -576,19 +583,19 @@ impl<'a> Frame<'a> {
         match d.item {
             PerfItem::Cpu => {
                 let b = cpu_brand();
-                (if b.is_empty() { "CPU".into() } else { b }, format!("{} logical processors", s.cpu_per_core.len()))
+                (if b.is_empty() { tr("performance.devices.cpu").into() } else { b }, tn("performance.devices.logicalProcessors", s.cpu_per_core.len() as u64, &[]))
             }
             PerfItem::Memory => (
-                "Memory".into(),
+                tr("performance.devices.memory").into(),
                 format!("{}{}", fmt_size(s.mem_total), info.mem.kind.map(|k| format!(" {k}")).unwrap_or_default()),
             ),
             PerfItem::Disk(_) => (d.title.clone(), d.line1.clone()),
             PerfItem::Network => {
                 let k = self.net_interfaces();
-                ("Network".into(), format!("{k} network interface{} combined", if k == 1 { "" } else { "s" }))
+                (tr("performance.devices.network").into(), tn("performance.devices.interfacesCombined", k as u64, &[]))
             }
-            PerfItem::Gpu(_) => (d.title.clone(), "GPU adapter".into()),
-            PerfItem::Power => ("CPU Power".into(), "CPU package".into()),
+            PerfItem::Gpu(_) => (d.title.clone(), tr("performance.devices.gpuAdapter").into()),
+            PerfItem::Power => (tr("performance.devices.cpuPower").into(), tr("performance.devices.cpuPackage").into()),
         }
     }
 
@@ -626,29 +633,29 @@ impl<'a> Frame<'a> {
         ui.label(egui::RichText::new(sub).font(text(12.0)).color(t.label));
         ui.add_space(10.0);
         let label = match d.item {
-            PerfItem::Cpu => "% Utilization",
-            PerfItem::Memory => "Memory utilization",
-            PerfItem::Disk(_) => "% Active time",
-            PerfItem::Network => "Throughput",
-            PerfItem::Gpu(_) if self.settings.perf_gpu_engines => "% Utilization by engine",
-            PerfItem::Gpu(_) => "% Utilization",
-            PerfItem::Power => "CPU package power",
+            PerfItem::Cpu => tr("performance.graphs.utilization"),
+            PerfItem::Memory => tr("performance.graphs.memory"),
+            PerfItem::Disk(_) => tr("performance.graphs.activeTime"),
+            PerfItem::Network => tr("performance.graphs.throughput"),
+            PerfItem::Gpu(_) if self.settings.perf_gpu_engines => tr("performance.graphs.byEngine"),
+            PerfItem::Gpu(_) => tr("performance.graphs.utilization"),
+            PerfItem::Power => tr("performance.graphs.packagePower"),
         };
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(label).font(text(12.0)).color(t.label));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match d.item {
                 PerfItem::Cpu => {
                     let mut k = self.settings.perf_kernel;
-                    if ui.checkbox(&mut k, "Show kernel times").changed() {
+                    if ui.checkbox(&mut k, tr("performance.menu.kernel")).changed() {
                         actions.push(Action::PerfSetting(PerfSetting::Kernel(k)));
                     }
                     let mut logical = self.settings.perf_logical;
-                    if ui.checkbox(&mut logical, "Logical processors").changed() {
+                    if ui.checkbox(&mut logical, tr("performance.menu.logical")).changed() {
                         actions.push(Action::PerfSetting(PerfSetting::Logical(logical)));
                     }
                 }
                 PerfItem::Gpu(_) => {
-                    for (label, engines) in [("Engines", true), ("Overall", false)] {
+                    for (label, engines) in [(tr("performance.graphs.engines"), true), (tr("performance.graphs.overall"), false)] {
                         let on = self.settings.perf_gpu_engines == engines;
                         if ui.selectable_label(on, label).clicked() && !on {
                             actions.push(Action::PerfSetting(PerfSetting::GpuEngines(engines)));
@@ -669,7 +676,7 @@ impl<'a> Frame<'a> {
                 let r = area(ui, 220.0);
                 self.cpu_graph(ui.painter(), r);
                 if self.settings.perf_logical {
-                    caption(ui, "% Utilization by logical processor");
+                    caption(ui, tr("performance.graphs.byLogical"));
                     let n = self.snap.cpu_per_core.len();
                     let r = area(ui, heat_row(n) * n as f32);
                     self.core_heatmap(ui.painter(), r);
@@ -678,14 +685,14 @@ impl<'a> Frame<'a> {
             PerfItem::Memory => {
                 let r = area(ui, 220.0);
                 plot(ui.painter(), r, &[(self.hist("mem"), self.graphs().memory)], 100.0, &big());
-                caption(ui, HARD_FAULTS);
+                caption(ui, tr("performance.graphs.hardFaults"));
                 let r = area(ui, 120.0);
                 plot(ui.painter(), r, &[(self.hist("mem.hf"), self.graphs().memory)], auto_max(self.hist("mem.hf"), 10.0), &big());
             }
             PerfItem::Disk(n) => {
                 let r = area(ui, 220.0);
                 plot(ui.painter(), r, &[(self.hist(&format!("disk{n}.act")), self.graphs().disk)], 100.0, &big());
-                caption(ui, "Disk transfer rate");
+                caption(ui, tr("performance.graphs.diskTransfer"));
                 let r = area(ui, 120.0);
                 let (rd, wr) = (self.hist(&format!("disk{n}.r")), self.hist(&format!("disk{n}.w")));
                 let max = auto_max(rd, 64.0 * 1024.0).max(auto_max(wr, 64.0 * 1024.0));
@@ -734,7 +741,7 @@ impl<'a> Frame<'a> {
             let y = area.top() + i as f32 * row;
             // Every row named while the rows are tall enough to read.
             if row >= 10.0 || i % 4 == 0 {
-                p.text(Pos2::new(area.left(), y + row / 2.0), Align2::LEFT_CENTER, format!("CPU {i}"), text(10.5), t.label);
+                p.text(Pos2::new(area.left(), y + row / 2.0), Align2::LEFT_CENTER, tf("performance.graphs.core", &[("index", &i)]), text(10.5), t.label);
             }
             let h = self.hist(&format!("core{i}"));
             let shown: Vec<f32> = h.iter().skip(h.len().saturating_sub(HEAT_COLUMNS)).copied().collect();
@@ -781,8 +788,8 @@ impl<'a> Frame<'a> {
         let opts = GraphOpts { grid: true, ppu: (half / 16.0).clamp(3.0, PPU) };
         plot(p, ded, &[(hd, self.graphs().gpu)], if ded_total > 0.0 { ded_total } else { auto_max(hd, 1.0) }, &opts);
         plot(p, sh, &[(hs, self.graphs().gpu)], if sh_total > 0.0 { sh_total } else { auto_max(hs, 1.0) }, &opts);
-        cell_title(p, ded, "Dedicated GPU memory", &fmt_size(live.map(|g| g.dedicated).unwrap_or(0)));
-        cell_title(p, sh, "Shared GPU memory", &fmt_size(live.map(|g| g.shared).unwrap_or(0)));
+        cell_title(p, ded, tr("performance.graphs.dedicated"), &fmt_size(live.map(|g| g.dedicated).unwrap_or(0)));
+        cell_title(p, sh, tr("performance.graphs.shared"), &fmt_size(live.map(|g| g.shared).unwrap_or(0)));
     }
 
     pub(crate) fn stats(&self, item: PerfItem) -> Stats {
@@ -793,131 +800,131 @@ impl<'a> Frame<'a> {
         let dash = "\u{2014}";
         match item {
             PerfItem::Cpu => {
-                st.sections(&["Now", "Chip", "Power", "System"]);
+                st.sections(&[tr("performance.groups.now"), tr("performance.groups.chip"), tr("performance.groups.power"), tr("performance.groups.system")]);
                 let c = &info.cpu;
                 // The shared rule; blank when either input is unknown.
                 let speed = crate::metrics::cpu_speed_mhz(self.base_mhz(), Some(pf.cpu_perf_pct as f64));
                 // Without the clocks (macOS needs root for them) the speed
                 // figures are left out, not shown as a dash.
                 let clocks = self.availability.is_available(SystemFacility::CpuClocks);
-                st.top("Utilization", pct1(s.cpu_total));
+                st.top(tr("performance.stats.utilization"), pct1(s.cpu_total));
                 if clocks {
-                    st.top("Speed", speed.map_or_else(|| dash.into(), |mhz| crate::metrics::fmt_ghz(mhz as f32)));
+                    st.top(tr("performance.stats.speed"), speed.map_or_else(|| dash.into(), |mhz| crate::metrics::fmt_ghz(mhz as f32)));
                 }
-                st.top("Processes", s.procs.len().to_string());
-                st.top("Threads", pf.threads.to_string());
-                st.top("Up time", fmt_uptime(s.uptime));
-                let yes_no = |b: bool| if b { "Yes" } else { "No" };
+                st.top(tr("performance.stats.processes"), s.procs.len().to_string());
+                st.top(tr("performance.stats.threads"), pf.threads.to_string());
+                st.top(tr("performance.stats.upTime"), fmt_uptime(s.uptime));
+                let yes_no = |b: bool| if b { tr("performance.values.yes") } else { tr("performance.values.no") };
                 // Without the firmware details (a Mac) their rows are left out, not dashed.
                 let firmware = self.availability.is_available(SystemFacility::FirmwareDetails);
                 if firmware {
-                    st.section("System");
-                    st.fact_row("Fast Startup:", c.fast_startup.map(yes_no).unwrap_or(dash));
+                    st.section(tr("performance.groups.system"));
+                    st.fact_row(tr("performance.stats.fastStartup"), c.fast_startup.map(yes_no).unwrap_or(dash));
                 }
-                st.section("Chip");
+                st.section(tr("performance.groups.chip"));
                 if clocks {
-                    st.fact_row(if c.base_is_top { "Max speed:" } else { "Base speed:" }, if c.base_mhz > 0 { crate::metrics::fmt_ghz(c.base_mhz as f32) } else { dash.into() });
+                    st.fact_row(if c.base_is_top { tr("performance.stats.maxSpeed") } else { tr("performance.stats.baseSpeed") }, if c.base_mhz > 0 { crate::metrics::fmt_ghz(c.base_mhz as f32) } else { dash.into() });
                 }
-                st.fact_row("Sockets:", c.sockets.max(1).to_string());
-                st.fact_row("Physical cores:", c.cores.to_string());
+                st.fact_row(tr("performance.stats.sockets"), c.sockets.max(1).to_string());
+                st.fact_row(tr("performance.stats.physicalCores"), c.cores.to_string());
                 if c.efficiency_cores > 0 {
-                    st.fact_row("Performance cores:", c.performance_cores.to_string());
-                    st.fact_row("Efficiency cores:", c.efficiency_cores.to_string());
+                    st.fact_row(tr("performance.stats.performanceCores"), c.performance_cores.to_string());
+                    st.fact_row(tr("performance.stats.efficiencyCores"), c.efficiency_cores.to_string());
                 }
-                st.row("Logical processors:", s.cpu_per_core.len().to_string());
-                st.fact_row("Virtualization:", c.virtualization.map(|v| if v { "Enabled" } else { "Disabled" }).unwrap_or(dash));
-                st.section("System");
-                st.fact_row("Virtual machine:", yes_no(c.vm));
-                st.section("Chip");
-                st.fact_row("L1 cache:", fmt_size(c.l1));
-                st.fact_row("L2 cache:", fmt_size(c.l2));
-                st.fact_row("L3 cache:", fmt_size(c.l3));
+                st.row(tr("performance.stats.logicalProcessors"), s.cpu_per_core.len().to_string());
+                st.fact_row(tr("performance.stats.virtualization"), c.virtualization.map(|v| if v { tr("performance.values.enabled") } else { tr("performance.values.disabled") }).unwrap_or(dash));
+                st.section(tr("performance.groups.system"));
+                st.fact_row(tr("performance.stats.virtualMachine"), yes_no(c.vm));
+                st.section(tr("performance.groups.chip"));
+                st.fact_row(tr("performance.stats.l1"), fmt_size(c.l1));
+                st.fact_row(tr("performance.stats.l2"), fmt_size(c.l2));
+                st.fact_row(tr("performance.stats.l3"), fmt_size(c.l3));
                 if clocks {
-                    st.section("Power");
-                    st.row("Frequency driver:", crate::sensors::power_plan::FREQUENCY_DRIVER);
-                    st.fact_row("Frequency governor:", if c.plan.is_empty() { dash.to_string() } else { c.plan.clone() });
-                    st.fact_row("Power preference:", if c.overlay.is_empty() { dash.to_string() } else { c.overlay.clone() });
+                    st.section(tr("performance.groups.power"));
+                    st.row(tr("performance.stats.frequencyDriver"), crate::sensors::power_plan::FREQUENCY_DRIVER);
+                    st.fact_row(tr("performance.stats.frequencyGovernor"), if c.plan.is_empty() { dash.to_string() } else { c.plan.clone() });
+                    st.fact_row(tr("performance.stats.powerPreference"), if c.overlay.is_empty() { dash.to_string() } else { c.overlay.clone() });
                 }
-                st.section("System");
+                st.section(tr("performance.groups.system"));
                 if self.availability.is_available(SystemFacility::ProcessHandleCounts) {
-                    st.row(crate::i18n::t(words::HANDLES), pf.handles.to_string());
+                    st.row(tr(words::HANDLES), pf.handles.to_string());
                 }
                 pressure_row(&mut st, pf.cpu_pressure);
             }
             PerfItem::Memory => {
                 let m = &info.mem;
-                st.sections(&["Now", "Swap", "Modules"]);
-                st.top("In use", fmt_size(s.mem_used));
-                st.top("Available", fmt_size(s.mem_avail));
+                st.sections(&[tr("performance.groups.now"), tr("performance.groups.swap"), tr("performance.groups.modules")]);
+                st.top(tr("performance.stats.inUse"), fmt_size(s.mem_used));
+                st.top(tr("performance.stats.available"), fmt_size(s.mem_avail));
                 if self.availability.is_available(SystemFacility::CommitCharge) {
-                    st.top("Committed", fmt_size(pf.commit));
+                    st.top(tr("performance.stats.committed"), fmt_size(pf.commit));
                 }
-                st.top("Cached", fmt_size(pf.cached));
-                st.section("Swap");
-                st.top("Swap used", fmt_size(s.swap_used));
-                st.top("Swap available", fmt_size(s.swap_total.saturating_sub(s.swap_used)));
-                st.section("Modules");
+                st.top(tr("performance.stats.cached"), fmt_size(pf.cached));
+                st.section(tr("performance.groups.swap"));
+                st.top(tr("performance.stats.swapUsed"), fmt_size(s.swap_used));
+                st.top(tr("performance.stats.swapAvailable"), fmt_size(s.swap_total.saturating_sub(s.swap_used)));
+                st.section(tr("performance.groups.modules"));
                 if self.availability.is_available(SystemFacility::FirmwareDetails) {
-                    st.fact_top("Speed", m.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_else(|| dash.into()));
-                    st.fact_top("Slots used", if m.slots > 0 { format!("{} of {}", m.used_slots, m.slots) } else { dash.into() });
-                    st.fact_top("Form factor", m.form.unwrap_or(dash));
-                    st.fact_top("Type", m.kind.unwrap_or(dash));
+                    st.fact_top(tr("performance.stats.speed"), m.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_else(|| dash.into()));
+                    st.fact_top(tr("performance.stats.slotsUsed"), if m.slots > 0 { tf("performance.values.slotsOf", &[("used", &m.used_slots), ("total", &m.slots)]) } else { dash.into() });
+                    st.fact_top(tr("performance.stats.formFactor"), m.form.unwrap_or(dash));
+                    st.fact_top(tr("performance.stats.type"), m.kind.unwrap_or(dash));
                 } else if let Some(kind) = m.kind {
                     // A Mac's hardware profile names the memory type only.
-                    st.fact_top("Type", kind);
+                    st.fact_top(tr("performance.stats.type"), kind);
                 }
-                st.section("Now");
-                st.top("Compressed", fmt_size(s.compressed));
-                st.section("Swap");
-                st.top("Page ins", pf.page_ins.to_string());
-                st.top("Hard faults", format!("{:.0} pages/s", pf.hard_faults));
-                st.section("Now");
+                st.section(tr("performance.groups.now"));
+                st.top(tr("performance.stats.compressed"), fmt_size(s.compressed));
+                st.section(tr("performance.groups.swap"));
+                st.top(tr("performance.stats.pageIns"), pf.page_ins.to_string());
+                st.top(tr("performance.stats.hardFaults"), tf("performance.values.pagesPerSecond", &[("count", &format!("{:.0}", pf.hard_faults))]));
+                st.section(tr("performance.groups.now"));
                 pressure_row(&mut st, pf.memory_pressure);
                 if let Some(level) = pf.memory_pressure_level {
-                    st.row("Pressure:", level.label());
+                    st.row(tr("performance.stats.pressure"), pressure_level(level));
                 }
                 if let Some(wired) = pf.wired {
-                    st.row("Wired:", fmt_size(wired));
+                    st.row(tr("performance.stats.wired"), fmt_size(wired));
                 }
             }
             PerfItem::Disk(n) => {
                 let live = pf.disks.iter().find(|d| d.number == n).cloned().unwrap_or_default();
                 let fixed = info.disks.iter().find(|d| d.number == n);
-                st.sections(&["Now", "Since start", "Drive"]);
-                st.top("Read speed", fmt_bytes_rate(live.read_bps));
-                st.top("Write speed", fmt_bytes_rate(live.write_bps));
-                st.section("Since start");
-                st.top("Total read", fmt_size(live.total_read));
-                st.top("Total written", fmt_size(live.total_written));
-                st.section("Now");
-                st.top("Active time", pct1(live.active));
-                st.top("Avg. response time", format!("{} ms", Format::active().number(live.resp_ms as f64, 2)));
-                st.section("Drive");
-                st.fact_top("Capacity", fixed.map(|d| fmt_size(d.capacity)).unwrap_or_else(|| dash.into()));
-                st.fact_top("Formatted", fixed.filter(|d| d.formatted > 0).map(|d| fmt_size(d.formatted)).unwrap_or_else(|| "Unavailable".into()));
-                st.fact_top("System disk", if fixed.map(|d| d.system).unwrap_or(false) { "Yes" } else { "No" });
-                st.fact_top("Type", fixed.map(|d| d.bus).unwrap_or(dash));
-                st.section("Now");
+                st.sections(&[tr("performance.groups.now"), tr("performance.groups.sinceStart"), tr("performance.groups.drive")]);
+                st.top(tr("performance.stats.readSpeed"), fmt_bytes_rate(live.read_bps));
+                st.top(tr("performance.stats.writeSpeed"), fmt_bytes_rate(live.write_bps));
+                st.section(tr("performance.groups.sinceStart"));
+                st.top(tr("performance.stats.totalRead"), fmt_size(live.total_read));
+                st.top(tr("performance.stats.totalWritten"), fmt_size(live.total_written));
+                st.section(tr("performance.groups.now"));
+                st.top(tr("performance.stats.activeTime"), pct1(live.active));
+                st.top(tr("performance.stats.responseTime"), tf("performance.values.milliseconds", &[("value", &Format::active().number(live.resp_ms as f64, 2))]));
+                st.section(tr("performance.groups.drive"));
+                st.fact_top(tr("performance.stats.capacity"), fixed.map(|d| fmt_size(d.capacity)).unwrap_or_else(|| dash.into()));
+                st.fact_top(tr("performance.stats.formatted"), fixed.filter(|d| d.formatted > 0).map(|d| fmt_size(d.formatted)).unwrap_or_else(|| tr("performance.values.unavailable").into()));
+                st.fact_top(tr("performance.stats.systemDisk"), if fixed.map(|d| d.system).unwrap_or(false) { tr("performance.values.yes") } else { tr("performance.values.no") });
+                st.fact_top(tr("performance.stats.type"), fixed.map(|d| d.bus).unwrap_or(dash));
+                st.section(tr("performance.groups.now"));
                 pressure_row(&mut st, pf.io_pressure);
             }
             PerfItem::Network => {
                 let crate::metrics::Adapters { rx_bps: rx, tx_bps: tx, .. } = crate::metrics::combine_adapters(&s.net);
                 let multiple = self.net_interfaces() > 1;
-                st.sections(&["Now", "Since start", "Interfaces"]);
-                st.top("Receive", self.rate(rx));
-                st.top("Send", self.rate(tx));
-                st.section("Since start");
-                st.top("Total received", fmt_size(s.net.iter().map(|n| n.total_rx).sum()));
-                st.top("Total sent", fmt_size(s.net.iter().map(|n| n.total_tx).sum()));
-                st.section("Interfaces");
-                st.top("Interface name", "All interfaces");
-                st.top("Connection type", "Combined");
-                st.top("Hardware address", "N/A");
-                st.top("IPv4 address", if multiple { "Multiple".to_string() } else { local_ip() });
-                st.top("IPv6 address", if multiple { "Multiple" } else { dash });
-                st.section("Now");
-                st.row("Receive (bit rate):", fmt_bit_rate(rx));
-                st.row("Send (bit rate):", fmt_bit_rate(tx));
+                st.sections(&[tr("performance.groups.now"), tr("performance.groups.sinceStart"), tr("performance.groups.interfaces")]);
+                st.top(tr("performance.stats.receive"), self.rate(rx));
+                st.top(tr("performance.stats.send"), self.rate(tx));
+                st.section(tr("performance.groups.sinceStart"));
+                st.top(tr("performance.stats.totalReceived"), fmt_size(s.net.iter().map(|n| n.total_rx).sum()));
+                st.top(tr("performance.stats.totalSent"), fmt_size(s.net.iter().map(|n| n.total_tx).sum()));
+                st.section(tr("performance.groups.interfaces"));
+                st.top(tr("performance.stats.interfaceName"), tr("performance.values.allInterfaces"));
+                st.top(tr("performance.stats.connectionType"), tr("performance.values.combined"));
+                st.top(tr("performance.stats.hardwareAddress"), tr("performance.values.notAvailable"));
+                st.top(tr("performance.stats.ipv4"), if multiple { tr("performance.values.multiple").to_string() } else { local_ip() });
+                st.top(tr("performance.stats.ipv6"), if multiple { tr("performance.values.multiple") } else { dash });
+                st.section(tr("performance.groups.now"));
+                st.row(tr("performance.stats.receiveBits"), fmt_bit_rate(rx));
+                st.row(tr("performance.stats.sendBits"), fmt_bit_rate(tx));
             }
             PerfItem::Gpu(l) => {
                 let live = pf.gpus.iter().find(|g| g.luid == l).cloned().unwrap_or_default();
@@ -931,36 +938,36 @@ impl<'a> Frame<'a> {
                         .map(pct1)
                         .unwrap_or_else(|| dash.into())
                 };
-                st.top("Utilization", pct1(live.util));
-                st.top("Clock speed", dash);
-                st.top("Power draw", dash);
+                st.top(tr("performance.stats.utilization"), pct1(live.util));
+                st.top(tr("performance.stats.clockSpeed"), dash);
+                st.top(tr("performance.stats.powerDraw"), dash);
                 st.top(
-                    "Dedicated GPU memory",
+                    tr("performance.graphs.dedicated"),
                     format!("{} / {}", fmt_size(live.dedicated), fixed.map(|g| fmt_size(g.dedicated)).unwrap_or_else(|| dash.into())),
                 );
-                st.row("Shared GPU memory:", fmt_size(live.shared));
-                st.row("Video encode:", engine("video encode"));
-                st.row("Video decode:", engine("video decode"));
-                st.row("Temperature:", dash);
-                st.section("Card");
-                st.row("Graphics API:", "Direct3D 12");
-                st.row("PCI Express:", "Unavailable");
-                st.fact_row("Driver version:", fixed.map(|g| g.driver.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| dash.into()));
-                st.fact_row("Physical location:", fixed.map(|g| g.location.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| dash.into()));
+                st.row(tr("performance.stats.sharedMemory"), fmt_size(live.shared));
+                st.row(tr("performance.stats.videoEncode"), engine("video encode"));
+                st.row(tr("performance.stats.videoDecode"), engine("video decode"));
+                st.row(tr("performance.stats.temperature"), dash);
+                st.section(tr("performance.groups.card"));
+                st.row(tr("performance.stats.graphicsApi"), "Direct3D 12");
+                st.row(tr("performance.stats.pciExpress"), tr("performance.values.unavailable"));
+                st.fact_row(tr("performance.stats.driverVersion"), fixed.map(|g| g.driver.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| dash.into()));
+                st.fact_row(tr("performance.stats.physicalLocation"), fixed.map(|g| g.location.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| dash.into()));
             }
             PerfItem::Power => {
                 let h = self.hist("power");
                 let avg = if h.is_empty() { 0.0 } else { h.iter().sum::<f32>() / h.len() as f32 };
                 let peak = h.iter().copied().fold(0.0f32, f32::max);
-                st.top("Power draw", watts(pf.cpu_power_w.unwrap_or(0.0)));
-                st.top("Average", watts(avg));
-                st.top("Peak", watts(peak));
-                st.top("Source", "Windows energy meter");
+                st.top(tr("performance.stats.powerDraw"), watts(pf.cpu_power_w.unwrap_or(0.0)));
+                st.top(tr("performance.stats.average"), watts(avg));
+                st.top(tr("performance.stats.peak"), watts(peak));
+                st.top(tr("performance.stats.source"), tr("performance.values.energyMeter"));
             }
         }
         if let Some(why) = st.facts_unavailable.take() {
-            st.section("System");
-            st.row("Machine facts:", why);
+            st.section(tr("performance.groups.system"));
+            st.row(tr("performance.stats.machineFacts"), why);
         }
         st
     }
@@ -1271,7 +1278,7 @@ mod tests {
         for word in ["Performance", "CPU", "Memory", "Network", "% Utilization by logical processor"] {
             assert!(shows(&drawn.texts, word), "{word} is drawn");
         }
-        assert!(!shows(&drawn.texts, HARD_FAULTS), "the CPU is the device shown, not Memory");
+        assert!(!shows(&drawn.texts, tr("performance.graphs.hardFaults")), "the CPU is the device shown, not Memory");
         assert!(drawn.actions.is_empty(), "drawing alone asks for nothing");
     }
 
@@ -1327,7 +1334,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.perf_device = "memory".into();
         let drawn = draw(&mut PerformancePage::default(), &settings, &Snapshot::default());
-        assert!(shows(&drawn.texts, HARD_FAULTS), "Memory is shown");
+        assert!(shows(&drawn.texts, tr("performance.graphs.hardFaults")), "Memory is shown");
         assert!(!shows(&drawn.texts, "% Utilization by logical processor"), "not the CPU");
     }
 
@@ -1340,7 +1347,7 @@ mod tests {
         let (_, actions, _) = frame_with(&ctx, &mut page, &settings, &snap, &ph, click_on(&first, "Memory"));
         assert_eq!(actions, [Action::PerfSetting(PerfSetting::Device("memory".into()))]);
         let (texts, actions, _) = frame_with(&ctx, &mut page, &settings, &snap, &ph, vec![]);
-        assert!(shows(&texts, HARD_FAULTS), "Memory stays shown with the saved setting not yet applied");
+        assert!(shows(&texts, tr("performance.graphs.hardFaults")), "Memory stays shown with the saved setting not yet applied");
         assert!(actions.is_empty());
     }
 
@@ -1626,12 +1633,12 @@ mod tests {
         let top = |app: &TaskApp, item: PerfItem, key: &str| app.stats(item).top.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default();
         let sidebar = |app: &TaskApp| devices(&app.settings, &app.snap, app.machine(), &app.ph, app.availability).into_iter().map(|d| (d.line1, d.line2)).collect::<Vec<_>>();
         crate::i18n::apply_choice("it");
-        assert_eq!(top(&app, PerfItem::Cpu, "Utilization"), "15,4%");
-        assert_eq!(top(&app, PerfItem::Cpu, "Speed"), "3,74 GHz");
-        assert_eq!(top(&app, PerfItem::Memory, "In use"), "25,0 GB");
+        assert_eq!(top(&app, PerfItem::Cpu, tr("performance.stats.utilization")), "15,4%");
+        assert_eq!(top(&app, PerfItem::Cpu, tr("performance.stats.speed")), "3,74 GHz");
+        assert_eq!(top(&app, PerfItem::Memory, tr("performance.stats.inUse")), "25,0 GB");
         assert_eq!(sidebar(&app)[1], ("25,0 GB / 64,0 GB".to_string(), "39,1%".to_string()));
         crate::i18n::apply_choice("");
-        assert_eq!(top(&app, PerfItem::Cpu, "Utilization"), "15.4%", "back in English on the next frame");
+        assert_eq!(top(&app, PerfItem::Cpu, tr("performance.stats.utilization")), "15.4%", "back in English on the next frame");
         assert_eq!(sidebar(&app)[1], ("25.0 GB / 64.0 GB".to_string(), "39.1%".to_string()));
     }
 
@@ -1654,5 +1661,89 @@ mod tests {
         let two_kb = fmt_bytes_rate(2048.0);
         assert_eq!(both.line2, format!("S: {two_kb}  R: {two_kb}"), "sent and received summed over every adapter");
         assert_eq!(network_device(vec![]).line1, "1 network interface", "never fewer than one, as before");
+    }
+
+    /// The texts of one frame of the device `key` at the app's default
+    /// window size (less the sidebar), with the pairs of texts that overlap
+    /// and the texts that go past the page's right edge.
+    fn at_default_size(key: &str) -> (Vec<String>, Vec<String>) {
+        use crate::perfdata::{DiskInfo, GpuInfo, StaticInfo};
+        let machine = StaticInfo {
+            disks: vec![DiskInfo { number: 0, model: "Samsung SSD 990 PRO 2TB".into(), letters: vec!['C'], ..Default::default() }],
+            gpus: vec![GpuInfo { luid: 7, name: "NVIDIA GeForce RTX 4070".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        let snap = Snapshot { seq: 1, cpu_per_core: vec![10.0; 8], machine: Some(std::sync::Arc::new(machine)), ..Default::default() };
+        let mut settings = Settings::default();
+        settings.perf_device = key.into();
+        settings.perf_logical = true;
+        let ctx = crate::test_ui::context(Mode::Dark);
+        let lent = crate::core_page::testing::Lent::default();
+        let ph = PerfHistory::new();
+        let mut pc = lent.ctx(&settings, &snap);
+        pc.histories.perf = &ph;
+        let width = 1335.0 - 240.0;
+        let out = crate::test_ui::run(&ctx, (width, 812.0), vec![], |ui| PerformancePage::default().draw(ui, &pc, &mut Vec::new()));
+        let rects: Vec<(String, Rect)> = crate::test_ui::flat_shapes(&out)
+            .into_iter()
+            .filter_map(|s| match s {
+                egui::Shape::Text(t) if !t.galley.text().trim().is_empty() => Some((t.galley.text().to_string(), t.visual_bounding_rect())),
+                _ => None,
+            })
+            .collect();
+        let mut wrong = Vec::new();
+        for (i, (a, ra)) in rects.iter().enumerate() {
+            if ra.right() > width + 0.5 {
+                wrong.push(format!("{a:?} goes past the right edge"));
+            }
+            for (b, rb) in &rects[i + 1..] {
+                if ra.shrink(1.0).intersects(rb.shrink(1.0)) {
+                    wrong.push(format!("{a:?} overlaps {b:?}"));
+                }
+            }
+        }
+        (crate::test_ui::texts(&out), wrong)
+    }
+
+    #[test]
+    fn with_italian_active_the_performance_page_speaks_italian() {
+        crate::i18n::apply_choice("it");
+        let (cpu, _) = at_default_size("cpu");
+        let (memory, _) = at_default_size("memory");
+        let (gpu, _) = at_default_size("gpu:7");
+        crate::i18n::apply_choice("");
+        for wanted in ["Prestazioni", "Memoria", "Rete", "% Utilizzo", "Mostra tempi del kernel", "Processori logici", "Adesso", "Socket", "Utilizzo"] {
+            assert!(shows(&cpu, wanted), "{wanted} on the CPU panel: {cpu:?}");
+        }
+        assert!(!shows(&cpu, "Show kernel times") && !shows(&cpu, "Now"), "{cpu:?}");
+        for wanted in ["In uso", "Disponibile", "Utilizzo memoria"] {
+            assert!(shows(&memory, wanted), "{wanted} on the Memory panel: {memory:?}");
+        }
+        for wanted in ["Motori", "Complessivo", "Memoria GPU dedicata", "Scheda video"] {
+            assert!(shows(&gpu, wanted), "{wanted} on the GPU panel: {gpu:?}");
+        }
+    }
+
+    #[test]
+    fn in_italian_no_performance_label_overlaps_another_or_leaves_the_page_at_the_default_size() {
+        crate::i18n::apply_choice("it");
+        let checked: Vec<(&str, Vec<String>)> = ["cpu", "memory", "disk:0", "network", "gpu:7"].into_iter().map(|k| (k, at_default_size(k).1)).collect();
+        crate::i18n::apply_choice("");
+        for (key, wrong) in checked {
+            assert!(wrong.is_empty(), "{key}: {wrong:?}");
+        }
+    }
+
+    #[test]
+    fn with_italian_active_the_figures_are_named_and_grouped_in_italian() {
+        let app = TaskApp::headless(Settings::default(), Snapshot { seq: 1, cpu_per_core: vec![1.0; 4], ..Default::default() });
+        crate::i18n::apply_choice("it");
+        let st = app.stats(PerfItem::Cpu);
+        let net = app.stats(PerfItem::Network);
+        crate::i18n::apply_choice("");
+        let names: Vec<&str> = st.groups.iter().filter(|(_, rows)| !rows.is_empty()).map(|(n, _)| *n).collect();
+        assert_eq!(names, ["Adesso", "Chip", "Alimentazione", "Sistema"]);
+        assert!(st.table.iter().any(|(k, _)| k == "Processori logici:"), "{:?}", st.table);
+        assert!(net.top.iter().any(|(k, v)| k == "Nome interfaccia" && v == "Tutte le interfacce"), "{:?}", net.top);
     }
 }
