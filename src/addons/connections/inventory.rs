@@ -9,6 +9,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use super::groups::Key;
+use crate::i18n::{t as tr, tf};
 
 /// The transport of a row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -161,24 +162,24 @@ pub struct IpcSocket {
 
 impl IpcKind {
     /// The shown name.
-    pub const fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            IpcKind::Stream => "Stream",
-            IpcKind::Datagram => "Datagram",
-            IpcKind::SeqPacket => "Seq packet",
+            IpcKind::Stream => tr("connections.ipc.stream"),
+            IpcKind::Datagram => tr("connections.ipc.datagram"),
+            IpcKind::SeqPacket => tr("connections.ipc.seqPacket"),
         }
     }
 }
 
 impl IpcState {
-    /// The shown name.
-    pub const fn label(self) -> &'static str {
+    /// The shown name (Listening is a TCP listener's word too).
+    pub fn label(self) -> &'static str {
         match self {
-            IpcState::Listening => "Listening",
-            IpcState::Unconnected => "Unconnected",
-            IpcState::Connecting => "Connecting",
-            IpcState::Connected => "Connected",
-            IpcState::Disconnecting => "Disconnecting",
+            IpcState::Listening => tr("connections.states.listening"),
+            IpcState::Unconnected => tr("connections.states.unconnected"),
+            IpcState::Connecting => tr("connections.states.connecting"),
+            IpcState::Connected => tr("connections.states.connected"),
+            IpcState::Disconnecting => tr("connections.states.disconnecting"),
         }
     }
 }
@@ -194,7 +195,7 @@ pub fn ipc_name_text(name: &IpcName) -> String {
     let (prefix, bytes) = match name {
         IpcName::Path(b) => ("", b),
         IpcName::Abstract(b) => ("@", b),
-        IpcName::Unnamed => return "(unnamed)".into(),
+        IpcName::Unnamed => return tr("connections.ipc.unnamed").into(),
     };
     let mut text = String::from(prefix);
     for chunk in bytes.utf8_chunks() {
@@ -317,48 +318,54 @@ impl TcpState {
     /// The state as Windows names it.
     pub fn label(self) -> &'static str {
         use TcpState::*;
-        match self {
-            Closed => "Closed",
-            Listening => "Listening",
-            SynSent => "SYN sent",
-            SynReceived => "SYN received",
-            Established => "Established",
-            FinWait1 => "FIN wait 1",
-            FinWait2 => "FIN wait 2",
-            CloseWait => "Close wait",
-            Closing => "Closing",
-            LastAck => "Last ACK",
-            TimeWait => "Time wait",
-            DeleteTcb => "Delete TCB",
-        }
+        tr(match self {
+            Closed => "connections.states.closed",
+            Listening => "connections.states.listening",
+            SynSent => "connections.states.synSent",
+            SynReceived => "connections.states.synReceived",
+            Established => "connections.states.established",
+            FinWait1 => "connections.states.finWait1",
+            FinWait2 => "connections.states.finWait2",
+            CloseWait => "connections.states.closeWait",
+            Closing => "connections.states.closing",
+            LastAck => "connections.states.lastAck",
+            TimeWait => "connections.states.timeWait",
+            DeleteTcb => "connections.states.deleteTcb",
+        })
     }
 }
 
 impl Exposure {
-    /// The shown name.
-    pub const fn label(self) -> &'static str {
+    /// The catalog key of its shown name.
+    pub const fn key(self) -> &'static str {
         match self {
-            Exposure::Internet => "Internet",
-            Exposure::AllInterfaces => "All interfaces",
-            Exposure::LocalNetwork => "Local network",
-            Exposure::Loopback => "Loopback",
-            Exposure::Unspecified => "Unspecified",
+            Exposure::Internet => "connections.exposure.internet",
+            Exposure::AllInterfaces => "connections.exposure.allInterfaces",
+            Exposure::LocalNetwork => "connections.exposure.localNetwork",
+            Exposure::Loopback => "connections.exposure.loopback",
+            Exposure::Unspecified => "connections.exposure.unspecified",
+        }
+    }
+
+    /// The shown name.
+    pub fn label(self) -> &'static str {
+        tr(self.key())
+    }
+
+    /// The catalog key of the explanation of the exposure.
+    pub const fn note_key(self) -> &'static str {
+        match self {
+            Exposure::AllInterfaces => "connections.exposure.notes.allInterfaces",
+            Exposure::Loopback => "connections.exposure.notes.loopback",
+            Exposure::LocalNetwork => "connections.exposure.notes.localNetwork",
+            Exposure::Internet => "connections.exposure.notes.internet",
+            Exposure::Unspecified => "connections.exposure.notes.unspecified",
         }
     }
 
     /// The explanation of the exposure (the side panel's note).
-    pub const fn note(self) -> &'static str {
-        match self {
-            Exposure::AllInterfaces => {
-                "This socket accepts traffic on every matching network interface. Firewall and router rules still determine whether it is reachable."
-            }
-            Exposure::Loopback => "This socket is restricted to software running on this computer.",
-            Exposure::LocalNetwork => "This endpoint is on a private, link-local, or local IPv6 network.",
-            Exposure::Internet => {
-                "The remote endpoint is outside the local address ranges. A shared or CDN address may represent more than one service."
-            }
-            Exposure::Unspecified => "The available socket data is not sufficient to classify exposure.",
-        }
+    pub fn note(self) -> &'static str {
+        tr(self.note_key())
     }
 }
 
@@ -376,7 +383,7 @@ pub fn protocol_text(row: &Row) -> &'static str {
 pub fn state_text(row: &Row) -> &'static str {
     match (row.proto, row.state) {
         (Proto::Tcp, Some(s)) => s.label(),
-        _ => "Datagram",
+        _ => tr("connections.states.datagram"),
     }
 }
 
@@ -469,15 +476,15 @@ pub fn assemble(tables: [Result<Vec<Row>, TableError>; 4]) -> Inventory {
 /// The inventory line of the page (None: the first reading is running).
 pub fn status_line(inventory: Option<&Inventory>) -> String {
     match inventory {
-        None => "Collecting connection inventory.".into(),
+        None => tr("connections.status.collecting").into(),
         Some(inv) => match inv.status {
-            Status::Unavailable => "Connection inventory is currently unavailable.".into(),
+            Status::Unavailable => tr("connections.status.unavailable").into(),
             // Rows cut at the limit: the chip, which names the
             // limit; a table that failed: its neutral partial sentence.
-            Status::Partial if inv.total > ROW_LIMIT => "Partial inventory \u{b7} limited to 20,000 rows".into(),
-            Status::Partial => "Connection inventory is partial or limited to 20,000 rows.".into(),
+            Status::Partial if inv.total > ROW_LIMIT => tr("connections.status.partialLimit").into(),
+            Status::Partial => tr("connections.status.partial").into(),
             Status::Full => {
-                format!("Full inventory: {} of up to 20,000 rows", crate::sensors::model::thousands(inv.rows.len() as f64))
+                tf("connections.status.full", &[("rows", &crate::sensors::model::thousands(inv.rows.len() as f64))])
             }
         },
     }

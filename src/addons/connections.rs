@@ -34,8 +34,9 @@ use std::sync::{Arc, Mutex};
 
 use egui::{RichText, Ui};
 
-use crate::addons::{is_default, is_true, plural, read_settings, write_settings, Addon, Consumption, Asked, Capability, ProcessColumn, ProcessColumnProvider, Requirements};
+use crate::addons::{is_default, is_true, read_settings, write_settings, Addon, Consumption, Asked, Capability, ProcessColumn, ProcessColumnProvider, Requirements};
 use crate::platform::{lock_state, Action, AddonContext, PageContext};
+use crate::i18n::{t as tr, tf, tn};
 use crate::widgets::parts;
 
 use inventory::{GrantedOwners, Inventory, Row, Status};
@@ -79,12 +80,12 @@ impl Scope {
     /// The shown name.
     pub fn label(self) -> &'static str {
         match self {
-            Scope::All => "All",
-            Scope::Connected => "Connected",
-            Scope::Listening => "Listening",
-            Scope::Public => "Public",
-            Scope::Udp => "UDP",
-            Scope::LocalIpc => scope::LOCAL_IPC,
+            Scope::All => tr("connections.scopes.all"),
+            Scope::Connected => tr("connections.scopes.connected"),
+            Scope::Listening => tr("connections.scopes.listening"),
+            Scope::Public => tr("connections.scopes.public"),
+            Scope::Udp => tr("connections.scopes.udp"),
+            Scope::LocalIpc => tr(scope::LOCAL_IPC),
         }
     }
 }
@@ -110,12 +111,12 @@ impl SortColumn {
     /// The column's header.
     pub fn label(self) -> &'static str {
         match self {
-            SortColumn::Application => "Application",
-            SortColumn::Protocol => "Protocol",
-            SortColumn::State => "State",
-            SortColumn::Local => "Local endpoint",
-            SortColumn::Remote => "Remote / service",
-            SortColumn::Exposure => "Exposure",
+            SortColumn::Application => tr("connections.columns.application"),
+            SortColumn::Protocol => tr("connections.columns.protocol"),
+            SortColumn::State => tr("connections.columns.state"),
+            SortColumn::Local => tr("connections.columns.local"),
+            SortColumn::Remote => tr("connections.columns.remote"),
+            SortColumn::Exposure => tr("connections.columns.exposure"),
         }
     }
 }
@@ -186,14 +187,18 @@ pub fn public_listeners(rows: &[Row]) -> usize {
 pub fn summary_lines_of(inventory: Option<&Inventory>) -> Vec<String> {
     match inventory {
         Some(inv) if inv.status != Status::Unavailable => {
-            vec![plural(public_listeners(&inv.rows), "public listener"), plural(inv.rows.len(), "connection")]
+            vec![
+                tn("connections.summary.publicListeners", public_listeners(&inv.rows) as u64, &[]),
+                tn("connections.summary.connections", inv.rows.len() as u64, &[]),
+            ]
         }
         _ => vec![inventory::status_line(inventory)],
     }
 }
 
-/// The button that asks for permission to read every socket's owner.
-pub const OFFER_BUTTON: &str = "Read every owner\u{2026}";
+/// The button that asks for permission to read every socket's owner (a
+/// catalog key).
+pub const OFFER_BUTTON: &str = "connections.grant.offer";
 
 /// Where asking for permission to read other users' socket owners stands.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -213,10 +218,9 @@ pub enum Grant {
 /// and of asking for permission; None when there is nothing to say.
 pub fn grant_text(unowned: usize, grant: &Grant) -> Option<String> {
     match grant {
-        Grant::Asking => Some("Asking for administrator permission to read every owner\u{2026}".into()),
-        Grant::Failed(why) => Some(format!("Owners were not read: {why}. The tables are unchanged.")),
-        _ if unowned == 1 => Some("1 connection belongs to another user's process: its owner can be read with administrator permission, for one read.".into()),
-        _ if unowned > 1 => Some(format!("{unowned} connections belong to other users' processes: their owners can be read with administrator permission, for one read.")),
+        Grant::Asking => Some(tr("connections.grant.asking").into()),
+        Grant::Failed(why) => Some(tf("connections.grant.failed", &[("why", why)])),
+        _ if unowned > 0 => Some(tn("connections.grant.unowned", unowned as u64, &[])),
         _ => None,
     }
 }
@@ -397,7 +401,7 @@ impl ProcessColumnProvider for Connections {
     /// The column "Connections" (an addition): how many rows of the
     /// inventory each process owns.
     fn process_column(&self) -> ProcessColumn {
-        ProcessColumn { title: "Connections", menu_item: "Go to connections" }
+        ProcessColumn { title: tr("connections.processColumn.title"), menu_item: tr("connections.processColumn.menuItem") }
     }
 
     fn process_figures(&mut self, settings: &crate::settings::Settings) -> Option<HashMap<u32, usize>> {
@@ -485,7 +489,7 @@ impl Addon for Connections {
     /// again (unless the Summary tile still shows it).
     /// The page's subtitle, "Connection Management".
     fn subtitle(&self) -> Option<&'static str> {
-        Some(page::SUBTITLE)
+        Some(tr(page::SUBTITLE))
     }
 
     /// The inventory line, next to Refresh.
@@ -516,23 +520,23 @@ impl Addon for Connections {
     /// Summary tile.
     fn settings_section(&mut self, ui: &mut Ui, _page: &mut PageContext) {
         use parts::{group_heading, setting_combo, setting_switch, sub_setting_switch};
-        group_heading(ui, "When the page opens");
+        group_heading(ui, tr("connections.settings.whenOpens"));
         let prefs = &mut self.prefs;
-        setting_combo(ui, "connections-scope", "Open on the scope", None, prefs.scope.label(), |ui| {
+        setting_combo(ui, "connections-scope", tr("connections.settings.scope"), None, prefs.scope.label(), |ui| {
             for s in Scope::offered() {
                 ui.selectable_value(&mut prefs.scope, s, s.label());
             }
         });
-        setting_switch(ui, "Group rows by exposure", None, &mut prefs.group_by_exposure);
-        setting_combo(ui, "connections-sort", "Sort by", None, prefs.sort_by.label(), |ui| {
+        setting_switch(ui, tr("connections.settings.group"), None, &mut prefs.group_by_exposure);
+        setting_combo(ui, "connections-sort", tr("connections.settings.sortBy"), None, prefs.sort_by.label(), |ui| {
             for c in SortColumn::ALL {
                 ui.selectable_value(&mut prefs.sort_by, c, c.label());
             }
         });
-        sub_setting_switch(ui, "Descending order", Some("Applies to Sort by"), &mut prefs.sort_descending);
-        setting_switch(ui, "Show System traffic", None, &mut prefs.show_system_traffic);
-        group_heading(ui, "Summary");
-        setting_switch(ui, "Show a tile on Summary", Some("Public listeners and connections"), &mut prefs.summary_tile);
+        sub_setting_switch(ui, tr("connections.settings.descending"), Some(tr("connections.settings.descendingHint")), &mut prefs.sort_descending);
+        setting_switch(ui, tr("connections.settings.traffic"), None, &mut prefs.show_system_traffic);
+        group_heading(ui, tr("connections.settings.summary"));
+        setting_switch(ui, tr("connections.settings.tile"), Some(tr("connections.settings.tileHint")), &mut prefs.summary_tile);
     }
 
     /// Public listeners and connections, with a link to the page.
@@ -542,8 +546,8 @@ impl Addon for Connections {
         }
         self.tile_shown = true;
         let inventory = self.current(page.settings.interval_ms());
-        crate::addons::summary_tile(ui, page, "Connections", summary_lines_of(inventory.as_deref()));
-        if ui.link("Open Connections").clicked() {
+        crate::addons::summary_tile(ui, page, self.name(), summary_lines_of(inventory.as_deref()));
+        if ui.link(tr("connections.summary.open")).clicked() {
             page.actions.push(Action::OpenPage(ID));
         }
     }
@@ -566,7 +570,7 @@ impl Addon for Connections {
                 if let Some(text) = grant_text(inv.unowned, &grant) {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(text).color(crate::theme::of_ui(ui).label));
-                        if inv.unowned > 0 && grant != Grant::Asking && parts::admin_button(ui, OFFER_BUTTON, false, self.context.is_some()).clicked() {
+                        if inv.unowned > 0 && grant != Grant::Asking && parts::admin_button(ui, tr(OFFER_BUTTON), false, self.context.is_some()).clicked() {
                             self.grant_permission();
                         }
                     });
@@ -1031,6 +1035,34 @@ mod tests {
         assert!(!host.reveal_process("connections", 9000), "nothing while it is off");
     }
 
+    #[test]
+    fn with_italian_active_the_page_its_settings_and_its_column_speak_italian() {
+        let (mut host, _) = host_with(sample_rows(), json!({}));
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let (settings, sample) = (Settings::default(), Snapshot::default());
+        crate::i18n::apply_choice("it");
+        let mut page = Vec::new();
+        until("the first reading", || {
+            let out = crate::test_ui::run(&ctx, (1600.0, 900.0), vec![], |ui| {
+                host.ui("connections", ui, &mut PageContext::new(&settings, &sample));
+            });
+            page = crate::test_ui::texts(&out);
+            page.iter().any(|t| t.contains(":135"))
+        });
+        let mut conns = Connections::with_reader(|| full(vec![]));
+        let out = crate::test_ui::run(&ctx, (900.0, 900.0), vec![], |ui| conns.settings_section(ui, &mut PageContext::new(&settings, &sample)));
+        let section = crate::test_ui::texts(&out);
+        let column = conns.process_column();
+        crate::i18n::apply_choice("");
+        for word in ["Applicazione", "Esposizione", "Ogni interfaccia", "Mostra le pubbliche", "Stabilita", "Connessioni globali"] {
+            assert!(page.iter().any(|t| t.trim() == word), "{word} on the page: {page:?}");
+        }
+        for word in ["Apri sull'ambito", "Raggruppa le righe per esposizione", "Ordina per", "Tutte", "Mostra un riquadro in Riepilogo"] {
+            assert!(section.iter().any(|t| t.trim() == word), "{word} in Settings: {section:?}");
+        }
+        assert_eq!((column.title, column.menu_item), ("Connessioni", "Vai alle connessioni"));
+    }
+
     /// The page's texts for one frame of `conns`.
     #[cfg(target_os = "linux")]
     fn page_texts(conns: &mut Connections) -> Vec<String> {
@@ -1064,7 +1096,7 @@ mod tests {
         let pids = |conns: &mut Connections| conns.current(0).map(|inv| inv.rows.iter().map(|r| r.pid).collect::<Vec<_>>());
         until("the first reading", || pids(&mut conns).is_some());
         let texts = page_texts(&mut conns);
-        assert!(texts.iter().any(|t| t.trim() == OFFER_BUTTON), "the page offers to grant permission: {texts:?}");
+        assert!(texts.iter().any(|t| t.trim() == tr(OFFER_BUTTON)), "the page offers to grant permission: {texts:?}");
         assert!(texts.iter().any(|t| t.contains("1 connection belongs to another user")), "{texts:?}");
 
         // Dismissed: the tables stay as they were and the page says why.
@@ -1090,7 +1122,7 @@ mod tests {
             })
             .collect();
         assert_eq!(runs, vec![("/usr/bin/pkexec".to_string(), "/usr/bin/find".to_string()); 2]);
-        assert!(!page_texts(&mut conns).iter().any(|t| t.trim() == OFFER_BUTTON), "every owner is read: no offer");
+        assert!(!page_texts(&mut conns).iter().any(|t| t.trim() == tr(OFFER_BUTTON)), "every owner is read: no offer");
         conns.stop();
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -6,6 +6,7 @@ use super::inventory::{self, Row, SYSTEM_IDLE_PID, SYSTEM_PID};
 use egui::{Align2, RichText, Ui};
 
 use super::page::{Cells, Owner, UNKNOWN};
+use crate::i18n::{t as tr, tf};
 use crate::platform::Action;
 use crate::theme;
 use crate::widgets::parts;
@@ -24,18 +25,18 @@ pub struct Target {
 
 /// Every field of the row, one "Label: value" per line.
 pub fn details_text(row: &Row, cells: &Cells, owner: &Owner) -> String {
-    let mut fields = vec![("Application", cells.application.clone())];
+    let mut fields = vec![(tr("connections.columns.application"), cells.application.clone())];
     if !owner.exe.is_empty() {
-        fields.push(("Executable", owner.exe.clone()));
+        fields.push((tr("connections.columns.executable"), owner.exe.clone()));
     }
     fields.extend([
         ("PID", row.pid.to_string()),
-        ("User", owner.user.clone()),
-        ("Protocol", cells.protocol.to_string()),
-        ("State", cells.state.to_string()),
-        ("Local endpoint", cells.local.clone()),
-        ("Remote / service", cells.remote.clone()),
-        ("Exposure", cells.exposure.to_string()),
+        (tr("connections.columns.user"), owner.user.clone()),
+        (tr("connections.columns.protocol"), cells.protocol.to_string()),
+        (tr("connections.columns.state"), cells.state.to_string()),
+        (tr("connections.columns.local"), cells.local.clone()),
+        (tr("connections.columns.remote"), cells.remote.clone()),
+        (tr("connections.columns.exposure"), cells.exposure.to_string()),
     ]);
     fields.iter().map(|(label, value)| format!("{label}: {value}\n")).collect()
 }
@@ -46,13 +47,13 @@ pub fn address(row: &Row) -> String {
     inventory::endpoint_text(row.remote.as_ref().unwrap_or(&row.local))
 }
 
-/// Why End process… is off for System.
-pub const SYSTEM_REASON: &str = "System is Windows itself and can't be ended.";
+/// Why End process… is off for System (a catalog key).
+pub const SYSTEM_REASON: &str = "connections.actions.systemReason";
 
 /// Why the process `pid` cannot be ended (None: it can be).
 pub fn end_blocked(pid: u32) -> Option<&'static str> {
     // System and the System Idle Process are both Windows.
-    matches!(pid, SYSTEM_IDLE_PID | SYSTEM_PID).then_some(SYSTEM_REASON)
+    matches!(pid, SYSTEM_IDLE_PID | SYSTEM_PID).then(|| tr(SYSTEM_REASON))
 }
 
 /// The actions on `row`, shown with `cells` and owned by `owner`.
@@ -70,13 +71,13 @@ pub enum Choice {
     SearchOnline,
 }
 
-/// The actions and their words, in the panel's order.
+/// The actions and their words (catalog keys), in the panel's order.
 pub const CHOICES: [(Choice, &str); 5] = [
-    (Choice::EndProcess, "End process\u{2026}"),
-    (Choice::GoToProcess, "Go to the process"),
-    (Choice::CopyDetails, "Copy details"),
-    (Choice::CopyAddress, "Copy remote address"),
-    (Choice::SearchOnline, "Search online"),
+    (Choice::EndProcess, "connections.actions.end"),
+    (Choice::GoToProcess, "connections.actions.goTo"),
+    (Choice::CopyDetails, "connections.actions.copyDetails"),
+    (Choice::CopyAddress, "connections.actions.copyAddress"),
+    (Choice::SearchOnline, "connections.actions.search"),
 ];
 
 /// What a choice does.
@@ -128,7 +129,7 @@ fn enabled(choice: Choice, target: &Target) -> Result<(), Option<&'static str>> 
     match choice {
         Choice::EndProcess => end_blocked(target.pid).map_or(Ok(()), |why| Err(Some(why))),
         // Searching for "unknown" finds nothing about the process.
-        Choice::SearchOnline if target.name == UNKNOWN => Err(None),
+        Choice::SearchOnline if target.name == tr(UNKNOWN) => Err(None),
         _ => Ok(()),
     }
 }
@@ -140,7 +141,8 @@ fn enabled(choice: Choice, target: &Target) -> Result<(), Option<&'static str>> 
 pub fn draw(ui: &mut Ui, target: &Target, menu: bool, actions: &mut Vec<Action>, ending: &mut Option<Ending>) {
     let t = theme::of_ui(ui);
     if menu {
-        for (choice, label) in CHOICES {
+        for (choice, key) in CHOICES {
+            let label = tr(key);
             let ok = enabled(choice, target);
             let add = |ui: &mut Ui, on: bool| {
                 let words = match choice {
@@ -156,7 +158,8 @@ pub fn draw(ui: &mut Ui, target: &Target, menu: bool, actions: &mut Vec<Action>,
         return;
     }
     ui.horizontal_wrapped(|ui| {
-        let (choice, label) = CHOICES[0];
+        let (choice, key) = CHOICES[0];
+        let label = tr(key);
         let ok = enabled(choice, target);
         let why = ok.err().flatten();
         run(ui, ok, |ui, on| parts::destructive_button(ui, label, on), choice, target, actions, ending);
@@ -167,7 +170,8 @@ pub fn draw(ui: &mut Ui, target: &Target, menu: bool, actions: &mut Vec<Action>,
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
-        for (choice, label) in &CHOICES[1..] {
+        for (choice, key) in &CHOICES[1..] {
+            let label = tr(key);
             let ok = enabled(*choice, target);
             let link = |ui: &mut Ui, on: bool| ui.add_enabled_ui(on, |ui| parts::link_button(ui, label)).inner;
             run(ui, ok, link, *choice, target, actions, ending);
@@ -204,14 +208,14 @@ pub fn confirm(ctx: &egui::Context, ending: &mut Option<Ending>, actions: &mut V
     let Some(asked) = ending.clone() else { return };
     let mut decided = None;
     let t = theme::current(ctx);
-    egui::Window::new("End process?").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-        ui.label(RichText::new(format!("Do you want to end \"{}\" (PID {})?", asked.name, asked.pid)).color(t.text));
-        ui.label(RichText::new("Its connections close with it. Unsaved work in it may be lost.").color(t.label));
+    egui::Window::new(tr("connections.actions.confirmTitle")).id(egui::Id::new("connections-end-process")).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+        ui.label(RichText::new(tf("connections.actions.confirmQuestion", &[("name", &asked.name), ("pid", &asked.pid)])).color(t.text));
+        ui.label(RichText::new(tr("connections.actions.confirmWarning")).color(t.label));
         ui.horizontal(|ui| {
-            if parts::destructive_button(ui, "End process", true).clicked() {
+            if parts::destructive_button(ui, tr("connections.actions.confirmEnd"), true).clicked() {
                 decided = Some(true);
             }
-            if parts::outline_button(ui, "Cancel", true).clicked() {
+            if parts::outline_button(ui, tr("connections.actions.cancel"), true).clicked() {
                 decided = Some(false);
             }
         });
@@ -273,7 +277,7 @@ mod tests {
     #[test]
     fn system_cannot_be_ended_and_says_why() {
         assert_eq!(end_blocked(4), Some("System is Windows itself and can't be ended."));
-        assert_eq!(end_blocked(0), Some(SYSTEM_REASON), "System Idle Process is Windows too");
+        assert_eq!(end_blocked(0), Some(tr(SYSTEM_REASON)), "System Idle Process is Windows too");
         assert_eq!(end_blocked(7420), None);
     }
 
@@ -284,7 +288,7 @@ mod tests {
 
     #[test]
     fn the_five_actions_in_the_panel_s_order() {
-        let labels: Vec<&str> = CHOICES.iter().map(|(_, label)| *label).collect();
+        let labels: Vec<&str> = CHOICES.iter().map(|(_, key)| tr(key)).collect();
         assert_eq!(labels, ["End process\u{2026}", "Go to the process", "Copy details", "Copy remote address", "Search online"]);
     }
 

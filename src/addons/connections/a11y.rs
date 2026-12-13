@@ -7,6 +7,7 @@ use super::inventory::{IpcSocket, IpcState, Row};
 use super::page::{Cells, Owner};
 use super::scope;
 use super::Scope;
+use crate::i18n::{t as tr, tf};
 
 /// What the summary announces for the rows of `rows` in `scope`:
 /// "Scope %1. %2 connections, %3 listening, %4 public listeners, across
@@ -18,47 +19,60 @@ pub fn summary_text(chosen: Scope, rows: &[Row], ipc: &[IpcSocket]) -> String {
     if chosen == Scope::LocalIpc {
         let processes: HashSet<u32> = ipc.iter().map(|s| s.pid).collect();
         let listening = ipc.iter().filter(|s| s.state == IpcState::Listening).count();
-        return format!(
-            "Scope {}. {} local IPC sockets, {listening} listening, across {} processes.",
-            chosen.label(),
-            ipc.len(),
-            processes.len()
+        return tf(
+            "connections.a11y.ipcSummary",
+            &[("scope", &chosen.label()), ("sockets", &ipc.len()), ("listening", &listening), ("processes", &processes.len())],
         );
     }
     let in_scope: Vec<Row> = rows.iter().filter(|r| scope::contains(chosen, r)).cloned().collect();
     let processes: HashSet<u32> = in_scope.iter().map(|r| r.pid).collect();
     let local_ipc = match super::inventory::LOCAL_IPC_GAP {
-        Some((_, summary)) => summary.to_string(),
-        None => format!("{} local IPC sockets.", ipc.len()),
+        Some((_, summary)) => tr(summary).to_string(),
+        None => tf("connections.a11y.ipcCount", &[("count", &ipc.len())]),
     };
-    format!(
-        "Scope {}. {} connections, {} listening, {} public listeners, across {} processes. {local_ipc}",
-        chosen.label(),
-        in_scope.len(),
-        scope::count(Scope::Listening, &in_scope),
-        scope::count(Scope::Public, &in_scope),
-        processes.len(),
+    tf(
+        "connections.a11y.summary",
+        &[
+            ("scope", &chosen.label()),
+            ("connections", &in_scope.len()),
+            ("listening", &scope::count(Scope::Listening, &in_scope)),
+            ("public", &scope::count(Scope::Public, &in_scope)),
+            ("processes", &processes.len()),
+            ("ipc", &local_ipc),
+        ],
     )
 }
 
 /// What a local socket's row announces: "%1, PID %2. %3, %4. Path or
 /// name %5. Owner %6.", from its table `cells`.
 pub fn ipc_row_text(pid: u32, c: &Cells, owner: &Owner) -> String {
-    format!("{}, PID {pid}. {}, {}. Path or name {}. Owner {}.", c.application, c.protocol, c.state, c.local, owner.user)
+    tf(
+        "connections.a11y.ipcRow",
+        &[("application", &c.application), ("pid", &pid), ("type", &c.protocol), ("state", &c.state), ("name", &c.local), ("owner", &owner.user)],
+    )
 }
 
 /// What a row announces: "%1, PID %2. %3, %4. Local %5. Remote %6.
 /// Exposure %7. Owner %8.", from the row's table `cells`.
 pub fn row_text(row: &Row, c: &Cells, owner: &Owner) -> String {
-    format!(
-        "{}, PID {}. {}, {}. Local {}. Remote {}. Exposure {}. Owner {}.",
-        c.application, row.pid, c.protocol, c.state, c.local, c.remote, c.exposure, owner.user
+    tf(
+        "connections.a11y.row",
+        &[
+            ("application", &c.application),
+            ("pid", &row.pid),
+            ("protocol", &c.protocol),
+            ("state", &c.state),
+            ("local", &c.local),
+            ("remote", &c.remote),
+            ("exposure", &c.exposure),
+            ("owner", &owner.user),
+        ],
     )
 }
 
 /// What the scope control announces: "Connection scope: %1".
 pub fn scope_text(scope: Scope) -> String {
-    format!("Connection scope: {}", scope.label())
+    tf("connections.a11y.scope", &[("scope", &scope.label())])
 }
 
 #[cfg(test)]
@@ -171,7 +185,7 @@ mod tests {
     #[test]
     fn the_summary_counts_only_the_rows_in_the_chosen_scope() {
         let gap = match crate::addons::connections::inventory::LOCAL_IPC_GAP {
-            Some((_, summary)) => summary.to_string(),
+            Some((_, summary)) => crate::i18n::t(summary).to_string(),
             None => "0 local IPC sockets.".into(),
         };
         assert_eq!(summary_text(Scope::Udp, &rows(), &[]), format!("Scope UDP. 1 connections, 0 listening, 0 public listeners, across 1 processes. {gap}"));

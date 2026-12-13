@@ -148,6 +148,207 @@
     "description": "Find out what ports your computer is exposing to the Internet",
     "use": {
       "when": "Only while the page, its Summary tile or its Processes column is shown"
+    },
+    "page": {
+      "subtitle": "Connection Management",
+      "unknown": "unknown",
+      "addition": "Addition",
+      "find": "Find",
+      "findHint": "Find application, address, port, state or PID",
+      "noMatch": "No connections match",
+      "groupingNote": "Rows are grouped by how exposed each connection is.",
+      "sortHint": "Click to sort (addition)"
+    },
+    "scopes": {
+      "all": "All",
+      "connected": "Connected",
+      "listening": "Listening",
+      "public": "Public",
+      "udp": "UDP",
+      "localIpc": "Local IPC"
+    },
+    "columns": {
+      "application": "Application",
+      "protocol": "Protocol",
+      "state": "State",
+      "local": "Local endpoint",
+      "remote": "Remote / service",
+      "exposure": "Exposure",
+      "type": "Type",
+      "pathOrName": "Path or name",
+      "executable": "Executable",
+      "user": "User"
+    },
+    "states": {
+      "closed": "Closed",
+      "listening": "Listening",
+      "synSent": "SYN sent",
+      "synReceived": "SYN received",
+      "established": "Established",
+      "finWait1": "FIN wait 1",
+      "finWait2": "FIN wait 2",
+      "closeWait": "Close wait",
+      "closing": "Closing",
+      "lastAck": "Last ACK",
+      "timeWait": "Time wait",
+      "deleteTcb": "Delete TCB",
+      "datagram": "Datagram",
+      "unconnected": "Unconnected",
+      "connecting": "Connecting",
+      "connected": "Connected",
+      "disconnecting": "Disconnecting"
+    },
+    "ipc": {
+      "stream": "Stream",
+      "datagram": "Datagram",
+      "seqPacket": "Seq packet",
+      "unnamed": "(unnamed)",
+      "gap": {
+        "note": {
+          "windows": "unavailable on Windows",
+          "macos": "not available on this system"
+        },
+        "summary": {
+          "windows": "Local IPC inventory is unavailable on Windows.",
+          "macos": "Local IPC inventory is not available on this system."
+        }
+      }
+    },
+    "exposure": {
+      "internet": "Internet",
+      "allInterfaces": "All interfaces",
+      "localNetwork": "Local network",
+      "loopback": "Loopback",
+      "unspecified": "Unspecified",
+      "notes": {
+        "allInterfaces": "This socket accepts traffic on every matching network interface. Firewall and router rules still determine whether it is reachable.",
+        "loopback": "This socket is restricted to software running on this computer.",
+        "localNetwork": "This endpoint is on a private, link-local, or local IPv6 network.",
+        "internet": "The remote endpoint is outside the local address ranges. A shared or CDN address may represent more than one service.",
+        "unspecified": "The available socket data is not sufficient to classify exposure.",
+        "localIpc": "Unix-domain sockets carry local interprocess communication and do not reach the network."
+      }
+    },
+    "status": {
+      "collecting": "Collecting connection inventory.",
+      "unavailable": "Connection inventory is currently unavailable.",
+      "partialLimit": "Partial inventory · limited to 20,000 rows",
+      "partial": "Connection inventory is partial or limited to 20,000 rows.",
+      "full": "Full inventory: {rows} of up to 20,000 rows"
+    },
+    "settings": {
+      "whenOpens": "When the page opens",
+      "scope": "Open on the scope",
+      "group": "Group rows by exposure",
+      "sortBy": "Sort by",
+      "descending": "Descending order",
+      "descendingHint": "Applies to Sort by",
+      "traffic": "Show System traffic",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "Public listeners and connections"
+    },
+    "summary": {
+      "publicListeners_one": "{count} public listener",
+      "publicListeners_other": "{count} public listeners",
+      "connections_one": "{count} connection",
+      "connections_other": "{count} connections",
+      "open": "Open Connections"
+    },
+    "processColumn": {
+      "title": "Connections",
+      "menuItem": "Go to connections"
+    },
+    "grant": {
+      "offer": "Read every owner…",
+      "asking": "Asking for administrator permission to read every owner…",
+      "failed": "Owners were not read: {why}. The tables are unchanged.",
+      "unowned_one": "{count} connection belongs to another user's process: its owner can be read with administrator permission, for one read.",
+      "unowned_other": "{count} connections belong to other users' processes: their owners can be read with administrator permission, for one read."
+    },
+    "band": {
+      "headlineNone": "No socket listens on all interfaces",
+      "headline_one": "{count} socket listens on all interfaces",
+      "headline_other": "{count} sockets listen on all interfaces",
+      "subtitleNone": "No program accepts connections on every network interface.",
+      "subtitle_one": "On {ports}, from {processes}: {groups}. Firewall and router rules still determine whether it is reachable.",
+      "subtitle_other": "On {ports}, from {processes}: {groups}. Firewall and router rules still determine whether they are reachable.",
+      "ports_one": "{count} port",
+      "ports_other": "{count} ports",
+      "processes_one": "{count} process",
+      "processes_other": "{count} processes",
+      "windowsComponents_one": "{count} Windows component",
+      "windowsComponents_other": "{count} Windows components",
+      "otherPrograms_one": "{count} other program",
+      "otherPrograms_other": "{count} other programs",
+      "group": "{group} ({names})",
+      "namesAndMore": "{names} and {more} more",
+      "both": "{first} and {second}",
+      "showPublic": "Show the Public scope",
+      "tiles": {
+        "connections": "Connections",
+        "listening": "Listening",
+        "public": "Public",
+        "processes": "Processes",
+        "traffic": "System traffic ↓/↑"
+      }
+    },
+    "groups": {
+      "show": "Show {hidden}",
+      "showMore": "Show {hidden} more",
+      "public": "Public: {tcp} and {udp}",
+      "tcpListeners_one": "{count} TCP listener",
+      "tcpListeners_other": "{count} TCP listeners",
+      "udpSockets_one": "{count} UDP socket",
+      "udpSockets_other": "{count} UDP sockets",
+      "internet": "connections going out",
+      "home": "devices at home",
+      "homeSubnet": "devices at home, {subnet}.x",
+      "loopback": "programs on this PC talking to each other",
+      "unspecified": "not enough socket data to classify"
+    },
+    "panel": {
+      "empty": "Select a row to inspect its route and owner",
+      "otherNotes": "The other exposure notes",
+      "actions": "Actions",
+      "local": "Local",
+      "remote": "Remote",
+      "observed": "Observed",
+      "noOthers": "No other connections of this process",
+      "others_one": "{count} other connection of this process",
+      "others_other": "{count} other connections of this process",
+      "seconds": "{seconds}s",
+      "hours": "{hours} h {minutes} min"
+    },
+    "actions": {
+      "end": "End process…",
+      "goTo": "Go to the process",
+      "copyDetails": "Copy details",
+      "copyAddress": "Copy remote address",
+      "search": "Search online",
+      "systemReason": "System is Windows itself and can't be ended.",
+      "confirmTitle": "End process?",
+      "confirmQuestion": "Do you want to end \"{name}\" (PID {pid})?",
+      "confirmWarning": "Its connections close with it. Unsaved work in it may be lost.",
+      "confirmEnd": "End process",
+      "cancel": "Cancel"
+    },
+    "globe": {
+      "title": "Global connections",
+      "described": {
+        "unavailable": "Global connections artwork. Connection inventory is currently unavailable.",
+        "partial": "Global connections artwork. Inventory is partial or limited to 20,000 rows. Select a connection to inspect its route and owner.",
+        "full": "Global connections artwork. Select a connection to inspect its route and owner."
+      },
+      "partial": "Inventory is partial or limited to 20,000 rows."
+    },
+    "a11y": {
+      "ipcSummary": "Scope {scope}. {sockets} local IPC sockets, {listening} listening, across {processes} processes.",
+      "ipcCount": "{count} local IPC sockets.",
+      "summary": "Scope {scope}. {connections} connections, {listening} listening, {public} public listeners, across {processes} processes. {ipc}",
+      "ipcRow": "{application}, PID {pid}. {type}, {state}. Path or name {name}. Owner {owner}.",
+      "row": "{application}, PID {pid}. {protocol}, {state}. Local {local}. Remote {remote}. Exposure {exposure}. Owner {owner}.",
+      "scope": "Connection scope: {scope}"
     }
   },
   "installedApps": {

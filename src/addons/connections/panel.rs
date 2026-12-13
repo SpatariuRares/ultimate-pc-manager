@@ -12,30 +12,34 @@ use super::inventory::{self, Exposure, Inventory, Row};
 use super::observed::{duration_text, Observed};
 use super::actions;
 use super::page::{Owner, TableState};
+use crate::i18n::{t as tr, tn};
 use crate::platform::PageContext;
 use crate::sampler::ProcRow;
 use crate::theme::{self, Theme};
 use crate::widgets::parts;
 
-/// The six exposure explanations, by exposure name, in a fixed order:
-/// each exposure's [`Exposure::note`], and Local IPC's (a scope Windows
-/// cannot fill, whose note is still listed).
+/// The six exposure explanations, by exposure name, in a fixed order, as
+/// catalog keys: each exposure's [`Exposure::note`], and Local IPC's (a
+/// scope Windows cannot fill, whose note is still listed).
 pub const NOTES: [(&str, &str); 6] = [
-    (Exposure::AllInterfaces.label(), Exposure::AllInterfaces.note()),
-    (Exposure::Loopback.label(), Exposure::Loopback.note()),
-    (Exposure::LocalNetwork.label(), Exposure::LocalNetwork.note()),
-    (Exposure::Internet.label(), Exposure::Internet.note()),
-    ("Local IPC", "Unix-domain sockets carry local interprocess communication and do not reach the network."),
-    (Exposure::Unspecified.label(), Exposure::Unspecified.note()),
+    (Exposure::AllInterfaces.key(), Exposure::AllInterfaces.note_key()),
+    (Exposure::Loopback.key(), Exposure::Loopback.note_key()),
+    (Exposure::LocalNetwork.key(), Exposure::LocalNetwork.note_key()),
+    (Exposure::Internet.key(), Exposure::Internet.note_key()),
+    (super::scope::LOCAL_IPC, "connections.exposure.notes.localIpc"),
+    (Exposure::Unspecified.key(), Exposure::Unspecified.note_key()),
 ];
 
-/// The panel's text with no row selected.
-pub const EMPTY: &str = "Select a row to inspect its route and owner";
+/// The panel's text with no row selected (a catalog key).
+pub const EMPTY: &str = "connections.panel.empty";
 
-/// The notes other than `exposure`'s, in [`NOTES`]' order.
+/// The notes other than `exposure`'s, in [`NOTES`]' order, shown.
 pub fn other_notes(exposure: Exposure) -> Vec<(&'static str, &'static str)> {
-    NOTES.iter().filter(|(label, _)| *label != exposure.label()).copied().collect()
+    NOTES.iter().filter(|(label, _)| *label != exposure.key()).map(|&(label, note)| (tr(label), tr(note))).collect()
 }
+
+/// The Exposure field's name (its value takes the exposure's colour).
+const EXPOSURE_FIELD: &str = "connections.columns.exposure";
 
 /// How many other rows the process owning `rows[index]` has.
 pub fn other_connections(rows: &[Row], index: usize) -> usize {
@@ -70,19 +74,18 @@ pub fn details(row: &Row, owner: &Owner, application: &str, observed: Option<Dur
         headline: format!("{} \u{b7} {}", inventory::protocol_text(row), inventory::state_text(row)),
         fields: [
             ("PID", row.pid.to_string()),
-            ("User", owner.user.clone()),
-            ("Local", inventory::endpoint_text(&row.local)),
+            (tr("connections.columns.user"), owner.user.clone()),
+            (tr("connections.panel.local"), inventory::endpoint_text(&row.local)),
             // As the table's Remote / service column: with the port's service.
-            ("Remote", inventory::remote_service_text(row)),
-            ("Exposure", exposure.label().to_string()),
-            ("Observed", observed.map_or_else(dash, duration_text)),
+            (tr("connections.panel.remote"), inventory::remote_service_text(row)),
+            (tr(EXPOSURE_FIELD), exposure.label().to_string()),
+            (tr("connections.panel.observed"), observed.map_or_else(dash, duration_text)),
         ],
         note: exposure.note(),
         other_notes: other_notes(exposure),
         others: match others {
-            0 => "No other connections of this process".into(),
-            1 => "1 other connection of this process".into(),
-            n => format!("{n} other connections of this process"),
+            0 => tr("connections.panel.noOthers").into(),
+            n => tn("connections.panel.others", n as u64, &[]),
         },
     }
 }
@@ -103,7 +106,7 @@ pub fn draw(
     ui.add_space(8.0);
     let row = inventory.zip(selected).and_then(|(inv, i)| inv.rows.get(i).map(|r| (inv, i, r)));
     let Some((inv, i, row)) = row else {
-        ui.vertical_centered(|ui| ui.label(RichText::new(EMPTY).color(t.label)));
+        ui.vertical_centered(|ui| ui.label(RichText::new(tr(EMPTY)).color(t.label)));
         return;
     };
     let procs: HashMap<u32, &ProcRow> = page.sample.procs.iter().map(|p| (p.pid, p)).collect();
@@ -120,7 +123,7 @@ pub fn draw(
     egui::Grid::new("connections-details").num_columns(2).spacing([12.0, 5.0]).min_col_width(64.0).show(ui, |ui| {
         for (label, value) in &d.fields {
             ui.label(RichText::new(*label).color(t.label));
-            let ink = if *label == "Exposure" { exposure } else { t.text };
+            let ink = if *label == tr(EXPOSURE_FIELD) { exposure } else { t.text };
             ui.add(egui::Label::new(RichText::new(value.as_str()).color(ink)).wrap());
             ui.end_row();
         }
@@ -131,7 +134,7 @@ pub fn draw(
     ui.label(RichText::new(&d.others).font(t.fonts.label.clone()).color(t.label));
     ui.add_space(8.0);
     ui.separator();
-    ui.label(RichText::new("The other exposure notes").font(FontId::new(12.5, theme::semibold())).color(t.soft));
+    ui.label(RichText::new(tr("connections.panel.otherNotes")).font(FontId::new(12.5, theme::semibold())).color(t.soft));
     ui.add_space(4.0);
     egui::Grid::new("connections-other-notes").num_columns(2).spacing([10.0, 6.0]).min_col_width(84.0).show(ui, |ui| {
         for (label, text) in &d.other_notes {
@@ -144,8 +147,8 @@ pub fn draw(
     ui.add_space(8.0);
     ui.separator();
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Actions").font(FontId::new(13.0, theme::semibold())).color(t.text));
-        ui.label(RichText::new("Addition").small().color(t.faint));
+        ui.label(RichText::new(tr("connections.panel.actions")).font(FontId::new(13.0, theme::semibold())).color(t.text));
+        ui.label(RichText::new(tr(super::page::ADDITION)).small().color(t.faint));
     });
     actions::draw(ui, &target, false, &mut page.actions, &mut table.ending);
 }
@@ -169,7 +172,7 @@ mod tests {
     #[test]
     fn the_six_exposure_notes_have_fixed_texts() {
         assert_eq!(
-            NOTES,
+            NOTES.map(|(label, note)| (tr(label), tr(note))),
             [
                 (
                     "All interfaces",
@@ -189,11 +192,11 @@ mod tests {
 
     #[test]
     fn each_exposure_has_its_note_and_the_other_notes_are_the_remaining_five() {
-        assert_eq!(Exposure::AllInterfaces.note(), NOTES[0].1);
-        assert_eq!(Exposure::Loopback.note(), NOTES[1].1);
-        assert_eq!(Exposure::LocalNetwork.note(), NOTES[2].1);
-        assert_eq!(Exposure::Internet.note(), NOTES[3].1);
-        assert_eq!(Exposure::Unspecified.note(), NOTES[5].1);
+        assert_eq!(Exposure::AllInterfaces.note(), tr(NOTES[0].1));
+        assert_eq!(Exposure::Loopback.note(), tr(NOTES[1].1));
+        assert_eq!(Exposure::LocalNetwork.note(), tr(NOTES[2].1));
+        assert_eq!(Exposure::Internet.note(), tr(NOTES[3].1));
+        assert_eq!(Exposure::Unspecified.note(), tr(NOTES[5].1));
         let others: Vec<&str> = other_notes(Exposure::Internet).iter().map(|(label, _)| *label).collect();
         assert_eq!(others, ["All interfaces", "Loopback", "Local network", "Local IPC", "Unspecified"]);
     }
@@ -226,7 +229,7 @@ mod tests {
                 ("Observed", "325s".to_string()),
             ]
         );
-        assert_eq!(d.note, NOTES[3].1);
+        assert_eq!(d.note, tr(NOTES[3].1));
         assert_eq!(d.others, "3 other connections of this process");
     }
 
@@ -237,7 +240,7 @@ mod tests {
         assert_eq!(d.headline, "UDP4 \u{b7} Datagram");
         assert_eq!(d.fields[3].1, "\u{2014}");
         assert_eq!(d.fields[5].1, "\u{2014}");
-        assert_eq!(d.note, NOTES[0].1);
+        assert_eq!(d.note, tr(NOTES[0].1));
         assert_eq!(d.others, "No other connections of this process");
         assert_eq!(details(&row, &system_owner(), "System", None, 1).others, "1 other connection of this process");
     }
