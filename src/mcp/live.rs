@@ -2,6 +2,7 @@
 //! endpoint's threads without holding up the UI.
 
 use super::Readers;
+use crate::app_history::AppHistory;
 use crate::availability::Availability;
 use crate::sampler::{LatestSnapshot, Snapshot};
 use crate::system_lists::SystemLists;
@@ -13,6 +14,8 @@ pub struct Live {
     pub latest: LatestSnapshot,
     pub availability: Availability,
     pub system: Arc<dyn SystemLists + Send + Sync>,
+    /// The App history page's totals (clones share them).
+    pub history: AppHistory,
 }
 
 impl Readers for Live {
@@ -30,5 +33,9 @@ impl Readers for Live {
 
     fn system_lists(&self) -> &dyn SystemLists {
         &*self.system
+    }
+
+    fn app_history(&self) -> super::app_history::Totals {
+        super::app_history::Totals { programs: self.history.usage(), counted_for: self.history.since().elapsed() }
     }
 }

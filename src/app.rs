@@ -554,8 +554,6 @@ impl TaskApp {
     }
 
     /// The App history totals the page shows, readable from another thread.
-    // Read by the MCP endpoint inside the running app (#358, #360).
-    #[allow(dead_code)]
     pub fn app_history(&self) -> crate::app_history::AppHistory {
         self.pages.app_history.history()
     }
@@ -594,10 +592,10 @@ impl TaskApp {
     /// the status line why it could not open.
     fn follow_mcp_switch(&mut self) {
         let on = self.settings.mcp && self.screenshot.is_none();
-        let (latest, availability) = (self.latest.clone(), self.availability);
+        let (latest, availability, history) = (self.latest.clone(), self.availability, self.app_history());
         let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> {             // The machine's own lists, as the app's pages read them (the
             // page's handle is not shared across threads).
-            std::sync::Arc::new(crate::mcp::live::Live { latest, availability, system: std::sync::Arc::new(crate::system_lists::native::NativeSystem) })
+            std::sync::Arc::new(crate::mcp::live::Live { latest, availability, system: std::sync::Arc::new(crate::system_lists::native::NativeSystem), history })
         };
         if let Some(problem) = self.mcp.follow(on, readers) {
             self.say(problem);
@@ -2783,6 +2781,47 @@ mod tests {
         off.mcp = false;
         app.adopt_settings(off);
         assert!(connect(&address).is_err(), "off again: nothing listens");
+        crate::mcp::endpoint::forget_test_address(&address);
+    }
+
+    #[test]
+    fn the_ai_clients_app_history_is_the_one_the_app_history_page_shows() {
+        use crate::mcp::endpoint::{connect, test_address, Switch};
+        use std::io::{BufRead, Write};
+        let busy = || {
+            let p = crate::sampler::ProcRow { name: "first.exe".into(), cpu: 100.0, disk_read: 50e6, ..Default::default() };
+            Snapshot { procs: vec![p], cpu_per_core: vec![0.0; 2], ..Default::default() }
+        };
+        let address = test_address();
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.page = Page::Core(Core::AppHistory);
+        app.mcp = Switch::new(Some(address.clone()));
+        let mut on = app.settings.clone();
+        on.mcp = true;
+        app.adopt_settings(on);
+        feed.send(busy()).expect("sent");
+        app.pull_samples();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        feed.send(busy()).expect("sent");
+        app.pull_samples();
+        let shown = page_texts(&mut app);
+        let mut link = connect(&address).expect("on: the app answers");
+        writeln!(link.writer, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"app_history"}}}}"#).unwrap();
+        link.writer.flush().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(link.reader).read_line(&mut line).expect("a reply");
+        let reply: serde_json::Value = serde_json::from_str(&line).expect("JSON");
+        let program = &reply["result"]["structuredContent"]["programs"][0];
+        assert_eq!(program["name"], "first.exe", "{reply}");
+        for figure in ["cpu_time", "disk_traffic"] {
+            let text = program[figure].as_str().expect("a figure");
+            assert!(shown.iter().any(|w| w == text), "{figure} {text:?} is on the page: {shown:?}");
+        }
+        assert!(shown.iter().any(|w| w == reply["result"]["structuredContent"]["since"].as_str().unwrap()), "{shown:?}");
+        // Turned off before the app is dropped, as the switch test does.
+        let mut off = app.settings.clone();
+        off.mcp = false;
+        app.adopt_settings(off);
         crate::mcp::endpoint::forget_test_address(&address);
     }
 
