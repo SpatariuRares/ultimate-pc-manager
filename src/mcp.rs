@@ -36,6 +36,9 @@ mod startup_apps;
 mod system_summary;
 mod top_processes;
 
+pub mod endpoint;
+pub mod live;
+
 /// The arguments of a `tools/call`, by name.
 pub type Arguments = Map<String, Value>;
 
