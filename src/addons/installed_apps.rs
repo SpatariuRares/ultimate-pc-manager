@@ -11,6 +11,7 @@ pub mod page;
 /// Its words on the running system.
 pub mod words;
 
+use crate::i18n::{t as tr, tn};
 use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Asked, Capability, PathOwner, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
 
@@ -88,7 +89,7 @@ impl InstalledApps {
             return None;
         }
         let newer = st.apps.iter().filter(|a| a.has_update()).count();
-        let found = format!("{} {} a newer version", crate::addons::plural(newer, "app"), if newer == 1 { "has" } else { "have" });
+        let found = tn("installedApps.newer", newer as u64, &[]);
         Some(crate::addons::checked_tile_lines(found, &st.checked_at))
     }
 
@@ -145,29 +146,29 @@ impl Addon for InstalledApps {
     /// six months after which an app counts as unused stay fixed.
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_switch};
-        group_heading(ui, "Updates");
-        if setting_switch(ui, "Check for updates when the page opens", None, &mut self.prefs.check_on_open) {
+        group_heading(ui, tr("installedApps.settings.updates"));
+        if setting_switch(ui, tr("installedApps.settings.checkOnOpen"), None, &mut self.prefs.check_on_open) {
             if let Some(page) = &mut self.page {
                 page.check_on_open = self.prefs.check_on_open;
             }
         }
         // Only where the list holds the packages of the system's sources.
         if apps::PACKAGE_VIEW {
-            group_heading(ui, "List");
-            if setting_switch(ui, "List every installed package", Some("Off: only the desktop apps, the packages with an entry in the application menu"), &mut self.prefs.all_packages) {
+            group_heading(ui, tr("installedApps.settings.list"));
+            if setting_switch(ui, tr("installedApps.settings.allPackages"), Some(tr("installedApps.settings.allPackagesHint")), &mut self.prefs.all_packages) {
                 if let Some(page) = &mut self.page {
                     page.all_packages = self.prefs.all_packages;
                 }
             }
         }
-        group_heading(ui, "Summary");
-        setting_switch(ui, "Show a tile on Summary", Some("Apps with a newer version, after you check"), &mut self.prefs.summary_tile);
+        group_heading(ui, tr("installedApps.settings.summary"));
+        setting_switch(ui, tr("installedApps.settings.tile"), Some(tr("installedApps.settings.tileHint")), &mut self.prefs.summary_tile);
     }
 
     /// How many apps have a newer version, once the user checked.
     fn summary(&mut self, ui: &mut egui::Ui, page: &mut PageContext) {
         if let Some(lines) = self.summary_lines() {
-            crate::addons::summary_tile(ui, page, "Installed Apps", lines);
+            crate::addons::summary_tile(ui, page, self.name(), lines);
         }
     }
 
@@ -259,10 +260,8 @@ impl crate::addons::ReportSection for InstalledApps {
                 Row::plain(a.name.clone(), details)
             })
             .collect::<Vec<Row>>();
-        let about = match rows.len() {
-            1 => "1 app with version and source".to_string(),
-            n => format!("{n} apps with version and source"),
-        };
+        // Shown only on the System report page: it follows the language.
+        let about = tn("installedApps.report.about", rows.len() as u64, &[]);
         Section::new(REPORT_TITLE, rows).about(about).empty("No app is listed.")
     }
 }

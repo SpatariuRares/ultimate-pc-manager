@@ -118,7 +118,7 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App]) -> bool {
         let newer = |newer: &Vec<(String, String)>, a: &App| {
             let app_ref = format!("app/{}/", a.package);
             // No version, or the installed one: a rebuild of the same version.
-            newer.iter().find(|(r, _)| *r == a.package || r.starts_with(&app_ref)).map(|(_, v)| if v.is_empty() || *v == a.version { "newer build".to_string() } else { v.clone() })
+            newer.iter().find(|(r, _)| *r == a.package || r.starts_with(&app_ref)).map(|(_, v)| if v.is_empty() || *v == a.version { crate::i18n::t("installedApps.linux.newerBuild").to_string() } else { v.clone() })
         };
         // Each installation is asked: `|`, not `||`.
         checked |= give_newer(apps, |a| a.source == Source::Flatpak && a.installation == installation, check, newer);
@@ -147,12 +147,12 @@ fn installation(root: &FsRoot, place: &Place, locales: &[String]) -> (Vec<App>, 
         // An installation without apps (or runtimes) has no such folder.
         if let Err(e) = std::fs::read_dir(root.path(&folder)).map(drop) {
             if e.kind() != std::io::ErrorKind::NotFound {
-                let scope = match &place.installation {
-                    Installation::System => "the system installation".into(),
-                    Installation::User => "your installation".into(),
-                    Installation::Named { name, .. } => format!("the installation {name}"),
-                };
-                failed = Some(format!("{scope}'s {kind} folder could not be read ({e})"));
+                let params: &[(&str, &dyn std::fmt::Display)] = &[("kind", &kind), ("error", &e)];
+                failed = Some(match &place.installation {
+                    Installation::System => crate::i18n::tf("installedApps.linux.flatpakSystemUnread", params),
+                    Installation::User => crate::i18n::tf("installedApps.linux.flatpakUserUnread", params),
+                    Installation::Named { name, .. } => crate::i18n::tf("installedApps.linux.flatpakNamedUnread", &[("name", name), ("kind", &kind), ("error", &e)]),
+                });
             }
             continue;
         }
@@ -204,7 +204,7 @@ fn row(root: &FsRoot, dir: &str, app: bool, id: &str, (arch, branch): (&str, &st
     let name = deploy.name.clone().or_else(|| entry.as_ref().map(|e| e.name.clone())).unwrap_or_else(|| id.to_string());
     Some(App {
         key: if app { Source::Flatpak.row_key(&format!("{scope}\\{id}")) } else { Source::Flatpak.row_key(&format!("{scope}\\{id}/{arch}/{branch}")) },
-        blocked: place.moved.as_ref().map(|dir| format!("{name} is in the system installation that FLATPAK_SYSTEM_DIR moves to {dir}: it can't be uninstalled or updated here, as the command run as root would change /{SYSTEM} instead.")),
+        blocked: place.moved.as_ref().map(|dir| crate::i18n::tf("installedApps.linux.flatpakMoved", &[("name", &name), ("dir", dir), ("system", &SYSTEM)])),
         name,
         entry: entry_file(root, entry.as_ref()),
         version: deploy.version.clone().unwrap_or_else(|| if app { String::new() } else { branch.to_string() }),

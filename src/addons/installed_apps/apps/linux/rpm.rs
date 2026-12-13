@@ -40,7 +40,7 @@ pub(super) fn read(reading: &Reading) -> Read {
         let shown = row_name(entry, name);
         apps.push(App {
             key: Source::Rpm.row_key(&package),
-            blocked: (!front_end).then(|| format!("No supported package manager (dnf, yum or zypper) was found: {shown} can't be uninstalled or updated here.")),
+            blocked: (!front_end).then(|| crate::i18n::tf("installedApps.linux.noFrontEnd", &[("name", &shown)])),
             name: shown,
             desktop_app: entry.is_some(),
             entry: entry_file(root, entry),
