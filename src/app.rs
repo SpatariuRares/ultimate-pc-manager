@@ -1502,7 +1502,7 @@ impl TaskApp {
                         Ok(()) => self.say(format!("{name} {}", if enable { "enabled" } else { "disabled" })),
                         Err(e) => self.say(e),
                     },
-                    None => self.say(crate::system_lists::STARTUP_GONE),
+                    None => self.say(crate::i18n::t(crate::system_lists::STARTUP_GONE)),
                 }
                 self.reload_startup();
             }

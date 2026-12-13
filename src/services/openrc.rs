@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 use super::sources::{check_name, run_elevated, run_text, ControlHost, Output, ServiceSource, SourceError, ALL_ACTIONS};
 use crate::platform::ProcessRunner;
+use crate::i18n::tf;
 use crate::system_lists::ServiceRow;
 
 /// The name this source puts on its rows.
@@ -28,7 +29,7 @@ impl ServiceSource for OpenRc {
             Output::Exited(0, text) => parse_states(&text),
             Output::Exited(code, text) => {
                 let said = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-                return Err(SourceError::Failed(if said.is_empty() { format!("rc-status ended with code {code}") } else { said.chars().take(200).collect() }));
+                return Err(SourceError::Failed(if said.is_empty() { tf("services.errors.programEnded", &[("program", &"rc-status"), ("code", &code)]) } else { said.chars().take(200).collect() }));
             }
         };
         // Without the runlevels the start types are empty; the list still shows.
@@ -65,7 +66,7 @@ impl ServiceSource for OpenRc {
             "start" | "stop" | "restart" => run_elevated(host, "rc-service", &[name, action]),
             "enable" => run_elevated(host, "rc-update", &["add", name]),
             "disable" => run_elevated(host, "rc-update", &["del", name]),
-            _ => Err(format!("\"{action}\" is not something a service can be asked to do.")),
+            _ => Err(tf("services.errors.notAnAction", &[("action", &action)])),
         }
     }
 

@@ -96,5 +96,173 @@
       "linux": "Annullato: Linux non ha ottenuto l'autorizzazione di amministratore.",
       "macos": "Annullato: macOS non ha ottenuto l'autorizzazione di amministratore."
     }
+  },
+  "services": {
+    "title": "Servizi",
+    "filter": "Filtra i servizi",
+    "readFailed": "Impossibile leggere i servizi",
+    "couldNotRead": "Impossibile leggere {notice}",
+    "protectedBySip": "Protetto da System Integrity Protection: macOS non consente di modificare questo job.",
+    "sourceNote": {
+      "windows": "Da Gestione controllo servizi, letti all'apertura della pagina, con Aggiorna e dopo ogni avvio, arresto o riavvio.",
+      "linux": "Dai gestori di servizi di questo sistema, letti all'apertura della pagina e con Aggiorna.",
+      "macos": "Da launchd, letti all'apertura della pagina, con Aggiorna e dopo ogni avvio, arresto o riavvio."
+    },
+    "headline": {
+      "count_one": "{count} servizio",
+      "count_other": "{count} servizi",
+      "running_one": "{count} in esecuzione",
+      "running_other": "{count} in esecuzione",
+      "stopped_one": "{count} arrestato",
+      "stopped_other": "{count} arrestati",
+      "failed_one": "{count} non riuscito",
+      "failed_other": "{count} non riusciti",
+      "withParts": "{services} ({parts})"
+    },
+    "columns": {
+      "name": "Nome",
+      "pid": "PID",
+      "description": "Descrizione",
+      "status": "Stato",
+      "startType": "Tipo di avvio",
+      "scope": "Ambito",
+      "source": "Origine"
+    },
+    "actions": {
+      "start": "Avvia",
+      "stop": "Arresta",
+      "restart": "Riavvia",
+      "disableAtBoot": "Disattiva all'avvio",
+      "disableAtLogin": "Disattiva all'accesso",
+      "enableAtBoot": "Attiva all'avvio",
+      "enableAtLogin": "Attiva all'accesso",
+      "goToProcess": "Vai al processo",
+      "copyName": "Copia nome",
+      "searchOnline": "Cerca online"
+    },
+    "value": {
+      "running": "In esecuzione",
+      "stopped": "Arrestato",
+      "failed": "Non riuscito",
+      "starting": "In avvio",
+      "stopping": "In arresto",
+      "paused": "In pausa",
+      "pausing": "In sospensione",
+      "resuming": "In ripresa",
+      "activating": "In attivazione",
+      "deactivating": "In disattivazione",
+      "reloading": "In ricaricamento",
+      "exited": "Terminato",
+      "unknown": "Sconosciuto",
+      "automatic": "Automatico",
+      "manual": "Manuale",
+      "enabled": "Attivato",
+      "disabled": "Disattivato",
+      "static": "Statico",
+      "masked": "Mascherato",
+      "generated": "Generato",
+      "indirect": "Indiretto",
+      "boot": "Avvio",
+      "system": "Sistema",
+      "user": "Utente",
+      "atBoot": "All'avvio",
+      "atLogin": "All'accesso",
+      "disabledAtBoot": "Disattivato all'avvio",
+      "disabledAtLogin": "Disattivato all'accesso",
+      "onDemand": "Su richiesta"
+    },
+    "errors": {
+      "openList": "Impossibile aprire l'elenco dei servizi.",
+      "readList": "Impossibile leggere l'elenco dei servizi.",
+      "accessDenied": "Accesso negato per \"{name}\". Esegui l'app come amministratore per modificare i servizi.",
+      "notAName": "\"{name}\" non è il nome di un servizio.",
+      "unknownManager": "\"{name}\" appartiene a un gestore di servizi che questa app non conosce.",
+      "cannotControl": "I servizi di {source} non possono essere avviati o arrestati da qui.",
+      "runitMissing": "La cartella da cui runit supervisiona i suoi servizi non è stata trovata.",
+      "notAnAction": "\"{action}\" non è un'azione che si può chiedere a un servizio.",
+      "noServiceFolder": "\"{name}\" non ha una cartella di servizio da collegare.",
+      "sipRefused": "macOS ha rifiutato: questo job è protetto da System Integrity Protection.",
+      "keptAlive": "launchd mantiene attivo questo job e lo riavvierebbe subito. Disattivalo perché non parta più all'avvio o all'accesso.",
+      "systemctlNotFound": "systemctl non è presente su questo sistema.",
+      "systemctlNotStarted": "Impossibile avviare systemctl: {error}",
+      "programFailed": "{program} non è riuscito (codice di uscita {code}).",
+      "programEnded": "{program} è terminato con codice {code}",
+      "programNotStarted": "Impossibile avviare {program}."
+    }
+  },
+  "startup": {
+    "title": "App di avvio",
+    "unavailable": "Le app di avvio non sono elencate su questo sistema",
+    "couldNotRead": "Impossibile leggere {notice}",
+    "band": {
+      "sub": "{sources}, lette all'apertura della pagina e con Aggiorna.",
+      "subWithOff_one": "{count} di queste è disattivata. {sources}, lette all'apertura della pagina e con Aggiorna.",
+      "subWithOff_other": "{count} di queste sono disattivate. {sources}, lette all'apertura della pagina e con Aggiorna."
+    },
+    "headline": {
+      "none": "Nessuna app di avvio trovata",
+      "enabled_one": "{count} di {total} app di avvio è attivata",
+      "enabled_other": "{count} di {total} app di avvio sono attivate"
+    },
+    "columns": {
+      "name": "Nome",
+      "status": "Stato",
+      "location": "Posizione",
+      "command": "Comando"
+    },
+    "actions": {
+      "enable": "Attiva",
+      "disable": "Disattiva",
+      "remove": "Rimuovi",
+      "addBack": "Aggiungi di nuovo",
+      "openLocation": "Apri percorso file",
+      "searchOnline": "Cerca online"
+    },
+    "status": {
+      "enabled": "Attivata",
+      "disabled": "Disattivata",
+      "removed": "Rimossa"
+    },
+    "location": {
+      "loginItem": "Elemento di login",
+      "userLaunchAgent": "LaunchAgent dell'utente",
+      "macLaunchAgent": "LaunchAgent di tutto il Mac",
+      "launchDaemon": "LaunchDaemon",
+      "registryUser": "Registro (utente corrente)",
+      "registryAll": "Registro (tutti gli utenti)",
+      "startupFolder": "Cartella Esecuzione automatica",
+      "userService": "Servizio utente",
+      "userAutostart": "Avvio automatico utente",
+      "systemAutostart": "Avvio automatico di sistema"
+    },
+    "sources": {
+      "windows": "Dalle chiavi Run e dalle cartelle Esecuzione automatica",
+      "linux": "Dalle cartelle di avvio automatico dell'utente e del sistema e dai servizi systemd dell'utente",
+      "macos": "Dai tuoi elementi di login, dai tuoi LaunchAgent e dai LaunchAgent e LaunchDaemon di tutto il Mac"
+    },
+    "notice": {
+      "autostartFolders": "cartelle di avvio automatico",
+      "systemdUserServices": "servizi systemd dell'utente",
+      "loginItems": "elementi di login",
+      "yourLaunchAgents": "i tuoi LaunchAgent",
+      "macLaunchAgents": "LaunchAgent di tutto il Mac",
+      "launchDaemons": "LaunchDaemon"
+    },
+    "errors": {
+      "gone": "Quell'app di avvio non è più nell'elenco",
+      "accessDenied": "Accesso negato. Esegui l'app come amministratore per modificare questa voce.",
+      "rememberRemoved": "Impossibile ricordare l'elemento di login rimosso: {error}",
+      "programEnded": "{program} è terminato con codice {code}",
+      "programFailed": "{program} non è riuscito (codice di uscita {code}).",
+      "launchctlNotStarted": "Impossibile avviare launchctl.",
+      "osascriptNotStarted": "Impossibile avviare osascript.",
+      "notAnEntry": "\"{label}\" non è una voce di avvio.",
+      "notALoginItem": "\"{name}\" non è un elemento di login.",
+      "automationDenied": "consenti a questa app di controllare Eventi di sistema in Impostazioni di Sistema › Privacy e sicurezza › Automazione per vederli",
+      "systemctlUnavailable": "systemctl non è disponibile.",
+      "userManagerNotRunning": "Il gestore dei servizi dell'utente non è in esecuzione.",
+      "userAutostartUnknown": "La cartella di avvio automatico dell'utente non è nota.",
+      "couldNotChange": "Impossibile modificare {key}: {error}"
+    }
   }
 }

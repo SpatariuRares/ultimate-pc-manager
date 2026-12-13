@@ -96,5 +96,173 @@
       "linux": "Cancelled: Linux did not get administrator permission.",
       "macos": "Cancelled: macOS did not get administrator permission."
     }
+  },
+  "services": {
+    "title": "Services",
+    "filter": "Filter services",
+    "readFailed": "The services could not be read",
+    "couldNotRead": "Could not read {notice}",
+    "protectedBySip": "Protected by System Integrity Protection: macOS does not let this job be changed.",
+    "sourceNote": {
+      "windows": "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.",
+      "linux": "From the service managers of this system, read when the page opens and on Refresh.",
+      "macos": "From launchd, read when the page opens, on Refresh and after each start, stop or restart."
+    },
+    "headline": {
+      "count_one": "{count} service",
+      "count_other": "{count} services",
+      "running_one": "{count} running",
+      "running_other": "{count} running",
+      "stopped_one": "{count} stopped",
+      "stopped_other": "{count} stopped",
+      "failed_one": "{count} failed",
+      "failed_other": "{count} failed",
+      "withParts": "{services} ({parts})"
+    },
+    "columns": {
+      "name": "Name",
+      "pid": "PID",
+      "description": "Description",
+      "status": "Status",
+      "startType": "Start type",
+      "scope": "Scope",
+      "source": "Source"
+    },
+    "actions": {
+      "start": "Start",
+      "stop": "Stop",
+      "restart": "Restart",
+      "disableAtBoot": "Disable at boot",
+      "disableAtLogin": "Disable at login",
+      "enableAtBoot": "Enable at boot",
+      "enableAtLogin": "Enable at login",
+      "goToProcess": "Go to process",
+      "copyName": "Copy name",
+      "searchOnline": "Search online"
+    },
+    "value": {
+      "running": "Running",
+      "stopped": "Stopped",
+      "failed": "Failed",
+      "starting": "Starting",
+      "stopping": "Stopping",
+      "paused": "Paused",
+      "pausing": "Pausing",
+      "resuming": "Resuming",
+      "activating": "Activating",
+      "deactivating": "Deactivating",
+      "reloading": "Reloading",
+      "exited": "Exited",
+      "unknown": "Unknown",
+      "automatic": "Automatic",
+      "manual": "Manual",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "static": "Static",
+      "masked": "Masked",
+      "generated": "Generated",
+      "indirect": "Indirect",
+      "boot": "Boot",
+      "system": "System",
+      "user": "User",
+      "atBoot": "At boot",
+      "atLogin": "At login",
+      "disabledAtBoot": "Disabled at boot",
+      "disabledAtLogin": "Disabled at login",
+      "onDemand": "On demand"
+    },
+    "errors": {
+      "openList": "Can't open the service list.",
+      "readList": "Can't read the service list.",
+      "accessDenied": "Access denied for \"{name}\". Run the app as administrator to change services.",
+      "notAName": "\"{name}\" is not a service name.",
+      "unknownManager": "\"{name}\" belongs to a service manager this app does not know.",
+      "cannotControl": "Services of {source} cannot be started or stopped from here.",
+      "runitMissing": "The folder runit supervises its services from was not found.",
+      "notAnAction": "\"{action}\" is not something a service can be asked to do.",
+      "noServiceFolder": "\"{name}\" has no service folder to link to.",
+      "sipRefused": "macOS refused: this job is protected by System Integrity Protection.",
+      "keptAlive": "launchd keeps this job alive and would start it again at once. Disable it so it no longer starts at boot or login.",
+      "systemctlNotFound": "systemctl was not found on this system.",
+      "systemctlNotStarted": "systemctl could not be started: {error}",
+      "programFailed": "{program} failed (exit code {code}).",
+      "programEnded": "{program} ended with code {code}",
+      "programNotStarted": "{program} could not be started."
+    }
+  },
+  "startup": {
+    "title": "Startup apps",
+    "unavailable": "Startup apps are not listed on this system",
+    "couldNotRead": "Could not read {notice}",
+    "band": {
+      "sub": "{sources}, read when the page opens and on Refresh.",
+      "subWithOff_one": "{count} of them is turned off. {sources}, read when the page opens and on Refresh.",
+      "subWithOff_other": "{count} of them are turned off. {sources}, read when the page opens and on Refresh."
+    },
+    "headline": {
+      "none": "No startup apps were found",
+      "enabled_one": "{count} of {total} startup apps is enabled",
+      "enabled_other": "{count} of {total} startup apps are enabled"
+    },
+    "columns": {
+      "name": "Name",
+      "status": "Status",
+      "location": "Location",
+      "command": "Command"
+    },
+    "actions": {
+      "enable": "Enable",
+      "disable": "Disable",
+      "remove": "Remove",
+      "addBack": "Add back",
+      "openLocation": "Open file location",
+      "searchOnline": "Search online"
+    },
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "removed": "Removed"
+    },
+    "location": {
+      "loginItem": "Login Item",
+      "userLaunchAgent": "User LaunchAgent",
+      "macLaunchAgent": "Mac-wide LaunchAgent",
+      "launchDaemon": "LaunchDaemon",
+      "registryUser": "Registry (current user)",
+      "registryAll": "Registry (all users)",
+      "startupFolder": "Startup folder",
+      "userService": "User service",
+      "userAutostart": "User autostart",
+      "systemAutostart": "System autostart"
+    },
+    "sources": {
+      "windows": "From the Run keys and Startup folders",
+      "linux": "From the autostart folders of the user and the system, and the user's systemd services",
+      "macos": "From your Login Items, your LaunchAgents and the Mac-wide LaunchAgents and LaunchDaemons"
+    },
+    "notice": {
+      "autostartFolders": "autostart folders",
+      "systemdUserServices": "systemd user services",
+      "loginItems": "Login Items",
+      "yourLaunchAgents": "your LaunchAgents",
+      "macLaunchAgents": "Mac-wide LaunchAgents",
+      "launchDaemons": "LaunchDaemons"
+    },
+    "errors": {
+      "gone": "That startup app is no longer in the list",
+      "accessDenied": "Access denied. Run the app as administrator to change this entry.",
+      "rememberRemoved": "Could not remember the removed Login Item: {error}",
+      "programEnded": "{program} ended with code {code}",
+      "programFailed": "{program} failed (exit code {code}).",
+      "launchctlNotStarted": "launchctl could not be started.",
+      "osascriptNotStarted": "osascript could not be started.",
+      "notAnEntry": "\"{label}\" is not a startup entry.",
+      "notALoginItem": "\"{name}\" is not a Login Item.",
+      "automationDenied": "allow this app to control System Events in System Settings › Privacy & Security › Automation to see them",
+      "systemctlUnavailable": "systemctl is not available.",
+      "userManagerNotRunning": "The user service manager is not running.",
+      "userAutostartUnknown": "The user's autostart folder is not known.",
+      "couldNotChange": "Could not change {key}: {error}"
+    }
   }
 }

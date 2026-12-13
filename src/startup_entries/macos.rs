@@ -34,7 +34,7 @@ fn sources() -> Vec<Box<dyn StartupSource>> {
 
 /// Where the list comes from, as the page's band says it.
 pub fn sources_note() -> &'static str {
-    "From your Login Items, your LaunchAgents and the Mac-wide LaunchAgents and LaunchDaemons"
+    crate::i18n::t("startup.sources.macos")
 }
 
 /// The entries of every source that can be read, and a notice ("source:
@@ -46,10 +46,10 @@ pub fn list_startup_noticed() -> (Vec<StartupEntry>, Vec<String>) {
 /// What a source is called in a notice.
 fn label(id: &str) -> &str {
     match id {
-        LOGIN_ITEMS => "Login Items",
-        USER_AGENTS => "your LaunchAgents",
-        AGENTS => "Mac-wide LaunchAgents",
-        DAEMONS => "LaunchDaemons",
+        LOGIN_ITEMS => crate::i18n::t("startup.notice.loginItems"),
+        USER_AGENTS => crate::i18n::t("startup.notice.yourLaunchAgents"),
+        AGENTS => crate::i18n::t("startup.notice.macLaunchAgents"),
+        DAEMONS => crate::i18n::t("startup.notice.launchDaemons"),
         other => other,
     }
 }
@@ -101,7 +101,7 @@ mod tests {
         let (entries, notices) = noticed(&sources());
         let seen: Vec<_> = entries.iter().map(|e| (e.source.as_str(), e.name.as_str(), e.location.as_str())).collect();
         assert_eq!(seen, [(DAEMONS, "com.vendor.daemon", "LaunchDaemon")]);
-        assert_eq!(notices, [format!("Login Items: {AUTOMATION_DENIED}")]);
+        assert_eq!(notices, [format!("Login Items: {}", crate::i18n::t(AUTOMATION_DENIED))]);
         assert!(notices[0].contains("Automation"));
 
         let (entries, notices) = noticed(&sources());
