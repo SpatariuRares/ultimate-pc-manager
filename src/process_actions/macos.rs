@@ -10,7 +10,8 @@
 //! The facts and the direct calls sit behind [`Kernel`], so the tests see
 //! every elevated command line and signal no real process.
 
-use super::{Affinity, DUMP_FAILED, PRIORITIES, UAC_FAILED};
+use super::{Affinity, dump_failed, PRIORITIES, uac_failed};
+use crate::i18n::{t as tr, tf};
 use crate::availability::{unavailable_error, SystemFacility};
 use crate::platform::ProcessRunner;
 
@@ -112,12 +113,12 @@ fn on_system<T>(f: impl FnOnce(&Host) -> T) -> T {
 
 /// Dumps cannot be written: an error.
 pub fn write_dump_file(_: u32, _: &std::path::Path) -> Result<(), String> {
-    Err(DUMP_FAILED.into())
+    Err(dump_failed().into())
 }
 
 /// UAC virtualization does not exist here: an error.
 pub fn toggle_uac_virtualization(_: u32) -> Result<(), String> {
-    Err(UAC_FAILED.into())
+    Err(uac_failed().into())
 }
 
 /// End a process: politely (SIGTERM) or forced (SIGKILL); with `tree`, the
@@ -185,7 +186,7 @@ fn refused(errno: i32) -> bool {
 /// The words of a direct call that failed for another reason.
 fn direct_error(errno: i32) -> String {
     if errno == libc::ESRCH {
-        "The process has already ended.".into()
+        tr("processes.errors.alreadyEnded").into()
     } else {
         std::io::Error::from_raw_os_error(errno).to_string()
     }
@@ -197,7 +198,7 @@ fn elevated(h: &Host, program: &str, args: &[&str]) -> Result<(), String> {
     let exit = h.runner.run_elevated_and_wait(program, args)?;
     match (exit.code, exit.stderr.trim()) {
         (0, _) => Ok(()),
-        (code, "") => Err(format!("{program} failed (exit code {code}).")),
+        (code, "") => Err(tf("processes.errors.toolFailed", &[("program", &program), ("code", &code)])),
         (_, stderr) => Err(stderr.to_string()),
     }
 }
@@ -295,7 +296,7 @@ fn end(h: &Host, pid: u32, force: bool, tree: bool) -> Result<(), String> {
 /// it raises it, the process is another user's, or the system refuses.
 fn renice(h: &Host, pid: u32, class: &str) -> Result<(), String> {
     let Some(index) = PRIORITIES.iter().position(|p| *p == class) else {
-        return Err(format!("\"{class}\" is not a priority."));
+        return Err(tf("processes.errors.notAPriority", &[("class", &class)]));
     };
     let nice = NICE_OF[index];
     let raises = h.kernel.own_uid() != 0 && h.kernel.nice(pid).is_some_and(|now| nice < now);
@@ -540,8 +541,8 @@ mod tests {
 
     #[test]
     fn the_windows_only_actions_still_say_so() {
-        assert_eq!(write_dump_file(1, std::path::Path::new("x")), Err(DUMP_FAILED.into()));
-        assert_eq!(toggle_uac_virtualization(1), Err(UAC_FAILED.into()));
+        assert_eq!(write_dump_file(1, std::path::Path::new("x")), Err(dump_failed().into()));
+        assert_eq!(toggle_uac_virtualization(1), Err(uac_failed().into()));
         assert_eq!(set_efficiency(1), Err("Not available on this system.".into()));
         assert_eq!(get_affinity(1), None);
         assert_eq!(shell_pid(), None);

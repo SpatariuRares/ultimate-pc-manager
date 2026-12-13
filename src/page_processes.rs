@@ -15,6 +15,7 @@ use crate::addons::{AddonHost, Core, ProcessColumn};
 use crate::app::{Action, ProcCol};
 use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
+use crate::i18n::{t as tr, tf, tn};
 use crate::process_menu::{menu_label, process_menu, read_menu_state, MenuState};
 #[cfg(test)]
 use crate::process_menu::{end_entries, menu_entries, process_links, MenuEntry, END_ITEMS, PROCESS_MENU, RESOURCE_VALUES};
@@ -28,14 +29,14 @@ use crate::widgets::parts::{self, cell_text, CellInk, TABLE_ROW_HEIGHT};
 use crate::widgets::*;
 
 /// Shown when "Go to the process" targets one that Hide Microsoft Services
-/// and Processes keeps out of the table.
-pub const SHOW_MICROSOFT_QUESTION: &str = "Processes does not list this process while Hide Microsoft Services and Processes is on. Turn it off?";
+/// and Processes keeps out of the table (a catalog key, as the two below).
+pub const SHOW_MICROSOFT_QUESTION: &str = "processes.questions.showMicrosoft";
 
 /// The details' words while no single process is selected.
-pub const PICK_A_PROCESS: &str = "Pick a process to see what it is, what it uses and what started it.";
+pub const PICK_A_PROCESS: &str = "processes.details.pick";
 
 /// Asked once a memory dump is written.
-pub const DUMP_QUESTION: &str = "Show it in File Explorer?";
+pub const DUMP_QUESTION: &str = "processes.questions.dump";
 
 /// What Processes reads that the app owns: the program signatures, the
 /// Processes columns of the add-ons that are on, and what the app asks of
@@ -169,12 +170,12 @@ pub fn process_view_items(settings: &Settings) -> Vec<parts::DropItem<ProcView>>
     let tree = settings.process_tree;
     let item = |id, label, checked, enabled| parts::DropItem::Item { id, label, checked, enabled };
     vec![
-        item(ProcView::Tree, "Process tree", Some(tree), true),
-        item(ProcView::Smooth, "Smooth CPU readings", Some(settings.smooth_cpu), true),
-        item(ProcView::ShowExited, "Show exited processes", Some(settings.show_exited), true),
+        item(ProcView::Tree, tr("processes.view.tree"), Some(tree), true),
+        item(ProcView::Smooth, tr("processes.view.smooth"), Some(settings.smooth_cpu), true),
+        item(ProcView::ShowExited, tr("processes.view.showExited"), Some(settings.show_exited), true),
         parts::DropItem::Separator,
-        item(ProcView::ExpandAll, "Expand all", None, tree),
-        item(ProcView::CollapseAll, "Collapse all", None, tree),
+        item(ProcView::ExpandAll, tr("processes.view.expandAll"), None, tree),
+        item(ProcView::CollapseAll, tr("processes.view.collapseAll"), None, tree),
     ]
 }
 
@@ -203,11 +204,11 @@ impl CorePage for ProcessesPage {
         let (mut refresh, mut view) = (false, None);
         let view_items = process_view_items(ctx.settings);
         ui.horizontal(|ui| {
-            crate::core_page::page_title(ui, Core::Processes.id(), "Processes");
+            crate::core_page::page_title(ui, Core::Processes.id(), tr("processes.title"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 refresh = refresh_button(ui).clicked();
-                crate::widgets::search_field(ui, &mut self.search, "Filter by name, user, or PID", 300.0);
-                view = parts::dropdown_button(ui, "Process View", &view_items);
+                crate::widgets::search_field(ui, &mut self.search, tr("processes.filter"), 300.0);
+                view = parts::dropdown_button(ui, tr("processes.view.button"), &view_items);
             });
         });
         if refresh {
@@ -324,7 +325,7 @@ impl CorePage for ProcessesPage {
                     ProcCol::DiskWrite => Some((fmt_rate(s.disk_write_bps), t.disk_ink)),
                     _ => None,
                 };
-                (c, total, title)
+                (c, total, tr(title))
             })
             .collect();
         // Resource values ▸ Percents: figures as a share of the machine's.
@@ -377,20 +378,20 @@ impl CorePage for ProcessesPage {
             ui.spacing_mut().interact_size.y = parts::HEADER_BUTTON_HEIGHT;
             ui.menu_button(columns_label_in(&cols, &table_layout), |ui| column_menu(ui, &cols, &mut table_layout));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                export = parts::link_button(ui, "Export to CSV").clicked();
+                export = parts::link_button(ui, tr("processes.toolbar.export")).clicked();
                 ui.add_space(12.0);
-                let now = SPEEDS.get(ctx.settings.speed).map_or("", |s| s.0);
+                let now = SPEEDS.get(ctx.settings.speed).map_or("", |s| tr(s.0));
                 egui::ComboBox::from_id_salt("processes-speed").selected_text(now).width(150.0).show_ui(ui, |ui| {
                     for (i, (label, ms)) in SPEEDS.iter().enumerate() {
-                        if *ms != 0 && ui.selectable_label(ctx.settings.speed == i, *label).clicked() {
+                        if *ms != 0 && ui.selectable_label(ctx.settings.speed == i, tr(label)).clicked() {
                             speed = Some(i);
                         }
                     }
                 });
-                ui.label(RichText::new("Update speed").font(t.fonts.label.clone()).color(t.label));
+                ui.label(RichText::new(tr("processes.toolbar.updateSpeed")).font(t.fonts.label.clone()).color(t.label));
                 ui.add_space(12.0);
                 // Paused, the button resumes at the default speed.
-                let (label, to) = if paused { ("Resume", crate::settings::Settings::default().speed) } else { ("Pause", SPEEDS.iter().position(|s| s.1 == 0).unwrap_or(SPEEDS.len() - 1)) };
+                let (label, to) = if paused { (tr("processes.toolbar.resume"), crate::settings::Settings::default().speed) } else { (tr("processes.toolbar.pause"), SPEEDS.iter().position(|s| s.1 == 0).unwrap_or(SPEEDS.len() - 1)) };
                 if parts::header_button(ui, label, true).clicked() {
                     speed = Some(to);
                 }
@@ -401,7 +402,7 @@ impl CorePage for ProcessesPage {
         }
         if export {
             let text = process_csv(view.processes(), &cols, &table_layout, &totals, percents, figures, files);
-            actions.push(Action::ExportCsv { file_name: "processes.csv", text });
+            actions.push(Action::ExportCsv { file_name: concat!("processes", ".csv"), text });
         }
         ui.add_space(6.0);
         // The table, then the selected process's details under it.
@@ -559,7 +560,7 @@ impl CorePage for ProcessesPage {
         });
         if hidden_by_filter {
             let at = table.response.rect.left_top() + vec2(12.0, 36.0 + 14.0);
-            ui.painter().text(at, egui::Align2::LEFT_TOP, "Clear the search box to restore all process rows.", t.fonts.row.clone(), t.soft);
+            ui.painter().text(at, egui::Align2::LEFT_TOP, tr("processes.noMatch"), t.fonts.row.clone(), t.soft);
         }
         ui.add_space(12.0);
         let mut end = None;
@@ -656,12 +657,12 @@ impl CorePage for ProcessesPage {
             let (mut yes, mut no) = (false, false);
             egui::Modal::new(egui::Id::new("dump-question")).show(egui_ctx, |ui| {
                 ui.set_max_width(420.0);
-                ui.label(DUMP_QUESTION);
+                ui.label(tr(DUMP_QUESTION));
                 ui.add_space(10.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     use crate::widgets::parts::{outline_button, primary_button};
-                    yes = primary_button(ui, "Yes", true).clicked();
-                    no = outline_button(ui, "No", true).clicked();
+                    yes = primary_button(ui, tr("processes.questions.yes"), true).clicked();
+                    no = outline_button(ui, tr("processes.questions.no"), true).clicked();
                 });
             });
             if yes || no {
@@ -672,12 +673,12 @@ impl CorePage for ProcessesPage {
             let (mut turn_off, mut cancel) = (false, false);
             egui::Modal::new(egui::Id::new("show-microsoft-question")).show(egui_ctx, |ui| {
                 ui.set_max_width(420.0);
-                ui.label(SHOW_MICROSOFT_QUESTION);
+                ui.label(tr(SHOW_MICROSOFT_QUESTION));
                 ui.add_space(10.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     use crate::widgets::parts::{outline_button, primary_button};
-                    turn_off = primary_button(ui, "Turn off", true).clicked();
-                    cancel = outline_button(ui, "Cancel", true).clicked();
+                    turn_off = primary_button(ui, tr("processes.questions.turnOff"), true).clicked();
+                    cancel = outline_button(ui, tr("processes.questions.cancel"), true).clicked();
                 });
             });
             if turn_off {
@@ -703,7 +704,7 @@ impl CorePage for ProcessesPage {
                             actions.push(ask.action());
                             close = true;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.button(tr("processes.questions.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -716,14 +717,14 @@ impl CorePage for ProcessesPage {
             let (mut go, mut cancel) = (false, false);
             egui::Modal::new(egui::Id::new("efficiency-question")).show(egui_ctx, |ui| {
                 ui.set_max_width(420.0);
-                ui.label(EFFICIENCY_QUESTION);
+                ui.label(tr(EFFICIENCY_QUESTION));
                 ui.add_space(6.0);
-                ui.checkbox(&mut ask.dont_ask, "Don't ask again");
+                ui.checkbox(&mut ask.dont_ask, tr("processes.questions.dontAsk"));
                 ui.add_space(10.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     use crate::widgets::parts::{outline_button, primary_button};
                     go = primary_button(ui, ask.title(), true).clicked();
-                    cancel = outline_button(ui, "Cancel", true).clicked();
+                    cancel = outline_button(ui, tr("processes.questions.cancel"), true).clicked();
                 });
             });
             self.confirm_efficiency = if go || cancel { None } else { Some(ask.clone()) };
@@ -735,12 +736,12 @@ impl CorePage for ProcessesPage {
             let (mut go, mut cancel) = (false, false);
             egui::Modal::new(egui::Id::new("realtime-question")).show(egui_ctx, |ui| {
                 ui.set_max_width(420.0);
-                ui.label(REALTIME_QUESTION);
+                ui.label(tr(REALTIME_QUESTION));
                 ui.add_space(10.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     use crate::widgets::parts::{outline_button, primary_button};
-                    go = primary_button(ui, "Continue", true).clicked();
-                    cancel = outline_button(ui, "Cancel", true).clicked();
+                    go = primary_button(ui, tr("processes.questions.continue"), true).clicked();
+                    cancel = outline_button(ui, tr("processes.questions.cancel"), true).clicked();
                 });
             });
             if go || cancel {
@@ -840,7 +841,7 @@ impl ProcessesPage {
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => true,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                done.push(Err(crate::process_actions::DUMP_FAILED.to_string()));
+                done.push(Err(crate::process_actions::dump_failed().to_string()));
                 false
             }
         });
@@ -860,14 +861,14 @@ impl ProcessesPage {
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => true,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                done.push(Err(crate::platform::EXPLORER_NOT_RESTARTED.to_string()));
+                done.push(Err(tr(crate::platform::EXPLORER_NOT_RESTARTED).to_string()));
                 false
             }
         });
         for result in done {
             match result {
                 Ok(()) => {
-                    actions.push(Action::Say("Restarted Windows Explorer".to_string()));
+                    actions.push(Action::Say(tr("processes.said.explorerRestarted").to_string()));
                     actions.push(Action::Refresh);
                 }
                 Err(e) => actions.push(Action::Say(e)),
@@ -969,30 +970,31 @@ const fn addition(col: ProcCol, key: &'static str, title: &'static str, width: f
 }
 
 /// The Processes table's standard columns, left to right, with their titles
-/// and default widths, then the marked additions (Publisher, Description),
+/// (catalog keys, translated where drawn; an add-on's own title has no key
+/// and is drawn as it is) and default widths, then the marked additions (Publisher, Description),
 /// hidden by default.
 /// A new column is one more row here: the layout, the chooser and the saved
 /// settings follow.
 pub const PROC_COLUMNS: [ProcColumn; 19] = [
-    column(ProcCol::Name, "name", "Name", 190.0),
-    column(ProcCol::Pid, "pid", "PID", 50.0),
-    column(ProcCol::Status, "status", "Status", 70.0),
-    column(ProcCol::User, "user", "User name", 85.0),
-    column(ProcCol::Cpu, "cpu", "CPU", 105.0),
-    column(ProcCol::Mem, "memory", "Memory", 115.0),
-    column(ProcCol::DiskRead, "disk_read", "Disk read", 135.0),
-    column(ProcCol::DiskWrite, "disk_write", "Disk write", 135.0),
-    column(ProcCol::Threads, "threads", "Threads", 55.0),
-    column(ProcCol::Gpu, "gpu", "GPU", 60.0),
-    column(ProcCol::PeakMem, "peak_memory", "Peak memory", 90.0),
-    column(ProcCol::CpuTime, "cpu_time", "CPU time", 75.0),
-    column(ProcCol::PageFaults, "page_faults", "Page faults", 75.0),
-    column(ProcCol::Handles, "handles", "Handles", 60.0),
-    column(ProcCol::Priority, "priority", "Priority", 85.0),
-    column(ProcCol::Arch, "architecture", "Architecture", 70.0),
-    column(ProcCol::Cmd, "command", "Command", 135.0),
-    addition(ProcCol::Publisher, "publisher", "Publisher", 130.0),
-    addition(ProcCol::Description, "description", "Description", 160.0),
+    column(ProcCol::Name, "name", "processes.columns.name", 190.0),
+    column(ProcCol::Pid, "pid", "processes.columns.pid", 50.0),
+    column(ProcCol::Status, "status", "processes.columns.status", 70.0),
+    column(ProcCol::User, "user", "processes.columns.user", 85.0),
+    column(ProcCol::Cpu, "cpu", "processes.columns.cpu", 105.0),
+    column(ProcCol::Mem, "memory", "processes.columns.memory", 115.0),
+    column(ProcCol::DiskRead, "disk_read", "processes.columns.diskRead", 135.0),
+    column(ProcCol::DiskWrite, "disk_write", "processes.columns.diskWrite", 135.0),
+    column(ProcCol::Threads, "threads", "processes.columns.threads", 55.0),
+    column(ProcCol::Gpu, "gpu", "processes.columns.gpu", 60.0),
+    column(ProcCol::PeakMem, "peak_memory", "processes.columns.peakMemory", 90.0),
+    column(ProcCol::CpuTime, "cpu_time", "processes.columns.cpuTime", 75.0),
+    column(ProcCol::PageFaults, "page_faults", "processes.columns.pageFaults", 75.0),
+    column(ProcCol::Handles, "handles", "processes.columns.handles", 60.0),
+    column(ProcCol::Priority, "priority", "processes.columns.priority", 85.0),
+    column(ProcCol::Arch, "architecture", "processes.columns.architecture", 70.0),
+    column(ProcCol::Cmd, "command", "processes.columns.command", 135.0),
+    addition(ProcCol::Publisher, "publisher", "processes.columns.publisher", 130.0),
+    addition(ProcCol::Description, "description", "processes.columns.description", 160.0),
 ];
 
 /// The system facility a standard column needs, if it needs one; a column
@@ -1200,7 +1202,7 @@ pub fn column_choices_in(columns: &[ProcColumn], saved: &crate::settings::Proces
         .iter()
         .map(|c| ColumnChoice {
             col: c.col,
-            title: c.title,
+            title: tr(c.title),
             shown: layout.iter().any(|p| p.col == c.col && p.shown),
             enabled: c.col != ALWAYS_SHOWN,
         })
@@ -1215,7 +1217,7 @@ fn columns_label(saved: &crate::settings::ProcessTable) -> String {
 
 fn columns_label_in(columns: &[ProcColumn], saved: &crate::settings::ProcessTable) -> String {
     let layout = layout_of(columns, saved);
-    format!("Columns {} of {}", layout.iter().filter(|p| p.shown).count(), layout.len())
+    tf("processes.toolbar.columns", &[("shown", &layout.iter().filter(|p| p.shown).count()), ("total", &layout.len())])
 }
 
 /// Draws the column chooser; a ticked or unticked line hides or shows its
@@ -1280,7 +1282,7 @@ fn cell_value(col: ProcCol, l: &ProcessLine, totals: &Totals, percents: bool, fi
     match col {
         ProcCol::Name => p.name.clone(),
         ProcCol::Pid => p.pid.to_string(),
-        ProcCol::Status => p.status.clone(),
+        ProcCol::Status => process_view::status_label(&p.status).to_string(),
         ProcCol::User => p.user.clone(),
         ProcCol::Cpu => format!("{:.1}%", p.cpu),
         ProcCol::Mem => shown(fmt_bytes(p.mem)),
@@ -1293,7 +1295,7 @@ fn cell_value(col: ProcCol, l: &ProcessLine, totals: &Totals, percents: bool, fi
         ProcCol::CpuTime => fmt_cpu_time(p.cpu_time),
         ProcCol::PageFaults => p.page_faults.to_string(),
         ProcCol::Handles => p.handles.to_string(),
-        ProcCol::Priority => p.priority.to_string(),
+        ProcCol::Priority => crate::process_actions::priority_label(p.priority).to_string(),
         ProcCol::Arch => p.arch.to_string(),
         ProcCol::Cmd => p.cmd.clone(),
         ProcCol::Publisher | ProcCol::Description => files.of(col, &p.exe).to_string(),
@@ -1309,7 +1311,7 @@ fn cell_value(col: ProcCol, l: &ProcessLine, totals: &Totals, percents: bool, fi
 pub fn process_csv<'a>(lines: impl Iterator<Item = &'a ProcessLine>, columns: &[ProcColumn], saved: &crate::settings::ProcessTable, totals: &Totals, percents: bool, figures: &Figures, files: &FileTexts) -> String {
     use crate::platform::csv_field;
     let shown: Vec<&ProcColumn> = layout_of(columns, saved).iter().filter(|p| p.shown).filter_map(|p| column_of(columns, p.col)).collect();
-    let mut out = shown.iter().map(|c| csv_field(c.title)).collect::<Vec<_>>().join(",");
+    let mut out = shown.iter().map(|c| csv_field(tr(c.title))).collect::<Vec<_>>().join(",");
     out.push('\n');
     for l in lines {
         let fields: Vec<String> = shown.iter().map(|c| if l.shows(c.col) { csv_field(&cell_value(c.col, l, totals, percents, figures, files)) } else { String::new() }).collect();
@@ -1357,7 +1359,7 @@ type Heading<'a> = (ProcCol, Option<(String, egui::Color32)>, &'a str);
 struct ProcessesBand {
     count: usize,
     /// "process" or "processes", after the count.
-    noun: &'static str,
+    noun: String,
     /// "12 shown for "chrome"" while a filter is typed.
     shown: Option<String>,
     most_cpu: Option<Busiest>,
@@ -1381,10 +1383,10 @@ impl ProcessesBand {
         let most_cpu = real()
             .filter(|p| p.cpu > 0.0)
             .max_by(|a, b| a.cpu.partial_cmp(&b.cpu).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|p| busiest(p, format!("{:.1}% CPU", p.cpu)));
-        let most_memory = real().filter(|p| p.mem > 0).max_by_key(|p| p.mem).map(|p| busiest(p, format!("{} memory", fmt_bytes(p.mem))));
-        let shown = (!query.is_empty()).then(|| format!("{shown} shown for \u{201c}{query}\u{201d}"));
-        ProcessesBand { count, noun: if count == 1 { "process" } else { "processes" }, shown, most_cpu, most_memory }
+            .map(|p| busiest(p, tf("processes.band.cpuFigure", &[("value", &format!("{:.1}", p.cpu))])));
+        let most_memory = real().filter(|p| p.mem > 0).max_by_key(|p| p.mem).map(|p| busiest(p, tf("processes.band.memoryFigure", &[("value", &fmt_bytes(p.mem))])));
+        let shown = (!query.is_empty()).then(|| tn("processes.band.shown", shown as u64, &[("query", &query)]));
+        ProcessesBand { count, noun: tn("processes.band.noun", count as u64, &[]), shown, most_cpu, most_memory }
     }
 }
 
@@ -1396,9 +1398,12 @@ impl ProcessesBand {
 fn load_strip(ui: &mut Ui, t: &Theme, band: &ProcessesBand, s: &crate::sampler::Snapshot, actions: &mut Vec<Action>) {
     let ghz = s.average_clock_ghz();
     let logical = s.cpu_freqs.len();
-    let cpu_sub = [(ghz > 0.0).then(|| format!("{ghz:.2} GHz")), (logical > 0).then(|| format!("{logical} logical processors"))];
-    let mem_sub = (s.mem_total > 0).then(|| format!("{} of {}", fmt_bytes(s.mem_used), fmt_bytes(s.mem_total)));
-    let disk_sub = format!("read {} \u{b7} write {}", fmt_rate(s.disk_read_bps), fmt_rate(s.disk_write_bps));
+    let cpu_sub = [
+        (ghz > 0.0).then(|| tf("processes.band.ghz", &[("value", &format!("{ghz:.2}"))])),
+        (logical > 0).then(|| tn("processes.band.logical", logical as u64, &[])),
+    ];
+    let mem_sub = (s.mem_total > 0).then(|| tf("processes.band.memoryOf", &[("used", &fmt_bytes(s.mem_used)), ("total", &fmt_bytes(s.mem_total))]));
+    let disk_sub = tf("processes.band.diskRates", &[("read", &fmt_rate(s.disk_read_bps)), ("write", &fmt_rate(s.disk_write_bps))]);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(40.0, 12.0);
         // A block: its label, its figure (with a word after it) and the
@@ -1420,17 +1425,17 @@ fn load_strip(ui: &mut Ui, t: &Theme, band: &ProcessesBand, s: &crate::sampler::
                 }
             });
         };
-        block(ui, "Running now", &band.count.to_string(), 30.0, t.text, Some(band.noun), std::slice::from_ref(&band.shown));
-        block(ui, "Processor", &format!("{:.0}%", s.cpu_total), 22.0, t.cpu_ink, None, &cpu_sub);
+        block(ui, tr("processes.band.running"), &band.count.to_string(), 30.0, t.text, Some(band.noun.as_str()), std::slice::from_ref(&band.shown));
+        block(ui, tr("processes.band.processor"), &format!("{:.0}%", s.cpu_total), 22.0, t.cpu_ink, None, &cpu_sub);
         if s.mem_total > 0 {
-            block(ui, "Memory", &format!("{:.0}%", pct(s.mem_used, s.mem_total)), 22.0, t.memory_ink, None, &[mem_sub]);
+            block(ui, tr("processes.band.memory"), &format!("{:.0}%", pct(s.mem_used, s.mem_total)), 22.0, t.memory_ink, None, &[mem_sub]);
         }
-        block(ui, "Disk", &fmt_rate(s.disk_read_bps + s.disk_write_bps), 22.0, t.disk_ink, None, &[Some(disk_sub)]);
+        block(ui, tr("processes.band.disk"), &fmt_rate(s.disk_read_bps + s.disk_write_bps), 22.0, t.disk_ink, None, &[Some(disk_sub)]);
         let busiest: Vec<(&Busiest, egui::Color32)> = [(&band.most_cpu, t.cpu_ink), (&band.most_memory, t.memory_ink)].into_iter().filter_map(|(b, ink)| b.as_ref().map(|b| (b, ink))).collect();
         if !busiest.is_empty() {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
-                ui.label(RichText::new("Busiest now").font(t.fonts.label.clone()).color(t.label));
+                ui.label(RichText::new(tr("processes.band.busiest")).font(t.fonts.label.clone()).color(t.label));
                 for (b, ink) in busiest {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
@@ -1520,29 +1525,29 @@ impl EndAsk {
     /// The dialog's title and its button: the menu item's label.
     pub fn title(&self) -> &'static str {
         let one = match self.kind {
-            EndKind::Task => "End task",
-            EndKind::ForceQuit => "Force quit",
-            EndKind::Tree => "End process tree",
+            EndKind::Task => "processes.menu.endTask",
+            EndKind::ForceQuit => "processes.menu.forceQuit",
+            EndKind::Tree => "processes.menu.endTree",
         };
         menu_label(one, self.many())
     }
 
     pub fn question(&self) -> String {
         match self.kind {
-            EndKind::Task if self.many() => format!("End {} selected processes?", self.pids.len()),
-            EndKind::Task => format!("End {}?", self.name),
-            EndKind::ForceQuit => "Force quit the selected task(s)?".into(),
-            EndKind::Tree => "End the selected process tree(s)?".into(),
+            EndKind::Task if self.many() => tn("processes.end.question", self.pids.len() as u64, &[]),
+            EndKind::Task => tf("processes.end.questionOne", &[("name", &self.name)]),
+            EndKind::ForceQuit => tr("processes.end.forceQuit").into(),
+            EndKind::Tree => tr("processes.end.tree").into(),
         }
     }
 
     pub fn note(&self) -> &'static str {
         match self.kind {
-            EndKind::Task if self.many() => "Unsaved data in these processes may be lost.",
-            EndKind::Task => "Unsaved data in this process may be lost.",
+            EndKind::Task if self.many() => tr("processes.end.noteMany"),
+            EndKind::Task => tr("processes.end.noteOne"),
             // Force quit asks without a note.
             EndKind::ForceQuit => "",
-            EndKind::Tree => "This ends the process and every process it started. Unsaved work may be lost.",
+            EndKind::Tree => tr("processes.end.noteTree"),
         }
     }
 
@@ -1565,16 +1570,16 @@ pub struct EfficiencyAsk {
     pub dont_ask: bool,
 }
 
-/// The question Efficiency mode asks before it runs.
-pub const EFFICIENCY_QUESTION: &str = "Efficiency mode lowers this process's priority and power consumption. Continue?";
+/// The question Efficiency mode asks before it runs (a catalog key).
+pub const EFFICIENCY_QUESTION: &str = "processes.questions.efficiency";
 
-/// The question Set priority ▸ Realtime asks before it runs.
-pub const REALTIME_QUESTION: &str = "Realtime priority can make the system unresponsive. Continue?";
+/// The question Set priority ▸ Realtime asks before it runs (a catalog key).
+pub const REALTIME_QUESTION: &str = "processes.questions.realtime";
 
 impl EfficiencyAsk {
     /// The dialog's title and its button: the menu item's label.
     pub fn title(&self) -> &'static str {
-        menu_label("Efficiency mode", self.pids.len() > 1)
+        menu_label("processes.menu.efficiency", self.pids.len() > 1)
     }
 }
 
@@ -1587,7 +1592,7 @@ type DetailGroup = (&'static str, Vec<(&'static str, String, bool)>);
 pub(crate) fn parent_text(p: &ProcRow, procs: &[ProcRow]) -> (String, bool) {
     match p.parent {
         Some(pp) if procs.iter().any(|q| q.pid == pp) => (pp.to_string(), false),
-        Some(pp) => (format!("{pp} (exited)"), true),
+        Some(pp) => (tf("processes.details.exitedParent", &[("pid", &pp)]), true),
         None => (String::new(), false),
     }
 }
@@ -1600,45 +1605,45 @@ fn detail_groups(p: &ProcRow, procs: &[ProcRow]) -> Vec<DetailGroup> {
     let parent = parent_text(p, procs);
     let f = |k: &'static str, v: String| (k, v, false);
     let mut groups = vec![
-        ("IDENTITY", vec![
-            f("PID", p.pid.to_string()),
-            ("Parent", parent.0, parent.1),
-            f("Session", p.session.to_string()),
-            f("Architecture", p.arch.to_string()),
-            f("Image path", p.exe.clone()),
-            f("Group", p.group.to_string()),
+        (tr("processes.details.groups.identity"), vec![
+            f(tr("processes.fields.pid"), p.pid.to_string()),
+            (tr("processes.fields.parent"), parent.0, parent.1),
+            f(tr("processes.fields.session"), p.session.to_string()),
+            f(tr("processes.fields.architecture"), p.arch.to_string()),
+            f(tr("processes.fields.imagePath"), p.exe.clone()),
+            f(tr("processes.fields.group"), p.group.to_string()),
         ]),
-        ("PROCESSOR", vec![
-            f("CPU time", fmt_cpu_time(p.cpu_time)),
-            f("Kernel time", fmt_cpu_time(p.kernel_time)),
-            f("User time", fmt_cpu_time(p.user_time)),
-            f("GPU", format!("{:.1}%", p.gpu)),
-            f("Priority", p.priority.to_string()),
-            f("Base priority", p.base_priority.to_string()),
+        (tr("processes.details.groups.processor"), vec![
+            f(tr("processes.fields.cpuTime"), fmt_cpu_time(p.cpu_time)),
+            f(tr("processes.fields.kernelTime"), fmt_cpu_time(p.kernel_time)),
+            f(tr("processes.fields.userTime"), fmt_cpu_time(p.user_time)),
+            f(tr("processes.fields.gpu"), format!("{:.1}%", p.gpu)),
+            f(tr("processes.fields.priority"), crate::process_actions::priority_label(p.priority).to_string()),
+            f(tr("processes.fields.basePriority"), p.base_priority.to_string()),
         ]),
-        ("MEMORY", vec![
-            f("Working set", fmt_bytes(p.working_set)),
-            f("Peak working set", fmt_bytes(p.peak_mem)),
-            f("Commit size", fmt_bytes(p.commit)),
-            f("Page faults", p.page_faults.to_string()),
-            f("Handles", p.handles.to_string()),
+        (tr("processes.details.groups.memory"), vec![
+            f(tr("processes.fields.workingSet"), fmt_bytes(p.working_set)),
+            f(tr("processes.fields.peakWorkingSet"), fmt_bytes(p.peak_mem)),
+            f(tr("processes.fields.commitSize"), fmt_bytes(p.commit)),
+            f(tr("processes.fields.pageFaults"), p.page_faults.to_string()),
+            f(tr("processes.fields.handles"), p.handles.to_string()),
         ]),
-        ("I/O", vec![
-            f("I/O read", fmt_bytes(p.io_read)),
-            f("I/O write", fmt_bytes(p.io_write)),
-            f("I/O other", fmt_bytes(p.io_other)),
-            f("I/O read ops", p.io_read_ops.to_string()),
-            f("I/O write ops", p.io_write_ops.to_string()),
+        (tr("processes.details.groups.io"), vec![
+            f(tr("processes.fields.ioRead"), fmt_bytes(p.io_read)),
+            f(tr("processes.fields.ioWrite"), fmt_bytes(p.io_write)),
+            f(tr("processes.fields.ioOther"), fmt_bytes(p.io_other)),
+            f(tr("processes.fields.ioReadOps"), p.io_read_ops.to_string()),
+            f(tr("processes.fields.ioWriteOps"), p.io_write_ops.to_string()),
         ]),
     ];
     if let Some(s) = &p.service {
-        groups.push(("SERVICE", vec![
-            f("Service name", s.name.clone()),
-            f("Display name", s.display_name.clone()),
-            f("Description", s.description.clone()),
-            f("Host process", s.host.clone()),
-            f("Group", s.group.clone()),
-            f("Registration", s.registration.clone()),
+        groups.push((tr("processes.details.groups.service"), vec![
+            f(tr("processes.fields.serviceName"), s.name.clone()),
+            f(tr("processes.fields.displayName"), s.display_name.clone()),
+            f(tr("processes.fields.description"), s.description.clone()),
+            f(tr("processes.fields.hostProcess"), s.host.clone()),
+            f(tr("processes.fields.group"), s.group.clone()),
+            f(tr("processes.fields.registration"), s.registration.clone()),
         ]));
     }
     groups
@@ -1654,17 +1659,17 @@ fn process_details(ui: &mut Ui, t: &Theme, chosen: &[&ProcRow], procs: &[ProcRow
     parts::rule(ui, t.line);
     ui.add_space(12.0);
     let [p] = chosen else {
-        let words = if chosen.is_empty() { PICK_A_PROCESS.to_string() } else { format!("{} processes selected. Pick one to see its details.", chosen.len()) };
+        let words = if chosen.is_empty() { tr(PICK_A_PROCESS).to_string() } else { tf("processes.details.many", &[("count", &chosen.len())]) };
         ui.label(RichText::new(words).font(t.fonts.row.clone()).color(t.faint));
         return false;
     };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         ui.label(RichText::new(&p.name).font(t.fonts.figure_large.clone()).color(t.text));
-        ui.label(RichText::new(format!("PID {}", p.pid)).font(t.fonts.row.clone()).color(t.faint));
+        ui.label(RichText::new(tf("processes.details.pid", &[("pid", &p.pid)])).font(t.fonts.row.clone()).color(t.faint));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if availability.is_available(SystemFacility::ProcessControl) {
-                end = parts::destructive_button(ui, "End task", true).clicked();
+                end = parts::destructive_button(ui, tr("processes.details.endTask"), true).clicked();
             }
         });
     });
@@ -1873,7 +1878,7 @@ pub(crate) mod tests {
         for value in ["9916 (exited)", "1:02.40", "4:18.61", "591.8 MB", "622.2 MB", "333.0 MB", "1.2 GB", "312.0 MB", "48.0 MB", "91204", "23877"] {
             assert!(has(value), "{value} in {texts:?}");
         }
-        assert!(!has(PICK_A_PROCESS), "a selected process shows its details");
+        assert!(!has(tr(PICK_A_PROCESS)), "a selected process shows its details");
     }
 
     #[test]
@@ -1887,17 +1892,17 @@ pub(crate) mod tests {
     #[test]
     fn the_details_pane_asks_to_pick_one_process_for_none_or_several() {
         let (a, b) = (nordvpn(), proc(4, "System", "SYSTEM", 0.0, 0));
-        for (chosen, says) in [(vec![], PICK_A_PROCESS.to_string()), (vec![&a, &b], "2 processes selected. Pick one to see its details.".to_string())] {
+        for (chosen, says) in [(vec![], tr(PICK_A_PROCESS).to_string()), (vec![&a, &b], "2 processes selected. Pick one to see its details.".to_string())] {
             let texts = details(&chosen, &[a.clone(), b.clone()]);
             assert!(texts.contains(&says), "{} selected: {texts:?}", chosen.len());
             assert!(!texts.iter().any(|t| t == "Kernel time"), "no fields with {} selected", chosen.len());
         }
-        assert_eq!(PICK_A_PROCESS, "Pick a process to see what it is, what it uses and what started it.");
+        assert_eq!(tr(PICK_A_PROCESS), "Pick a process to see what it is, what it uses and what started it.");
         // The page with nothing selected says the same.
         let mut app = Shown::headless(crate::settings::Settings::default(), crate::sampler::Snapshot { procs: vec![a], ..Default::default() });
         let ctx = crate::test_ui::context(theme::Mode::Dark);
         let out = crate::test_ui::run(&ctx, (1800.0, 1000.0), vec![], |ui| app.page_processes(ui, &mut Vec::new()));
-        assert!(crate::test_ui::texts(&out).iter().any(|t| t == PICK_A_PROCESS));
+        assert!(crate::test_ui::texts(&out).iter().any(|t| t == tr(PICK_A_PROCESS)));
     }
 
     #[test]
@@ -1926,7 +1931,7 @@ pub(crate) mod tests {
     /// What the menu's end item sends, and the question asked first, if any.
     fn menu_end(label: &str) -> (Action, Option<EndAsk>) {
         let p = proc(7, "Code.exe", "spata", 0.0, 0);
-        let item = END_ITEMS.iter().find(|(_, l)| *l == label).expect("a menu item").0;
+        let item = END_ITEMS.iter().find(|(_, l)| tr(l) == label).expect("a menu item").0;
         let sent = item.action(&[&p]);
         let ask = EndAsk::before(&sent);
         (sent, ask)
@@ -2078,7 +2083,7 @@ pub(crate) mod tests {
 
     #[test]
     fn force_quit_process_tree_sends_a_forced_tree_end() {
-        let labels: Vec<&str> = END_ITEMS.iter().map(|(_, l)| *l).collect();
+        let labels: Vec<&str> = END_ITEMS.iter().map(|(_, l)| tr(l)).collect();
         assert_eq!(labels, ["End task", "Force quit", "End process tree", "Force quit process tree"]);
         let (sent, ask) = menu_end("Force quit process tree");
         assert_eq!(sent, Action::End { pid: 7, force: true, tree: true, name: "Code.exe".into() });
@@ -2140,14 +2145,14 @@ pub(crate) mod tests {
     #[test]
     fn the_processes_band_counts_the_processes_and_names_the_busiest() {
         let band = ProcessesBand::of(&sample(), 4, "");
-        assert_eq!((band.count, band.noun), (4, "processes"));
+        assert_eq!((band.count, band.noun.as_str()), (4, "processes"));
         assert_eq!(band.shown, None);
         assert_eq!(band.most_cpu, Some(Busiest { pid: 16244, name: "Code.exe".into(), figure: "8.0% CPU".into() }), "the idle process is not a process");
         assert_eq!(band.most_memory, Some(Busiest { pid: 35308, name: "chrome.exe".into(), figure: format!("{} memory", fmt_bytes(6_000_000_000)) }));
         let filtered = ProcessesBand::of(&sample(), 1, "code");
         assert_eq!(filtered.shown.as_deref(), Some("1 shown for \u{201c}code\u{201d}"));
         assert_eq!(ProcessesBand::of(&sample()[..2], 1, "").noun, "process");
-        assert_eq!(ProcessesBand::of(&[], 0, ""), ProcessesBand { count: 0, noun: "processes", shown: None, most_cpu: None, most_memory: None });
+        assert_eq!(ProcessesBand::of(&[], 0, ""), ProcessesBand { count: 0, noun: "processes".into(), shown: None, most_cpu: None, most_memory: None });
     }
 
     /// Three processes whose disk reads and writes run in opposite orders.
@@ -2670,7 +2675,7 @@ pub(crate) mod tests {
         assert_eq!(at("Resource values"), at("Follow process") + 1, "{texts:?}");
         assert_eq!(at("Efficiency mode"), at("Resource values") + 1, "{texts:?}");
         assert_eq!(at("Set priority"), at("Efficiency mode") + 1, "{texts:?}");
-        assert_eq!(RESOURCE_VALUES.map(|(_, label)| label), ["Values", "Percents"]);
+        assert_eq!(RESOURCE_VALUES.map(|(_, label)| tr(label)), ["Values", "Percents"]);
     }
 
     #[test]
@@ -2768,7 +2773,7 @@ pub(crate) mod tests {
     fn without_the_windows_only_facilities_their_columns_are_hidden_and_the_others_stay() {
         let mut app = Shown::headless(crate::settings::Settings::default(), disk_sample());
         for c in WINDOWS_ONLY_COLUMNS {
-            let col = PROC_COLUMNS.iter().find(|x| x.title == c).unwrap().col;
+            let col = PROC_COLUMNS.iter().find(|x| tr(x.title) == c).unwrap().col;
             set_column_shown(&mut app.settings.process_table, col, true);
         }
         let with = headings_drawn(&mut app);
@@ -2790,7 +2795,7 @@ pub(crate) mod tests {
         let mut app = Shown::headless(crate::settings::Settings::default(), disk_sample());
         app.availability = Availability::this_system();
         for c in WINDOWS_ONLY_COLUMNS {
-            let col = PROC_COLUMNS.iter().find(|x| x.title == c).unwrap().col;
+            let col = PROC_COLUMNS.iter().find(|x| tr(x.title) == c).unwrap().col;
             set_column_shown(&mut app.settings.process_table, col, true);
         }
         let headings = headings_drawn(&mut app);
@@ -2821,7 +2826,7 @@ pub(crate) mod tests {
         let mut app = Shown::headless(crate::settings::Settings::default(), snapshot);
         app.availability = Availability::this_system();
         for c in ALL_TITLES {
-            if let Some(col) = PROC_COLUMNS.iter().find(|x| x.title == c) {
+            if let Some(col) = PROC_COLUMNS.iter().find(|x| tr(x.title) == c) {
                 set_column_shown(&mut app.settings.process_table, col.col, true);
             }
         }
@@ -3105,7 +3110,7 @@ pub(crate) mod tests {
         assert!(actions.is_empty(), "held for the question: {actions:?}");
         let ask = app.page.confirm_efficiency.clone().expect("Efficiency mode asks first");
         assert_eq!(ask, EfficiencyAsk { pids: vec![12], dont_ask: false });
-        assert_eq!(EFFICIENCY_QUESTION, "Efficiency mode lowers this process's priority and power consumption. Continue?");
+        assert_eq!(tr(EFFICIENCY_QUESTION), "Efficiency mode lowers this process's priority and power consumption. Continue?");
         assert_eq!(ask.title(), "Efficiency mode");
         // Agreed with Don't ask again ticked.
         let mut sent = Vec::new();
@@ -3130,7 +3135,7 @@ pub(crate) mod tests {
         crate::test_ui::run(&ctx, (1800.0, 900.0), vec![], |ui| app.page_processes(ui, &mut actions));
         assert_eq!(actions, [Action::Priority(14, "High")], "Realtime held for the question");
         assert_eq!(app.page.confirm_realtime, Some(vec![12, 13]));
-        assert_eq!(REALTIME_QUESTION, "Realtime priority can make the system unresponsive. Continue?");
+        assert_eq!(tr(REALTIME_QUESTION), "Realtime priority can make the system unresponsive. Continue?");
         // Agreed: Realtime is set on both.
         let mut sent = Vec::new();
         ProcessesPage::answer_realtime(&[12, 13], &mut sent);
@@ -3314,7 +3319,7 @@ pub(crate) mod tests {
         let out = crate::test_ui::run(&ctx, (3000.0, 900.0), vec![], |ui| app.page_processes(ui, &mut Vec::new()));
         let mut found: Vec<(f32, String)> = text_spots(&out)
             .into_iter()
-            .filter_map(|(text, r)| PROC_COLUMNS.iter().find(|c| is_heading(&text, c.title)).map(|c| (r.left(), c.title.to_string())))
+            .filter_map(|(text, r)| PROC_COLUMNS.iter().find(|c| is_heading(&text, tr(c.title))).map(|c| (r.left(), tr(c.title).to_string())))
             .collect();
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
         found.dedup_by(|a, b| a.1 == b.1);
@@ -3659,11 +3664,11 @@ pub(crate) mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         shown.page.watch_dump(rx);
         let (texts, actions) = shown.windows_frame(&ctx);
-        assert!(!texts.iter().any(|t| t == DUMP_QUESTION) && actions.is_empty(), "nothing yet: {texts:?}");
+        assert!(!texts.iter().any(|t| t == tr(DUMP_QUESTION)) && actions.is_empty(), "nothing yet: {texts:?}");
         tx.send(Ok(path)).unwrap();
         shown.windows_frame(&ctx);
         let (texts, _) = shown.windows_frame(&ctx);
-        assert!(texts.iter().any(|t| t == DUMP_QUESTION), "{texts:?}");
+        assert!(texts.iter().any(|t| t == tr(DUMP_QUESTION)), "{texts:?}");
         let (tx, rx) = std::sync::mpsc::channel();
         shown.page.watch_dump(rx);
         tx.send(Err("Windows could not write the memory dump file.".into())).unwrap();
@@ -3687,5 +3692,93 @@ pub(crate) mod tests {
         let mut shown = Shown::headless(Settings::default(), disk_sample());
         let actions = click_text(&mut shown, "      Refresh");
         assert!(actions.contains(&Action::Refresh), "{actions:?}");
+    }
+
+    /// Runs `draw` with Italian active on this thread, then goes back to
+    /// English (every test starts in English).
+    fn in_italian<R>(draw: impl FnOnce() -> R) -> R {
+        crate::i18n::apply_choice("it");
+        let out = draw();
+        crate::i18n::apply_choice("");
+        out
+    }
+
+    #[test]
+    fn in_italian_the_processes_page_draws_its_header_toolbar_columns_and_strip_in_italian() {
+        let texts = in_italian(|| processes_texts(&mut Shown::headless(Settings::default(), loaded())));
+        for shown in [
+            "Processi", "Vista processi", "Filtra per nome, utente o PID", "Esporta in CSV", "Aggiornamento", "Pausa", "Normale — 1/s", "In esecuzione ora",
+            "processi", "Processore", "Più attivi ora", "Colonne 17 di 20",
+        ] {
+            assert!(texts.iter().any(|t| t == shown), "{shown} in {texts:?}");
+        }
+        for heading in ["Nome", "Stato", "Utente", "Memoria", "Lettura disco", "Scrittura disco", "Priorità", "Comando"] {
+            assert!(texts.iter().any(|t| is_heading(t, heading)), "a {heading} heading in {texts:?}");
+        }
+        for english in ["Export to CSV", "Update speed", "Running now", "Busiest now", "Process View", "settings.general.speeds.normal"] {
+            assert!(!texts.iter().any(|t| t == english), "{english} left in {texts:?}");
+        }
+    }
+
+    #[test]
+    fn in_italian_a_rows_status_and_priority_read_italian() {
+        let mut snap = loaded();
+        snap.procs = vec![ProcRow { status: "Suspended".into(), priority: "Above normal", ..proc(21, "busy.exe", "spata", 2.0, 1_000_000) }];
+        let texts = in_italian(|| processes_texts(&mut Shown::headless(Settings::default(), snap)));
+        for shown in ["Sospeso", "Sopra il normale"] {
+            assert!(texts.iter().any(|t| t == shown), "{shown} in {texts:?}");
+        }
+    }
+
+    #[test]
+    fn in_italian_the_process_menu_and_its_submenus_read_italian() {
+        let p = ProcRow { status: "Suspended".into(), ..proc(7, "Code.exe", "spata", 0.0, 0) };
+        crate::i18n::apply_choice("it");
+        let view = process_view_items(&Settings::default());
+        let entries = menu_entries(&p, &[&p], &no_view_state(&view));
+        let many = menu_entries(&p, &[&p, &p], &no_view_state(&view));
+        crate::i18n::apply_choice("");
+        let names = labels(&entries);
+        for item in ["Ispeziona", "Termina attività", "Forza chiusura", "Termina albero processi", "Sospendi", "Imposta priorità", "Visualizza", "Copia nome processo"] {
+            assert!(names.contains(&item), "{item} in {names:?}");
+        }
+        assert!(menu_item(&entries, "Riprendi").0, "a suspended process can be resumed whatever the language");
+        assert_eq!(labels(submenu(&entries, "Imposta priorità")), ["Tempo reale", "Alta", "Sopra il normale", "Normale", "Sotto il normale", "Bassa"]);
+        assert_eq!(labels(submenu(&entries, "Visualizza"))[0], "Albero dei processi");
+        assert_eq!(labels(submenu(&entries, "Valori risorse")), ["Valori", "Percentuali"]);
+        assert!(labels(&many).contains(&"Termina attività selezionate"), "{:?}", labels(&many));
+    }
+
+    #[test]
+    fn in_italian_the_end_questions_read_italian() {
+        let (title, question, note) = in_italian(|| {
+            let many = EndAsk::before(&Action::EndMany { pids: vec![1, 2], force: false, tree: false }).expect("a question");
+            (many.title(), many.question(), many.note())
+        });
+        assert_eq!(
+            (title, question.as_str(), note),
+            ("Termina attività selezionate", "Terminare 2 processi selezionati?", "I dati non salvati di questi processi potrebbero andare persi.")
+        );
+    }
+
+    #[test]
+    fn in_italian_the_header_toolbar_and_headings_fit_without_overlapping_at_the_default_window_size() {
+        // The page's room in the default window (1335 x 812) beside the
+        // navigation.
+        let out = in_italian(|| {
+            let mut app = Shown::headless(Settings::default(), loaded());
+            let ctx = crate::test_ui::context(theme::Mode::Dark);
+            crate::test_ui::run(&ctx, (1335.0 - 240.0, 812.0), vec![], |ui| app.page_processes(ui, &mut Vec::new()))
+        });
+        // The header, toolbar, strip and column headings: what is drawn
+        // down to the headings' row.
+        let all = all_text_spots(&out);
+        let headings = all.iter().find(|(t, _)| is_heading(t, "Nome")).expect("a Nome heading").1;
+        let spots: Vec<_> = all.into_iter().filter(|(_, r)| r.top() <= headings.bottom()).collect();
+        for (i, (a, ra)) in spots.iter().enumerate() {
+            for (b, rb) in &spots[i + 1..] {
+                assert!(!ra.shrink(0.5).intersects(rb.shrink(0.5)), "{a:?} {ra:?} overlaps {b:?} {rb:?}");
+            }
+        }
     }
 }
