@@ -15,6 +15,10 @@ Startup apps, Users, Services, Power & Freq, Flight Recorder, Connections,
 Installed Apps, Drivers, Disk Space, Benchmarks, Package Manager and Settings
 pages (the graph colours are in Settings › Appearance), plus other features such as app and driver updates.
 
+Open **System Info → Generate report** to choose sections, remove personal data,
+and preview the English report before copying or saving it. If the button is
+missing, enable **System report** in **Settings → Add-ons**.
+
 > Earlier versions were called **My Task Manager**. At the first start, the app
 > renames the old `MyTaskManager` data folders to `UltimatePCManager`, so settings
 > and histories are kept.

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use egui::{vec2, Align, Color32, Layout, Pos2, RichText, Sense, Stroke, Ui};
 
 use crate::addons::{AddonHost, Core, Landing};
+use crate::addons::system_report::ID as SYSTEM_REPORT;
 pub use crate::platform::Action;
 use crate::core_page::{Histories, PageCtx, SampleSlot};
 use crate::i18n::{t as tr, tf, tn};
@@ -49,13 +50,13 @@ pub struct NavItem {
 }
 
 /// The sidebar's list: the core pages, then an "Add-ons" heading and the
-/// add-ons that are on, in registry order. Settings is drawn at the
-/// bottom, not here.
+/// add-ons that are on, in registry order. Settings sits at the bottom
+/// and the report opens inside System Info.
 pub fn nav_items(host: &AddonHost) -> Vec<NavItem> {
     let mut heading = false;
     host.visible()
         .into_iter()
-        .filter(|id| Page::of(id) != Page::Core(Core::Settings))
+        .filter(|id| *id != SYSTEM_REPORT && Page::of(id) != Page::Core(Core::Settings))
         .map(|id| {
             let first_addon = !heading && !host.is_core(id);
             heading |= first_addon;
@@ -571,7 +572,9 @@ impl TaskApp {
         if core == Core::Settings {
             self.pages.settings.ai_clients.shown = self.ai_clients();
         }
-        if let Some(title) = title {
+        if core == Core::SystemInfo && self.addons.is_enabled(SYSTEM_REPORT) {
+            self.report_header(ui, title.unwrap_or_else(|| core.label()), actions);
+        } else if let Some(title) = title {
             self.header(ui, title);
         }
         let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
@@ -1131,7 +1134,7 @@ impl TaskApp {
     }
 
     fn nav_item(&mut self, ui: &mut Ui, p: Page, name: &str) {
-        let selected = self.page == p;
+        let selected = self.page == p || (self.page == Page::Addon(SYSTEM_REPORT) && p == Page::Core(Core::SystemInfo));
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 41.6), Sense::click());
         let ink = nav_entry_back(ui, rect.shrink2(vec2(0.0, 4.0)), selected, resp.hovered());
         let painter = ui.painter();
@@ -1218,6 +1221,43 @@ impl TaskApp {
     /// The page of a migrated add-on: the app's header, then the add-on
     /// draws the rest through the host.
     fn addon_page(&mut self, ui: &mut Ui, id: &str, actions: &mut Vec<Action>) {
+        if id == SYSTEM_REPORT {
+            self.report_header(ui, page_name(&self.addons, self.page), actions);
+        } else {
+            self.addon_header(ui, id, actions);
+        }
+        let mut page = PageContext::new(&self.settings, &self.snap);
+        let addons = &mut self.addons;
+        Self::page_body(ui, |ui| {
+            addons.ui(id, ui, &mut page);
+        });
+        actions.append(&mut page.actions);
+    }
+
+    fn report_header(&mut self, ui: &mut Ui, title: &str, actions: &mut Vec<Action>) {
+        let (label, action) = if self.page == Page::Addon(SYSTEM_REPORT) {
+            (tr("systemReport.back"), Action::OpenCore(Core::SystemInfo))
+        } else {
+            (tr("systemReport.generate"), Action::OpenPage(SYSTEM_REPORT))
+        };
+        // Keep the action on its own line when the standard controls need the space.
+        let compact = ui.available_width() < 850.0;
+        let mut clicked = false;
+        self.header_with(ui, title, None, |_, ui| {
+            if !compact {
+                clicked = crate::widgets::parts::header_button(ui, label, true).clicked();
+            }
+        });
+        if compact {
+            clicked = crate::widgets::parts::header_button(ui, label, true).clicked();
+            ui.add_space(10.0);
+        }
+        if clicked {
+            actions.push(action);
+        }
+    }
+
+    fn addon_header(&mut self, ui: &mut Ui, id: &str, actions: &mut Vec<Action>) {
         // The add-on's own menu, if it has one, sits in the header.
         let subtitle = self.addons.subtitle(id);
         self.header_with(ui, page_name(&self.addons, self.page), subtitle, |app, ui| {
@@ -1226,12 +1266,6 @@ impl TaskApp {
             app.addons.header_status(id, ui, &mut page);
             actions.append(&mut page.actions);
         });
-        let mut page = PageContext::new(&self.settings, &self.snap);
-        let addons = &mut self.addons;
-        Self::page_body(ui, |ui| {
-            addons.ui(id, ui, &mut page);
-        });
-        actions.append(&mut page.actions);
     }
 
     pub fn header(&mut self, ui: &mut Ui, title: &str) {
@@ -2888,7 +2922,7 @@ mod tests {
             names,
             [
                 "Summary", "Performance", "Processes", "System Info", "App history", "Startup apps", "Users", "Services",
-                "Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Disk Space", "Benchmarks", "Package Manager", "System report"
+                "Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Disk Space", "Benchmarks", "Package Manager"
             ]
         );
         let headed: Vec<&str> = nav.iter().filter(|n| n.heading).map(|n| n.name).collect();
@@ -3290,6 +3324,22 @@ mod tests {
         normal.speed = 1;
         app.adopt_settings(normal);
         assert_eq!(app.sampler.interval_ms(), SPEEDS[1].1);
+    }
+
+    #[test]
+    fn system_info_opens_the_report_and_returns_to_the_machine_details() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.page = Page::Core(Core::SystemInfo);
+        click_page(&ctx, &mut app, "Generate report");
+        let report = crate::test_ui::texts(&page_frame(&ctx, &mut app, vec![]));
+        for label in ["What goes in", "Remove personal data", "Preview", "Save report…", "Copy"] {
+            assert!(report.iter().any(|w| w == label), "missing {label}");
+        }
+        click_page(&ctx, &mut app, "Back to System Info");
+        assert!(page_texts(&mut app).iter().any(|w| w == "Architecture"));
+        app.addons.set_enabled("system-report", false);
+        assert!(!page_texts(&mut app).iter().any(|w| w == "Generate report"));
     }
 
     #[test]

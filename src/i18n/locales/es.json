@@ -2722,6 +2722,8 @@
     }
   },
   "systemReport": {
+    "generate": "Generar informe",
+    "back": "Volver a Información del sistema",
     "name": "Informe del sistema",
     "description": "Un informe en texto plano de este PC para soporte: eliges las secciones y los datos personales que se quitan, ves el texto exacto y luego lo guardas o lo copias.",
     "note": "El informe siempre está escrito en inglés, sea cual sea el idioma de la aplicación, para que el soporte pueda leerlo.",

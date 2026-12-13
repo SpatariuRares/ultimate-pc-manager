@@ -2722,6 +2722,8 @@
     }
   },
   "systemReport": {
+    "generate": "Genera report",
+    "back": "Torna a Info di sistema",
     "name": "Rapporto di sistema",
     "description": "Un rapporto in testo semplice di questo PC per l'assistenza: scegli le sezioni e i dati personali da rimuovere, vedi il testo esatto, poi salvalo o copialo.",
     "note": "Il rapporto è sempre scritto in inglese, qualunque sia la lingua dell'app, così l'assistenza può leggerlo.",

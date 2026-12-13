@@ -2722,6 +2722,8 @@
     }
   },
   "systemReport": {
+    "generate": "Générer le rapport",
+    "back": "Retour aux informations système",
     "name": "Rapport système",
     "description": "Un rapport en texte brut sur ce PC, destiné au support : vous choisissez les sections et les données personnelles à retirer, consultez le texte exact, puis l'enregistrez ou le copiez.",
     "note": "Le rapport lui-même est toujours rédigé en anglais, quelle que soit la langue de l'application, afin que le support puisse le lire.",

@@ -2722,6 +2722,8 @@
     }
   },
   "systemReport": {
+    "generate": "Generează raport",
+    "back": "Înapoi la informațiile sistemului",
     "name": "Raport de sistem",
     "description": "Un raport text despre acest PC, pentru suport: alegi secțiunile și datele personale de eliminat, vezi textul exact, apoi îl salvezi sau îl copiezi.",
     "note": "Raportul în sine este mereu scris în engleză, indiferent de limba aplicației, ca suportul să îl poată citi.",

@@ -2722,6 +2722,8 @@
     }
   },
   "systemReport": {
+    "generate": "Generate report",
+    "back": "Back to System Info",
     "name": "System report",
     "description": "A plain-text report of this PC for support: you pick the sections and the personal data to remove, see the exact text, then save or copy it.",
     "note": "The report itself is always written in English, whatever the app's language, so support can read it.",
