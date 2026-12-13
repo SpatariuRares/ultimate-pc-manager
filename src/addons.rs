@@ -181,13 +181,6 @@ pub trait Addon {
     /// on, whether its page is open or not (optional). Short work only: it
     /// runs on the UI thread and must stay within [`SAMPLE_HOOK_BUDGET`].
     fn on_sample(&mut self, _sample: &Snapshot) {}
-    /// It reads what the process list gives on every sample now (the rows,
-    /// or the disk rates summed from them), also while the window is
-    /// hidden: the process list then keeps the update speed. False by
-    /// default.
-    fn reads_process_samples(&self) -> bool {
-        false
-    }
     /// Its controls in the status bar's area on the right (optional; none
     /// by default), drawn right to left. Only drawn while it is on.
     fn status_bar(&mut self, _ui: &mut egui::Ui, _page: &mut PageContext) {}
@@ -307,8 +300,21 @@ capabilities! {
     CloseWait(CloseWait),
     /// A section of the system report (Drivers, Installed Apps).
     ReportSection(ReportSection),
-    /// Reading the mounted drives of the samples (Disk Space).
+    /// Reading the mounted drives of the samples (Disk Space, System
+    /// Report).
     DiskReader(DiskReader),
+    /// Reading the process list of every sample, also while the window is
+    /// hidden (Flight Recorder's recording).
+    ProcessSampleReader(ProcessSampleReader),
+}
+
+/// The process-sample-reader capability: an add-on that, at times, reads
+/// what the process list gives each sample (the rows, or the disk rates
+/// summed from them) whatever is shown, so the sampler keeps refreshing the
+/// list at the update speed while the window is hidden.
+pub trait ProcessSampleReader {
+    /// It reads every process sample now.
+    fn reads_process_samples(&self) -> bool;
 }
 
 /// The disk-reader capability: an add-on that reads the mounted drives of
@@ -1633,9 +1639,9 @@ impl AddonHost {
     }
 
     /// Whether an add-on that is on reads every process sample now (see
-    /// [`Addon::reads_process_samples`]).
-    pub fn reads_process_samples(&self) -> bool {
-        self.slots.iter().filter(|s| s.enabled && !s.stopping).any(|s| matches!(&s.entry, Entry::Addon(a) if a.reads_process_samples()))
+    /// [`ProcessSampleReader`]).
+    pub fn reads_process_samples(&mut self) -> bool {
+        providers(&mut self.slots, Asked::ProcessSampleReader).any(|p| matches!(p.capability, Capability::ProcessSampleReader(reader) if reader.reads_process_samples()))
     }
 
     /// The add-ons that are on and not stopping, in registry order.
