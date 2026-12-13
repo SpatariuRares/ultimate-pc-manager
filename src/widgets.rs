@@ -193,17 +193,19 @@ pub const AREA: f32 = 0.16;
 
 /// The outlined "Refresh" button with the refresh glyph, top right of a page.
 pub fn refresh_button(ui: &mut Ui) -> egui::Response {
-    let resp = ui.add(egui::Button::new("      Refresh").min_size(vec2(90.0, 32.0)));
+    let resp = ui.add(egui::Button::new(format!("      {}", crate::i18n::t("shell.header.refresh"))).min_size(vec2(90.0, 32.0)));
     let c = Pos2::new(resp.rect.left() + 17.0, resp.rect.center().y);
     icons::draw_glyph(ui.painter(), c, 15.0, "refresh", icons::Ink::Theme);
-    resp.on_hover_text("Refresh now (F5)")
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, crate::i18n::t("shell.header.refresh")));
+    resp.on_hover_text(crate::i18n::t("shell.header.refreshTip"))
 }
 
 /// The "Run new task" button with the plus glyph, beside Refresh.
 pub fn run_task_button(ui: &mut Ui) -> egui::Response {
-    let resp = ui.add(egui::Button::new("      Run new task").min_size(vec2(0.0, 32.0)));
+    let resp = ui.add(egui::Button::new(format!("      {}", crate::i18n::t("shell.run.title"))).min_size(vec2(0.0, 32.0)));
     let c = Pos2::new(resp.rect.left() + 17.0, resp.rect.center().y);
     icons::draw_glyph(ui.painter(), c, 13.0, "plus", icons::Ink::Theme);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, crate::i18n::t("shell.run.title")));
     resp
 }
 

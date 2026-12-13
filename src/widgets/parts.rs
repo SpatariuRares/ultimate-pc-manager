@@ -807,7 +807,7 @@ pub fn switch(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     if resp.has_focus() {
         p.rect_stroke(rect.expand(2.0), CornerRadius::same(12), Stroke::new(1.5, t.link), egui::StrokeKind::Outside);
     }
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, on, if on { "On" } else { "Off" }));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, on, crate::i18n::t(if on { "shell.switch.on" } else { "shell.switch.off" })));
     if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
 }
 

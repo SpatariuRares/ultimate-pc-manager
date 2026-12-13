@@ -80,5 +80,111 @@
       "state": "Componente aggiuntivo · {state}",
       "needs": "Richiede"
     }
+  },
+  "shell": {
+    "pages": {
+      "summary": "Riepilogo",
+      "performance": "Prestazioni",
+      "processes": "Processi",
+      "systemInfo": "Info di sistema",
+      "appHistory": "Cronologia app",
+      "startup": "App di avvio",
+      "users": "Utenti",
+      "services": "Servizi",
+      "settings": "Impostazioni",
+      "colors": "Colori"
+    },
+    "nav": {
+      "addons": "Componenti aggiuntivi"
+    },
+    "menu": {
+      "file": "File",
+      "exit": "Esci",
+      "view": "Visualizza",
+      "refreshNow": "Aggiorna ora",
+      "updateSpeed": "Velocità di aggiornamento",
+      "alwaysOnTop": "Sempre in primo piano",
+      "darkMode": "Modalità scura",
+      "help": "Guida",
+      "tagline": "Il tuo task manager, costruito da zero."
+    },
+    "header": {
+      "refresh": "Aggiorna",
+      "refreshTip": "Aggiorna ora (F5)"
+    },
+    "status": {
+      "paused": "Aggiornamenti in pausa",
+      "healthy": "Provider nativi funzionanti",
+      "degraded": "Provider nativi parziali",
+      "unavailable": "Provider nativi non disponibili",
+      "starting": "Avvio in corso…",
+      "processes_one": "{count} processo",
+      "processes_other": "{count} processi",
+      "ip": "IP {ip}",
+      "generation": "Generazione {generation}"
+    },
+    "run": {
+      "title": "Esegui nuova attività",
+      "prompt": "Digita il nome di un programma, una cartella, un documento o una risorsa Internet e verrà aperto.",
+      "admin": "Crea questa attività con privilegi di amministratore",
+      "ok": "OK",
+      "cancel": "Annulla",
+      "asking": "Richiesta del permesso di amministratore per avviare \"{name}\"",
+      "started": "Avviato \"{name}\""
+    },
+    "close": {
+      "title": "Chiudere l'app?",
+      "closing": "Chiusura al termine del passaggio in corso…",
+      "close": "Chiudi",
+      "cancel": "Annulla"
+    },
+    "unsaved": {
+      "turnOff": "Disattivare {name}?",
+      "title": "{name} ha lavoro non salvato",
+      "save": "Salva",
+      "discard": "Scarta",
+      "cancel": "Annulla"
+    },
+    "notify": {
+      "ended": "Terminato {name}",
+      "endedMany_one": "Terminato {count} processo",
+      "endedMany_other": "Terminati {count} processi",
+      "suspended": "Sospeso {name}",
+      "suspendedMany_one": "Sospeso {count} processo",
+      "suspendedMany_other": "Sospesi {count} processi",
+      "resumed": "Ripreso {name}",
+      "resumedMany_one": "Ripreso {count} processo",
+      "resumedMany_other": "Ripresi {count} processi",
+      "efficiency": "Modalità efficienza attiva per {name}",
+      "efficiencyMany_one": "Modalità efficienza attiva per {count} processo",
+      "efficiencyMany_other": "Modalità efficienza attiva per {count} processi",
+      "affinity": "Affinità del processore impostata per {name}",
+      "affinityMany_one": "Affinità del processore impostata per {count} processo",
+      "affinityMany_other": "Affinità del processore impostata per {count} processi",
+      "priority": "Priorità impostata su {priority}",
+      "saved": "Salvato {path}",
+      "notSaved": "Impossibile salvare: {error}",
+      "copied": "Copiato \"{text}\"",
+      "serviceStarted": "Avviato {name}",
+      "serviceStopped": "Arrestato {name}",
+      "serviceRestarted": "Riavviato {name}",
+      "serviceAtBoot": "{name} si avvierà all'accensione",
+      "serviceNotAtBoot": "{name} non si avvierà all'accensione",
+      "startupEnabled": "{name} attivata",
+      "startupDisabled": "{name} disattivata"
+    },
+    "errors": {
+      "fileDialog": "Impossibile mostrare la finestra dei file: {reason}.",
+      "reveal": "Esplora file non è riuscito a mostrare questo elemento.",
+      "notificationQueue": "Impossibile accodare la notifica.",
+      "notificationThread": "Impossibile avviare il thread delle notifiche: {error}",
+      "notificationExit": "Impossibile mostrare la notifica (codice di uscita di {tool} {code}). {said}",
+      "notificationNotStarted": "Impossibile mostrare la notifica: {tool} non si è avviato.",
+      "noNotificationService": "Questo desktop non ha un servizio di notifiche."
+    },
+    "switch": {
+      "on": "Attivo",
+      "off": "Disattivo"
+    }
   }
 }

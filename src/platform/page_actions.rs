@@ -118,5 +118,5 @@ pub const EXPLORER_NOT_RESTARTED: &str = "Task Manager ended Windows Explorer, b
 /// Said, before the reason, when Restart cannot end Windows Explorer.
 pub const EXPLORER_NOT_ENDED: &str = "Task Manager could not end Windows Explorer.";
 
-/// Said when [`Action::ShowInExplorer`] fails.
-pub const REVEAL_FAILED: &str = "File Explorer could not reveal this item.";
+/// Said when [`Action::ShowInExplorer`] fails (its catalog key).
+pub const REVEAL_FAILED: &str = "shell.errors.reveal";
