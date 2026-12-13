@@ -11,14 +11,15 @@ pub mod page;
 /// Its words on the running system.
 pub mod words;
 
-use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Asked, Capability, PathOwner, Requirements};
+use crate::i18n::{t as tr, tn};
+use crate::addons::overview::Intensity;
+use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Declared, Asked, Capability, PathOwner, Requirements};
 use crate::platform::{Action, AddonContext, PageContext};
 
 use apps::Hub;
 
-/// Its id and shown name (also in its install-queue requests).
+/// Its id (also in its install-queue requests).
 const ID: &str = "installed-apps";
-const NAME: &str = "Installed Apps";
 use page::AppsPage;
 
 /// The add-on: its page while it is on, and while it waits to turn off.
@@ -89,7 +90,7 @@ impl InstalledApps {
             return None;
         }
         let newer = st.apps.iter().filter(|a| a.has_update()).count();
-        let found = format!("{} {} a newer version", crate::addons::plural(newer, "app"), if newer == 1 { "has" } else { "have" });
+        let found = tn("installedApps.newer", newer as u64, &[]);
         Some(crate::addons::checked_tile_lines(found, &st.checked_at))
     }
 
@@ -109,17 +110,14 @@ impl Addon for InstalledApps {
     fn id(&self) -> &'static str {
         ID
     }
-    fn name(&self) -> &'static str {
-        NAME
-    }
     fn description(&self) -> &'static str {
-        words::WORDS.description
+        crate::i18n::t(words::WORDS.description)
     }
     fn requirements(&self) -> Requirements {
-        words::WORDS.requirements
+        Requirements { note: words::WORDS.requirements.note.map(crate::i18n::t), ..words::WORDS.requirements }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Medium", network: "On checks and updates", disk: "On install and uninstall", when: "On open and on your actions" }
+        Consumption { cpu: Declared::MEDIUM, network: Declared::new(Intensity::Low, "installedApps.use.network"), disk: Declared::new(Intensity::Low, "installedApps.use.disk"), when: "addons.use.onOpenAndActions" }
     }
 
     /// Cheap: the list is read when the page first opens. A page left
@@ -149,29 +147,29 @@ impl Addon for InstalledApps {
     /// six months after which an app counts as unused stay fixed.
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_switch};
-        group_heading(ui, "Updates");
-        if setting_switch(ui, "Check for updates when the page opens", None, &mut self.prefs.check_on_open) {
+        group_heading(ui, tr("installedApps.settings.updates"));
+        if setting_switch(ui, tr("installedApps.settings.checkOnOpen"), None, &mut self.prefs.check_on_open) {
             if let Some(page) = &mut self.page {
                 page.check_on_open = self.prefs.check_on_open;
             }
         }
         // Only where the list holds the packages of the system's sources.
         if apps::PACKAGE_VIEW {
-            group_heading(ui, "List");
-            if setting_switch(ui, "List every installed package", Some("Off: only the desktop apps, the packages with an entry in the application menu"), &mut self.prefs.all_packages) {
+            group_heading(ui, tr("installedApps.settings.list"));
+            if setting_switch(ui, tr("installedApps.settings.allPackages"), Some(tr("installedApps.settings.allPackagesHint")), &mut self.prefs.all_packages) {
                 if let Some(page) = &mut self.page {
                     page.all_packages = self.prefs.all_packages;
                 }
             }
         }
-        group_heading(ui, "Summary");
-        setting_switch(ui, "Show a tile on Summary", Some("Apps with a newer version, after you check"), &mut self.prefs.summary_tile);
+        group_heading(ui, tr("installedApps.settings.summary"));
+        setting_switch(ui, tr("installedApps.settings.tile"), Some(tr("installedApps.settings.tileHint")), &mut self.prefs.summary_tile);
     }
 
     /// How many apps have a newer version, once the user checked.
     fn summary(&mut self, ui: &mut egui::Ui, page: &mut PageContext) {
         if let Some(lines) = self.summary_lines() {
-            crate::addons::summary_tile(ui, page, "Installed Apps", lines);
+            crate::addons::summary_tile(ui, page, self.name(), lines);
         }
     }
 
@@ -263,10 +261,8 @@ impl crate::addons::ReportSection for InstalledApps {
                 Row::plain(a.name.clone(), details)
             })
             .collect::<Vec<Row>>();
-        let about = match rows.len() {
-            1 => "1 app with version and source".to_string(),
-            n => format!("{n} apps with version and source"),
-        };
+        // Shown only on the System report page: it follows the language.
+        let about = tn("installedApps.report.about", rows.len() as u64, &[]);
         Section::new(REPORT_TITLE, rows).about(about).empty("No app is listed.")
     }
 }
@@ -311,6 +307,23 @@ mod tests {
     use super::*;
     use crate::addons::until;
     use crate::platform::Launch;
+
+    #[test]
+    fn with_italian_active_its_system_words_in_settings_are_italian() {
+        let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "installed-apps": { "enabled": false } }));
+        let detail = |code: &str| {
+            crate::i18n::apply_choice(code);
+            let d = crate::addons::overview::Overview::of(&host, Some(ID)).detail.expect("listed in Settings › Add-ons");
+            (d.description.to_string(), d.note.map(str::to_string), d.requirements.clone())
+        };
+        let (english, italian) = (detail("en"), detail("it"));
+        crate::i18n::apply_choice("");
+        assert!(!english.0.contains("installedApps."), "a key leaked: {}", english.0);
+        assert_ne!(english.0, italian.0, "the description follows the language");
+        assert_ne!(english.1, italian.1, "the note follows the language");
+        assert!(italian.1.is_some_and(|n| !n.contains("installedApps.")), "the note is text");
+        assert!(english.2.iter().chain(&italian.2).all(|r| !r.contains("installedApps.")), "{:?}", italian.2);
+    }
 
     fn tool(key: &str) -> App {
         App { key: key.into(), name: key.into(), uninstall: format!("{key}.exe /S"), ..Default::default() }

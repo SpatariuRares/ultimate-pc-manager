@@ -16,6 +16,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::i18n::{t as tr, tf, tn};
 use crate::platform::lock_state;
 
 use super::bundle::{self, Bundle, Entry, Opened, Rest, SCHEMA_VERSION};
@@ -51,10 +52,9 @@ pub fn is_winget_export(text: &str) -> bool {
 /// Reads a `winget export` file as a bundle. Fails only when the text is
 /// not such a file at all; a bad package is skipped and said why.
 pub fn import(text: &str) -> Result<Opened, String> {
-    const NOT_AN_EXPORT: &str = "This file is not a winget export";
-    let value: Value = serde_json::from_str(text).map_err(|e| format!("{NOT_AN_EXPORT}: {e}."))?;
-    let Value::Object(top) = value else { return Err(format!("{NOT_AN_EXPORT}.")) };
-    let Some(Value::Array(sources)) = top.get("Sources") else { return Err(format!("{NOT_AN_EXPORT}: it has no list of sources.")) };
+    let value: Value = serde_json::from_str(text).map_err(|e| tf("packageManager.winget.notAnExportWhy", &[("why", &e)]))?;
+    let Value::Object(top) = value else { return Err(tr("packageManager.winget.notAnExport").into()) };
+    let Some(Value::Array(sources)) = top.get("Sources") else { return Err(tr("packageManager.winget.noSources").into()) };
     let mut entries = Vec::new();
     let mut skipped = Vec::new();
     let mut n = 0;
@@ -64,7 +64,7 @@ pub fn import(text: &str) -> Result<Opened, String> {
             n += 1;
             match package(catalog, p) {
                 Ok(e) => entries.push(e),
-                Err(why) => skipped.push(format!("Package {n} was skipped: {why}.")),
+                Err(why) => skipped.push(tf("packageManager.winget.packageSkipped", &[("index", &n), ("why", &why)])),
             }
         }
     }
@@ -75,16 +75,16 @@ pub fn import(text: &str) -> Result<Opened, String> {
 /// One package of the file, validated; only its id, version and scope.
 fn package(catalog: &str, p: &Value) -> Result<Entry, String> {
     if catalog.is_empty() {
-        return Err("its source names no catalog".into());
+        return Err(tr("packageManager.winget.noCatalog").into());
     }
     let text = |key: &str| -> Result<Option<String>, String> {
         match p.get(key) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(s)) => Ok(Some(s.clone())),
-            Some(_) => Err(format!("its {key} is not text")),
+            Some(_) => Err(tf("packageManager.bundle.notText", &[("field", &key)])),
         }
     };
-    let id = text("PackageIdentifier")?.ok_or("it has no id")?;
+    let id = text("PackageIdentifier")?.ok_or_else(|| tr("packageManager.bundle.noId").to_string())?;
     bundle::check_token("id", &id)?;
     let version = text("Version")?;
     if let Some(v) = &version {
@@ -92,7 +92,7 @@ fn package(catalog: &str, p: &Value) -> Result<Entry, String> {
     }
     let scope = match text("Scope")? {
         None => None,
-        Some(word) => Some(Scope::from_word(&word.to_ascii_lowercase()).ok_or_else(|| format!("its scope \u{201c}{word}\u{201d} is neither user nor machine"))?),
+        Some(word) => Some(Scope::from_word(&word.to_ascii_lowercase()).ok_or_else(|| tf("packageManager.bundle.badScope", &[("scope", &word)]))?),
     };
     Ok(Entry::Package { catalog: catalog.into(), id, pin: Pin { version, scope }, name: None, rest: Rest::new() })
 }
@@ -144,13 +144,11 @@ impl PackageManager {
         let manual = entries.iter().filter(|e| matches!(e, Entry::Manual { .. })).count();
         let exported = export(&entries, &bundle::now());
         let text = match std::fs::write(path, &exported.text) {
-            Err(e) => format!("Could not export {}: {e}", path.display()),
+            Err(e) => tf("packageManager.winget.notExported", &[("path", &path.display()), ("error", &e)]),
             Ok(()) => {
-                let mut text = format!("Exported for winget to {}.", path.display());
-                match manual {
-                    0 => {}
-                    1 => text.push_str(" 1 manual entry was left out."),
-                    n => text.push_str(&format!(" {n} manual entries were left out.")),
+                let mut text = tf("packageManager.winget.exported", &[("path", &path.display())]);
+                if manual > 0 {
+                    text.push_str(&tn("packageManager.winget.manualLeftOut", manual as u64, &[]));
                 }
                 text
             }

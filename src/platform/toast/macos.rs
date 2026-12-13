@@ -24,8 +24,8 @@ fn post(runner: &dyn ProcessRunner, title: &str, body: &str) -> Result<(), Strin
     let args = args(title, body);
     match run_text(runner, "osascript", &args.iter().map(String::as_str).collect::<Vec<_>>()) {
         Output::Exited(0, _) => Ok(()),
-        Output::Exited(code, said) => Err(format!("Could not show the notification (osascript exit code {code}). {}", said.trim()).trim_end().to_string()),
-        Output::NotStarted => Err("Could not show the notification: osascript did not start.".into()),
+        Output::Exited(code, said) => Err(crate::i18n::tf("shell.errors.notificationExit", &[("tool", &"osascript"), ("code", &code), ("said", &said.trim())]).trim_end().to_string()),
+        Output::NotStarted => Err(crate::i18n::tf("shell.errors.notificationNotStarted", &[("tool", &"osascript")])),
     }
 }
 
@@ -39,7 +39,7 @@ pub fn show(title: &str, body: &str) -> Result<(), String> {
             let _ = post(&crate::platform::SystemRunner, &title, &body);
         })
         .map(|_| ())
-        .map_err(|e| format!("Could not start the notification thread: {e}"))
+        .map_err(|e| crate::i18n::tf("shell.errors.notificationThread", &[("error", &e)]))
 }
 
 /// Nothing to remove: Notification Center keeps the notifications.

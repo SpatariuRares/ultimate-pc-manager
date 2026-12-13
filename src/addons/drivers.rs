@@ -76,12 +76,16 @@ pub use system::SystemAdapter;
 // What the add-on says on this system: its line, its needs and the tab of
 // the drivers that come with the system (the Security band's words are
 // read by `engine::security_words`).
-pub use system::{requirements, BUILTIN_TAB, DESCRIPTION};
+pub use system::{requirements, DESCRIPTION_KEY};
+#[cfg(test)]
+pub use system::DESCRIPTION;
 // The system facilities its adapter implements on this system, declared
 // next to the adapter's code (spec #202).
 pub use system::{FACILITIES, REASONS};
 
-use crate::addons::{checked_tile_lines, is_default, plural, read_settings, summary_tile, write_settings, Addon, Consumption, Requirements};
+use crate::addons::overview::Intensity;
+use crate::addons::{checked_tile_lines, is_default, read_settings, summary_tile, write_settings, Addon, Consumption, Declared, Requirements};
+use crate::i18n::{t as tr, tn};
 use crate::platform::{Action, AddonContext, PageContext};
 
 use std::sync::atomic::AtomicBool;
@@ -90,9 +94,8 @@ use std::sync::Arc;
 use engine::{DeviceDriver, Hub, KernelDriver, KernelScope};
 use page::{DriversPage, Scope, DEFAULT_OLD_YEARS};
 
-/// Its id and shown name (also in its install-queue requests).
+/// Its id (also in its install-queue requests).
 const ID: &str = "drivers";
-const NAME: &str = "Drivers";
 
 /// The Drivers adapter: how this system reads its devices, kernel drivers,
 /// security settings, driver store, filter drivers and signatures, and how
@@ -300,7 +303,7 @@ impl Drivers {
             return None;
         }
         let check = self.page.as_ref()?.drv.lock().hand_check.clone()?;
-        Some(checked_tile_lines(plural(check.newer, "newer driver"), &check.at))
+        Some(checked_tile_lines(tn("drivers.summary.newer", check.newer as u64, &[]), &check.at))
     }
 
     /// What this system's adapter (or the one a test handed in) offers.
@@ -378,19 +381,16 @@ impl Addon for Drivers {
     fn id(&self) -> &'static str {
         ID
     }
-    fn name(&self) -> &'static str {
-        NAME
-    }
     /// This system's, from its submodule.
     fn description(&self) -> &'static str {
-        DESCRIPTION
+        tr(DESCRIPTION_KEY)
     }
     /// This system's, from its submodule.
     fn requirements(&self) -> Requirements {
         requirements()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Medium", network: "On update checks", disk: "On install", when: "On open and on your actions" }
+        Consumption { cpu: Declared::MEDIUM, network: Declared::new(Intensity::Low, "drivers.use.network"), disk: Declared::new(Intensity::Low, "drivers.use.disk"), when: "addons.use.onOpenAndActions" }
     }
 
     /// Cheap: the list is read when the page first opens. A page left
@@ -422,18 +422,18 @@ impl Addon for Drivers {
     /// tile.
     fn settings_section(&mut self, ui: &mut egui::Ui, _page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_number, setting_switch};
-        group_heading(ui, "Updates");
+        group_heading(ui, tr("drivers.settings.updates"));
         let search = self.offered().search_updates;
-        let mut changed = search && setting_switch(ui, system::WORDS.updates.check_on_open, None, &mut self.prefs.check_on_open);
-        changed |= setting_number(ui, "Suggest checking the maker's site for drivers older than", None, &mut self.prefs.maker_years, 1..=20, "years");
+        let mut changed = search && setting_switch(ui, tr(system::WORDS.updates.check_on_open), None, &mut self.prefs.check_on_open);
+        changed |= setting_number(ui, tr("drivers.settings.makerYears"), None, &mut self.prefs.maker_years, 1..=20, tr("drivers.settings.years"));
         if let (true, Some(page)) = (changed, &mut self.page) {
             self.prefs.apply_options_to(page);
         }
-        group_heading(ui, "Kernel modules");
+        group_heading(ui, tr("drivers.settings.kernelModules"));
         let looked = setting_switch(
             ui,
-            "Offer \"Look up on VirusTotal\"",
-            Some("Sends only the file's SHA-256 to VirusTotal after you agree once; the file is not uploaded"),
+            tr("drivers.settings.offerVirusTotal"),
+            Some(tr("drivers.settings.offerVirusTotalHint")),
             &mut self.prefs.virustotal,
         );
         if let (true, Some(page)) = (looked, &mut self.page) {
@@ -441,15 +441,15 @@ impl Addon for Drivers {
         }
         // The tile counts what an update search found: none without one.
         if search {
-            group_heading(ui, "Summary");
-            setting_switch(ui, "Show a tile on Summary", Some("Newer drivers, after you check"), &mut self.prefs.summary_tile);
+            group_heading(ui, tr("drivers.settings.summary"));
+            setting_switch(ui, tr("drivers.settings.summaryTile"), Some(tr("drivers.settings.summaryTileHint")), &mut self.prefs.summary_tile);
         }
     }
 
     /// How many newer drivers Windows Update offers, once the user checked.
     fn summary(&mut self, ui: &mut egui::Ui, page: &mut PageContext) {
         if let Some(lines) = self.summary_lines() {
-            summary_tile(ui, page, "Drivers", lines);
+            summary_tile(ui, page, self.name(), lines);
         }
     }
 
@@ -862,7 +862,7 @@ mod settings_tests {
 
     #[test]
     fn the_update_settings_show_only_when_the_update_search_is_offered() {
-        let (on_open, tile) = (system::WORDS.updates.check_on_open, "Show a tile on Summary");
+        let (on_open, tile) = (crate::i18n::t(system::WORDS.updates.check_on_open), "Show a tile on Summary");
         let (ctx, _) = AddonContext::recording();
         let mut offered = offering(action::Offered::ALL);
         let shown = settings_texts(&mut offered);
@@ -1550,7 +1550,7 @@ mod adapter_tests {
         until("the refresh lists the driver the offer now equals", || !shown(&mut host).contains("New: 2.0.0.0"));
         let page = shown(&mut host);
         assert!(page.contains("Up to date"), "{page}");
-        assert!(page.contains(&page::fill(system::WORDS.updates.older_offer, &["2.0.0.0"])), "{page}");
+        assert!(page.contains(&crate::i18n::tf(system::WORDS.updates.older_offer, &[("version", &"2.0.0.0")])), "{page}");
         assert_eq!(adapter.devices_asked(), 2);
     }
 
@@ -1676,7 +1676,7 @@ mod adapter_tests {
         let mut host = filters_host(filters::FilterRead::Filters(list));
         until("the filters are shown", || shown(&mut host).contains("WdFilter"));
         let page = shown(&mut host);
-        for want in ["Filter drivers", "Filter\n", "Altitude", "Instances", "Frame", "bindflt", "409800", "328010", filters::FILTERS_INTRO, filters::FILTERS_READ_ONLY, filters::FILTERS_SIDE] {
+        for want in ["Filter drivers", "Filter\n", "Altitude", "Instances", "Frame", "bindflt", "409800", "328010", crate::i18n::t(filters::FILTERS_INTRO), crate::i18n::t(filters::FILTERS_READ_ONLY), crate::i18n::t(filters::FILTERS_SIDE)] {
             assert!(page.contains(want), "{want:?} in {page}");
         }
         assert!(!page.contains("Unload") && !page.contains("Alpha GPU"), "no action, and no device rows here: {page}");
@@ -1701,7 +1701,7 @@ mod adapter_tests {
     fn an_adapter_without_a_security_read_shows_it_as_unreadable() {
         let adapter = Fake::devices(vec![Ok(vec![device("Alpha GPU")])]);
         let mut host = on(&adapter);
-        let unreadable = engine::security_words().both_unreadable;
+        let unreadable = crate::i18n::t(engine::security_words().both_unreadable);
         until("the strip is shown", || shown(&mut host).contains(unreadable));
     }
 

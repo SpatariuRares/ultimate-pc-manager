@@ -9,6 +9,7 @@ use egui::{vec2, Align, Color32, Layout, Pos2, RichText, Sense, Stroke, Ui};
 use crate::addons::{AddonHost, Core, Landing};
 pub use crate::platform::Action;
 use crate::core_page::{Histories, PageCtx, SampleSlot};
+use crate::i18n::{t as tr, tf, tn};
 use crate::page_processes::{ProcView, ProcessInputs, ProcessesChange};
 use crate::platform::PageContext;
 use crate::sampler::{Sampler, Snapshot};
@@ -64,8 +65,12 @@ pub fn nav_items(host: &AddonHost) -> Vec<NavItem> {
         .collect()
 }
 
-/// The page's shown name, from the registry.
+/// The page's shown name: a core page's in the active language, an
+/// add-on's from the registry.
 pub fn page_name(host: &AddonHost, page: Page) -> &'static str {
+    if let Page::Core(core) = page {
+        return core.label();
+    }
     let id = page.id();
     host.entries().find(|(e, _)| e.id() == id).map_or(id, |(e, _)| e.name())
 }
@@ -116,13 +121,18 @@ pub fn health_colour(t: &crate::theme::Theme, paused: bool, providers: ProviderS
 /// process count, IP address and sample generation (joined with " · ").
 pub fn status_parts(paused: bool, providers: ProviderState, procs: usize, ip: &str, generation: u64) -> [String; 4] {
     let state = match providers {
-        _ if paused => "Updates paused",
-        ProviderState::Healthy => "Native providers healthy",
-        ProviderState::Degraded => "Native providers degraded",
-        ProviderState::Unavailable => "Native providers unavailable",
-        ProviderState::Waiting => "Starting\u{2026}",
+        _ if paused => tr("shell.status.paused"),
+        ProviderState::Healthy => tr("shell.status.healthy"),
+        ProviderState::Degraded => tr("shell.status.degraded"),
+        ProviderState::Unavailable => tr("shell.status.unavailable"),
+        ProviderState::Waiting => tr("shell.status.starting"),
     };
-    [state.to_string(), format!("{procs} processes"), format!("IP {ip}"), format!("Generation {generation}")]
+    [
+        state.to_string(),
+        tn("shell.status.processes", procs as u64, &[]),
+        tf("shell.status.ip", &[("ip", &ip)]),
+        tf("shell.status.generation", &[("generation", &generation)]),
+    ]
 }
 
 /// A column of the Processes table, in display order.
@@ -306,6 +316,7 @@ impl TaskApp {
         actions: std::sync::Arc<dyn crate::system_actions::SystemActions>,
     ) -> Self {
         let availability = addons.context().availability();
+        crate::i18n::apply_choice(&settings.language);
         let mut app = TaskApp {
             addons,
             settings,
@@ -582,6 +593,8 @@ impl TaskApp {
     fn adopt_settings(&mut self, new: Settings) {
         let hide_was_on = self.settings.hide_microsoft;
         self.settings = new;
+        // The next frame is drawn in the language chosen.
+        crate::i18n::apply_choice(&self.settings.language);
         self.sampler.interval_ms.store(self.settings.interval_ms(), Ordering::Relaxed);
         if self.settings.hide_microsoft && !hide_was_on {
             self.ask_signatures();
@@ -689,6 +702,8 @@ impl TaskApp {
 impl eframe::App for TaskApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.apply_theme(ctx);
+        // Chinese needs a system font the app's faces lack (once, on demand).
+        crate::cjk_font::ensure(ctx, crate::i18n::language(), &crate::cjk_font::NativeFonts);
         if self.applied_top != Some(self.settings.always_on_top) && self.screenshot.is_none() {
             self.applied_top = Some(self.settings.always_on_top);
             let level = if self.settings.always_on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
@@ -747,6 +762,47 @@ impl eframe::App for TaskApp {
 /// window scrolls the whole page to reach the rest.
 const MIN_PAGE_BODY: f32 = 420.0;
 
+/// The proportional face of `size` points, made smaller (down to 9) when
+/// `text` would be wider than `width` in it.
+fn fitting_font(ui: &Ui, text: &str, size: f32, width: f32) -> egui::FontId {
+    let natural = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), Color32::WHITE).size().x;
+    let fitted = if natural > width { (size * width / natural).max(9.0) } else { size };
+    egui::FontId::proportional(fitted)
+}
+
+/// What an action done on each of several processes did, for the status
+/// line (see [`TaskApp::each_process`]).
+#[derive(Clone, Copy)]
+enum Done {
+    Suspended,
+    Resumed,
+    Efficiency,
+    Affinity,
+}
+
+impl Done {
+    /// Said of the one process `name`.
+    fn one(self, name: &str) -> String {
+        let key = match self {
+            Done::Suspended => "shell.notify.suspended",
+            Done::Resumed => "shell.notify.resumed",
+            Done::Efficiency => "shell.notify.efficiency",
+            Done::Affinity => "shell.notify.affinity",
+        };
+        tf(key, &[("name", &name)])
+    }
+
+    /// Said of `count` processes.
+    fn many(self, count: u64) -> String {
+        match self {
+            Done::Suspended => tn("shell.notify.suspendedMany", count, &[]),
+            Done::Resumed => tn("shell.notify.resumedMany", count, &[]),
+            Done::Efficiency => tn("shell.notify.efficiencyMany", count, &[]),
+            Done::Affinity => tn("shell.notify.affinityMany", count, &[]),
+        }
+    }
+}
+
 /// Run new task's shortcut, in the File menu.
 const RUN_NEW_TASK: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N);
 
@@ -789,7 +845,8 @@ impl TaskApp {
         let Some(questions) = self.close_questions.clone() else { return };
         let sub = self.sub_text();
         let mut answer = None;
-        egui::Window::new("Close the app?")
+        egui::Window::new(tr("shell.close.title"))
+            .id(egui::Id::new("close-the-app"))
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
@@ -797,7 +854,7 @@ impl TaskApp {
                 if self.closing {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Closing when the current step ends\u{2026}");
+                        ui.label(tr("shell.close.closing"));
                     });
                     return;
                 }
@@ -806,10 +863,10 @@ impl TaskApp {
                 }
                 ui.horizontal(|ui| {
                     use crate::widgets::parts::{outline_button, primary_button};
-                    if primary_button(ui, "Close", true).clicked() {
+                    if primary_button(ui, tr("shell.close.close"), true).clicked() {
                         answer = Some(true);
                     }
-                    if outline_button(ui, "Cancel", true).clicked() {
+                    if outline_button(ui, tr("shell.close.cancel"), true).clicked() {
                         answer = Some(false);
                     }
                 });
@@ -831,41 +888,41 @@ impl TaskApp {
             .frame(egui::Frame::new().fill(self.theme().page).inner_margin(egui::Margin::symmetric(4, 2)))
             .show(ctx, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {
-                    ui.menu_button("File", |ui| {
-                        if ui.add(egui::Button::new("Run new task").shortcut_text(ui.ctx().format_shortcut(&RUN_NEW_TASK))).clicked() {
+                    ui.menu_button(tr("shell.menu.file"), |ui| {
+                        if ui.add(egui::Button::new(tr("shell.run.title")).shortcut_text(ui.ctx().format_shortcut(&RUN_NEW_TASK))).clicked() {
                             self.run_dialog.get_or_insert_with(String::new);
                             ui.close();
                         }
-                        if ui.button(Core::Settings.name()).clicked() {
+                        if ui.button(Core::Settings.label()).clicked() {
                             self.page = Page::Core(Core::Settings);
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Exit").clicked() {
+                        if ui.button(tr("shell.menu.exit")).clicked() {
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                     });
-                    ui.menu_button("View", |ui| {
-                        if ui.button("Refresh now").clicked() {
+                    ui.menu_button(tr("shell.menu.view"), |ui| {
+                        if ui.button(tr("shell.menu.refreshNow")).clicked() {
                             self.refresh_now();
                             ui.close();
                         }
-                        ui.menu_button("Update speed", |ui| {
+                        ui.menu_button(tr("shell.menu.updateSpeed"), |ui| {
                             for (i, (label, _)) in SPEEDS.iter().enumerate() {
                                 let mark = if self.settings.speed == i { "\u{2022} " } else { "   " };
-                                if ui.button(format!("{mark}{label}")).clicked() {
+                                if ui.button(format!("{mark}{}", tr(label))).clicked() {
                                     self.set_speed(i);
                                     ui.close();
                                 }
                             }
                         });
                         let mut top = self.settings.always_on_top;
-                        if ui.checkbox(&mut top, "Always on top").changed() {
+                        if ui.checkbox(&mut top, tr("shell.menu.alwaysOnTop")).changed() {
                             self.settings.always_on_top = top;
                             self.settings.save();
                         }
                         let mut dark = self.settings.dark;
-                        if ui.checkbox(&mut dark, "Dark mode").changed() {
+                        if ui.checkbox(&mut dark, tr("shell.menu.darkMode")).changed() {
                             self.settings.set_dark(dark);
                             self.settings.save();
                         }
@@ -882,9 +939,9 @@ impl TaskApp {
                         self.addons.menu_bar_menu(id, ui, &mut page);
                         actions.append(&mut page.actions);
                     }
-                    ui.menu_button("Help", |ui| {
+                    ui.menu_button(tr("shell.menu.help"), |ui| {
                         ui.label("Ultimate PC Manager");
-                        ui.label(RichText::new("Your own task manager, built from scratch.").color(self.sub_text()));
+                        ui.label(RichText::new(tr("shell.menu.tagline")).color(self.sub_text()));
                     });
                 });
             });
@@ -912,7 +969,12 @@ impl TaskApp {
                                 let (r, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
                                 let ink = nav_entry_back(ui, r, self.page == p, resp.hovered());
                                 self.page_icon(ui.painter(), Pos2::new(r.left() + 12.0, r.center().y), p, ink);
-                                ui.painter().text(Pos2::new(r.left() + 26.0, r.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(13.0), ink);
+                                // A longer name (Italian "Impostazioni") gets a smaller face
+                                // rather than running past the half it has.
+                                let font = fitting_font(ui, label, 13.0, r.width() - 28.0);
+                                ui.painter().text(Pos2::new(r.left() + 26.0, r.center().y), egui::Align2::LEFT_CENTER, label, font, ink);
+                                let selected = self.page == p;
+                                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label));
                                 if resp.clicked() {
                                     self.page = p;
                                 }
@@ -929,7 +991,7 @@ impl TaskApp {
                     // The core first, then an "Add-ons" heading and the add-ons that are on.
                     for item in nav_items(&self.addons) {
                         if item.heading {
-                            nav_heading(ui, "Add-ons");
+                            nav_heading(ui, tr("shell.nav.addons"));
                         }
                         self.nav_item(ui, item.page, item.name);
                     }
@@ -951,6 +1013,7 @@ impl TaskApp {
             egui::FontId::proportional(13.0),
             ink,
         );
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, name));
         let resp = resp.on_hover_text(name);
         if resp.clicked() {
             self.page = p;
@@ -1073,7 +1136,7 @@ impl TaskApp {
     /// Cancel; the answer is saved when the add-on turned off.
     fn off_question(&mut self, ctx: &egui::Context) {
         let Some(q) = self.addons.off_question() else { return };
-        if let Some(answer) = Self::ask_unsaved(ctx, &format!("Turn off {}?", q.name), q.question) {
+        if let Some(answer) = Self::ask_unsaved(ctx, &tf("shell.unsaved.turnOff", &[("name", &q.name)]), q.question) {
             if self.addons.answer_off(answer) {
                 self.save_addons();
             }
@@ -1089,7 +1152,7 @@ impl TaskApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         let Some(q) = self.addons.close_save_question() else { return };
-        let title = format!("{} has unsaved work", q.name);
+        let title = tf("shell.unsaved.title", &[("name", &q.name)]);
         if let Some(answer) = Self::ask_unsaved(ctx, &title, q.question) {
             if self.addons.answer_close(answer) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1108,7 +1171,8 @@ impl TaskApp {
             ui.add_space(10.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 use crate::widgets::parts::{outline_button, primary_button};
-                for (choice, word) in crate::addons::OFF_ANSWERS.iter().rev() {
+                for (choice, key) in crate::addons::OFF_ANSWERS.iter().rev() {
+                    let word = tr(key);
                     // Save is the main action; Discard and Cancel are outlined.
                     let button = if *choice == crate::addons::OffAnswer::Save { primary_button(ui, word, true) } else { outline_button(ui, word, true) };
                     if button.clicked() {
@@ -1143,12 +1207,13 @@ impl TaskApp {
         if let Some(mut text) = self.run_dialog.take() {
             let mut open = true;
             let mut done = false;
-            egui::Window::new("Run new task")
+            egui::Window::new(tr("shell.run.title"))
+                .id(egui::Id::new("run-new-task"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
                 .show(ctx, |ui| {
-                    ui.label("Type the name of a program, folder, document or Internet resource, and it will open for you.");
+                    ui.label(tr("shell.run.prompt"));
                     let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(380.0).hint_text("notepad"));
                     if r.changed() {
                         self.run_dialog_error = None;
@@ -1161,13 +1226,13 @@ impl TaskApp {
                         r.request_focus();
                     }
                     if self.actions.offers_run_as_admin() {
-                        ui.checkbox(&mut self.run_dialog_admin, "Create this task with administrator privileges");
+                        ui.checkbox(&mut self.run_dialog_admin, tr("shell.run.admin"));
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("OK").clicked() || enter {
+                        if ui.button(tr("shell.run.ok")).clicked() || enter {
                             done = true;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.button(tr("shell.run.cancel")).clicked() {
                             open = false;
                         }
                     });
@@ -1187,7 +1252,7 @@ impl TaskApp {
                         self.run_admin_pending = Some(rx);
                         self.run_admin_text = Some(text.clone());
                         self.run_dialog_error = None;
-                        self.say(format!("Asking for administrator permission to start \"{}\"", text.trim()));
+                        self.say(tf("shell.run.asking", &[("name", &text.trim())]));
                     }
                     Err(e) => self.say(e.to_string()),
                 }
@@ -1195,7 +1260,7 @@ impl TaskApp {
                 match self.actions.run_new_task(&text) {
                     Ok(()) => {
                         self.run_dialog_error = None;
-                        self.say(format!("Started \"{}\"", text.trim()));
+                        self.say(tf("shell.run.started", &[("name", &text.trim())]));
                     }
                     Err(e) => {
                         // The dialog stays open with the reason, to edit and try again.
@@ -1238,22 +1303,23 @@ impl TaskApp {
         });
         match spawned {
             Ok(_) => self.pages.processes.watch_restart(rx),
-            Err(_) => self.say(crate::platform::EXPLORER_NOT_RESTARTED.to_string()),
+            Err(_) => self.say(tr(crate::platform::EXPLORER_NOT_RESTARTED)),
         }
     }
 
-    /// Runs `call` on each of `pids` and says how it went: "<done> <name>"
-    /// for one, "<done> N processes" for several, or the first failure.
-    fn each_process(&mut self, pids: &[u32], done: &str, call: impl Fn(u32) -> Result<(), String>) {
+    /// Runs `call` on each of `pids` and says how it went: what was `done`
+    /// to the process by name for one, to N processes for several, or the
+    /// first failure.
+    fn each_process(&mut self, pids: &[u32], done: Done, call: impl Fn(u32) -> Result<(), String>) {
         let failed: Vec<String> = pids.iter().filter_map(|&pid| call(pid).err()).collect();
         match failed.into_iter().next() {
             Some(e) => self.say(e),
             None => match pids {
                 [pid] => {
                     let name = self.snap.procs.iter().find(|p| p.pid == *pid).map_or_else(|| pid.to_string(), |p| p.name.clone());
-                    self.say(format!("{done} {name}"))
+                    self.say(done.one(&name))
                 }
-                _ => self.say(format!("{done} {} processes", pids.len())),
+                _ => self.say(done.many(pids.len() as u64)),
             },
         }
         self.sampler.refresh_requested.store(true, Ordering::Relaxed);
@@ -1342,7 +1408,7 @@ impl TaskApp {
         match a {
             Action::End { pid, force, tree, name } => match self.actions.end_process(pid, force, tree) {
                 Ok(()) => {
-                    self.say(format!("Ended {name}"));
+                    self.say(tf("shell.notify.ended", &[("name", &name)]));
                     self.sampler.refresh_requested.store(true, Ordering::Relaxed);
                 }
                 Err(e) => self.say(e),
@@ -1352,13 +1418,13 @@ impl TaskApp {
                 let system = self.actions.clone();
                 let failed: Vec<String> = pids.iter().filter_map(|&pid| system.end_process(pid, force, tree).err()).collect();
                 match failed.into_iter().next() {
-                    None => self.say(format!("Ended {} processes", pids.len())),
+                    None => self.say(tn("shell.notify.endedMany", pids.len() as u64, &[])),
                     Some(e) => self.say(e),
                 }
                 self.sampler.refresh_requested.store(true, Ordering::Relaxed);
             }
             Action::Priority(pid, p) => match self.actions.set_priority(pid, p) {
-                Ok(()) => self.say(format!("Priority set to {p}")),
+                Ok(()) => self.say(tf("shell.notify.priority", &[("priority", &p)])),
                 Err(e) => self.say(e),
             },
             Action::OpenLocation(path) => {
@@ -1382,7 +1448,7 @@ impl TaskApp {
             Action::Say(text) => self.say(text),
             Action::ShowInExplorer(path) => {
                 if self.actions.reveal_in_explorer(&path).is_err() {
-                    self.say(crate::platform::REVEAL_FAILED.to_string());
+                    self.say(tr(crate::platform::REVEAL_FAILED));
                 }
             }
             Action::ShowIn { addon, path } => {
@@ -1445,8 +1511,8 @@ impl TaskApp {
                 // With a byte order mark, as the other exports: Excel then
                 // reads the names right.
                 match std::fs::write(&path, format!("\u{feff}{text}")) {
-                    Ok(()) => self.say(format!("Saved {path}")),
-                    Err(e) => self.say(format!("Could not save: {e}")),
+                    Ok(()) => self.say(tf("shell.notify.saved", &[("path", &path)])),
+                    Err(e) => self.say(tf("shell.notify.notSaved", &[("error", &e)])),
                 }
             }
             Action::Inspect(pid) => self.pages.processes.inspect(ctx, pid, &self.snap.procs),
@@ -1468,19 +1534,19 @@ impl TaskApp {
             }
             Action::Suspend(pids) => {
                 let system = self.actions.clone();
-                self.each_process(&pids, "Suspended", |pid| system.suspend_process(pid))
+                self.each_process(&pids, Done::Suspended, |pid| system.suspend_process(pid))
             }
             Action::Resume(pids) => {
                 let system = self.actions.clone();
-                self.each_process(&pids, "Resumed", |pid| system.resume_process(pid))
+                self.each_process(&pids, Done::Resumed, |pid| system.resume_process(pid))
             }
             Action::Efficiency(pids) => {
                 let system = self.actions.clone();
-                self.each_process(&pids, "Efficiency mode on for", |pid| system.set_efficiency(pid))
+                self.each_process(&pids, Done::Efficiency, |pid| system.set_efficiency(pid))
             }
             Action::Affinity(pids, mask) => {
                 let system = self.actions.clone();
-                self.each_process(&pids, "Processor affinity set for", |pid| system.set_affinity(pid, mask))
+                self.each_process(&pids, Done::Affinity, |pid| system.set_affinity(pid, mask))
             }
             Action::ProcessView(item) => self.apply_process_view(item),
             Action::Processes(change) => self.apply_processes_change(change),
@@ -1496,7 +1562,7 @@ impl TaskApp {
                 });
                 match spawned {
                     Ok(_) => self.pages.processes.watch_dump(rx),
-                    Err(_) => self.say(process_actions::DUMP_FAILED),
+                    Err(_) => self.say(process_actions::dump_failed()),
                 }
             }
             Action::UacVirtualization(pids) => {
@@ -1520,17 +1586,17 @@ impl TaskApp {
             }
             Action::Copy(text) => {
                 ctx.copy_text(text.clone());
-                self.say(format!("Copied \"{text}\""));
+                self.say(tf("shell.notify.copied", &[("text", &text)]));
             }
             Action::Service(service, what) => {
                 let name = &service.name;
                 match self.system.control_service(&service, what) {
                     Ok(()) => match what {
-                        "start" => self.say(format!("Started {name}")),
-                        "stop" => self.say(format!("Stopped {name}")),
-                        "enable" => self.say(format!("{name} will start at boot")),
-                        "disable" => self.say(format!("{name} will not start at boot")),
-                        _ => self.say(format!("Restarted {name}")),
+                        "start" => self.say(tf("shell.notify.serviceStarted", &[("name", name)])),
+                        "stop" => self.say(tf("shell.notify.serviceStopped", &[("name", name)])),
+                        "enable" => self.say(tf("shell.notify.serviceAtBoot", &[("name", name)])),
+                        "disable" => self.say(tf("shell.notify.serviceNotAtBoot", &[("name", name)])),
+                        _ => self.say(tf("shell.notify.serviceRestarted", &[("name", name)])),
                     },
                     Err(e) => self.say(e),
                 }
@@ -1542,10 +1608,10 @@ impl TaskApp {
                 let name = self.pages.startup.name_of(&id);
                 match name {
                     Some(name) => match self.system.set_startup_enabled(&id, enable) {
-                        Ok(()) => self.say(format!("{name} {}", if enable { "enabled" } else { "disabled" })),
+                        Ok(()) => self.say(tf(if enable { "shell.notify.startupEnabled" } else { "shell.notify.startupDisabled" }, &[("name", &name)])),
                         Err(e) => self.say(e),
                     },
-                    None => self.say(crate::system_lists::STARTUP_GONE),
+                    None => self.say(crate::i18n::t(crate::system_lists::STARTUP_GONE)),
                 }
                 self.reload_startup();
             }
@@ -1588,6 +1654,59 @@ mod tests {
 
     use crate::addons::fake::test_registry;
     use serde_json::json;
+
+    /// One frame of `app`'s page in a Settings-sized window; the actions
+    /// it queued are run as the app runs them.
+    fn page_frame(ctx: &egui::Context, app: &mut TaskApp, events: Vec<egui::Event>) -> egui::FullOutput {
+        let mut actions = Vec::new();
+        let out = crate::test_ui::run(ctx, (1400.0, 1600.0), events, |ui| app.draw_page(ui, &mut actions));
+        for a in actions {
+            app.run_action(ctx, a);
+        }
+        out
+    }
+
+    /// Clicks the text `word` on `app`'s page, as a user does.
+    fn click_page(ctx: &egui::Context, app: &mut TaskApp, word: &str) {
+        let at = crate::core_page::testing::place(&page_frame(ctx, app, vec![]), word);
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        page_frame(ctx, app, vec![egui::Event::PointerMoved(at), press(true)]);
+        page_frame(ctx, app, vec![press(false)]);
+    }
+
+    #[test]
+    fn on_an_italian_system_with_no_saved_choice_the_app_starts_in_italian() {
+        crate::i18n::fake_system_locale(Some("it-IT"));
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.page = Page::Core(Core::Settings);
+        let words = crate::test_ui::texts(&page_frame(&ctx, &mut app, vec![]));
+        crate::i18n::fake_system_locale(None);
+        crate::i18n::apply_choice("");
+        assert!(words.iter().any(|w| w == "Impostazioni"), "{words:?}");
+        assert!(words.iter().any(|w| w == "Velocità di aggiornamento in tempo reale"), "{words:?}");
+        assert!(!words.iter().any(|w| w == "Settings"), "{words:?}");
+    }
+
+    #[test]
+    fn picking_a_language_on_settings_changes_its_labels_at_once_and_saves_the_choice() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.page = Page::Core(Core::Settings);
+        click_page(&ctx, &mut app, "Appearance");
+        click_page(&ctx, &mut app, "System (English)");
+        click_page(&ctx, &mut app, "Italiano");
+        assert_eq!(app.settings.language, "it", "the choice is kept with the other settings");
+        let words = crate::test_ui::texts(&page_frame(&ctx, &mut app, vec![]));
+        assert!(words.iter().any(|w| w == "Lingua dell'app") && words.iter().any(|w| w == "Aspetto"), "{words:?}");
+        assert!(!words.iter().any(|w| w == "Appearance"), "{words:?}");
+        // A restart reads the saved choice.
+        let mut again = TaskApp::headless(Settings::from_json(&app.settings.to_json()), Snapshot::default());
+        again.page = Page::Core(Core::Settings);
+        let words = crate::test_ui::texts(&page_frame(&ctx, &mut again, vec![]));
+        crate::i18n::apply_choice("");
+        assert!(words.iter().any(|w| w == "Impostazioni"), "{words:?}");
+    }
 
     #[test]
     fn the_status_line_reads_like_the_design_a_anatomy() {
@@ -1680,7 +1799,7 @@ mod tests {
             Default::default()
         }
         fn consumption(&self) -> crate::addons::Consumption {
-            crate::addons::Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+            crate::addons::Consumption { cpu: crate::addons::Declared::NONE, network: crate::addons::Declared::NONE, disk: crate::addons::Declared::NONE, when: "Never" }
         }
         fn tier(&self) -> crate::addons::Tier {
             crate::addons::Tier::Free
@@ -2087,7 +2206,7 @@ mod tests {
         assert_eq!(app.recording().requests(), [Request::RevealInExplorer(path.clone())]);
         app.recording().fail(Request::RevealInExplorer(path.clone()), "any");
         app.run_action(&ctx, Action::ShowInExplorer(path));
-        assert_eq!(said(&app).as_deref(), Some(crate::platform::REVEAL_FAILED));
+        assert_eq!(said(&app).as_deref(), Some(tr(crate::platform::REVEAL_FAILED)));
     }
 
     #[test]
@@ -2211,8 +2330,8 @@ mod tests {
         let mut draw = || crate::test_ui::texts(&crate::test_ui::run(&ctx, (1200.0, 800.0), vec![], |ui| app.dialogs(ui.ctx(), &mut Vec::new())));
         draw();
         let texts = draw();
-        assert!(texts.iter().any(|t| t == SHOW_MICROSOFT_QUESTION), "{texts:?}");
-        assert_eq!(SHOW_MICROSOFT_QUESTION, "Processes does not list this process while Hide Microsoft Services and Processes is on. Turn it off?");
+        assert!(texts.iter().any(|t| t == crate::i18n::t(SHOW_MICROSOFT_QUESTION)), "{texts:?}");
+        assert_eq!(crate::i18n::t(SHOW_MICROSOFT_QUESTION), "Processes does not list this process while Hide Microsoft Services and Processes is on. Turn it off?");
         // "Turn it off": the option goes off and Processes shows the process.
         app.show_microsoft_and_go();
         assert!(!app.settings.hide_microsoft);
@@ -2273,7 +2392,7 @@ mod tests {
     fn a_restart_of_explorer_that_could_not_end_or_restart_it_says_why() {
         use crate::system_actions::Request;
         let ctx = egui::Context::default();
-        for said in [crate::platform::EXPLORER_NOT_ENDED, crate::platform::EXPLORER_NOT_RESTARTED] {
+        for said in [tr(crate::platform::EXPLORER_NOT_ENDED), tr(crate::platform::EXPLORER_NOT_RESTARTED)] {
             let mut app = with_windows_process(false);
             app.message = None;
             app.recording().fail(Request::RestartExplorer(4242), said);
@@ -2309,9 +2428,9 @@ mod tests {
         let mut app = with_windows_process(false);
         app.message = None;
         let asked = Request::Dump { pid: 4242, name: "Code.exe".into(), dir: std::env::temp_dir() };
-        app.recording().fail(asked.clone(), process_actions::DUMP_FAILED);
+        app.recording().fail(asked.clone(), process_actions::dump_failed());
         app.run_action(&ctx, Action::Dump { pid: 4242, name: "Code.exe".into() });
-        assert_eq!(frames_until_said(&mut app).as_deref(), Some(process_actions::DUMP_FAILED));
+        assert_eq!(frames_until_said(&mut app).as_deref(), Some(process_actions::dump_failed()));
         assert_eq!(app.pages.processes.dump_question, None);
         assert_eq!(app.recording().requests(), [asked]);
     }
@@ -2327,8 +2446,8 @@ mod tests {
         let mut draw = || crate::test_ui::texts(&crate::test_ui::run(&ctx, (1200.0, 800.0), vec![], |ui| app.dialogs(ui.ctx(), &mut Vec::new())));
         draw();
         let texts = draw();
-        assert!(texts.iter().any(|t| t == DUMP_QUESTION), "{texts:?}");
-        assert_eq!(DUMP_QUESTION, "Show it in File Explorer?");
+        assert!(texts.iter().any(|t| t == crate::i18n::t(DUMP_QUESTION)), "{texts:?}");
+        assert_eq!(crate::i18n::t(DUMP_QUESTION), "Show it in File Explorer?");
         // Yes: File Explorer shows the file; No: nothing.
         let mut actions = Vec::new();
         app.pages.processes.answer_dump(true, &mut actions);
@@ -3126,5 +3245,141 @@ mod tests {
         let texts = page_texts(&mut app);
         assert!(!texts.iter().any(|t| t.contains("Native providers unavailable")), "{texts:?}");
         assert!(texts.iter().any(|t| t.contains("Native providers healthy")), "{texts:?}");
+    }
+
+    /// One frame of the whole window at the default size: the menu bar,
+    /// the sidebar, the status line and the page, with accessible names on.
+    fn shell_frame(ctx: &egui::Context, app: &mut TaskApp, events: Vec<egui::Event>) -> egui::FullOutput {
+        ctx.enable_accesskit();
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, vec2(1335.0, 812.0));
+        let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+        let mut actions = Vec::new();
+        let out = ctx.run(input, |ctx| {
+            app.menu_bar(ctx, &mut actions);
+            app.nav_panel(ctx);
+            app.status_bar(ctx, &mut actions);
+            egui::CentralPanel::default().show(ctx, |ui| app.draw_page(ui, &mut actions));
+            app.dialogs(ctx, &mut actions);
+        });
+        for a in actions {
+            app.run_action(ctx, a);
+        }
+        out
+    }
+
+    /// The accessible names of a frame's widgets.
+    fn spoken(out: &egui::FullOutput) -> Vec<String> {
+        out.platform_output.accesskit_update.iter().flat_map(|u| u.nodes.iter()).filter_map(|(_, n)| n.label().map(str::to_string)).collect()
+    }
+
+    /// Clicks the text `word` of the whole window.
+    fn click_shell(ctx: &egui::Context, app: &mut TaskApp, word: &str) -> egui::FullOutput {
+        let at = crate::core_page::testing::place(&shell_frame(ctx, app, vec![]), word);
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        shell_frame(ctx, app, vec![egui::Event::PointerMoved(at), press(true)]);
+        shell_frame(ctx, app, vec![press(false)])
+    }
+
+    #[test]
+    fn the_sidebar_menus_and_status_line_speak_the_active_language() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut italian = Settings::default();
+        italian.language = "it".into();
+        let mut app = TaskApp::headless(italian, Snapshot::default());
+        let out = shell_frame(&ctx, &mut app, vec![]);
+        let words = crate::test_ui::texts(&out);
+        let names = spoken(&out);
+        crate::i18n::apply_choice("");
+        for it in ["Riepilogo", "Prestazioni", "Processi", "Servizi", "Impostazioni", "Colori", "Visualizza", "Guida"] {
+            assert!(words.iter().any(|w| w == it), "{it} is drawn: {words:?}");
+        }
+        assert!(words.iter().any(|w| w.starts_with("Avvio in corso")), "the status line: {words:?}");
+        for en in ["Performance", "Services", "Colors", "View", "Help"] {
+            assert!(!words.iter().any(|w| w == en), "{en} is not drawn: {words:?}");
+        }
+        for it in ["Riepilogo", "Impostazioni", "Colori", "Aggiorna"] {
+            assert!(names.iter().any(|n| n == it), "{it} is the accessible name of what shows it: {names:?}");
+        }
+        assert!(!names.iter().any(|n| n.trim() == "Refresh" || n == "Settings"), "{names:?}");
+    }
+
+    #[test]
+    fn long_italian_names_stay_inside_the_sidebar_at_the_default_size() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut italian = Settings::default();
+        italian.language = "it".into();
+        let mut app = TaskApp::headless(italian, Snapshot::default());
+        let out = shell_frame(&ctx, &mut app, vec![]);
+        crate::i18n::apply_choice("");
+        let right_edge = |word: &str| {
+            crate::test_ui::flat_shapes(&out)
+                .iter()
+                .find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text() == word => Some(t.pos.x + t.galley.rect.right()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{word} is drawn"))
+        };
+        // Settings has the left half of the bottom row (sidebar 210, margins 14, gap 12).
+        let half_end = 14.0 + (210.0 - 28.0 - 12.0) / 2.0;
+        assert!(right_edge("Impostazioni") <= half_end, "Impostazioni ends at {}", right_edge("Impostazioni"));
+        for word in ["Componenti aggiuntivi", "Info di sistema", "Cronologia app"] {
+            assert!(right_edge(word) <= 210.0 - 14.0, "{word} ends at {}", right_edge(word));
+        }
+    }
+
+    #[test]
+    fn the_update_speed_menu_names_each_speed_not_its_key() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        click_shell(&ctx, &mut app, "View");
+        let at = crate::core_page::testing::place(&shell_frame(&ctx, &mut app, vec![]), "Update speed");
+        shell_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        let words = crate::test_ui::texts(&shell_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]));
+        assert!(words.iter().any(|w| w.ends_with("Normal — 1/sec")), "{words:?}");
+        assert!(!words.iter().any(|w| w.contains("settings.general.speeds")), "{words:?}");
+    }
+
+    #[test]
+    fn the_run_new_task_dialog_speaks_the_active_language() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut italian = Settings::default();
+        italian.language = "it".into();
+        let mut app = TaskApp::headless(italian, Snapshot::default());
+        app.run_dialog = Some(String::new());
+        shell_frame(&ctx, &mut app, vec![]); // a window is sized on its first frame
+        let words = crate::test_ui::texts(&shell_frame(&ctx, &mut app, vec![]));
+        crate::i18n::apply_choice("");
+        assert!(words.iter().any(|w| w == "Esegui nuova attività"), "{words:?}");
+        assert!(words.iter().any(|w| w == "Annulla"), "{words:?}");
+        assert!(!words.iter().any(|w| w == "Cancel" || w == "Run new task"), "{words:?}");
+    }
+
+    #[test]
+    fn the_status_line_and_its_notifications_speak_the_active_language() {
+        let ctx = egui::Context::default();
+        let mut app = app_with_three_processes();
+        crate::i18n::apply_choice("it");
+        let parts = status_parts(true, ProviderState::Healthy, 1, "10.0.0.1", 3).join(" · ");
+        app.run_action(&ctx, Action::Suspend(vec![B]));
+        let one = said(&app);
+        app.run_action(&ctx, Action::Suspend(vec![A, B, C]));
+        let many = said(&app);
+        app.run_action(&ctx, Action::Copy("x".into()));
+        let copied = said(&app);
+        crate::i18n::apply_choice("");
+        assert_eq!(parts, "Aggiornamenti in pausa · 1 processo · IP 10.0.0.1 · Generazione 3");
+        assert_eq!(one.as_deref(), Some("Sospeso beta.exe"));
+        assert_eq!(many.as_deref(), Some("Sospesi 3 processi"));
+        assert_eq!(copied.as_deref(), Some("Copiato \"x\""));
+    }
+
+    #[test]
+    fn one_process_is_counted_in_the_singular() {
+        assert_eq!(status_parts(false, ProviderState::Healthy, 1, "ip", 2)[1], "1 process");
+        let ctx = egui::Context::default();
+        let mut app = app_with_three_processes();
+        app.run_action(&ctx, Action::EndMany { pids: vec![A], force: false, tree: false });
+        assert_eq!(said(&app).as_deref(), Some("Ended 1 process"));
     }
 }

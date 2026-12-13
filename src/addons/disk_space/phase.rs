@@ -2,6 +2,8 @@
 //! Stopping, Finished, Stopped, moved by what the user and the scanner
 //! do; and the words of the Stop confirmation.
 
+use crate::i18n::{t as tr, tf};
+
 /// Where a scan is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Phase {
@@ -60,27 +62,29 @@ impl Phase {
     /// step under way.
     pub fn label(self) -> &'static str {
         match self {
-            Phase::Idle => "Idle",
-            Phase::Running => "Measuring\u{2026}",
-            Phase::PausePending => "Pause pending",
-            Phase::Paused => "Paused",
-            Phase::Stopping => "Stopping\u{2026}",
-            Phase::Finished => "Finished",
-            Phase::Stopped => "Partial",
+            Phase::Idle => tr("diskSpace.phase.idle"),
+            Phase::Running => tr("diskSpace.phase.running"),
+            Phase::PausePending => tr("diskSpace.phase.pausePending"),
+            Phase::Paused => tr("diskSpace.phase.paused"),
+            Phase::Stopping => tr("diskSpace.phase.stopping"),
+            Phase::Finished => tr("diskSpace.phase.finished"),
+            Phase::Stopped => tr("diskSpace.phase.stopped"),
         }
     }
 }
 
 /// The Stop confirmation's title: "Stop scanning C:\?".
 pub fn stop_title(root: &str) -> String {
-    format!("Stop scanning {root}?")
+    tf("diskSpace.stop.title", &[("root", &root)])
 }
 
 /// The Stop confirmation's text, with how far the scan is ("64%"; a
 /// folder's total is not known in advance, so it is "partway" there).
 pub fn stop_text(done: Option<f32>) -> String {
-    let through = done.map_or_else(|| "partway".to_string(), |f| format!("{:.0}%", (f * 100.0).floor()));
-    format!("The scan is {through} through. Stopping keeps what has been measured so far on screen, but does not save it to history.")
+    match done {
+        Some(f) => tf("diskSpace.stop.textAt", &[("percent", &format!("{:.0}%", (f * 100.0).floor()))]),
+        None => tr("diskSpace.stop.textPartway").to_string(),
+    }
 }
 
 #[cfg(test)]

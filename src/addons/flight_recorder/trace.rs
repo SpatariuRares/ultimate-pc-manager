@@ -250,8 +250,11 @@ impl Trace {
 /// final name, still open).
 pub const TRACE_EXTENSION: &str = "upmtrace";
 
-/// Trace files, as the Save and Open dialogs offer them.
-pub const TRACE_FILE: crate::platform::FileType = crate::platform::FileType { name: "Flight Recorder trace", extension: TRACE_EXTENSION };
+/// Trace files, as the Save and Open dialogs offer them (named in the
+/// active language).
+pub fn trace_file() -> crate::platform::FileType {
+    crate::platform::FileType { name: crate::i18n::t("flightRecorder.traceFile"), extension: TRACE_EXTENSION }
+}
 
 /// The default file name, before the date and time.
 const NAME_PREFIX: &str = "flight-recorder";
@@ -304,18 +307,12 @@ pub fn format_elapsed(ms: u64) -> String {
     format!("{:02}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
 }
 
-/// "%1 samples", its thousands grouped ("14,400 samples"),
-/// the same everywhere a count of samples shows.
+/// "{samples} samples", its thousands grouped ("14,400 samples", it:
+/// "14.400 campioni"), the same everywhere a count of samples shows (in
+/// the active language).
 pub fn samples_label(n: usize) -> String {
-    let digits = n.to_string();
-    let mut grouped = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    format!("{grouped} samples")
+    let grouped = crate::locale_format::Format::active().number(n as f64, 0);
+    crate::i18n::tn("flightRecorder.page.samples", n as u64, &[("samples", &grouped)])
 }
 
 #[cfg(test)]
@@ -440,5 +437,13 @@ mod tests {
         assert_eq!(samples_label(999), "999 samples");
         assert_eq!(samples_label(14_400), "14,400 samples");
         assert_eq!(samples_label(1_234_567), "1,234,567 samples");
+    }
+
+    #[test]
+    fn in_italian_the_sample_count_groups_its_thousands_with_dots() {
+        crate::i18n::apply_choice("it");
+        let label = samples_label(14_400);
+        crate::i18n::apply_choice("");
+        assert_eq!(label, "14.400 campioni");
     }
 }

@@ -50,6 +50,7 @@ impl Category {
         self as usize
     }
 
+    /// Its saved name (History's files keep it): English, never translated.
     pub fn name(self) -> &'static str {
         match self {
             Category::Media => "Media",
@@ -60,6 +61,24 @@ impl Category {
             Category::System => "System",
             Category::Other => "Other",
         }
+    }
+
+    /// The catalog key of its shown name.
+    pub fn key(self) -> &'static str {
+        match self {
+            Category::Media => "diskSpace.category.media",
+            Category::Documents => "diskSpace.category.documents",
+            Category::Code => "diskSpace.category.code",
+            Category::Archives => "diskSpace.category.archives",
+            Category::Applications => "diskSpace.category.applications",
+            Category::System => "diskSpace.category.system",
+            Category::Other => "diskSpace.category.other",
+        }
+    }
+
+    /// Its name as shown, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
     }
 
     /// Its fixed colour (r, g, b) in the legend and the drawings: the

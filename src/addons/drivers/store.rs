@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::engine::parse_version;
+use crate::i18n::{t as tr, tf, tn};
 
 /// A device that uses a package.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,20 +85,26 @@ impl Flags {
     }
 
     /// The words shown for the flags, in a fixed order.
+    /// The flags' catalog keys, translated where drawn.
     pub fn words(self) -> Vec<&'static str> {
         let mut w = Vec::new();
         if self.old {
-            w.push("Old");
+            w.push(OLD_FLAG);
         }
         if self.in_use {
-            w.push("In use");
+            w.push(IN_USE_FLAG);
         }
         if self.inbox {
-            w.push("Inbox");
+            w.push(INBOX_FLAG);
         }
         w
     }
 }
+
+/// The flags' catalog keys.
+pub const OLD_FLAG: &str = "drivers.store.flagOld";
+pub const IN_USE_FLAG: &str = "drivers.store.flagInUse";
+pub const INBOX_FLAG: &str = "drivers.store.flagInbox";
 
 /// Which package is newer: the higher version, then the later date.
 fn newer(a: &StorePackage, b: &StorePackage) -> Ordering {
@@ -256,9 +263,9 @@ pub fn third_party(packages: &[StorePackage]) -> Vec<String> {
 }
 
 /// Why a plain removal is refused, in the words of the outcome.
-pub const IN_USE_REASON: &str = "a device uses it";
+pub const IN_USE_REASON: &str = "drivers.store.inUseReason";
 /// Said where a package in use is shown: what a plain removal answers.
-pub const NOT_REMOVED_IN_USE: &str = "Not removed: a device uses it.";
+pub const NOT_REMOVED_IN_USE: &str = "drivers.store.notRemovedInUse";
 
 /// What a removal will run and what it refuses before running anything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -278,9 +285,9 @@ pub fn plan_removal(packages: &[StorePackage], names: &[String], force: bool) ->
     let mut seen = std::collections::HashSet::new();
     for name in names.iter().filter(|n| seen.insert(n.as_str())) {
         match packages.iter().find(|p| &p.published == name) {
-            None => plan.refused.push((name.clone(), "it is not in the driver store".into())),
-            Some(p) if p.inbox() => plan.refused.push((name.clone(), super::engine::words().ships_with_system.into())),
-            Some(p) if p.in_use() && !force => plan.refused.push((name.clone(), IN_USE_REASON.into())),
+            None => plan.refused.push((name.clone(), tr("drivers.store.notInStore").into())),
+            Some(p) if p.inbox() => plan.refused.push((name.clone(), tr(super::engine::words().ships_with_system).into())),
+            Some(p) if p.in_use() && !force => plan.refused.push((name.clone(), tr(IN_USE_REASON).into())),
             Some(_) => plan.run.push(name.clone()),
         }
     }
@@ -310,17 +317,18 @@ pub fn removal_outcome(refused: &[(String, String)], runs: &[PackageRun], size_o
     let mut lines = Vec::new();
     if !removed.is_empty() {
         let sizes: Vec<u64> = removed.iter().filter_map(|r| size_of(&r.name)).collect();
-        let mut line = format!("Removed {}", crate::addons::plural(removed.len(), "package"));
-        if !sizes.is_empty() {
-            line.push_str(&format!(", freed {}", crate::widgets::fmt_bytes(sizes.iter().sum())));
-        }
-        lines.push(line + ".");
+        let count = removed.len() as u64;
+        lines.push(if sizes.is_empty() {
+            tn("drivers.store.removed", count, &[])
+        } else {
+            tn("drivers.store.removedFreed", count, &[("size", &crate::widgets::fmt_bytes(sizes.iter().sum()))])
+        });
     }
     let failures = refused.iter().cloned().chain(runs.iter().filter_map(|r| r.result.clone().err().map(|why| (r.name.clone(), why))));
     let mut any_left = false;
     for (name, why) in failures {
         any_left = true;
-        lines.push(format!("Not removed: {name} ({why})"));
+        lines.push(tf("drivers.store.notRemoved", &[("name", &name), ("why", &why)]));
     }
     RemovalOutcome { message: (lines.join("\n"), removed.is_empty() && any_left), removed: removed.len() }
 }
@@ -332,7 +340,7 @@ pub fn backup_folder(picked: &str, (year, month, day): (i64, u32, u32)) -> Strin
 }
 
 /// The note on how a backup is used again.
-pub const BACKUP_RESTORE_NOTE: &str = "Restore a backup with \u{201c}Install from an INF file\u{2026}\u{201d}, one INF per package.";
+pub const BACKUP_RESTORE_NOTE: &str = "drivers.store.restoreNote";
 
 /// "Backed up N driver packages to <folder>." and one "Not backed up:
 /// <name> (<reason>)" per failure.
@@ -340,9 +348,9 @@ pub fn backup_outcome(folder: &str, runs: &[PackageRun]) -> (String, bool) {
     let done = runs.iter().filter(|r| r.result.is_ok()).count();
     let mut lines = Vec::new();
     if done > 0 {
-        lines.push(format!("Backed up {} to {folder}.", crate::addons::plural(done, "driver package")));
+        lines.push(tn("drivers.store.backedUp", done as u64, &[("folder", &folder)]));
     }
-    lines.extend(runs.iter().filter_map(|r| r.result.as_ref().err().map(|why| format!("Not backed up: {} ({why})", r.name))));
+    lines.extend(runs.iter().filter_map(|r| r.result.as_ref().err().map(|why| tf("drivers.store.notBackedUp", &[("name", &r.name), ("why", why)]))));
     (lines.join("\n"), done == 0)
 }
 
@@ -427,7 +435,7 @@ mod tests {
         for (name, inbox) in [("oem10.inf", true), ("oem172.inf", true), ("oem191.inf", true), ("oem101.inf", true), ("oem130.inf", false), ("oem178.inf", false)] {
             assert_eq!(flags_of(&list, name).inbox, inbox, "{name}");
         }
-        assert_eq!(Flags { old: true, in_use: true, inbox: true }.words(), ["Old", "In use", "Inbox"]);
+        assert_eq!(Flags { old: true, in_use: true, inbox: true }.words().into_iter().map(crate::i18n::t).collect::<Vec<_>>(), ["Old", "In use", "Inbox"]);
         assert!(Flags::default().words().is_empty());
     }
 
@@ -552,7 +560,7 @@ mod removal_tests {
             plan.refused,
             [
                 ("oem3.inf".to_string(), "a device uses it".to_string()),
-                ("oem4.inf".to_string(), super::super::engine::words().ships_with_system.to_string()),
+                ("oem4.inf".to_string(), crate::i18n::t(super::super::engine::words().ships_with_system).to_string()),
                 ("oem9.inf".to_string(), "it is not in the driver store".to_string())
             ]
         );
@@ -577,7 +585,7 @@ mod removal_tests {
     #[test]
     fn the_outcome_says_how_many_were_removed_how_much_was_freed_and_what_stayed() {
         let size = |n: &str| (n != "oem2.inf").then_some(3 * 1_048_576);
-        let out = removal_outcome(&[("oem3.inf".into(), IN_USE_REASON.into())], &[done("oem1.inf"), done("oem2.inf")], size);
+        let out = removal_outcome(&[("oem3.inf".into(), crate::i18n::t(IN_USE_REASON).into())], &[done("oem1.inf"), done("oem2.inf")], size);
         assert_eq!(out.message, ("Removed 2 packages, freed 3.0 MB.\nNot removed: oem3.inf (a device uses it)".to_string(), false));
         assert_eq!(out.removed, 2);
     }

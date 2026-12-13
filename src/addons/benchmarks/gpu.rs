@@ -15,22 +15,23 @@ use super::engine::{Cancel, Measure, Probe, Unit};
 pub const GFLOPS: Measure = Measure { label: "GFLOPS", decimals: 0 };
 /// Billion shaded pixels per second (GPU graphics).
 pub const GPIXELS: Measure = Measure { label: "Gpixels/sec", decimals: 2 };
-/// The compute figure.
+/// The compute figure (its saved name; shown translated).
 pub const COMPUTE: &str = "Compute";
-/// The graphics figure.
+/// The graphics figure (its saved name; shown translated).
 pub const GRAPHICS: &str = "Graphics";
-/// The compute phase.
-pub const TESTING_COMPUTE: &str = "Testing GPU compute";
-/// The graphics phase.
-pub const TESTING_GRAPHICS: &str = "Testing GPU graphics";
+/// The compute phase (a catalog key).
+pub const TESTING_COMPUTE: &str = "benchmarks.phase.gpuCompute";
+/// The graphics phase (a catalog key).
+pub const TESTING_GRAPHICS: &str = "benchmarks.phase.gpuGraphics";
 
-/// The GPU test's error messages (`NO_GPU` and `NO_CARD` say it per system).
-pub const SHADERS_NOT_COMPILED: &str = "The GPU benchmark shaders could not be compiled.";
-pub const PIPELINES_NOT_CREATED: &str = "The GPU benchmark pipelines could not be created.";
-pub const RESOURCES_NOT_ALLOCATED: &str = "The GPU benchmark resources could not be allocated.";
-pub const COMPUTE_FAILED: &str = "GPU compute work failed.";
+/// The GPU test's error messages, as catalog keys (`NO_GPU` and `NO_CARD`
+/// say it per system).
+pub const SHADERS_NOT_COMPILED: &str = "benchmarks.errors.gpu.shaders";
+pub const PIPELINES_NOT_CREATED: &str = "benchmarks.errors.gpu.pipelines";
+pub const RESOURCES_NOT_ALLOCATED: &str = "benchmarks.errors.gpu.resources";
+pub const COMPUTE_FAILED: &str = "benchmarks.errors.gpu.compute";
 /// Failed drawing: the compute message, said of graphics.
-pub const GRAPHICS_FAILED: &str = "GPU graphics work failed.";
+pub const GRAPHICS_FAILED: &str = "benchmarks.errors.gpu.graphics";
 
 /// The compute shader's entry point.
 pub const COMPUTE_ENTRY: &str = "MeasureFma";
@@ -592,7 +593,7 @@ mod tests {
     fn failed_compute_work_fails_the_test_with_its_message() {
         let fake = Fake { fail_at: Some((3, COMPUTE_FAILED)), ..Fake::new(0.001) };
         let s = run_fake(fake, 1.0);
-        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {COMPUTE_FAILED}").as_str()));
+        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {}", crate::i18n::t(COMPUTE_FAILED)).as_str()));
         assert!(s.results("GPU").is_empty());
     }
 
@@ -601,12 +602,12 @@ mod tests {
         let mut engine = Engine::default();
         engine.start(vec![unit_with(Some(card("Card", 1)), |_, _| Err(SHADERS_NOT_COMPILED.into()))]);
         let s = wait_idle(&engine);
-        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {SHADERS_NOT_COMPILED}").as_str()));
+        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {}", crate::i18n::t(SHADERS_NOT_COMPILED)).as_str()));
 
         let mut engine = Engine::default();
         engine.start(vec![unit_with(None, |_, _| unreachable!("no card to open"))]);
         let s = wait_idle(&engine);
-        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {NO_GPU}").as_str()));
+        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {}", crate::i18n::t(NO_GPU)).as_str()));
     }
 
     #[test]
@@ -650,7 +651,7 @@ mod tests {
         let engine = run_unit(fake, 0.1);
         wait_drawing.recv().unwrap();
         let s = engine.state();
-        assert_eq!(s.phase, Some("Testing GPU graphics"));
+        assert_eq!(s.phase, Some(TESTING_GRAPHICS));
         assert!(s.progress >= 0.5, "compute is the first half: {}", s.progress);
         assert_eq!(s.partial.iter().map(|f| f.name).collect::<Vec<_>>(), ["Compute"]);
         resume.send(()).unwrap();
@@ -688,7 +689,7 @@ mod tests {
     fn failed_graphics_work_fails_the_test_with_its_message() {
         let fake = Fake { draw_fail: Some(GRAPHICS_FAILED), ..Fake::new(0.001) };
         let s = wait_idle(&run_unit(fake, 0.1));
-        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {GRAPHICS_FAILED}").as_str()));
+        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {}", crate::i18n::t(GRAPHICS_FAILED)).as_str()));
         assert!(s.results("GPU").is_empty());
     }
 
@@ -696,7 +697,7 @@ mod tests {
     fn graphics_that_never_times_validly_fails_the_test() {
         let fake = Fake { per_draw: 0.0, ..Fake::new(0.001) };
         let s = wait_idle(&run_unit(fake, 0.1));
-        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {GRAPHICS_FAILED}").as_str()));
+        assert_eq!(s.status().as_deref(), Some(format!("GPU test failed: {}", crate::i18n::t(GRAPHICS_FAILED)).as_str()));
     }
 
     /// A card whose timing query never answers: like the real device, it
@@ -770,7 +771,7 @@ mod tests {
         for a in &cards {
             println!("adapter: {} (id {})", a.name, a.id);
         }
-        assert!(!cards.is_empty(), "no hardware GPU listed: {NO_GPU}");
+        assert!(!cards.is_empty(), "no hardware GPU listed: {}", crate::i18n::t(NO_GPU));
         let wanted = std::env::var("BENCH_GPU").ok();
         let choice = wanted.and_then(|w| cards.iter().find(|a| a.name.contains(&w)).map(|a| a.id));
         let card = chosen(&cards, choice).cloned();
@@ -819,6 +820,6 @@ mod tests {
 
     #[test]
     fn every_system_says_what_a_missing_gpu_means() {
-        assert!(NO_GPU.len() > 20 && NO_CARD.len() > 5);
+        assert!(crate::i18n::t(NO_GPU).len() > 20 && crate::i18n::t(NO_CARD).len() > 5);
     }
 }

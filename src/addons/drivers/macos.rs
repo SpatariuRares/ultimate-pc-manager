@@ -116,13 +116,14 @@ impl DriversAdapter for SystemAdapter {
 // What the add-on says on macOS: a Mac has no driver updates to offer, so
 // its line names what it lists.
 
-/// What the add-on does.
+/// What the add-on does, in English (the catalog's text of [`DESCRIPTION_KEY`]).
+#[cfg(test)]
 pub const DESCRIPTION: &str = "Devices, kernel and system extensions, their versions and signatures.";
+/// What the add-on does: its catalog key.
+pub const DESCRIPTION_KEY: &str = "drivers.description.macos";
 
-/// The note under its requirements in Settings › Add-ons.
-pub const NEEDS: &str = "Reading the devices (the hardware profile), the loaded kernel extensions, the system extensions, \
-their signatures and the security settings (SIP and Gatekeeper) needs normal rights only; nothing is changed. \
-\nThe internet is used only by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256.";
+/// The note under its requirements in Settings › Add-ons: its catalog key.
+pub const NEEDS: &str = "drivers.needs.macos";
 
 /// The hardware profile and the extension and security tools, without
 /// administrator rights.
@@ -131,54 +132,52 @@ pub fn requirements() -> crate::addons::Requirements {
         admin: false,
         network: true,
         programs: &["system_profiler", "kmutil", "systemextensionsctl", "csrutil", "spctl"],
-        note: Some(NEEDS),
+        note: Some(crate::i18n::t(NEEDS)),
         ..crate::addons::Requirements::default()
     }
 }
 
-/// The tab of the drivers that come with the system.
-pub const BUILTIN_TAB: &str = "Built into the Mac";
-
 /// The Drivers page's words on macOS. A Mac has no driver store, no driver
 /// updates and no placeholder date: those words are never drawn here.
 pub const WORDS: super::page::PageWords = super::page::PageWords {
-    kernel_drivers_tile: "Kernel and system extensions",
-    kernel_third_party_tile: "Not from Apple",
-    kernel_reading: "Reading the kernel and system extensions on this Mac\u{2026}",
-    nothing_reported: "macOS reported no devices or extensions.",
-    store_nothing_reported: "macOS reported no driver packages.",
-    store_inbox_note: "Package of macOS: not offered for removal.",
-    store_strip_note: "Read without administrator rights. Packages of macOS are never offered for removal.",
+    builtin_tab: "drivers.sys.builtinTab.macos",
+    ready_headline: "drivers.sys.readyHeadline.macos",
+    install_confirm: "drivers.sys.installConfirm.macos",
+    installing: "drivers.sys.installing.macos",
+    kernel_drivers_tile: "drivers.sys.kernelDriversTile.macos",
+    kernel_third_party_tile: "drivers.sys.kernelThirdPartyTile.macos",
+    kernel_reading: "drivers.sys.kernelReading.macos",
+    nothing_reported: "drivers.sys.nothingReported.macos",
+    store_nothing_reported: "drivers.sys.storeNothingReported.macos",
+    store_inbox_note: "drivers.sys.storeInboxNote.macos",
+    store_strip_note: "drivers.sys.storeStripNote.macos",
     shipped_with_system: None,
-    driver_row: "Service",
+    driver_row: "drivers.sys.driverRow.macos",
     no_driver: None,
-    update_column: "Updates",
-    restart_to_finish: "Restart the Mac to finish installing drivers.",
-    admin_prompt: "macOS asks for administrator permission",
-    unload_asked: "macOS will be asked to stop \"{0}\".",
+    update_column: "drivers.sys.updateColumn.macos",
+    restart_to_finish: "drivers.sys.restartToFinish.macos",
+    admin_prompt: "drivers.sys.adminPrompt.macos",
+    unload_asked: "drivers.sys.unloadAsked.macos",
     updates: super::page::UpdateWords {
-        check_on_open: "Check for driver updates when the page opens",
-        select_hint: "Select a driver to see its details and the update offered for it.",
-        all_up_to_date: "All drivers are up to date",
-        check_explained: "Checking compares every driver with the updates offered. It takes up to a minute and needs no administrator rights.",
-        searches: "Searches for driver updates",
-        download_from: "From {0}, released {1}. {2} download.",
-        also_offers: "Also offered: {0} {1}, {2}",
-        older_offer: "An older {0} is offered",
-        not_compared: "Not checked for updates yet.",
-        newer_available: "A newer driver is offered",
-        older_than_this: "The update offered, {0}, is older than this one.",
-        nothing_newer: "Nothing newer is offered",
-        offered_column: "Offered",
-        maker_first: "Graphics drivers usually reach {0}'s site before the system's updates.",
-        maker_may: "This driver is from {0}. Nothing newer is offered; the maker's site may.",
-        older_confirm: "Offered: {0} ({1}).",
-        install_confirm: "{0} will be downloaded and installed.",
-        details_line: "Update offered: {0} ({1}, {2})",
-        not_checked: "Drivers have not been checked for updates yet",
-        ready_noun: "newer driver",
-        update_noun: "driver update",
-        install_title: "Install driver updates?",
+        check_on_open: "drivers.sys.checkOnOpen.macos",
+        select_hint: "drivers.sys.selectHint.macos",
+        all_up_to_date: "drivers.sys.allUpToDate.macos",
+        check_explained: "drivers.sys.checkExplained.macos",
+        searches: "drivers.sys.searches.macos",
+        download_from: "drivers.sys.downloadFrom.macos",
+        also_offers: "drivers.sys.alsoOffers.macos",
+        older_offer: "drivers.sys.olderOffer.macos",
+        not_compared: "drivers.sys.notCompared.macos",
+        newer_available: "drivers.sys.newerAvailable.macos",
+        older_than_this: "drivers.sys.olderThanThis.macos",
+        nothing_newer: "drivers.sys.nothingNewer.macos",
+        offered_column: "drivers.sys.offeredColumn.macos",
+        maker_first: "drivers.sys.makerFirst.macos",
+        maker_may: "drivers.sys.makerMay.macos",
+        older_confirm: "drivers.sys.olderConfirm.macos",
+        details_line: "drivers.sys.detailsLine.macos",
+        not_checked: "drivers.sys.notChecked.macos",
+        install_title: "drivers.sys.installTitle.macos",
         install_warning: None,
     },
 };
@@ -186,28 +185,28 @@ pub const WORDS: super::page::PageWords = super::page::PageWords {
 /// The engine's words on macOS. A Mac offers no driver action here: only
 /// the unload note can be drawn, and none names another system.
 pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
-    searching: "Checking for driver updates\u{2026}",
-    search_failed: "Could not check for driver updates",
-    confirm_prompt: "confirm the administrator prompt",
-    started_at_boot: "Not offered: macOS loaded it at boot, and the kernel refuses to stop a driver it started itself.",
-    unload_asks_rights: "Needs administrator rights (macOS will ask); most drivers refuse the request while the system runs.",
-    enable_consequence: "macOS starts the device again.",
-    rollback_consequence: "macOS goes back to the previous driver it kept for this device.",
-    system_restarts: "the Mac restarts",
-    ships_with_system: "it ships with macOS",
+    searching: "drivers.sys.searching.macos",
+    search_failed: "drivers.sys.searchFailed.macos",
+    confirm_prompt: "drivers.sys.confirmPrompt.macos",
+    started_at_boot: "drivers.sys.startedAtBoot.macos",
+    unload_asks_rights: "drivers.sys.unloadAsksRights.macos",
+    enable_consequence: "drivers.sys.enableConsequence.macos",
+    rollback_consequence: "drivers.sys.rollbackConsequence.macos",
+    system_restarts: "drivers.sys.systemRestarts.macos",
+    ships_with_system: "drivers.sys.shipsWithSystem.macos",
 };
 
 /// The Security band: System Integrity Protection and Gatekeeper.
 pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
-    first: "System Integrity Protection",
-    second: "Gatekeeper",
-    both_unreadable: "macOS did not tell us these settings, so we do not guess.",
-    first_unreadable: "macOS did not tell us whether System Integrity Protection is on, so we do not guess.",
-    second_unreadable: "macOS did not tell us whether Gatekeeper is on, so we do not guess.",
-    first_off: "System Integrity Protection is off: macOS does not protect its own files and kernel from changes.",
-    second_off: "Gatekeeper is off: apps from anywhere open without a check.",
-    link: Some(("Open Privacy & Security", "x-apple.systempreferences:com.apple.preference.security")),
-    read_only: "Read-only: change them in System Settings (SIP only from macOS Recovery).",
+    first: "drivers.sys.first.macos",
+    second: "drivers.sys.second.macos",
+    both_unreadable: "drivers.sys.bothUnreadable.macos",
+    first_unreadable: "drivers.sys.firstUnreadable.macos",
+    second_unreadable: "drivers.sys.secondUnreadable.macos",
+    first_off: "drivers.sys.firstOff.macos",
+    second_off: "drivers.sys.secondOff.macos",
+    link: Some(("drivers.sys.link.macos", "x-apple.systempreferences:com.apple.preference.security")),
+    read_only: "drivers.sys.readOnly.macos",
 };
 
 /// The hardware profile's data types the device list is read from.
@@ -217,7 +216,7 @@ const PROFILE_TYPES: [&str; 3] = ["SPUSBHostDataType", "SPThunderboltDataType", 
 pub fn read_devices(runner: &dyn ProcessRunner) -> Result<Vec<DeviceDriver>, String> {
     let mut args = vec!["-json"];
     args.extend(PROFILE_TYPES);
-    let text = run_text(runner, "system_profiler", &args).ok_or("The hardware profile (system_profiler) could not be run.")?;
+    let text = run_text(runner, "system_profiler", &args).ok_or_else(|| crate::i18n::t("drivers.macos.profileNotRun").to_string())?;
     parse_devices(&text)
 }
 
@@ -228,7 +227,7 @@ pub fn read_kernel(runner: &dyn ProcessRunner, folders: &Folders) -> Result<Vec<
     let kexts = run_text(runner, "kmutil", &["showloaded", "--list-only", "--no-kernel-components"]).map(|t| parse_kexts(&t));
     let sysexts = run_text(runner, "systemextensionsctl", &["list"]).map(|t| parse_system_extensions(&t));
     if kexts.is_none() && sysexts.is_none() {
-        return Err("The extension tools (kmutil, systemextensionsctl) could not be run.".into());
+        return Err(crate::i18n::t("drivers.macos.toolsNotRun").into());
     }
     let mut rows: Vec<KernelDriver> = kexts.into_iter().chain(sysexts).flatten().collect();
     let bundles = folders.bundles();
@@ -257,7 +256,7 @@ pub fn read_security(runner: &dyn ProcessRunner) -> SecurityReading {
 /// The hardware profile's devices: every entry under the USB, Thunderbolt
 /// and PCI data types, nested ones included (a hub's devices).
 pub fn parse_devices(json: &str) -> Result<Vec<DeviceDriver>, String> {
-    let root: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("The hardware profile could not be read: {e}"))?;
+    let root: serde_json::Value = serde_json::from_str(json).map_err(|e| crate::i18n::tf("drivers.macos.profileUnreadable", &[("error", &e)]))?;
     let mut out = Vec::new();
     for (kind, class) in [("SPUSBHostDataType", "USB"), ("SPThunderboltDataType", "Thunderbolt"), ("SPPCIDataType", "PCI")] {
         for item in root.get(kind).and_then(|v| v.as_array()).into_iter().flatten() {
@@ -330,7 +329,7 @@ pub fn parse_kexts(text: &str) -> Vec<KernelDriver> {
             Some(KernelDriver {
                 display: id.clone(),
                 running: true,
-                start_type: "Loaded",
+                start_type: "drivers.startType.loaded",
                 kind: if id.contains(".filesystems.") { KernelKind::FileSystem } else { KernelKind::Kernel },
                 version,
                 // Apple's are built in; another maker is named by its signer.
@@ -369,7 +368,7 @@ pub fn parse_system_extensions(text: &str) -> Vec<KernelDriver> {
             service: id.to_string(),
             display: cols[4].to_string(),
             running: cols[0] == "*" && cols[1] == "*",
-            start_type: "System extension",
+            start_type: "drivers.startType.systemExtension",
             kind: KernelKind::Kernel,
             version: version.trim_end_matches(')').to_string(),
             vendor: if apple_bundle(id) { APPLE.to_string() } else if cols[2] == "-" { String::new() } else { cols[2].to_string() },
@@ -456,6 +455,7 @@ fn bundle(path: &Path, with_build: bool) -> Option<Bundle> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::t as tr;
     use crate::platform::{Launch, RecordingRunner, When};
 
     #[test]
@@ -470,18 +470,20 @@ mod tests {
             assert!(!note.contains(windows), "no {windows:?} on a Mac: {note}");
         }
         assert_eq!(DESCRIPTION, "Devices, kernel and system extensions, their versions and signatures.", "no updates on a Mac");
-        assert_eq!(BUILTIN_TAB, "Built into the Mac");
+        assert_eq!(tr(DESCRIPTION_KEY), DESCRIPTION, "the catalog says it");
+        assert_eq!(tr(WORDS.builtin_tab), "Built into the Mac");
     }
 
     #[test]
     fn the_kernel_tiles_say_from_apple_or_not_and_no_page_word_names_windows() {
-        assert_eq!((WORDS.kernel_drivers_tile, WORDS.kernel_third_party_tile), ("Kernel and system extensions", "Not from Apple"));
+        assert_eq!((tr(WORDS.kernel_drivers_tile), tr(WORDS.kernel_third_party_tile)), ("Kernel and system extensions", "Not from Apple"));
         assert_eq!(WORDS.shipped_with_system, None, "a Mac's own drivers keep their date");
         let w = WORDS;
         let u = w.updates;
-        let update_words = [u.check_on_open, u.select_hint, u.all_up_to_date, u.check_explained, u.searches, u.download_from, u.also_offers, u.older_offer, u.not_compared, u.newer_available, u.older_than_this, u.nothing_newer, u.offered_column, u.maker_first, u.maker_may, u.older_confirm, u.install_confirm, u.details_line];
-        let page_words = [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish, w.admin_prompt, w.unload_asked];
-        for text in page_words.into_iter().chain(update_words) {
+        let update_words = [u.check_on_open, u.select_hint, u.all_up_to_date, u.check_explained, u.searches, u.download_from, u.also_offers, u.older_offer, u.not_compared, u.newer_available, u.older_than_this, u.nothing_newer, u.offered_column, u.maker_first, u.maker_may, u.older_confirm, u.details_line].map(tr);
+        let page_words = [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish, w.admin_prompt, w.unload_asked].map(tr);
+        let counted = [w.ready_headline, w.install_confirm, w.installing].map(|key| crate::i18n::tn(key, 2, &[]));
+        for text in page_words.into_iter().chain(update_words).chain(counted.iter().map(String::as_str)) {
             for windows in ["Windows", "Microsoft", "service control manager"] {
                 assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");
             }
@@ -491,7 +493,7 @@ mod tests {
     #[test]
     fn the_engine_words_name_no_windows_facility() {
         let e = ENGINE;
-        for text in [e.searching, e.search_failed, e.confirm_prompt, e.started_at_boot, e.unload_asks_rights, e.enable_consequence, e.rollback_consequence, e.system_restarts, e.ships_with_system] {
+        for text in [e.searching, e.search_failed, e.confirm_prompt, e.started_at_boot, e.unload_asks_rights, e.enable_consequence, e.rollback_consequence, e.system_restarts, e.ships_with_system].map(tr) {
             for windows in ["Windows", "Microsoft", "UAC", "PowerShell"] {
                 assert!(!text.contains(windows), "no {windows:?} on a Mac: {text}");
             }
@@ -513,8 +515,8 @@ Gatekeeper is off: apps from anywhere open without a check."
         let v = view(Reading::Failed("x".into()), Reading::Value(1));
         assert_eq!(v.items[0].1, Some(Setting::Unreadable), "an unreadable value is not guessed");
         assert_eq!(v.note, "macOS did not tell us whether System Integrity Protection is on, so we do not guess.");
-        assert_eq!(SECURITY.link, Some(("Open Privacy & Security", "x-apple.systempreferences:com.apple.preference.security")));
-        assert_eq!(SECURITY.read_only, "Read-only: change them in System Settings (SIP only from macOS Recovery).");
+        assert_eq!(SECURITY.link.map(|(text, link)| (tr(text), link)), Some(("Open Privacy & Security", "x-apple.systempreferences:com.apple.preference.security")));
+        assert_eq!(tr(SECURITY.read_only), "Read-only: change them in System Settings (SIP only from macOS Recovery).");
     }
 
     /// `kmutil showloaded --list-only --no-kernel-components` on a MacBook
@@ -590,7 +592,7 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
         assert_eq!((apfs.version.as_str(), apfs.image_size, apfs.load_index), ("2811.160.7", Some(0x56841), Some(207)));
         assert_eq!(apfs.kind, KernelKind::FileSystem, "a file system extension");
         assert_eq!(rows[2].kind, KernelKind::Kernel, "a driver named after file systems is not one");
-        assert!(rows.iter().all(|r| r.is_loaded() && r.state_label() == "Running"));
+        assert!(rows.iter().all(|r| r.is_loaded() && crate::i18n::t(r.state_label()) == "Running"));
         assert_eq!(apfs.vendor, "Apple", "Apple's own shows its maker");
         assert!(!apfs.third_party(), "Apple's own is built in");
         assert!(rows[3].vendor.is_empty(), "a third-party maker is named by its signature, not guessed");

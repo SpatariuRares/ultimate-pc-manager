@@ -265,7 +265,7 @@ impl Nav {
                 .collect();
             if loose > listed {
                 let others = t.loose(n).1 - out.len() as u64;
-                out.push(Piece { key: Key::Rest, label: format!("{others} other files"), bytes: loose - listed, category: t.loose_prevalent(n), inside: Vec::new() });
+                out.push(Piece { key: Key::Rest, label: crate::i18n::tn("diskSpace.nav.otherFiles", others, &[]), bytes: loose - listed, category: t.loose_prevalent(n), inside: Vec::new() });
             }
             out
         } else {
@@ -276,7 +276,7 @@ impl Nav {
                 .map(|c| Piece { key: Key::Folder(t.path(c)), label: name_of(&t.path(c)), bytes: t.bytes(c), category: t.prevalent(c), inside: Vec::new() })
                 .collect();
             if loose > 0 {
-                out.push(Piece { key: Key::ThisFolder, label: "this folder".into(), bytes: loose, category: t.loose_prevalent(n), inside: Vec::new() });
+                out.push(Piece { key: Key::ThisFolder, label: crate::i18n::t("diskSpace.nav.thisFolder").into(), bytes: loose, category: t.loose_prevalent(n), inside: Vec::new() });
             }
             out
         };
@@ -284,7 +284,7 @@ impl Nav {
         if all.len() > PIECES {
             let rest = all.split_off(PIECES - 1);
             let bytes = rest.iter().map(|p| p.bytes).sum();
-            all.push(Piece { key: Key::Rest, label: format!("{} other items", rest.len()), bytes, category: Category::Other, inside: Vec::new() });
+            all.push(Piece { key: Key::Rest, label: crate::i18n::tn("diskSpace.nav.otherItems", rest.len() as u64, &[]), bytes, category: Category::Other, inside: Vec::new() });
         }
         if !self.this_only {
             fill_inside(t, n, &mut all);

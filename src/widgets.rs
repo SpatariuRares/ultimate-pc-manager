@@ -37,30 +37,21 @@ pub fn auto_max(h: &VecDeque<f32>, floor: f32) -> f32 {
     (m * 1.25).max(floor)
 }
 
+/// A size in English figures ("3.0 MB"); see [`crate::locale_format`] for
+/// the active language's.
 pub fn fmt_bytes(b: u64) -> String {
-    let b = b as f64;
-    let k = 1024f64;
-    if b >= k.powi(4) {
-        format!("{:.1} TB", b / k.powi(4))
-    } else if b >= k.powi(3) {
-        format!("{:.1} GB", b / k.powi(3))
-    } else if b >= k.powi(2) {
-        format!("{:.1} MB", b / k.powi(2))
-    } else if b >= k {
-        format!("{:.0} KB", b / k)
-    } else {
-        format!("{b:.0} B")
-    }
+    crate::locale_format::ENGLISH.bytes(b)
 }
 
 /// A rate in bytes per second as Summary and Processes write it: "512 B/s",
 /// "440 KB/s", "3.0 MB/s".
 pub fn fmt_rate(bytes_per_sec: f64) -> String {
-    format!("{}/s", fmt_bytes(bytes_per_sec.max(0.0) as u64))
+    crate::locale_format::ENGLISH.rate(bytes_per_sec)
 }
 
+/// A size in MB with one decimal, in the active language's figures.
 pub fn fmt_mb(b: u64) -> String {
-    format!("{:.1} MB", b as f64 / 1_048_576.0)
+    format!("{} MB", crate::locale_format::Format::active().number(b as f64 / 1_048_576.0, 1))
 }
 
 pub fn fmt_uptime(s: u64) -> String {
@@ -193,17 +184,19 @@ pub const AREA: f32 = 0.16;
 
 /// The outlined "Refresh" button with the refresh glyph, top right of a page.
 pub fn refresh_button(ui: &mut Ui) -> egui::Response {
-    let resp = ui.add(egui::Button::new("      Refresh").min_size(vec2(90.0, 32.0)));
+    let resp = ui.add(egui::Button::new(format!("      {}", crate::i18n::t("shell.header.refresh"))).min_size(vec2(90.0, 32.0)));
     let c = Pos2::new(resp.rect.left() + 17.0, resp.rect.center().y);
     icons::draw_glyph(ui.painter(), c, 15.0, "refresh", icons::Ink::Theme);
-    resp.on_hover_text("Refresh now (F5)")
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, crate::i18n::t("shell.header.refresh")));
+    resp.on_hover_text(crate::i18n::t("shell.header.refreshTip"))
 }
 
 /// The "Run new task" button with the plus glyph, beside Refresh.
 pub fn run_task_button(ui: &mut Ui) -> egui::Response {
-    let resp = ui.add(egui::Button::new("      Run new task").min_size(vec2(0.0, 32.0)));
+    let resp = ui.add(egui::Button::new(format!("      {}", crate::i18n::t("shell.run.title"))).min_size(vec2(0.0, 32.0)));
     let c = Pos2::new(resp.rect.left() + 17.0, resp.rect.center().y);
     icons::draw_glyph(ui.painter(), c, 13.0, "plus", icons::Ink::Theme);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, crate::i18n::t("shell.run.title")));
     resp
 }
 
@@ -807,7 +800,7 @@ pub fn confirm_window(ctx: &egui::Context, spec: ConfirmWindow<'_>, body: impl F
             if clicked {
                 decided = Some(true);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(crate::i18n::t("shell.confirm.cancel")).clicked() {
                 decided = Some(false);
             }
         });
@@ -947,30 +940,6 @@ pub fn fit_path(ui: &Ui, path: &str, font: &egui::FontId, width: f32) -> (String
         }
     }
     (out, true)
-}
-
-// ------------------------------------------- number formatting
-
-/// `value` with `decimals` decimals and its thousands grouped, as en-US
-/// writes it: "43,020", "1,234,567.89".
-pub fn fmt_grouped(value: f64, decimals: usize) -> String {
-    let text = format!("{:.*}", decimals, value.abs());
-    let (int, frac) = text.split_once('.').map_or((text.as_str(), None), |(i, f)| (i, Some(f)));
-    let mut out = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    if let Some(f) = frac {
-        out.push('.');
-        out.push_str(f);
-    }
-    if value < 0.0 && out.chars().any(|c| c.is_ascii_digit() && c != '0') {
-        out.insert(0, '-');
-    }
-    out
 }
 
 // ------------------------------------------- Design A shell (#126): sidebar, header, status bar
@@ -1330,15 +1299,5 @@ mod tests {
         assert_eq!(split_version("1.0.4.7057", "1.0.4.55794"), ("1.0.4.".into(), "7057".into()));
         assert_eq!(split_version("4.22.1.0", "4.20.2.0"), ("4.".into(), "22.1.0".into()));
         assert_eq!(split_version("2.0", "1.0"), ("".into(), "2.0".into()));
-    }
-
-    #[test]
-    fn a_number_is_grouped_by_thousands_with_its_decimals_as_in_en_us() {
-        assert_eq!(fmt_grouped(43020.0, 0), "43,020");
-        assert_eq!(fmt_grouped(1234567.891, 2), "1,234,567.89");
-        assert_eq!(fmt_grouped(152.8, 1), "152.8");
-        assert_eq!(fmt_grouped(999.6, 0), "1,000", "rounded before grouping");
-        assert_eq!(fmt_grouped(-4500.0, 0), "-4,500");
-        assert_eq!(fmt_grouped(0.0, 2), "0.00");
     }
 }

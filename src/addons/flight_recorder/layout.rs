@@ -12,12 +12,15 @@ use crate::perfdata::{GpuInfo, GpuLive};
 use crate::sampler::Snapshot;
 use crate::sensors::npu::{NpuSample, NO_NPU};
 use crate::sensors::Frame;
+use crate::i18n::{t as tr, tf, tn};
 use crate::widgets::{fmt_bytes, push};
 
-/// The band's heading while live.
-pub const THIS_MACHINE: &str = "This machine";
+/// The band's heading while live (a catalog key, as every text constant
+/// below: translate it where it is shown).
+pub const THIS_MACHINE: &str = "flightRecorder.page.thisMachine";
 
-/// The page's texts that name the system or its tools.
+/// The page's texts that name the system or its tools, as catalog keys
+/// (`<group>.<name>.<system>`): translate them where they are shown.
 pub struct SystemWords {
     /// What Record does, under the band (PRD story 4).
     pub explanation: &'static str,
@@ -54,21 +57,22 @@ pub const EXPLANATION: &str = SYSTEM_WORDS.explanation;
 
 /// The band's hardware line.
 pub fn hardware_line(performance: usize, efficiency: usize, gpu_engines: usize) -> String {
-    format!("{performance} performance cores  \u{2022}  {efficiency} efficiency cores  \u{2022}  {gpu_engines} GPU engines")
+    tf("flightRecorder.page.hardware", &[("performance", &performance), ("efficiency", &efficiency), ("gpu", &gpu_engines)])
 }
 
 /// The "Recordings" panel's Limit row: the safe capture limit and how
 /// long it lasts at one sample a second.
 pub fn limit_line(limit: usize) -> String {
     let hours = limit as f64 / 3600.0;
-    let unit = if hours == 1.0 { "hour" } else { "hours" };
-    format!("{} ({hours} {unit} at 1 s)", samples_label(limit))
+    // One hour exactly is singular; any other figure (0.5, 4) plural.
+    let n = u64::from(hours == 1.0);
+    tn("flightRecorder.page.limitLine", n, &[("samples", &samples_label(limit)), ("hours", &hours)])
 }
 
 /// The band's heading: "This machine" live, the trace's machine in a
 /// replay ("Unknown machine" when it names none).
 pub fn machine_heading(replay: Option<&Replay>) -> &str {
-    replay.map_or(THIS_MACHINE, Replay::machine)
+    replay.map_or(tr(THIS_MACHINE), Replay::machine)
 }
 
 /// The hardware line's counts in a trace: its performance and efficiency
@@ -100,9 +104,9 @@ impl Mode {
     /// The word on the mode card.
     pub fn word(self) -> &'static str {
         match self {
-            Mode::Live => "LIVE",
-            Mode::Recording => "RECORDING",
-            Mode::Replay => "REPLAY",
+            Mode::Live => tr("flightRecorder.mode.live"),
+            Mode::Recording => tr("flightRecorder.mode.recording"),
+            Mode::Replay => tr("flightRecorder.mode.replay"),
         }
     }
 
@@ -125,16 +129,16 @@ pub enum Slot {
     Memory,
 }
 
-/// Every slot in the grid's order, with its title and the trace panel it
+/// Every slot in the grid's order, with its title (a catalog key) and the trace panel it
 /// shows (None for Memory, kept apart in a trace).
 const SLOTS: [(Slot, &str, Option<Panel>); 7] = [
-    (Slot::PerformanceCores, "Performance cores", Some(Panel::PerformanceCores)),
-    (Slot::EfficiencyCores, "Efficiency cores", Some(Panel::EfficiencyCores)),
-    (Slot::GpuCores, "GPU cores", Some(Panel::GpuCores)),
-    (Slot::NeuralEngine, "Neural Engine", Some(Panel::NeuralEngine)),
-    (Slot::MediaEngine, "Media Engine", Some(Panel::MediaEngine)),
-    (Slot::Thermals, "Thermals", Some(Panel::Thermals)),
-    (Slot::Memory, "Memory", None),
+    (Slot::PerformanceCores, "flightRecorder.panels.performanceCores", Some(Panel::PerformanceCores)),
+    (Slot::EfficiencyCores, "flightRecorder.panels.efficiencyCores", Some(Panel::EfficiencyCores)),
+    (Slot::GpuCores, "flightRecorder.panels.gpuCores", Some(Panel::GpuCores)),
+    (Slot::NeuralEngine, "flightRecorder.panels.neuralEngine", Some(Panel::NeuralEngine)),
+    (Slot::MediaEngine, "flightRecorder.panels.mediaEngine", Some(Panel::MediaEngine)),
+    (Slot::Thermals, "flightRecorder.panels.thermals", Some(Panel::Thermals)),
+    (Slot::Memory, "flightRecorder.panels.memory", None),
 ];
 
 impl Slot {
@@ -143,9 +147,9 @@ impl Slot {
         SLOTS.iter().find(|r| r.0 == self).expect("every slot is in the table")
     }
 
-    /// Its title.
+    /// Its title, in the active language.
     pub fn title(self) -> &'static str {
-        self.row().1
+        tr(self.row().1)
     }
 
     /// The trace panel it shows (None for Memory).
@@ -205,20 +209,20 @@ pub struct PanelView {
 /// named only when drawn (with the clock and no temperature, the approved
 /// prototype's text).
 pub fn cores_note(clock: bool, temperature: bool) -> String {
-    let mut note = String::from("One cell per logical core, brighter = busier.");
+    let mut note = vec![tr("flightRecorder.panels.coresNote")];
     if clock {
-        note.push_str(" Dashed: effective clock.");
+        note.push(tr("flightRecorder.panels.coresClock"));
     }
-    note.push_str(if temperature { " Dotted: CPU temperature." } else { " No CPU temperature sensor read here." });
-    note
+    note.push(if temperature { tr("flightRecorder.panels.coresTemperature") } else { tr("flightRecorder.panels.coresNoTemperature") });
+    note.join(" ")
 }
 
 /// The Memory panel's note (the approved prototype's text).
-pub const MEMORY_NOTE: &str = "In use as a share of installed memory.";
+pub const MEMORY_NOTE: &str = "flightRecorder.panels.memoryNote";
 
 /// A cores panel's line beside its title.
 fn cores_sub(cores: usize) -> String {
-    format!("{cores} logical processors")
+    tn("flightRecorder.panels.logicalProcessors", cores as u64, &[])
 }
 
 /// The value of a panel with no data yet.
@@ -229,19 +233,18 @@ pub const NO_VALUE: &str = "\u{2013}";
 /// the running system's reporter): the clock and temperature named only
 /// when drawn.
 pub fn gpu_note(engines: usize, clock: bool, temperature: bool) -> String {
-    let by = SYSTEM_WORDS.gpu_engines_by;
-    let mut note = if engines == 1 { format!("The 1 engine {by} reports.") } else { format!("All {engines} engines {by} reports.") };
+    let mut note = vec![tn("flightRecorder.panels.gpuNote", engines as u64, &[("by", &tr(SYSTEM_WORDS.gpu_engines_by))])];
     if clock {
-        note.push_str(" Dashed: GPU clock.");
+        note.push(tr("flightRecorder.panels.gpuClock").to_owned());
     }
     if temperature {
-        note.push_str(" Dotted: GPU temperature.");
+        note.push(tr("flightRecorder.panels.gpuTemperature").to_owned());
     }
-    note
+    note.join(" ")
 }
 
 /// The Media Engine panel's note (the approved prototype's text).
-pub const MEDIA_NOTE: &str = "The video engines, also counted among the GPU engines.";
+pub const MEDIA_NOTE: &str = "flightRecorder.panels.mediaNote";
 
 /// The GPU the page shows and every engine Windows reports for it.
 #[derive(Clone, Debug, PartialEq)]
@@ -301,7 +304,7 @@ pub const NO_NPU_NOTE: &str = SYSTEM_WORDS.no_npu_note;
 pub const SAVE_HINT: &str = SYSTEM_WORDS.save_hint;
 
 /// The Neural Engine panel's value without an NPU (the prototype's text).
-pub const UNAVAILABLE: &str = "Unavailable";
+pub const UNAVAILABLE: &str = "flightRecorder.panels.unavailable";
 
 /// The live last minute the charts show, fed one app sample at a time.
 #[derive(Clone, Debug, Default)]
@@ -453,8 +456,8 @@ fn panel_view(slot: Slot, cells: Vec<(String, f32)>, series: Vec<Series>, gpu: &
     let (sub, note) = match slot {
         Slot::PerformanceCores | Slot::EfficiencyCores => (cores_sub(values.len()), cores_note(drawn(Line::Dashed), drawn(Line::Third))),
         Slot::GpuCores => (if gpu.is_empty() { "GPU".to_owned() } else { gpu.to_owned() }, gpu_note(values.len(), drawn(Line::Dashed), drawn(Line::Third))),
-        Slot::MediaEngine => (media_sub(&names), MEDIA_NOTE.to_owned()),
-        Slot::NeuralEngine => (names.join(", "), NPU_NOTE.to_owned()),
+        Slot::MediaEngine => (media_sub(&names), tr(MEDIA_NOTE).to_owned()),
+        Slot::NeuralEngine => (names.join(", "), tr(NPU_NOTE).to_owned()),
         Slot::Thermals | Slot::Memory => (String::new(), String::new()),
     };
     PanelView { slot, value: format!("{:.1}%", overall(slot, &values)), series, cells: values, names, sub, note }
@@ -469,7 +472,7 @@ pub fn npu_series(npus: &[NpuSample]) -> [Vec<f32>; 3] {
 
 /// The Neural Engine panel of a machine without an NPU: empty, saying so.
 fn no_npu_view() -> PanelView {
-    PanelView { sub: NO_NPU.into(), value: UNAVAILABLE.into(), note: NO_NPU_NOTE.into(), ..empty(Slot::NeuralEngine) }
+    PanelView { sub: NO_NPU.into(), value: tr(UNAVAILABLE).into(), note: tr(NO_NPU_NOTE).into(), ..empty(Slot::NeuralEngine) }
 }
 
 /// One class of cores in a sample: each core's name, load and clock (GHz).
@@ -618,7 +621,8 @@ pub fn replay_panels(replay: &Replay, at_ms: u64, fahrenheit: bool) -> Vec<Panel
 pub fn replay_pressure(replay: &Replay, at_ms: u64) -> Option<String> {
     let figures = &replay.sample_at(at_ms).figures;
     let read: Vec<String> = figures.pressures().iter().filter_map(|(name, v)| v.map(|v| format!("{name} {v:.1}%"))).collect();
-    (!read.is_empty()).then(|| format!("Pressure stall, last 10 s: {}", read.join(" \u{b7} ")))
+    // The figures' names are the kernel's (pressure stall information): they stay English.
+    (!read.is_empty()).then(|| tf("flightRecorder.page.pressure", &[("figures", &read.join(" \u{b7} "))]))
 }
 
 /// A panel with no data yet.
@@ -630,12 +634,12 @@ fn empty(slot: Slot) -> PanelView {
 fn memory_view(history: Vec<f32>, used: u64, total: u64) -> PanelView {
     PanelView {
         slot: Slot::Memory,
-        value: format!("{} of {}", fmt_bytes(used), fmt_bytes(total)),
+        value: tf("flightRecorder.panels.memoryValue", &[("used", &fmt_bytes(used)), ("total", &fmt_bytes(total))]),
         series: vec![load_series(history)],
         cells: vec![percent(used, total)],
-        names: vec!["Memory in use".into()],
+        names: vec![tr("flightRecorder.panels.memoryInUse").into()],
         sub: fmt_bytes(total),
-        note: MEMORY_NOTE.into(),
+        note: tr(MEMORY_NOTE).into(),
     }
 }
 
@@ -676,30 +680,30 @@ mod tests {
 
     #[test]
     fn the_texts_that_name_the_system_are_the_running_systems_own() {
-        let engines = EXPLANATION.strip_prefix("Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines ");
+        let engines = tr(EXPLANATION).strip_prefix("Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines ");
         #[cfg(windows)]
         {
             assert_eq!(engines, Some("Windows reports."), "as it was");
-            assert_eq!(NPU_NOTE, "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported.", "as it was");
-            assert_eq!(NO_NPU_NOTE, "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.", "as it was");
-            assert_eq!(SAVE_HINT, "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
+            assert_eq!(tr(NPU_NOTE), "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported.", "as it was");
+            assert_eq!(tr(NO_NPU_NOTE), "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.", "as it was");
+            assert_eq!(tr(SAVE_HINT), "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
             assert_eq!(gpu_note(14, false, false), "All 14 engines Windows reports.", "as it was");
             assert_eq!(gpu_note(1, false, false), "The 1 engine Windows reports.", "as it was");
         }
         #[cfg(target_os = "macos")]
         {
             assert_eq!(engines, Some("macOS reports."), "as it was");
-            assert_eq!(NPU_NOTE, "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.", "as it was");
-            assert_eq!(NO_NPU_NOTE, "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.", "as it was");
-            assert_eq!(SAVE_HINT, "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
+            assert_eq!(tr(NPU_NOTE), "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.", "as it was");
+            assert_eq!(tr(NO_NPU_NOTE), "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%.", "as it was");
+            assert_eq!(tr(SAVE_HINT), "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved.", "as it was");
             assert_eq!(gpu_note(14, false, false), "All 14 engines macOS reports.");
         }
         #[cfg(target_os = "linux")]
         {
             assert_eq!(engines, Some("the system reports."));
-            assert_eq!(NPU_NOTE, "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.");
-            assert_eq!(NO_NPU_NOTE, "No NPU reported by the system: the panel stays empty, not at 0%.");
-            assert_eq!(SAVE_HINT, "Stop opens the Save dialog on a dated name. Cancel it and the trace waits here as unsaved.");
+            assert_eq!(tr(NPU_NOTE), "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.");
+            assert_eq!(tr(NO_NPU_NOTE), "No NPU reported by the system: the panel stays empty, not at 0%.");
+            assert_eq!(tr(SAVE_HINT), "Stop opens the Save dialog on a dated name. Cancel it and the trace waits here as unsaved.");
             assert_eq!(gpu_note(14, false, false), "All 14 engines the system reports.");
         }
     }
@@ -878,7 +882,7 @@ mod tests {
         assert_eq!(gpu.value, "45.0%", "the busiest engine, as Task Manager");
         assert_eq!(gpu.series, [Series { line: Line::Solid, values: vec![45.0], max: 100.0 }]);
         assert_eq!(gpu.sub, "NVIDIA GeForce RTX 4080");
-        assert_eq!(gpu.note, format!("All 14 engines {} reports.", SYSTEM_WORDS.gpu_engines_by), "no clock or temperature read: not named");
+        assert_eq!(gpu.note, format!("All 14 engines {} reports.", tr(SYSTEM_WORDS.gpu_engines_by)), "no clock or temperature read: not named");
         let media = view(&panels, Slot::MediaEngine);
         assert_eq!(media.names, ["Video decode", "Video encode 1", "Video encode 2"]);
         assert_eq!(media.cells, [12.0, 0.0, 0.0]);
@@ -913,7 +917,7 @@ mod tests {
         assert_eq!(gpu.series.iter().map(|s| s.line).collect::<Vec<_>>(), [Line::Solid, Line::Dashed, Line::Third]);
         assert_eq!(gpu.series[1].values, [2.5, 2.5], "the GPU clock, GHz");
         assert_eq!(gpu.series[2].values, [47.0, 47.0], "the GPU temperature");
-        assert_eq!(gpu.note, format!("All 14 engines {} reports. Dashed: GPU clock. Dotted: GPU temperature.", SYSTEM_WORDS.gpu_engines_by), "the prototype's note");
+        assert_eq!(gpu.note, format!("All 14 engines {} reports. Dashed: GPU clock. Dotted: GPU temperature.", tr(SYSTEM_WORDS.gpu_engines_by)), "the prototype's note");
         let cores = view(&panels, Slot::PerformanceCores);
         assert_eq!(cores.series[2], Series { line: Line::Third, values: vec![60.0, 60.0], max: 100.0 }, "the CPU temperature, dotted");
         assert_eq!(cores.note, "One cell per logical core, brighter = busier. Dashed: effective clock. Dotted: CPU temperature.");
@@ -945,7 +949,7 @@ mod tests {
         assert_eq!(cores.note, "One cell per logical core, brighter = busier. Dotted: CPU temperature.");
         let gpu = view(&panels, Slot::GpuCores);
         assert_eq!(gpu.series[1].values, [2.5, 2.5, 2.5]);
-        assert_eq!(gpu.note, format!("The 1 engine {} reports. Dashed: GPU clock. Dotted: GPU temperature.", SYSTEM_WORDS.gpu_engines_by));
+        assert_eq!(gpu.note, format!("The 1 engine {} reports. Dashed: GPU clock. Dotted: GPU temperature.", tr(SYSTEM_WORDS.gpu_engines_by)));
     }
 
     #[test]
@@ -982,7 +986,7 @@ mod tests {
         let neural = view(&panels, Slot::NeuralEngine);
         assert_eq!(neural.sub, "No NPU in this PC");
         assert_eq!(neural.value, "Unavailable");
-        assert_eq!(neural.note, NO_NPU_NOTE, "the running system's words");
+        assert_eq!(neural.note, tr(NO_NPU_NOTE), "the running system's words");
         assert!(neural.series.is_empty() && neural.cells.is_empty(), "empty, not at 0%");
     }
 
@@ -997,7 +1001,7 @@ mod tests {
         assert_eq!(neural.value, "60.0%");
         assert_eq!(neural.cells, [60.0]);
         assert_eq!(neural.names, ["Intel(R) AI Boost"]);
-        assert_eq!(neural.note, NPU_NOTE);
+        assert_eq!(neural.note, tr(NPU_NOTE));
         assert_eq!(neural.series[0], Series { line: Line::Solid, values: vec![20.0, 60.0], max: 100.0 });
         assert_eq!((neural.series[1].line, neural.series[1].values.clone()), (Line::Dashed, vec![1.4, 1.4]), "the engine clock, GHz");
         assert_eq!(neural.series[2], Series { line: Line::Third, values: vec![48.0, 50.0], max: 100.0 });
@@ -1022,7 +1026,7 @@ mod tests {
         let neural = view(&panels, Slot::NeuralEngine);
         assert_eq!(neural.cells, [20.0]);
         assert_eq!(neural.names, ["Intel(R) AI Boost"]);
-        assert_eq!((neural.sub.as_str(), neural.value.as_str(), neural.note.as_str()), ("Intel(R) AI Boost", "20.0%", NPU_NOTE));
+        assert_eq!((neural.sub.as_str(), neural.value.as_str(), neural.note.as_str()), ("Intel(R) AI Boost", "20.0%", tr(NPU_NOTE)));
         assert_eq!(neural.series[0].values, [0.0, 10.0, 20.0]);
         assert_eq!(neural.series[2].values, [45.0, 45.0, 45.0]);
     }
@@ -1078,7 +1082,7 @@ mod tests {
         assert_eq!(efficiency.value, "90.0%");
         assert_eq!(efficiency.series[0].values, [90.0]);
         assert_eq!(efficiency.series[1].values, [2.0]);
-        assert_eq!(efficiency.sub, "1 logical processors");
+        assert_eq!(efficiency.sub, "1 logical processor");
         assert_eq!(efficiency.note, "One cell per logical core, brighter = busier. Dashed: effective clock. No CPU temperature sensor read here.");
         assert_eq!(live_counts(&history, &hybrid_sample()), (2, 1));
     }
@@ -1109,7 +1113,7 @@ mod tests {
         let efficiency = view(&panels, Slot::EfficiencyCores);
         assert_eq!(efficiency.cells, [90.0]);
         assert_eq!(efficiency.names, ["CPU 2"]);
-        assert_eq!(efficiency.sub, "1 logical processors");
+        assert_eq!(efficiency.sub, "1 logical processor");
         assert_eq!(view(&panels, Slot::PerformanceCores).cells, [40.0, 20.0]);
     }
 
@@ -1193,11 +1197,11 @@ mod tests {
         assert_eq!(gpu.cells, [60.0, 10.0]);
         assert_eq!(gpu.value, "60.0%", "the busiest engine");
         assert_eq!(gpu.series[0].values, [60.0, 60.0], "the busiest engine over time");
-        assert_eq!((gpu.sub.as_str(), gpu.note.as_str()), ("NVIDIA GeForce RTX 4080", format!("All 2 engines {} reports.", SYSTEM_WORDS.gpu_engines_by).as_str()));
+        assert_eq!((gpu.sub.as_str(), gpu.note.as_str()), ("NVIDIA GeForce RTX 4080", format!("All 2 engines {} reports.", tr(SYSTEM_WORDS.gpu_engines_by)).as_str()));
         let media = view(&panels, Slot::MediaEngine);
         assert_eq!(media.names, ["Video decode"]);
         assert_eq!(media.value, "10.0%");
-        assert_eq!((media.sub.as_str(), media.note.as_str()), ("Video decode", MEDIA_NOTE));
+        assert_eq!((media.sub.as_str(), media.note.as_str()), ("Video decode", tr(MEDIA_NOTE)));
         let (_, _, engines) = header_counts(&Replay::new(three_core_trace()).trace().header);
         assert_eq!(engines, 0);
     }

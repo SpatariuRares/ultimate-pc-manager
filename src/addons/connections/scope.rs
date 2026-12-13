@@ -6,10 +6,10 @@ use super::page::Cells;
 use super::Scope;
 
 /// The local inter-process sockets' scope, after the others: disabled
-/// where the inventory cannot fill it.
-pub const LOCAL_IPC: &str = "Local IPC";
-/// Shown when the scope and Find leave no row.
-pub const NO_MATCH: &str = "No connections match";
+/// where the inventory cannot fill it (a catalog key).
+pub const LOCAL_IPC: &str = "connections.scopes.localIpc";
+/// Shown when the scope and Find leave no row (a catalog key).
+pub const NO_MATCH: &str = "connections.page.noMatch";
 
 /// Whether `row` belongs to `scope`.
 pub fn contains(scope: Scope, row: &Row) -> bool {

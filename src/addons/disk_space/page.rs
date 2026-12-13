@@ -16,6 +16,7 @@ use super::phase::Phase;
 use super::target::{self, Plan, Target};
 use super::{actions, canvas, history, item_of, nav, text, tree, Command, DiskSpace, Done, Drawing, Group, Menu, View};
 use crate::availability::Availability;
+use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{Owner, PageContext};
 use crate::sampler::DiskRow;
 use crate::theme::{self, Theme};
@@ -71,7 +72,7 @@ impl DiskSpace {
         if let Some(Err(why)) = &plan {
             ui.label(RichText::new(why).size(12.0).color(t.red));
         } else if v.root.is_none() && v.running.is_none() && ready.is_some() {
-            ui.label(RichText::new("Nothing measured yet.").size(12.0).color(t.label));
+            ui.label(RichText::new(tr("diskSpace.page.nothingYet")).size(12.0).color(t.label));
         }
         ui.add_space(6.0);
         if let Some(c) = cmd {
@@ -170,7 +171,7 @@ impl DiskSpace {
         } else if let (None, Some(t), Some(plan)) = (&v.running, self.target.clone(), ready) {
             // The veil before the first scan: clicked, or Enter/Space
             // once Tab gave it the focus, it starts the scan.
-            if canvas::veil(ui, &format!("Measure {}", t.name())) {
+            if canvas::veil(ui, &tf("diskSpace.page.veil", &[("name", &t.shown_name())])) {
                 self.measure(&t, plan);
             }
         }
@@ -198,13 +199,13 @@ impl DiskSpace {
         }
         legend(ui, v, t);
         rule(ui, t);
-        section_title(ui, &format!("Largest {} folders", self.list_length()));
+        section_title(ui, &tn("diskSpace.page.largestFolders", self.list_length() as u64, &[]));
         let mut picked = None;
         {
             let (links, protected) = (&mut self.links, &self.protected);
             let mut link = |p: &Path| item_info(links, p, now, page, protected, availability);
             if v.root.is_none() {
-                ui.label(RichText::new("Nothing measured yet.").size(13.0).color(t.label));
+                ui.label(RichText::new(tr("diskSpace.page.nothingYet")).size(13.0).color(t.label));
             }
             for (path, bytes) in &v.folders {
                 let key = nav::Key::Folder(PathBuf::from(path));
@@ -216,7 +217,7 @@ impl DiskSpace {
             }
             if !v.folders.is_empty() {
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(RichText::new("A click selects the folder on the canvas; its actions are in the Selected card above.").font(t.fonts.label.clone()).color(t.label)).wrap());
+                ui.add(egui::Label::new(RichText::new(tr("diskSpace.page.clickSelects")).font(t.fonts.label.clone()).color(t.label)).wrap());
             }
         }
         if let Some(key) = picked {
@@ -235,7 +236,7 @@ impl DiskSpace {
         ui.horizontal(|ui| {
             ui.set_min_height(30.0);
             let mut picked = self.target.clone();
-            let shown = self.target.as_ref().map_or("No drive", Target::name).to_string();
+            let shown = self.target.as_ref().map_or(tr("diskSpace.page.noDrive"), Target::shown_name).to_string();
             let mut choose = false;
             ui.scope(|ui| {
                 ui.set_max_width(240.0);
@@ -244,7 +245,7 @@ impl DiskSpace {
                         let label = t.label(disks);
                         ui.selectable_value(&mut picked, Some(t), label);
                     }
-                    choose = ui.selectable_label(false, "Choose Folder\u{2026}").clicked();
+                    choose = ui.selectable_label(false, tr("diskSpace.menu.chooseFolder")).clicked();
                 });
             });
             if choose {
@@ -253,12 +254,12 @@ impl DiskSpace {
             if picked != self.target {
                 cmd = picked.map(Command::Target);
             }
-            egui::ComboBox::from_id_salt("disk-space-group").selected_text(format!("Group: {}", self.group.label())).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("disk-space-group").selected_text(tf("diskSpace.page.groupBy", &[("name", &self.group.label())])).show_ui(ui, |ui| {
                 for g in Group::ALL {
                     ui.selectable_value(&mut self.group, g, g.label());
                 }
             });
-            egui::ComboBox::from_id_salt("disk-space-view").selected_text(format!("View: {}", self.drawing.label())).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt("disk-space-view").selected_text(tf("diskSpace.page.viewAs", &[("name", &self.drawing.label())])).show_ui(ui, |ui| {
                 for d in Drawing::ALL {
                     ui.selectable_value(&mut self.drawing, d, d.label());
                 }
@@ -292,11 +293,11 @@ fn main_buttons(ui: &mut Ui, target: Option<&Target>, m: &Menu) -> Option<Comman
     let t = theme::of_ui(ui);
     let mut cmd = None;
     if m.running {
-        if destructive_button(ui, "Stop Scanning", true).clicked() {
+        if destructive_button(ui, tr("diskSpace.stop.stopScanning"), true).clicked() {
             cmd = Some(Command::Stop);
         }
         if outline_button(ui, m.pause, true).clicked() {
-            cmd = Some(if m.pause == "Resume" { Command::Resume } else { Command::Pause });
+            cmd = Some(if m.pause == tr("diskSpace.menu.resume") { Command::Resume } else { Command::Pause });
         }
     } else {
         // A long folder path is cut short, not pushed off the page.
@@ -310,7 +311,7 @@ fn main_buttons(ui: &mut Ui, target: Option<&Target>, m: &Menu) -> Option<Comman
     if let Some(target) = target {
         ui.scope(|ui| {
             ui.set_max_width(220.0);
-            ui.add(egui::Label::new(RichText::new(target.name()).size(13.0).color(t.label)).truncate());
+            ui.add(egui::Label::new(RichText::new(target.shown_name()).size(13.0).color(t.label)).truncate());
         });
     }
     cmd
@@ -336,19 +337,19 @@ fn history_section(ui: &mut Ui, d: &DiskSpace, running: bool, t: &Theme) -> Hist
     let shelf = d.history();
     let mut click = HistoryClick::None;
     ui.horizontal(|ui| {
-        section_title(ui, "History");
+        section_title(ui, tr("diskSpace.page.history"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(RichText::new(shelf.entries.len().to_string()).font(t.fonts.row.clone()).color(t.label));
         });
     });
     if shelf.entries.is_empty() {
-        ui.label(RichText::new(history::EMPTY).size(12.0).color(t.faint));
+        ui.label(RichText::new(tr(history::EMPTY)).size(12.0).color(t.faint));
     }
     let today = crate::platform::local_secs().div_euclid(86_400);
     for e in &shelf.entries {
         let done = Done::at(e.finished, 0);
-        let when = format!("{} {}", text::day_word(done.day, today), done.at);
-        if history_row(ui, &e.root_path, &when, &text::size(e.total_bytes), &text::files(e.file_count), !running, t) {
+        let when = tf("diskSpace.when.dayAt", &[("day", &text::day_word(done.day, today)), ("time", &done.at)]);
+        if history_row(ui, target::shown_root(&e.root_path), &when, &text::size(e.total_bytes), &text::files(e.file_count), !running, t) {
             click = HistoryClick::Open(e.id.clone());
         }
     }
@@ -359,7 +360,7 @@ fn history_section(ui: &mut Ui, d: &DiskSpace, running: bool, t: &Theme) -> Hist
         ui.label(RichText::new(e).size(12.0).color(t.red));
     }
     ui.add_space(6.0);
-    if destructive_button(ui, "Clear History\u{2026}", !shelf.entries.is_empty() && !running).clicked() {
+    if destructive_button(ui, tr("diskSpace.menu.clearHistory"), !shelf.entries.is_empty() && !running).clicked() {
         click = HistoryClick::Clear;
     }
     click
@@ -391,7 +392,7 @@ fn history_row(ui: &mut Ui, target: &str, when: &str, size: &str, files: &str, e
     let w = g.size().x;
     p.galley(Pos2::new(x, y - g.size().y / 2.0), g, ink);
     p.text(Pos2::new(x + w, y), Align2::LEFT_CENTER, files, font, sub);
-    let resp = if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp.on_hover_text("Available when the scan ends") };
+    let resp = if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp.on_hover_text(tr("diskSpace.page.availableAtEnd")) };
     let resp = if cut { resp.on_hover_text(target) } else { resp };
     resp.clicked()
 }
@@ -412,14 +413,14 @@ enum HistoryClick {
 /// note was dismissed and the command clicked.
 fn status_band(ui: &mut Ui, v: &View, m: &Menu, link: Link, asked: &mut Option<Ask>) -> (bool, Option<Command>) {
     let t = theme::of_ui(ui);
-    let root = v.root.as_deref().unwrap_or("");
+    let root = target::shown_root(v.root.as_deref().unwrap_or(""));
     let (headline, sub) = if let Some(s) = &v.where_it_goes {
         (s.clone(), None)
     } else if let Some(r) = &v.running {
-        (format!("Measuring {r}"), None)
+        (tf("diskSpace.page.measuring", &[("root", &target::shown_root(r))]), None)
     } else {
-        let stopped = format!("Stopped while measuring {root}: {} in {}.", text::size(v.bytes), text::files(v.files));
-        (stopped, (!v.phase.saveable()).then_some("Stopped scans are not saved to History."))
+        let stopped = tf("diskSpace.page.stopped", &[("root", &root), ("size", &text::size(v.bytes)), ("files", &text::files(v.files))]);
+        (stopped, (!v.phase.saveable()).then_some(tr("diskSpace.page.notSaved")))
     };
     let mut band = StatusBand::new(status_mark(v.phase, &t), &headline).actions_width(300.0);
     if let Some(s) = sub {
@@ -430,11 +431,11 @@ fn status_band(ui: &mut Ui, v: &View, m: &Menu, link: Link, asked: &mut Option<A
         BandArea::Body => {
             ui.spacing_mut().item_spacing.y = 2.0;
             if let Some((path, bytes)) = &v.largest_folder {
-                let cells = Cells { label: Some("Largest folder"), size: text::size(*bytes), size_width: 64.0, text: path, path: true, ..Cells::default() };
+                let cells = Cells { label: Some(tr("diskSpace.page.largestFolder")), size: text::size(*bytes), size_width: 64.0, text: path, path: true, ..Cells::default() };
                 item_row(ui, &cells, nav::Key::Folder(PathBuf::from(path)), false, &t, &mut *link, asked);
             }
             if let Some((path, bytes)) = &v.largest_file {
-                let cells = Cells { label: Some("Largest file"), size: text::size(*bytes), size_width: 64.0, text: path, path: true, ..Cells::default() };
+                let cells = Cells { label: Some(tr("diskSpace.page.largestFile")), size: text::size(*bytes), size_width: 64.0, text: path, path: true, ..Cells::default() };
                 item_row(ui, &cells, nav::Key::File(PathBuf::from(path)), false, &t, &mut *link, asked);
             }
             ui.spacing_mut().item_spacing.y = 8.0;
@@ -539,7 +540,7 @@ fn item_actions_as(ui: &mut Ui, key: &nav::Key, item: &Item, mut add: impl FnMut
         }
     }
     if let Some(o) = &item.owner {
-        if add(ui, &format!("See {} in {}", o.label, o.page), false).clicked() {
+        if add(ui, &tf("diskSpace.actions.seeIn", &[("item", &o.label), ("page", &o.page)]), false).clicked() {
             asked = Some(Ask::ShowOwner(key.clone()));
         }
     }
@@ -557,7 +558,7 @@ fn selected_card(ui: &mut Ui, v: &View, key: &nav::Key, path: Option<&Path>, ite
     egui::Frame::new().fill(t.selected).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
-        ui.label(RichText::new("Selected").font(t.fonts.label.clone()).color(t.selected_sub));
+        ui.label(RichText::new(tr("diskSpace.page.selected")).font(t.fonts.label.clone()).color(t.selected_sub));
         if let Some((name, bytes)) = named {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -610,19 +611,19 @@ fn skipped_note(ui: &mut Ui, note: &text::Skipped, why: Option<&str>, examples: 
         if let Some(why) = why {
             ui.add(egui::Label::new(RichText::new(why).size(13.0).color(t.warm_note_text)).wrap());
         }
-        let toggle = if open { "Hide the examples".to_string() } else { format!("See up to {} examples", tree::EXAMPLES) };
+        let toggle = if open { tr("diskSpace.page.hideExamples").to_string() } else { tf("diskSpace.page.seeExamples", &[("count", &tree::EXAMPLES)]) };
         ui.horizontal(|ui| {
             if link_button(ui, &toggle).clicked() {
                 open = !open;
             }
             ui.label(RichText::new("\u{00b7}").color(t.warm_note_text));
-            dismissed = link_button(ui, "Dismiss").clicked();
+            dismissed = link_button(ui, tr("diskSpace.page.dismiss")).clicked();
         });
         if open {
             for path in examples {
                 ui.add(egui::Label::new(RichText::new(path).size(12.0).monospace().color(t.warm_note_text)).truncate());
             }
-            ui.label(RichText::new(text::EXAMPLES_NOTE).size(12.0).color(t.label));
+            ui.label(RichText::new(tr(text::EXAMPLES_NOTE)).size(12.0).color(t.label));
         }
     });
     ui.data_mut(|d| d.insert_temp(open_id, open));
@@ -637,7 +638,7 @@ fn grouped_list(ui: &mut Ui, v: &View, group: Group, n: usize, selected: Option<
         return;
     }
     let title = match group {
-        Group::FileSize => format!("Largest {n} files"),
+        Group::FileSize => tn("diskSpace.page.largestFiles", n as u64, &[]),
         Group::FileType => text::file_types(rows.len() as u64),
         Group::FolderSize => group.label().to_string(),
     };
@@ -673,7 +674,7 @@ fn grouped_list(ui: &mut Ui, v: &View, group: Group, n: usize, selected: Option<
 /// The File Type legend: colour, name, files and size of each category
 /// (sizes of empty ones dimmed).
 fn legend(ui: &mut Ui, v: &View, t: &Theme) {
-    section_title(ui, "File Type");
+    section_title(ui, tr("diskSpace.group.fileType"));
     // Before a scan every category shows zeros.
     let rows: Vec<(Category, u64, u64)> = if v.types.is_empty() {
         Category::ALL.iter().map(|&c| (c, 0, 0)).collect()
@@ -685,7 +686,7 @@ fn legend(ui: &mut Ui, v: &View, t: &Theme) {
         let p = ui.painter();
         let y = rect.center().y;
         swatch(p, Pos2::new(rect.left() + 5.0, y), Some(category));
-        p.text(Pos2::new(rect.left() + 18.0, y), Align2::LEFT_CENTER, category.name(), FontId::proportional(13.0), t.text);
+        p.text(Pos2::new(rect.left() + 18.0, y), Align2::LEFT_CENTER, category.label(), FontId::proportional(13.0), t.text);
         let size_ink = if bytes == 0 { t.faint } else { t.text };
         p.text(Pos2::new(rect.right(), y), Align2::RIGHT_CENTER, text::size(bytes), FontId::proportional(13.0), size_ink);
         p.text(Pos2::new(rect.right() - 66.0, y), Align2::RIGHT_CENTER, text::files(files), FontId::proportional(12.0), t.faint);
@@ -790,7 +791,7 @@ fn drive_cards(ui: &mut Ui, disks: &[&DiskRow], color: Color32, t: &Theme) {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal(|ui| {
                 let label = if d.name.is_empty() { d.mount.clone() } else { format!("{} ({})", d.mount, d.name) };
-                let extra = if d.removable { " \u{2022} removable" } else { "" };
+                let extra = if d.removable { format!(" \u{2022} {}", tr("diskSpace.page.removable")) } else { String::new() };
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(RichText::new(format!("{} \u{2022} {}{}", d.fs, d.kind, extra)).font(t.fonts.label.clone()).color(t.label));
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -802,7 +803,7 @@ fn drive_cards(ui: &mut Ui, disks: &[&DiskRow], color: Color32, t: &Theme) {
             ui.painter().rect_filled(r, CornerRadius::same(3), t.hover);
             let bar = if frac > 0.9 { t.red } else { color };
             ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width() * frac, r.height())), CornerRadius::same(3), bar);
-            ui.label(RichText::new(format!("{} free of {}  ({:.0}% used)", fmt_bytes(d.free), fmt_bytes(d.total), frac * 100.0)).font(t.fonts.label.clone()).color(t.label));
+            ui.label(RichText::new(tf("diskSpace.page.driveSpace", &[("free", &fmt_bytes(d.free)), ("total", &fmt_bytes(d.total)), ("used", &format!("{:.0}", frac * 100.0))])).font(t.fonts.label.clone()).color(t.label));
         });
     }
 }
@@ -842,7 +843,7 @@ fn status_strip(ui: &mut Ui, v: &View, t: &Theme) {
                     if let Some(left) = &v.left {
                         ui.label(RichText::new(left).font(t.fonts.label.clone()).color(t.label));
                     }
-                    ui.label(RichText::new("The scan keeps running if you switch tabs or hide the window.").font(t.fonts.label.clone()).color(t.label));
+                    ui.label(RichText::new(tr("diskSpace.strip.keepsRunning")).font(t.fonts.label.clone()).color(t.label));
                 } else if let Some(note) = v.history_note() {
                     ui.label(RichText::new(note).font(t.fonts.label.clone()).color(t.label));
                 }

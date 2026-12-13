@@ -116,11 +116,12 @@ pub enum Action {
 }
 
 /// Said when Restart ends Windows Explorer but explorer.exe does not start
-/// again.
-pub const EXPLORER_NOT_RESTARTED: &str = "Task Manager ended Windows Explorer, but it did not start again. Use Run new task to start explorer.exe.";
+/// again (its catalog key).
+pub const EXPLORER_NOT_RESTARTED: &str = "processes.errors.explorerNotRestarted";
 
-/// Said, before the reason, when Restart cannot end Windows Explorer.
-pub const EXPLORER_NOT_ENDED: &str = "Task Manager could not end Windows Explorer.";
+/// Said, before the reason, when Restart cannot end Windows Explorer (its
+/// catalog key).
+pub const EXPLORER_NOT_ENDED: &str = "processes.errors.explorerNotEnded";
 
-/// Said when [`Action::ShowInExplorer`] fails.
-pub const REVEAL_FAILED: &str = "File Explorer could not reveal this item.";
+/// Said when [`Action::ShowInExplorer`] fails (its catalog key).
+pub const REVEAL_FAILED: &str = "shell.errors.reveal";

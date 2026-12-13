@@ -7,9 +7,6 @@
 
 use super::StartupEntry;
 
-/// Said when a change names an entry no source knows.
-const GONE: &str = "That startup app is no longer in the list";
-
 /// One way the system starts programs.
 #[cfg_attr(windows, allow(dead_code))]
 pub trait StartupSource {
@@ -66,7 +63,7 @@ pub fn source_named<'a, S: ?Sized>(sources: &'a [Box<S>], id: impl Fn(&S) -> &'s
 pub fn set_enabled_in(sources: &[Box<dyn StartupSource>], entry: &StartupEntry, enable: bool) -> Result<(), String> {
     match source_named(sources, |s| s.id(), &entry.source) {
         Some(source) => source.set_enabled(entry, enable),
-        None => Err(GONE.to_string()),
+        None => Err(crate::i18n::t(crate::system_lists::STARTUP_GONE).to_string()),
     }
 }
 
@@ -122,6 +119,6 @@ mod tests {
         let entry = StartupEntry { name: "x".into(), source: "b".into(), ..Default::default() };
         assert_eq!(set_enabled_in(&sources, &entry, false), Err("b got x".to_string()));
         let gone = StartupEntry { source: "c".into(), ..Default::default() };
-        assert_eq!(set_enabled_in(&sources, &gone, true), Err(GONE.to_string()));
+        assert_eq!(set_enabled_in(&sources, &gone, true), Err(crate::i18n::t(crate::system_lists::STARTUP_GONE).to_string()));
     }
 }

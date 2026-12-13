@@ -1,7 +1,8 @@
 //! The words Disk Space shows (pure): sizes, counts, durations, the
 //! progress line and the status band's sentences.
 
-use crate::sensors::model::thousands;
+use crate::i18n::{t as tr, tf, tn};
+use crate::locale_format::Format;
 
 pub const KIB: u64 = 1024;
 pub const MIB: u64 = 1024 * KIB;
@@ -15,9 +16,9 @@ pub fn size(bytes: u64) -> String {
     let scaled = |unit: u64, name: &str| {
         let v = b / unit as f64;
         if v >= 100.0 {
-            format!("{} {name}", thousands(v.floor()))
+            format!("{} {name}", Format::active().number(v.floor(), 0))
         } else {
-            format!("{v:.1} {name}")
+            format!("{} {name}", Format::active().number(v, 1))
         }
     };
     if bytes >= GIB {
@@ -33,20 +34,12 @@ pub fn size(bytes: u64) -> String {
 
 /// "1 file" / "4,032,654 files".
 pub fn files(n: u64) -> String {
-    if n == 1 {
-        "1 file".into()
-    } else {
-        format!("{} files", thousands(n as f64))
-    }
+    tn("diskSpace.text.files", n, &[])
 }
 
 /// "1 file type" / "7 file types".
 pub fn file_types(n: u64) -> String {
-    if n == 1 {
-        "1 file type".into()
-    } else {
-        format!("{} file types", thousands(n as f64))
-    }
+    tn("diskSpace.text.fileTypes", n, &[])
 }
 
 /// How long a scan took: "45 s", "2 min 22 s", "3 h 5 min".
@@ -63,7 +56,7 @@ pub fn duration(secs: u64) -> String {
 /// The progress line: "64% · 2,581,000 files · 958 GB so far" (no
 /// percentage for a folder, whose total is not known in advance).
 pub fn progress(done: Option<f32>, files_so_far: u64, bytes: u64) -> String {
-    let counted = format!("{} \u{00b7} {} so far", files(files_so_far), size(bytes));
+    let counted = tf("diskSpace.text.progress", &[("files", &files(files_so_far)), ("size", &size(bytes))]);
     match done {
         Some(f) => format!("{:.0}% \u{00b7} {counted}", (f * 100.0).floor()),
         None => counted,
@@ -72,15 +65,15 @@ pub fn progress(done: Option<f32>, files_so_far: u64, bytes: u64) -> String {
 
 /// "Finished today at 21:12 after 2 min 22 s: 1,517 GB in 4,032,654 files."
 pub fn finished(day: &str, at: &str, secs: u64, bytes: u64, file_count: u64) -> String {
-    format!("Finished {day} at {at} after {}: {} in {}.", duration(secs), size(bytes), files(file_count))
+    tf("diskSpace.text.finished", &[("day", &day), ("time", &at), ("duration", &duration(secs)), ("size", &size(bytes)), ("files", &files(file_count))])
 }
 
 /// "today", "yesterday" or "N days ago" for a local day number.
 pub fn day_word(day: i64, today: i64) -> String {
     match today - day {
-        0 => "today".into(),
-        1 => "yesterday".into(),
-        n => format!("{n} days ago"),
+        0 => tr("diskSpace.when.today").into(),
+        1 => tr("diskSpace.when.yesterday").into(),
+        n => tf("diskSpace.when.daysAgo", &[("days", &n)]),
     }
 }
 
@@ -88,18 +81,19 @@ pub fn day_word(day: i64, today: i64) -> String {
 /// of what the scan counted on C:\."
 pub fn where_it_goes(name: &str, bytes: u64, total: u64, root: &str) -> String {
     let share = if total > 0 { bytes as f64 / total as f64 } else { 0.0 };
-    let part = if share >= 0.95 {
-        "nearly all of".to_string()
+    let key = if share >= 0.95 {
+        "diskSpace.text.where.nearlyAll"
     } else if share >= 0.70 {
-        "most of".to_string()
+        "diskSpace.text.where.most"
     } else if share >= 0.50 {
-        "more than half of".to_string()
+        "diskSpace.text.where.overHalf"
     } else if share >= 0.40 {
-        "almost half of".to_string()
+        "diskSpace.text.where.almostHalf"
     } else {
-        format!("{:.0}% of", share * 100.0)
+        "diskSpace.text.where.share"
     };
-    format!("{name} holds {}, {part} what the scan counted on {root}.", size(bytes))
+    let percent = format!("{:.0}", share * 100.0);
+    tf(key, &[("name", &name), ("size", &size(bytes)), ("root", &root), ("share", &percent)])
 }
 
 /// The line under a finished drive scan when it counted clearly less than
@@ -107,19 +101,18 @@ pub fn where_it_goes(name: &str, bytes: u64, total: u64, root: &str) -> String {
 /// on / was not measured: …". None otherwise.
 pub fn unmeasured(in_use: u64, counted: u64, root: &str) -> Option<String> {
     let gap = in_use.checked_sub(counted).filter(|gap| *gap > 0 && gap.saturating_mul(50) >= in_use)?;
-    Some(format!("{} of the {} in use on {root} was not measured: snapshots, the filesystem's own data, or folders the scan could not read.", size(gap), size(in_use)))
+    Some(tf("diskSpace.text.unmeasured", &[("gap", &size(gap)), ("inUse", &size(in_use)), ("root", &root)]))
 }
 
 /// The note when folders could not be read.
 pub fn unreadable(folders: u64) -> String {
-    let n = if folders == 1 { "1 folder".to_string() } else { format!("{} folders", thousands(folders as f64)) };
-    format!("{n} could not be read, so the total is a floor.")
+    tn("diskSpace.text.unreadable", folders, &[])
 }
 
 /// The note when items were skipped but how many is not known (a saved
 /// scan without an unreadable count).
 pub fn unreadable_unknown() -> String {
-    "Some items could not be read, so the total is a floor.".into()
+    tr("diskSpace.text.unreadableUnknown").into()
 }
 
 /// The skipped-items note of the status band.
@@ -142,35 +135,34 @@ pub fn skipped(count: u64, finished: bool) -> Option<Skipped> {
     if !finished {
         return Some(Skipped { heading: None, count: None, sentence: unreadable(count) });
     }
-    let items = if count == 1 { "1 item".to_string() } else { format!("{} items", thousands(count as f64)) };
     Some(Skipped {
-        heading: Some("Scan finished with skipped items".into()),
-        count: Some(format!("{items} could not be measured")),
-        sentence: "The scan has finished. These items could not be counted, so the total is incomplete.".into(),
+        heading: Some(tr("diskSpace.text.skippedHeading").into()),
+        count: Some(tn("diskSpace.text.skippedCount", count, &[])),
+        sentence: tr("diskSpace.text.skippedSentence").into(),
     })
 }
 
 /// The time a scan still needs: "about 2 min left".
 pub fn left(secs: u64) -> String {
-    format!("about {} left", duration(secs))
+    tf("diskSpace.text.left", &[("duration", &duration(secs))])
 }
 
 /// Under the skipped-items note: "For example C:\X." and, when `denied`
 /// of them were denied access, that only the system can read it or them.
 pub fn skipped_why(example: &str, denied: u64) -> String {
-    let why = match denied {
-        0 => "",
-        1 => " It is readable only by the system.",
-        _ => " They are readable only by the system.",
+    let key = match denied {
+        0 => "diskSpace.text.example",
+        1 => "diskSpace.text.exampleOneSystem",
+        _ => "diskSpace.text.exampleManySystem",
     };
-    format!("For example {example}.{why}")
+    tf(key, &[("example", &example)])
 }
 
 /// Under the examples of skipped items.
-pub const EXAMPLES_NOTE: &str = "Up to eight examples are shown. Some system-protected or unavailable items may still be skipped.";
+pub const EXAMPLES_NOTE: &str = "diskSpace.text.examplesNote";
 
 /// Once the scan stopped tracking hard links.
-pub const HARD_LINK_LIMIT: &str = "Hard-link tracking limit reached. Scan a smaller folder.";
+pub const HARD_LINK_LIMIT: &str = "diskSpace.text.hardLinkLimit";
 
 #[cfg(test)]
 mod tests {
@@ -186,6 +178,17 @@ mod tests {
         assert_eq!(size(12 * GIB + GIB * 3 / 10), "12.3 GB");
         assert_eq!(size(958 * GIB + GIB / 3), "958 GB");
         assert_eq!(size(1517 * GIB), "1,517 GB");
+    }
+
+    #[test]
+    fn in_italian_counts_and_sizes_use_italian_separators() {
+        crate::i18n::apply_choice("it");
+        let got = (files(4_032_654), size(1517 * GIB), size(5 * 1024 * 1024 + 512 * 1024), skipped(1200, true).and_then(|s| s.count));
+        crate::i18n::apply_choice("");
+        assert_eq!(got.0, "4.032.654 file");
+        assert_eq!(got.1, "1.517 GB");
+        assert_eq!(got.2, "5,5 MB");
+        assert_eq!(got.3.as_deref(), Some("1.200 elementi non sono stati misurati"));
     }
 
     #[test]

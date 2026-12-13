@@ -175,5 +175,6 @@ pub struct StartupRow {
     pub file: String,
 }
 
-/// Said when an action names a startup entry that has left the list.
-pub const STARTUP_GONE: &str = "That startup app is no longer in the list";
+/// Said when an action names a startup entry that has left the list (a
+/// catalog key, translated where it is said).
+pub const STARTUP_GONE: &str = "startup.errors.gone";

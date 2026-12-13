@@ -4,6 +4,7 @@
 use egui::{Align, Layout, RichText, Ui};
 
 use super::{target, Command, DiskSpace, Drawing, Group};
+use crate::i18n::t as tr;
 use crate::platform::PageContext;
 use crate::sampler::DiskRow;
 use crate::theme;
@@ -21,13 +22,13 @@ impl DiskSpace {
             ui.set_max_width(400.0);
             ui.label(RichText::new(&q.text).size(13.0).color(t.soft));
             ui.add_space(4.0);
-            ui.checkbox(&mut q.dont_ask, "Don't ask again");
+            ui.checkbox(&mut q.dont_ask, tr("diskSpace.stop.dontAsk"));
             ui.add_space(8.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if destructive_button(ui, "Stop Scanning", true).clicked() {
+                if destructive_button(ui, tr("diskSpace.stop.stopScanning"), true).clicked() {
                     decided = Some(true);
                 }
-                if primary_button(ui, "Keep Scanning", true).clicked() {
+                if primary_button(ui, tr("diskSpace.stop.keepScanning"), true).clicked() {
                     decided = Some(false);
                 }
             });
@@ -42,7 +43,7 @@ impl DiskSpace {
     /// size, Move to trash / Cancel.
     pub(super) fn trash_dialog(&mut self, ui: &mut Ui, page: &mut PageContext) {
         let Some((title, text)) = self.trash_question() else { return };
-        let decided = confirm_window(ui.ctx(), ConfirmWindow::new(title, "Move to trash"), |ui| {
+        let decided = confirm_window(ui.ctx(), ConfirmWindow::new(title, tr("diskSpace.trash.confirm")), |ui| {
             let t = theme::of_ui(ui);
             ui.set_max_width(400.0);
             ui.label(RichText::new(text).size(13.0).color(t.soft));
@@ -63,10 +64,10 @@ impl DiskSpace {
             ui.label(RichText::new(text).size(13.0).color(t.soft));
             ui.add_space(8.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if destructive_button(ui, "Clear History", true).clicked() {
+                if destructive_button(ui, tr("diskSpace.clear.confirm"), true).clicked() {
                     decided = Some(true);
                 }
-                if outline_button(ui, "Cancel", true).clicked() {
+                if outline_button(ui, tr("diskSpace.clear.cancel"), true).clicked() {
                     decided = Some(false);
                 }
             });
@@ -85,31 +86,31 @@ impl DiskSpace {
             picked = Some(Command::Start);
         }
         if ui.add_enabled(m.running, egui::Button::new(m.pause)).clicked() {
-            picked = Some(if m.pause == "Resume" { Command::Resume } else { Command::Pause });
+            picked = Some(if m.pause == tr("diskSpace.menu.resume") { Command::Resume } else { Command::Pause });
         }
-        if ui.add_enabled(m.running, egui::Button::new("Stop")).clicked() {
+        if ui.add_enabled(m.running, egui::Button::new(tr("diskSpace.menu.stop"))).clicked() {
             picked = Some(Command::Stop);
         }
         ui.separator();
-        ui.menu_button("Target", |ui| {
+        ui.menu_button(tr("diskSpace.menu.target"), |ui| {
             for t in target::choices(disks) {
                 let label = t.label(disks);
                 if ui.radio(self.target.as_ref() == Some(&t), label).clicked() {
                     picked = Some(Command::Target(t));
                 }
             }
-            if ui.button("Choose Folder\u{2026}").clicked() {
+            if ui.button(tr("diskSpace.menu.chooseFolder")).clicked() {
                 picked = self.pick_folder().map(Command::Target);
             }
         });
-        ui.menu_button("Group", |ui| {
+        ui.menu_button(tr("diskSpace.menu.group"), |ui| {
             for g in Group::ALL {
                 if ui.radio(self.group == g, g.label()).clicked() {
                     picked = Some(Command::Group(g));
                 }
             }
         });
-        ui.menu_button("View", |ui| {
+        ui.menu_button(tr("diskSpace.menu.view"), |ui| {
             for d in Drawing::ALL {
                 if ui.radio(self.drawing == d, d.label()).clicked() {
                     picked = Some(Command::View(d));
@@ -117,7 +118,7 @@ impl DiskSpace {
             }
         });
         ui.separator();
-        if ui.add_enabled(m.can_clear, egui::Button::new("Clear History\u{2026}")).clicked() {
+        if ui.add_enabled(m.can_clear, egui::Button::new(tr("diskSpace.menu.clearHistory"))).clicked() {
             picked = Some(Command::ClearHistory);
         }
         if picked.is_some() {

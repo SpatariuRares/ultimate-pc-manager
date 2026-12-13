@@ -15,7 +15,7 @@ use crate::theme;
 use crate::widgets::parts::{alert_tile, kpi_tile, primary_button, BandArea, Mark, StatusBand};
 use super::scope;
 use super::Scope;
-use crate::addons::plural;
+use crate::i18n::{t as tr, tf, tn};
 use crate::page_perf::{fmt_bit_rate, fmt_bytes_rate};
 use crate::sampler::NetRow;
 
@@ -25,9 +25,8 @@ const NAMES_SHOWN: usize = 3;
 /// The sentence for `public` TCP listeners on all interfaces.
 pub fn headline(public: usize) -> String {
     match public {
-        0 => "No socket listens on all interfaces".into(),
-        1 => "1 socket listens on all interfaces".into(),
-        n => format!("{n} sockets listen on all interfaces"),
+        0 => tr("connections.band.headlineNone").into(),
+        n => tn("connections.band.headline", n as u64, &[]),
     }
 }
 
@@ -63,19 +62,16 @@ pub fn is_windows_component(pid: u32, name: &str, exe: &str, windir: &str) -> bo
 
 /// "`n` processes" ("1 process").
 fn processes_text(n: usize) -> String {
-    if n == 1 {
-        "1 process".into()
-    } else {
-        format!("{n} processes")
-    }
+    tn("connections.band.processes", n as u64, &[])
 }
 
-/// "`n` `word`s (a, b, c and 2 more)" for the distinct process `names`.
-fn group(n: usize, word: &str, names: &[String]) -> String {
+/// "`counted` (a, b, c and 2 more)" for the distinct process `names`,
+/// `counted` the group's counted noun ("2 other programs").
+fn group(counted: String, names: &[String]) -> String {
     let shown: Vec<&str> = names.iter().take(NAMES_SHOWN).map(String::as_str).collect();
     let more = names.len().saturating_sub(NAMES_SHOWN);
-    let list = if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") };
-    format!("{} ({list})", plural(n, word))
+    let list = if more > 0 { tf("connections.band.namesAndMore", &[("names", &shown.join(", ")), ("more", &more)]) } else { shown.join(", ") };
+    tf("connections.band.group", &[("group", &counted), ("names", &list)])
 }
 
 /// The distinct processes (PIDs) that own `rows`.
@@ -97,11 +93,20 @@ pub fn traffic_text((rx, tx): (f64, f64), bits: bool) -> (String, String) {
     (format!("\u{2193} {}", rate(rx)), format!("\u{2191} {}", rate(tx)))
 }
 
-/// The System traffic tile's title.
-pub const SYSTEM_TRAFFIC: &str = "System traffic \u{2193}/\u{2191}";
+/// The System traffic tile's title (a catalog key).
+pub const SYSTEM_TRAFFIC: &str = "connections.band.tiles.traffic";
+
+/// The Public tile's title (a catalog key): amber while something listens
+/// on every interface.
+const PUBLIC_TILE: &str = "connections.band.tiles.public";
 
 /// A band tile: its title, its value and an optional note under the value.
 pub type Tile = (&'static str, String, Option<String>);
+
+/// A tile's count in the active language ("1,204", it: "1.204").
+fn count(n: usize) -> String {
+    crate::locale_format::Format::active().number(n as f64, 0)
+}
 
 /// The tiles: Connections (the rows kept, as the All scope and the
 /// screen-reader summary count them; past the row limit the inventory line
@@ -109,13 +114,13 @@ pub type Tile = (&'static str, String, Option<String>);
 /// given (its value and note), System traffic.
 pub fn tiles(inv: &Inventory, traffic: Option<(String, String)>) -> Vec<Tile> {
     let mut t = vec![
-        ("Connections", inv.rows.len().to_string(), None),
-        ("Listening", scope::count(Scope::Listening, &inv.rows).to_string(), None),
-        ("Public", scope::count(Scope::Public, &inv.rows).to_string(), None),
-        ("Processes", processes(&inv.rows).to_string(), None),
+        (tr("connections.band.tiles.connections"), count(inv.rows.len()), None),
+        (tr("connections.band.tiles.listening"), count(scope::count(Scope::Listening, &inv.rows)), None),
+        (tr(PUBLIC_TILE), count(scope::count(Scope::Public, &inv.rows)), None),
+        (tr("connections.band.tiles.processes"), count(processes(&inv.rows)), None),
     ];
     if let Some((down, up)) = traffic {
-        t.push((SYSTEM_TRAFFIC, down, Some(up)));
+        t.push((tr(SYSTEM_TRAFFIC), down, Some(up)));
     }
     t
 }
@@ -128,7 +133,7 @@ pub fn tiles(inv: &Inventory, traffic: Option<(String, String)>) -> Vec<Tile> {
 pub fn subtitle(rows: &[Row], owner_of: impl Fn(u32) -> Owner, windir: &str) -> String {
     let public: Vec<&Row> = rows.iter().filter(|r| r.is_public_listener()).collect();
     if public.is_empty() {
-        return "No program accepts connections on every network interface.".into();
+        return tr("connections.band.subtitleNone").into();
     }
     let ports: BTreeSet<u16> = public.iter().map(|r| r.local.port()).collect();
     let pids: BTreeSet<u32> = public.iter().map(|r| r.pid).collect();
@@ -143,17 +148,23 @@ pub fn subtitle(rows: &[Row], owner_of: impl Fn(u32) -> Owner, windir: &str) -> 
     }
     let mut groups = Vec::new();
     if windows.0 > 0 {
-        groups.push(group(windows.0, "Windows component", &windows.1));
+        groups.push(group(tn("connections.band.windowsComponents", windows.0 as u64, &[]), &windows.1));
     }
     if others.0 > 0 {
-        groups.push(group(others.0, "other program", &others.1));
+        groups.push(group(tn("connections.band.otherPrograms", others.0 as u64, &[]), &others.1));
     }
-    let they = if public.len() == 1 { "it is" } else { "they are" };
-    format!(
-        "On {}, from {}: {}. Firewall and router rules still determine whether {they} reachable.",
-        plural(ports.len(), "port"),
-        processes_text(pids.len()),
-        groups.join(" and "),
+    let groups = match groups.as_slice() {
+        [first, second] => tf("connections.band.both", &[("first", first), ("second", second)]),
+        _ => groups.concat(),
+    };
+    tn(
+        "connections.band.subtitle",
+        public.len() as u64,
+        &[
+            ("ports", &tn("connections.band.ports", ports.len() as u64, &[])),
+            ("processes", &processes_text(pids.len())),
+            ("groups", &groups),
+        ],
     )
 }
 
@@ -183,7 +194,7 @@ pub fn draw(ui: &mut Ui, page: &PageContext, inventory: Option<&Inventory>, chos
     StatusBand::new(mark, &line).sub(&sub).spoken(&summary).actions_width(190.0).show(ui, |ui, area| match area {
         BandArea::Body => {}
         BandArea::Actions => {
-            if primary_button(ui, "Show the Public scope", true).clicked() {
+            if primary_button(ui, tr("connections.band.showPublic"), true).clicked() {
                 *chosen = Scope::Public;
             }
         }
@@ -197,7 +208,7 @@ pub fn draw(ui: &mut Ui, page: &PageContext, inventory: Option<&Inventory>, chos
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     for (label, value, note) in chunk {
-                        if *label == "Public" && public > 0 {
+                        if *label == tr(PUBLIC_TILE) && public > 0 {
                             alert_tile(ui, tile_w, label, value, note.as_deref(), t.amber);
                         } else {
                             kpi_tile(ui, tile_w, label, value, note.as_deref(), false);

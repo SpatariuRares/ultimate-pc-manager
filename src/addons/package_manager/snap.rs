@@ -7,6 +7,7 @@
 
 use std::sync::atomic::AtomicBool;
 
+use crate::i18n::{t as tr, tf};
 use crate::platform::{AddonContext, Ran};
 
 use super::catalog::{ExitClass, Found, InstalledPackage, PackageSource, Target};
@@ -41,7 +42,7 @@ impl Snap {
     fn ask(&self, ctx: &AddonContext, args: &[&str], stop: &AtomicBool) -> Option<Result<(i32, String), String>> {
         match readiness::ask(ctx, "snap", args, stop, Locale::Fixed)? {
             Answer::Exited(code, text) => Some(Ok((code, text))),
-            Answer::NotStarted => Some(Err("Snap did not start.".into())),
+            Answer::NotStarted => Some(Err(tf("packageManager.source.didNotStart", &[("program", &"Snap")]))),
         }
     }
 }
@@ -66,7 +67,7 @@ impl Snap {
     /// snapd and pkexec say is read.
     fn run_change(&self, ctx: &AddonContext, verb: &str, target: &Target, stop: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> Ran {
         if !valid_name(target.id) {
-            return Ran::NotStarted(format!("\"{}\" is not a snap name.", target.id));
+            return Ran::NotStarted(tf("packageManager.snap.notAName", &[("name", &target.id)]));
         }
         let mut command = match crate::platform::uninstaller::root_command(ctx, "snap", &self.env) {
             Ok(argv) => argv,
@@ -83,11 +84,7 @@ impl Snap {
         match ran {
             // snapd refuses a classic snap without --classic, which this app
             // never passes: the user is told why, and how to accept it.
-            Ran::Exited(code) if code != 0 && said.contains(NEEDS_CLASSIC) => Ran::NotStarted(format!(
-                "{id} needs classic confinement: it can change the system outside the sandbox snaps usually run in, so this app does not \
-                 install it. To install it anyway, run \"snap install --classic {id}\" in a terminal.",
-                id = target.id
-            )),
+            Ran::Exited(code) if code != 0 && said.contains(NEEDS_CLASSIC) => Ran::NotStarted(tf("packageManager.snap.needsClassic", &[("id", &target.id)])),
             // pkexec's 127 is also what it exits with when no authentication
             // agent could ask: told apart by what it said.
             Ran::Exited(code) if PkexecRefusal::of(code, &said) == Some(PkexecRefusal::NoAgent) => Ran::NotStarted(format!("{}.", PkexecRefusal::NoAgent.words())),
@@ -146,7 +143,7 @@ fn table(text: &str) -> impl Iterator<Item = &str> {
 
 /// What a classic snap's results say where it comes from: it needs classic
 /// confinement, which this app never accepts for the user (see `install`).
-pub const CLASSIC: &str = "classic confinement";
+pub const CLASSIC: &str = "packageManager.snap.classic";
 
 /// The snaps `snap find` printed (Name, Version, Publisher, Notes, Summary;
 /// the summary alone has spaces), each marked with the Snap catalog, a
@@ -157,7 +154,7 @@ pub fn parse_find(text: &str) -> Vec<Found> {
             let w: Vec<&str> = line.split_whitespace().collect();
             let (name, version, notes) = (*w.first()?, *w.get(1)?, *w.get(3)?);
             let classic = notes.split(',').any(|n| n == "classic");
-            Some(Found { name: name.into(), id: name.into(), version: version.into(), catalog: CATALOG.into(), installed: false, remote: if classic { CLASSIC.into() } else { String::new() } })
+            Some(Found { name: name.into(), id: name.into(), version: version.into(), catalog: CATALOG.into(), installed: false, remote: if classic { tr(CLASSIC).into() } else { String::new() } })
         })
         .collect()
 }
@@ -191,7 +188,7 @@ impl Snap {
         Some(match present(self.ask(ctx, &["list"], stop)?) {
             None => Ok(Vec::new()),
             Some((0, text)) => Ok(parse_list(&text)),
-            Some((code, text)) => Err(format!("Snap could not list the installed snaps (exit code {code}). {}", text.trim())),
+            Some((code, text)) => Err(tf("packageManager.snap.listFailed", &[("code", &code), ("output", &text.trim())])),
         })
     }
 }
@@ -224,9 +221,9 @@ impl PackageSource for Snap {
     }
     fn describe(&self, code: i32) -> String {
         match code {
-            PROMPT_CLOSED => format!("the permission prompt was closed, nothing was changed (exit code {code})"),
-            NOT_AUTHORISED => format!("permission was not granted (exit code {code})"),
-            _ => format!("exit code {code}"),
+            PROMPT_CLOSED => tf("packageManager.source.promptClosed", &[("code", &code)]),
+            NOT_AUTHORISED => tf("packageManager.source.notAuthorised", &[("code", &code)]),
+            _ => super::exit_code(code),
         }
     }
     fn uninstall_needs_admin(&self, _code: i32) -> bool {
@@ -251,7 +248,7 @@ impl PackageSource for Snap {
         Some(match present(self.ask(ctx, &["find", "--", query], stop)?) {
             None => Ok(Vec::new()),
             Some((0, text)) => Ok(parse_find(&text)),
-            Some((code, text)) => Err(format!("The search failed (exit code {code}). {}", text.trim())),
+            Some((code, text)) => Err(tf("packageManager.source.searchFailed", &[("code", &code), ("output", &text.trim())])),
         })
     }
     fn list_packages(&self, ctx: &AddonContext, _accept: bool, stop: &AtomicBool) -> Option<Result<(Vec<Package>, usize), String>> {

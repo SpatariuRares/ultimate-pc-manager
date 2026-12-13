@@ -7,7 +7,7 @@
 pub const FACILITIES: &[crate::availability::SystemFacility] = &[];
 
 /// The reasons the processor reader states for these facilities on this system.
-pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[(crate::availability::SystemFacility::CpuClocks, "needs root")];
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[(crate::availability::SystemFacility::CpuClocks, "availability.reasons.cpuClocksRoot.macos")];
 
 use crate::sensors::cpu::{CoreSample, CpuSample};
 use crate::sensors::model::CounterSet;

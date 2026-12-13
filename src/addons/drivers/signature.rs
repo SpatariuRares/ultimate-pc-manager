@@ -32,9 +32,9 @@ impl Signature {
     pub fn label(&self) -> String {
         match self {
             Signature::Whql { .. } => "WHQL".into(),
-            Signature::Signed { .. } => "Signed".into(),
-            Signature::Unsigned => "Unsigned".into(),
-            Signature::CouldNotCheck(reason) => format!("Could not check: {reason}"),
+            Signature::Signed { .. } => crate::i18n::t("drivers.signature.signed").into(),
+            Signature::Unsigned => crate::i18n::t("drivers.signature.unsigned").into(),
+            Signature::CouldNotCheck(reason) => crate::i18n::tf("drivers.signature.couldNotCheck", &[("reason", reason)]),
         }
     }
 
@@ -50,7 +50,7 @@ impl Signature {
 /// The text of the Signature column and row for a file: its result, or
 /// "Not checked" while there is none.
 pub fn signature_text(found: Option<&Signature>) -> String {
-    found.map_or_else(|| "Not checked".to_string(), Signature::label)
+    found.map_or_else(|| crate::i18n::t("drivers.signature.notChecked").to_string(), Signature::label)
 }
 
 /// The verdict for a signature that verified: `chain` holds the names of the

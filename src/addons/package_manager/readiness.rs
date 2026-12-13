@@ -8,6 +8,7 @@
 
 use std::sync::atomic::AtomicBool;
 
+use crate::i18n::{t as tr, tf};
 use crate::platform::{AddonContext, ProcessRunner, Ran};
 
 /// The oldest winget the add-on works with: the newest of the arguments it
@@ -98,20 +99,20 @@ impl Readiness {
     /// The headline the page shows.
     pub fn headline(&self) -> String {
         match self {
-            Readiness::Missing => "winget is not installed".into(),
-            Readiness::NotRegistered => "winget is not registered".into(),
-            Readiness::TooOld(v) => format!("winget {v} is too old"),
-            Readiness::Ready(v) => format!("winget {v} is ready"),
+            Readiness::Missing => tr("packageManager.readiness.missing").into(),
+            Readiness::NotRegistered => tr("packageManager.readiness.notRegistered").into(),
+            Readiness::TooOld(v) => tf("packageManager.readiness.tooOld", &[("version", v)]),
+            Readiness::Ready(v) => tf("packageManager.readiness.ready", &[("source", &"winget"), ("version", v)]),
             Readiness::HomebrewMissing => crate::availability::unavailable_error(crate::availability::SystemFacility::Homebrew),
-            Readiness::HomebrewReady(v) => format!("Homebrew {v} is ready"),
+            Readiness::HomebrewReady(v) => tf("packageManager.readiness.ready", &[("source", &"Homebrew"), ("version", v)]),
             Readiness::FlatpakMissing => crate::availability::unavailable_error(crate::availability::SystemFacility::Flatpak),
-            Readiness::FlatpakReady(v) => format!("Flatpak {v} is ready"),
-            Readiness::PackageKitMissing => "PackageKit is not installed".into(),
-            Readiness::PackageKitReady(v) => format!("PackageKit {v} is ready"),
-            Readiness::SnapMissing => "Snap is not installed".into(),
-            Readiness::SnapReady(v) => format!("Snap {v} is ready"),
-            Readiness::AurMissing => "No AUR helper is installed".into(),
-            Readiness::AurReady(helper) => format!("AUR through {helper} is ready"),
+            Readiness::FlatpakReady(v) => tf("packageManager.readiness.ready", &[("source", &"Flatpak"), ("version", v)]),
+            Readiness::PackageKitMissing => tf("packageManager.readiness.notInstalled", &[("source", &"PackageKit")]),
+            Readiness::PackageKitReady(v) => tf("packageManager.readiness.ready", &[("source", &"PackageKit"), ("version", v)]),
+            Readiness::SnapMissing => tf("packageManager.readiness.notInstalled", &[("source", &"Snap")]),
+            Readiness::SnapReady(v) => tf("packageManager.readiness.ready", &[("source", &"Snap"), ("version", v)]),
+            Readiness::AurMissing => tr("packageManager.readiness.aurMissing").into(),
+            Readiness::AurReady(helper) => tf("packageManager.readiness.aurReady", &[("helper", helper)]),
         }
     }
 
@@ -119,46 +120,33 @@ impl Readiness {
     pub fn detail(&self) -> String {
         let min = version_text(MIN_VERSION);
         match self {
-            Readiness::Missing => "Package Manager needs winget, which comes with App Installer. Windows editions without the \
-                Microsoft Store (such as LTSC) do not include it: get it from Microsoft's page, then check again."
-                .into(),
-            Readiness::NotRegistered => "App Installer is on this PC but winget does not start for your account. Registering \
-                App Installer again usually fixes it; no administrator rights are needed."
-                .into(),
-            Readiness::TooOld(_) => format!("Package Manager needs winget {min} or later. Update App Installer from the Microsoft Store, then check again."),
-            Readiness::Ready(_) => "You can search and install programs from the winget catalogs.".into(),
-            Readiness::HomebrewMissing => "Package Manager installs, updates and removes programs with Homebrew. Install Homebrew \
-                from its website, then check again."
-                .into(),
-            Readiness::HomebrewReady(_) => "You can search and install Homebrew formulae and casks.".into(),
-            Readiness::FlatpakMissing => "Package Manager installs, updates and removes apps with Flatpak. Install the \"flatpak\" \
-                package with your distribution's package manager, then check again."
-                .into(),
-            Readiness::FlatpakReady(_) => "You can search and install Flatpak apps.".into(),
-            Readiness::PackageKitMissing => "Package Manager installs, updates and removes your distribution's packages with \
-                PackageKit. Install the \"packagekit\" package with your distribution's package manager, then check again."
-                .into(),
-            Readiness::PackageKitReady(_) => "You can search and install your distribution's packages.".into(),
-            Readiness::SnapMissing => "Snap apps are not offered: the snap command is not on this PC, or its snapd service \
-                does not answer. To add them, install the \"snapd\" package with your distribution's package manager and \
-                start its service, then check again."
-                .into(),
-            Readiness::SnapReady(_) => "You can search and install Snap apps.".into(),
-            Readiness::AurMissing => "AUR packages are offered on Arch-based systems with paru or yay installed.".into(),
-            Readiness::AurReady(_) => "You can search AUR packages; each is built only after you confirm you have read its PKGBUILD.".into(),
+            Readiness::Missing => tr("packageManager.readiness.missingDetail").into(),
+            Readiness::NotRegistered => tr("packageManager.readiness.notRegisteredDetail").into(),
+            Readiness::TooOld(_) => tf("packageManager.readiness.tooOldDetail", &[("version", &min)]),
+            Readiness::Ready(_) => tr("packageManager.readiness.readyDetail").into(),
+            Readiness::HomebrewMissing => tr("packageManager.readiness.homebrewMissingDetail").into(),
+            Readiness::HomebrewReady(_) => tr("packageManager.readiness.homebrewReadyDetail").into(),
+            Readiness::FlatpakMissing => tr("packageManager.readiness.flatpakMissingDetail").into(),
+            Readiness::FlatpakReady(_) => tr("packageManager.readiness.flatpakReadyDetail").into(),
+            Readiness::PackageKitMissing => tr("packageManager.readiness.packageKitMissingDetail").into(),
+            Readiness::PackageKitReady(_) => tr("packageManager.readiness.packageKitReadyDetail").into(),
+            Readiness::SnapMissing => tr("packageManager.readiness.snapMissingDetail").into(),
+            Readiness::SnapReady(_) => tr("packageManager.readiness.snapReadyDetail").into(),
+            Readiness::AurMissing => tr("packageManager.readiness.aurMissingDetail").into(),
+            Readiness::AurReady(_) => tr("packageManager.readiness.aurReadyDetail").into(),
         }
     }
 
     /// The repair offered, if any, with its button's text.
     pub fn repair(&self) -> Option<(Repair, &'static str)> {
         match self {
-            Readiness::Missing => Some((Repair::Open(GET_WINGET), "Get App Installer")),
-            Readiness::NotRegistered => Some((Repair::Register, "Register App Installer")),
-            Readiness::TooOld(_) => Some((Repair::Open(STORE_PAGE), "Update in the Microsoft Store")),
-            Readiness::HomebrewMissing => Some((Repair::Open(GET_HOMEBREW), "Get Homebrew")),
-            Readiness::FlatpakMissing => Some((Repair::Open(GET_FLATPAK), "Set up Flatpak")),
+            Readiness::Missing => Some((Repair::Open(GET_WINGET), tr("packageManager.readiness.getAppInstaller"))),
+            Readiness::NotRegistered => Some((Repair::Register, tr("packageManager.readiness.register"))),
+            Readiness::TooOld(_) => Some((Repair::Open(STORE_PAGE), tr("packageManager.readiness.updateInStore"))),
+            Readiness::HomebrewMissing => Some((Repair::Open(GET_HOMEBREW), tr("packageManager.readiness.getHomebrew"))),
+            Readiness::FlatpakMissing => Some((Repair::Open(GET_FLATPAK), tr("packageManager.readiness.setUpFlatpak"))),
             Readiness::PackageKitMissing | Readiness::AurMissing => None,
-            Readiness::SnapMissing => Some((Repair::Open(GET_SNAP), "Set up Snap")),
+            Readiness::SnapMissing => Some((Repair::Open(GET_SNAP), tr("packageManager.readiness.setUpSnap"))),
             Readiness::Ready(_) | Readiness::HomebrewReady(_) | Readiness::FlatpakReady(_) | Readiness::PackageKitReady(_) | Readiness::SnapReady(_) | Readiness::AurReady(_) => None,
         }
     }

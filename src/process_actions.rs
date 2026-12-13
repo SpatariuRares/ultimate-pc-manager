@@ -31,11 +31,30 @@ pub use system::efficiency_on;
 /// The system facilities the process actions implement, declared by each
 /// system's code.
 pub use system::FACILITIES;
+
+use crate::i18n::t as tr;
+
 /// The reasons it names for a missing system facility: none, on any system.
 pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
 /// Priority choices, in the order the "Set priority" menu lists them.
+/// They name the classes (the systems' code and the saved choices compare
+/// them); [`priority_label`] gives the words drawn.
 pub const PRIORITIES: [&str; 6] = ["Realtime", "High", "Above normal", "Normal", "Below normal", "Low"];
+
+/// The words drawn for the priority class `class` (one of [`PRIORITIES`]),
+/// in the active language; any other text is drawn as it is.
+pub fn priority_label(class: &str) -> &str {
+    match class {
+        "Realtime" => tr("processes.priorities.realtime"),
+        "High" => tr("processes.priorities.high"),
+        "Above normal" => tr("processes.priorities.aboveNormal"),
+        "Normal" => tr("processes.priorities.normal"),
+        "Below normal" => tr("processes.priorities.belowNormal"),
+        "Low" => tr("processes.priorities.low"),
+        other => other,
+    }
+}
 
 /// A process's processor affinity as Set affinity reads it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,13 +68,19 @@ pub enum Affinity {
 
 /// Said when Windows refuses a new processor affinity.
 #[cfg(windows)]
-pub const AFFINITY_FAILED: &str = "Windows could not change the processor affinity.";
+pub fn affinity_failed() -> &'static str {
+    tr("processes.errors.affinity")
+}
 
 /// Said when Windows refuses Create memory dump file.
-pub const DUMP_FAILED: &str = "Windows could not write the memory dump file.";
+pub fn dump_failed() -> &'static str {
+    tr("processes.errors.dump")
+}
 
 /// Said when Windows refuses UAC virtualization.
-pub const UAC_FAILED: &str = "Windows could not change UAC virtualization.";
+pub fn uac_failed() -> &'static str {
+    tr("processes.errors.uac")
+}
 
 /// The dump files being written now, so two dumps written at once never
 /// share a file.
@@ -86,7 +111,7 @@ pub fn claim_dump_path(dir: &std::path::Path, stem: &str, pid: u32) -> DumpClaim
 /// Create memory dump file: a full dump of the process `pid` written to
 /// `dir` as `TaskManager-<name>-<pid>.dmp` (`name` without its
 /// extension; see [`claim_dump_path`] for a dump of the same process
-/// still being written). The path written, or [`DUMP_FAILED`] with no file
+/// still being written). The path written, or [`dump_failed`] with no file
 /// left.
 pub fn write_dump(pid: u32, name: &str, dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
     let stem = std::path::Path::new(name).file_stem().map_or_else(|| name.to_string(), |s| s.to_string_lossy().into_owned());
@@ -101,7 +126,7 @@ pub fn write_dump(pid: u32, name: &str, dir: &std::path::Path) -> Result<std::pa
 /// the UI thread); the error is the status bar's words.
 pub fn restart_explorer(pid: u32) -> Result<(), String> {
     use crate::platform::{EXPLORER_NOT_ENDED, EXPLORER_NOT_RESTARTED};
-    end_process(pid, true, false).map_err(|e| format!("{EXPLORER_NOT_ENDED} {e}"))?;
+    end_process(pid, true, false).map_err(|e| format!("{} {e}", tr(EXPLORER_NOT_ENDED)))?;
     // A new shell window, from another process than the one ended.
     let back = |tries: u32| {
         (0..tries).any(|_| {
@@ -114,11 +139,11 @@ pub fn restart_explorer(pid: u32) -> Result<(), String> {
     if back(30) {
         return Ok(());
     }
-    std::process::Command::new(explorer_path(std::env::var_os("WINDIR").as_deref())).spawn().map_err(|_| EXPLORER_NOT_RESTARTED.to_string())?;
+    std::process::Command::new(explorer_path(std::env::var_os("WINDIR").as_deref())).spawn().map_err(|_| tr(EXPLORER_NOT_RESTARTED).to_string())?;
     if back(50) {
         Ok(())
     } else {
-        Err(EXPLORER_NOT_RESTARTED.into())
+        Err(tr(EXPLORER_NOT_RESTARTED).into())
     }
 }
 
@@ -296,7 +321,7 @@ mod tests {
         eprintln!("dump scratch dir: {}", dir.display());
         // No process has this PID (PIDs are multiples of 4).
         let refused = write_dump(3, "gone.exe", &dir);
-        assert_eq!(refused, Err(DUMP_FAILED.to_string()));
+        assert_eq!(refused, Err(dump_failed().to_string()));
         assert!(!dir.join("TaskManager-gone-3.dmp").exists(), "no file left behind");
     }
 

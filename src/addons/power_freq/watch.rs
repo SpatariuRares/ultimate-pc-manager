@@ -42,8 +42,9 @@ impl Watcher {
         match std::thread::Builder::new().name("power-freq alerts".into()).spawn(move || watch(&mine, &context)) {
             Ok(thread) => Watcher { shared, thread: Some(thread), problem: None },
             Err(e) => {
-                let why = format!("{NOT_STARTED} ({e})");
-                eprintln!("power-freq: {why}");
+                // The log stays English; the reason shown in Settings is translated.
+                eprintln!("power-freq: the alerts could not be watched: their thread did not start ({e})");
+                let why = crate::i18n::tf(NOT_STARTED, &[("error", &e)]);
                 Watcher { shared, thread: None, problem: Some(why) }
             }
         }
@@ -107,8 +108,8 @@ impl Drop for Watcher {
     }
 }
 
-/// Said when the watcher thread cannot start.
-pub const NOT_STARTED: &str = "The alerts could not be watched: their thread did not start";
+/// Said when the watcher thread cannot start (a catalog key).
+pub const NOT_STARTED: &str = "powerFreq.alerts.notStarted";
 
 /// The alerts' statuses and transitions after `frame`, timed by when the
 /// frame was read (its newest reading), not by when it is looked at.

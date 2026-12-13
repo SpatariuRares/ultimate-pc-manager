@@ -15,7 +15,7 @@
 use crate::addons::drivers::action::{Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
 use crate::addons::drivers::engine::{DeviceAction, DriverUpdate};
 use crate::addons::drivers::store;
-use crate::addons::plural;
+use crate::i18n::{t as tr, tf, tn};
 #[cfg(not(test))]
 use crate::platform::powershell;
 #[cfg(test)]
@@ -72,7 +72,7 @@ mod test_powershell {
 }
 
 /// Shown when the UAC prompt was dismissed: distinct from a failure.
-pub const CANCELLED_TEXT: &str = "Cancelled at the Windows prompt: nothing was changed.";
+pub const CANCELLED_TEXT: &str = "drivers.win.cancelled";
 
 /// The restore point step's name in a job's `Steps` argument and result.
 const RESTORE_POINT: &str = "restore-point";
@@ -204,7 +204,7 @@ fn elevated<T>(runner: &dyn ProcessRunner, change: &str, name: &str, args: &[(&s
             let (restart, value) = read(&v);
             Outcome::Ran(Ran { restore_note, restart, value })
         }
-        Err(e) if e == crate::platform::ELEVATION_CANCELLED => Outcome::Cancelled(CANCELLED_TEXT.into()),
+        Err(e) if e == crate::platform::elevation_cancelled() => Outcome::Cancelled(tr(CANCELLED_TEXT).into()),
         Err(e) => Outcome::Failed(e),
     }
 }
@@ -222,12 +222,12 @@ pub fn with_restore_point(change: &str) -> String {
 fn restore_text(step: &serde_json::Value) -> String {
     let drive = step["drive"].as_str().filter(|d| !d.is_empty()).unwrap_or("C:");
     match step["state"].as_str() {
-        Some("created") => "Restore point created.".into(),
-        Some("off") => format!("System Restore is off on drive {drive}."),
-        Some("recent") => "Windows already created a restore point in the last 24 hours.".into(),
+        Some("created") => tr("drivers.win.restoreCreated").into(),
+        Some("off") => tf("drivers.win.restoreOff", &[("drive", &drive)]),
+        Some("recent") => tr("drivers.win.restoreRecent").into(),
         _ => match step["error"].as_str().filter(|e| !e.is_empty()) {
-            Some(e) => format!("The restore point could not be created: {e}"),
-            None => "The restore point could not be created.".into(),
+            Some(e) => tf("drivers.win.restoreFailedWhy", &[("error", &e)]),
+            None => tr("drivers.win.restoreFailed").into(),
         },
     }
 }
@@ -267,7 +267,7 @@ fn version_from_title(t: &str) -> String {
 /// 2 succeeded, 3 succeeded with errors, 4 failed, 5 aborted.
 fn install_outcome(v: &serde_json::Value) -> (bool, UpdatesInstalled) {
     if v["ok"].as_bool() != Some(true) {
-        let message = format!("Install failed: {}", v["error"].as_str().unwrap_or("unknown error"));
+        let message = tf("drivers.win.installFailed", &[("error", &v["error"].as_str().unwrap_or("unknown error"))]);
         return (false, UpdatesInstalled { installed: Vec::new(), message, error: true });
     }
     let mut installed = Vec::new();
@@ -280,17 +280,17 @@ fn install_outcome(v: &serde_json::Value) -> (bool, UpdatesInstalled) {
                 with_errors += usize::from(code == 3);
                 installed.push(it["Id"].as_str().unwrap_or_default().to_string());
             }
-            5 => failed.push(format!("{title} (aborted)")),
+            5 => failed.push(tf("drivers.win.aborted", &[("title", &title)])),
             _ => failed.push(format!("{title} (0x{:08x})", it["HResult"].as_i64().unwrap_or(0) as u32)),
         }
     }
     let ok = installed.len();
     let (message, error) = if !failed.is_empty() {
-        (format!("Installed {ok}; failed: {}", failed.join(", ")), true)
+        (tf("drivers.win.installedFailed", &[("count", &ok), ("failed", &failed.join(", "))]), true)
     } else if with_errors > 0 {
-        (format!("Installed {} ({with_errors} with errors).", plural(ok, "driver update")), false)
+        (tn("drivers.win.installedWithErrors", ok as u64, &[("errors", &with_errors)]), false)
     } else {
-        (format!("Installed {}.", plural(ok, "driver update")), false)
+        (tn("drivers.win.installed", ok as u64, &[]), false)
     };
     (v["reboot"].as_bool() == Some(true), UpdatesInstalled { installed, message, error })
 }
@@ -346,7 +346,7 @@ const ROLLBACK_MODE: &str = "rollback-device";
 /// without a backup driver.
 const ERROR_NO_MORE_ITEMS: i64 = 259;
 /// What a rollback says when Windows keeps no previous driver for the device.
-pub const NO_PREVIOUS_DRIVER: &str = "No previous driver is kept for this device.";
+pub const NO_PREVIOUS_DRIVER: &str = "drivers.win.noPreviousDriver";
 
 /// The tool script's result for `mode`. pnputil: 0 done, 3010 done but
 /// restart needed, 259 nothing newer to install. sc: 0 asked, 1062 not
@@ -360,19 +360,19 @@ fn tool_outcome(mode: &str, v: &serde_json::Value) -> (bool, Told) {
     let output = v["output"].as_str().unwrap_or_default();
     let device = matches!(mode, "disable-device" | "enable-device" | "restart-device" | ROLLBACK_MODE);
     let (message, error): (String, bool) = match (mode, code) {
-        (ROLLBACK_MODE, ERROR_NO_MORE_ITEMS) => (NO_PREVIOUS_DRIVER.into(), true),
-        _ if device && code == 0 => ("Done.".into(), false),
-        _ if device && code == 3010 => ("Restart Windows to finish.".into(), false),
-        _ if device => (format!("Windows refused: {}", refusal_reason(output, code)), true),
-        (_, 3010) => ("Done. Restart Windows to finish.".into(), false),
-        ("inf", 0) => ("Driver package installed.".into(), false),
-        ("inf", 259) => ("The package was added, but no device needed it (its driver is not newer or does not match).".into(), false),
-        ("scan", 0) => ("Hardware scan finished.".into(), false),
-        ("stop", 0) => ("The driver was asked to unload.".into(), false),
-        ("stop", 1062) => ("The driver is not loaded.".into(), false),
-        ("stop", 1052) => ("The driver refused to unload; it stays loaded until Windows restarts.".into(), true),
-        ("stop", 1051) => ("Not unloaded: other drivers depend on it.".into(), true),
-        (_, c) => (format!("Finished with code {c}. See the output below."), true),
+        (ROLLBACK_MODE, ERROR_NO_MORE_ITEMS) => (tr(NO_PREVIOUS_DRIVER).into(), true),
+        _ if device && code == 0 => (tr("drivers.win.done").into(), false),
+        _ if device && code == 3010 => (tr("drivers.win.restartToFinish").into(), false),
+        _ if device => (tf("drivers.win.refused", &[("why", &refusal_reason(output, code))]), true),
+        (_, 3010) => (tr("drivers.win.doneRestart").into(), false),
+        ("inf", 0) => (tr("drivers.win.infInstalled").into(), false),
+        ("inf", 259) => (tr("drivers.win.infNotNeeded").into(), false),
+        ("scan", 0) => (tr("drivers.win.scanFinished").into(), false),
+        ("stop", 0) => (tr("drivers.win.unloadAsked").into(), false),
+        ("stop", 1062) => (tr("drivers.win.notLoaded").into(), false),
+        ("stop", 1052) => (tr("drivers.win.refusedUnload").into(), true),
+        ("stop", 1051) => (tr("drivers.win.dependents").into(), true),
+        (_, c) => (tf("drivers.win.finishedWithCode", &[("code", &c)]), true),
     };
     (code == 3010, Told { message, error, output: output.to_string() })
 }
@@ -677,9 +677,9 @@ mod tests {
     #[test]
     fn a_dismissed_administrator_prompt_is_cancelled_and_a_launch_failure_is_a_failure() {
         let runner = runner();
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        runner.answer(crate::platform::elevation_cancelled());
         assert_eq!(scan_hardware(runner.as_ref()), Outcome::Cancelled("Cancelled at the Windows prompt: nothing was changed.".into()));
-        assert_eq!(install_updates(runner.as_ref(), &["u1".into()], true), Outcome::Cancelled(CANCELLED_TEXT.into()));
+        assert_eq!(install_updates(runner.as_ref(), &["u1".into()], true), Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()));
         let runner = super::tests::runner();
         runner.answer("The system cannot find the file specified.");
         assert_eq!(unload(runner.as_ref(), "acme"), Outcome::Failed("The system cannot find the file specified.".into()));
@@ -802,7 +802,7 @@ mod tests {
         let runner = answering(tool_done(5, ""));
         assert_eq!(device_action(runner.as_ref(), DeviceAction::Enable, "X", false), ran(told("Windows refused: pnputil exited with code 5.", true, ""), false));
         let runner = answering(tool_done(259, ""));
-        assert_eq!(device_action(runner.as_ref(), DeviceAction::Rollback, "X", false), ran(told(NO_PREVIOUS_DRIVER, true, ""), false));
+        assert_eq!(device_action(runner.as_ref(), DeviceAction::Rollback, "X", false), ran(told(crate::i18n::t(NO_PREVIOUS_DRIVER), true, ""), false));
     }
 
     #[test]
@@ -832,9 +832,9 @@ mod tests {
     #[test]
     fn on_windows_a_scan_runs_the_system_powershell_elevated_with_the_encoded_bootstrap() {
         let runner = runner();
-        runner.answer(crate::platform::ELEVATION_CANCELLED);
+        runner.answer(crate::platform::elevation_cancelled());
         let outcome = super::test_powershell::production(|| scan_hardware(runner.as_ref()));
-        assert_eq!(outcome, Outcome::Cancelled(CANCELLED_TEXT.into()), "a dismissed prompt cancels it");
+        assert_eq!(outcome, Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()), "a dismissed prompt cancels it");
         let launches = runner.launches();
         let [Launch::RunElevated { program, args }] = &launches[..] else { panic!("one elevated run expected, got {launches:?}") };
         assert!(program.to_lowercase().ends_with(r"\system32\windowspowershell\v1.0\powershell.exe") && program.contains(":\\"), "the system folder's PowerShell by its full path: {program}");
@@ -941,9 +941,9 @@ mod tests {
     fn a_dismissed_prompt_cancels_a_removal_and_a_backup() {
         for job in [0, 1] {
             let runner = runner();
-            runner.answer(crate::platform::ELEVATION_CANCELLED);
+            runner.answer(crate::platform::elevation_cancelled());
             let outcome = if job == 0 { remove_packages(runner.as_ref(), &["oem1.inf".into()], false, true) } else { export_packages(runner.as_ref(), &["oem1.inf".into()], r"D:\B") };
-            assert_eq!(outcome, Outcome::Cancelled(CANCELLED_TEXT.into()), "job {job}");
+            assert_eq!(outcome, Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()), "job {job}");
         }
     }
 }

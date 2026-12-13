@@ -244,7 +244,9 @@ fn answer(line: &str, readers: &dyn Readers) -> Option<Value> {
     };
     let id = id?;
     let params = request.get("params").cloned().unwrap_or(Value::Null);
-    Some(reply(id, handle(method, &params, readers)))
+    // A data feed for AI clients: English whatever the app's language, like
+    // the system report (this thread only; the pages keep their language).
+    Some(reply(id, crate::i18n::in_english(|| handle(method, &params, readers))))
 }
 
 /// The JSON-RPC reply that carries a result or an error.
@@ -456,5 +458,29 @@ pub(crate) mod tests {
         ]);
         assert_eq!(replies.iter().map(code).collect::<Vec<_>>(), vec![-32602, -32602, -32602]);
         assert!(replies[0]["error"]["message"].as_str().unwrap().contains("end_process"), "{}", replies[0]);
+    }
+
+    #[test]
+    fn every_tool_answers_in_english_whatever_the_app_s_language() {
+        let mut fixed = readers();
+        fixed.availability = Availability::nothing();
+        fixed.snapshot = Snapshot { seq: 1, mem_total: 8 << 30, mem_used: 3 << 30, uptime: 93_784, ..Default::default() };
+        fixed.facts = vec![("Computer name", "workstation".into()), ("Cores", "8".into())];
+        fixed.history = app_history::Totals {
+            programs: vec![crate::app_history::ProgramUsage { name: "firefox".into(), cpu_seconds: 3_725.4, disk_bytes: 12.5 * 1024.0 * 1024.0 }],
+            counted_for: std::time::Duration::from_secs(754),
+        };
+        let calls: Vec<Value> =
+            READ_ONLY_TOOLS.iter().enumerate().map(|(i, name)| json!({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name}})).collect();
+        let english = exchange_with(&fixed, &calls);
+        crate::i18n::apply_choice("it");
+        let shown_in_italian = crate::page_history::history_headline(12);
+        let italian = exchange_with(&fixed, &calls);
+        crate::i18n::apply_choice("");
+        assert_ne!(shown_in_italian, crate::page_history::history_headline(12), "the pages follow the language");
+        assert_eq!(italian, english, "the tools do not");
+        let history = english.iter().find(|r| r["result"]["structuredContent"]["since"].is_string()).expect("app_history answered");
+        assert_eq!(history["result"]["structuredContent"]["since"], "Resource usage since 12 minutes ago", "{history}");
+        assert_eq!(history["result"]["structuredContent"]["programs"][0]["disk_traffic"], "12.5 MB", "{history}");
     }
 }

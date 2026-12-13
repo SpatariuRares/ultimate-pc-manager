@@ -27,7 +27,9 @@ use std::time::Instant;
 
 use egui::{RichText, Ui};
 
-use crate::addons::{read_settings, write_settings, Addon, Asked, Capability, Consumption, Recording, Requirements, SensorRecorder, UnsavedWork};
+use crate::i18n::{t as tr, tf};
+use crate::addons::overview::Intensity;
+use crate::addons::{read_settings, write_settings, Addon, Asked, Capability, Consumption, Declared, Recording, Requirements, SensorRecorder, UnsavedWork};
 use crate::platform::{Action, AddonContext, PageContext};
 use crate::sampler::Snapshot;
 use crate::sensors::npu;
@@ -37,67 +39,71 @@ use layout::LiveHistory;
 use prefs::Prefs;
 use recorder::{Reading, Recorder, SAFE_CAPTURE_LIMIT};
 use replay::{Replay, CLOSE_REPLAY_FIRST, PICKER_FAILED, PICKER_TITLE};
-use trace::{format_elapsed, samples_label, Header, Panel, PanelHeader, Trace, TRACE_FILE};
+use trace::{format_elapsed, samples_label, Header, Panel, PanelHeader, Trace, trace_file};
+
+// The texts below are catalog keys: translate them (`tr`) where they are
+// shown or handed out.
 
 /// Record pressed while a recording runs
-pub const ALREADY_RECORDING: &str = "A trace is already being recorded.";
+pub const ALREADY_RECORDING: &str = "flightRecorder.record.alreadyRecording";
 
 /// Why Record is off while the update speed is Paused.
-pub const PAUSED: &str = "Updates are paused: choose an update speed to record.";
+pub const PAUSED: &str = "flightRecorder.record.paused";
 
 /// Why Record is off while a stopped trace waits unsaved (or its save
 /// failed): the approved prototype turns it off then without a reason.
-pub const SAVE_OR_DISCARD_FIRST: &str = "Save or discard the last trace before recording again.";
+pub const SAVE_OR_DISCARD_FIRST: &str = "flightRecorder.record.saveOrDiscardFirst";
 
 /// Why Replay… is off during a recording (the prototype turns it off).
-pub const STOP_RECORDING_FIRST: &str = "Stop the recording before opening a replay.";
+pub const STOP_RECORDING_FIRST: &str = "flightRecorder.record.stopRecordingFirst";
 
 /// Asked when a save fails, with Discard / Cancel
-pub const SAVE_FAILED: &str = "The Flight Recorder trace could not be saved. Close and discard the captured trace?";
+pub const SAVE_FAILED: &str = "flightRecorder.save.failed";
 
 /// The failed-save question's buttons.
-pub const DISCARD: &str = "Discard";
-pub const CANCEL: &str = "Cancel";
+pub const DISCARD: &str = "flightRecorder.save.discard";
+pub const CANCEL: &str = "flightRecorder.save.cancel";
 
 /// A recording that holds nothing
-pub const NO_SAMPLES: &str = "The recording captured no samples.";
+pub const NO_SAMPLES: &str = "flightRecorder.save.noSamples";
 
 /// The chosen path is taken: it is never overwritten
-pub const ALREADY_EXISTS: &str = "A recording already exists at that path.";
+pub const ALREADY_EXISTS: &str = "flightRecorder.save.alreadyExists";
 
 /// The trace is over [`MAX_TRACE_BYTES`]
-pub const TOO_LARGE: &str = "The recording is too large to save safely.";
+pub const TOO_LARGE: &str = "flightRecorder.save.tooLarge";
 
 /// The chosen folder is missing and could not be made
-pub const FOLDER_NOT_CREATED: &str = "The recording folder could not be created.";
+pub const FOLDER_NOT_CREATED: &str = "flightRecorder.save.folderNotCreated";
 
 /// The temporary file could not be written (worded like the folder
 /// message).
-pub const NOT_WRITTEN: &str = "The recording file could not be written.";
+pub const NOT_WRITTEN: &str = "flightRecorder.save.notWritten";
 
 /// The written file could not take the chosen name (worded as above).
-pub const NOT_PUBLISHED: &str = "The recording file could not be published.";
+pub const NOT_PUBLISHED: &str = "flightRecorder.save.notPublished";
 
 /// The largest trace saved: four times the ~64 MB a trace reaches at the
 /// safe capture limit (#35), so only a runaway one is refused.
 pub const MAX_TRACE_BYTES: usize = 256 * 1024 * 1024;
 
 /// The line for a stopped trace whose Save dialog was cancelled.
-pub const UNSAVED: &str = "Unsaved Flight Recorder trace";
+pub const UNSAVED: &str = "flightRecorder.save.unsaved";
 
 /// Why "Export as CSV" is off.
-pub const NOTHING_TO_EXPORT: &str = "Record or open a trace to export it.";
+pub const NOTHING_TO_EXPORT: &str = "flightRecorder.export.nothing";
 
 /// Its requirement in Settings › Add-ons: the traces it saves.
-pub const DISK_NOTE: &str = "Needs disk space for the traces you save (up to about 64 MB each).";
+/// A catalog key: translate it where it is shown.
+pub const DISK_NOTE: &str = "flightRecorder.note";
 
 /// Asked before turning it off or closing the app during a recording
 /// (Save / Discard / Cancel).
-pub const OFF_RECORDING: &str = "A recording is running. Save the trace first?";
+pub const OFF_RECORDING: &str = "flightRecorder.off.recording";
 
 /// Asked before turning it off or closing the app with a stopped trace
 /// not saved yet.
-pub const OFF_UNSAVED: &str = "The last trace is not saved. Save it first?";
+pub const OFF_UNSAVED: &str = "flightRecorder.off.unsaved";
 
 /// What its Record can do for another add-on's page (see
 /// [`SensorRecorder::sensor_recording`]): Running while it records; Locked while a
@@ -106,7 +112,7 @@ pub fn recording_state(recording: bool, replaying: bool, blocked: Option<&'stati
     if recording {
         Recording::Running
     } else if replaying {
-        Recording::Locked(CLOSE_REPLAY_FIRST)
+        Recording::Locked(tr(CLOSE_REPLAY_FIRST))
     } else {
         blocked.map_or(Recording::Ready, Recording::Locked)
     }
@@ -125,7 +131,8 @@ pub struct FlightRecorder {
     position_ms: u64,
     /// Why the last trace chosen for Replay was refused.
     replay_error: Option<String>,
-    /// Record pressed during the replay: the note on the REPLAY card.
+    /// Record pressed during the replay: the note on the REPLAY card (a
+    /// catalog key).
     replay_note: Option<&'static str>,
     /// Why the last save failed, while its Discard / Cancel question shows.
     failure: Option<String>,
@@ -216,14 +223,15 @@ impl FlightRecorder {
     /// and keys enter the header, their values every sample.
     pub fn record_sensors(&mut self, interval_ms: u64, sample: &Snapshot, sensors: &[thermals::Sensor]) -> Result<(), &'static str> {
         if self.is_replaying() {
-            return Err(CLOSE_REPLAY_FIRST);
+            return Err(tr(CLOSE_REPLAY_FIRST));
         }
         if self.recorder.is_some() {
-            return Err(ALREADY_RECORDING);
+            return Err(tr(ALREADY_RECORDING));
         }
         if let Some(why) = self.record_blocked(interval_ms) {
             return Err(why);
         }
+        // The trace's data, not shown text: stays English.
         let machine = sysinfo::System::host_name().unwrap_or_else(|| "Unknown machine".into());
         let mut header = Header::new(&machine, crate::platform::local_secs(), interval_ms, sample.mem_total, sample.cpu_per_core.len()).split_cores(self.history.topology());
         if let Some(engines) = engines_now(sample) {
@@ -252,9 +260,9 @@ impl FlightRecorder {
     /// is on): updates paused, or a stopped trace not saved or discarded.
     pub fn record_blocked(&self, interval_ms: u64) -> Option<&'static str> {
         if interval_ms == 0 {
-            Some(PAUSED)
+            Some(tr(PAUSED))
         } else if self.has_unsaved() || self.failure.is_some() {
-            Some(SAVE_OR_DISCARD_FIRST)
+            Some(tr(SAVE_OR_DISCARD_FIRST))
         } else {
             None
         }
@@ -262,7 +270,7 @@ impl FlightRecorder {
 
     /// Why Replay… is off (None when it is on): a recording runs.
     pub fn replay_blocked(&self) -> Option<&'static str> {
-        self.is_recording().then_some(STOP_RECORDING_FIRST)
+        self.is_recording().then(|| tr(STOP_RECORDING_FIRST))
     }
 
     /// Stop: ends the thread and hands back the trace (None when nothing
@@ -334,7 +342,7 @@ impl FlightRecorder {
             return Some(why.into());
         }
         let path = match picked {
-            Err(why) => return Some(format!("{PICKER_FAILED} {}", crate::platform::not_shown(&why))),
+            Err(why) => return Some(format!("{} {}", tr(PICKER_FAILED), crate::platform::not_shown(&why))),
             Ok(None) => return None,
             Ok(Some(path)) => path,
         };
@@ -365,7 +373,7 @@ impl FlightRecorder {
     /// Replay…: the picker, filtered on trace files.
     fn open_replay(&mut self, actions: &mut Vec<Action>) {
         let picked = match &self.context {
-            Some(c) => c.pick_open(PICKER_TITLE, &[TRACE_FILE], &self.prefs.replay_folder().to_string_lossy()),
+            Some(c) => c.pick_open(tr(PICKER_TITLE), &[trace_file()], &self.prefs.replay_folder().to_string_lossy()),
             None => Ok(None),
         };
         if let Some(message) = self.replay_picked(picked) {
@@ -377,7 +385,7 @@ impl FlightRecorder {
     /// writes `trace` there; cancelled or failed, the trace stays unsaved.
     fn offer_save(&mut self, trace: Trace, actions: &mut Vec<Action>) {
         let default = self.save_path(&trace);
-        let chosen = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_save_as(&TRACE_FILE, &default.to_string_lossy()), actions));
+        let chosen = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_save_as(&trace_file(), &default.to_string_lossy()), actions));
         self.save_chosen(trace, chosen, actions);
     }
 
@@ -403,7 +411,7 @@ impl FlightRecorder {
     fn save_to(&mut self, path: &Path, trace: Trace, actions: &mut Vec<Action>) {
         match save_trace(path, &trace) {
             Ok(()) => {
-                actions.push(Action::Say(format!("Saved {}", path.display())));
+                actions.push(Action::Say(tf("flightRecorder.save.saved", &[("path", &path.display())])));
                 self.recorded = Some(trace);
             }
             Err(e) => {
@@ -463,8 +471,8 @@ impl FlightRecorder {
         let Some(trace) = self.exportable() else { return };
         let Some(path) = chosen else { return };
         match std::fs::write(&path, format!("\u{feff}{}", export::csv(trace))) {
-            Ok(()) => actions.push(Action::Say(format!("Saved {path}"))),
-            Err(e) => actions.push(Action::Say(format!("Could not save: {e}"))),
+            Ok(()) => actions.push(Action::Say(tf("flightRecorder.save.saved", &[("path", &path)]))),
+            Err(e) => actions.push(Action::Say(tf("flightRecorder.save.couldNotSave", &[("error", &e)]))),
         }
     }
 }
@@ -486,33 +494,33 @@ pub fn save_trace(path: &Path, trace: &Trace) -> Result<(), String> {
 /// JSON is over `max_bytes` or the folder cannot be made.
 pub fn save_trace_within(path: &Path, trace: &Trace, max_bytes: usize) -> Result<(), String> {
     if trace.samples.is_empty() {
-        return Err(NO_SAMPLES.into());
+        return Err(tr(NO_SAMPLES).into());
     }
     if path.exists() {
-        return Err(ALREADY_EXISTS.into());
+        return Err(tr(ALREADY_EXISTS).into());
     }
     let json = trace.to_json();
     if json.is_empty() || json.len() > max_bytes {
-        return Err(TOO_LARGE.into());
+        return Err(tr(TOO_LARGE).into());
     }
     if let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) {
-        std::fs::create_dir_all(folder).map_err(|_| FOLDER_NOT_CREATED.to_string())?;
+        std::fs::create_dir_all(folder).map_err(|_| tr(FOLDER_NOT_CREATED).to_string())?;
     }
     let temp = temp_path(path);
     if write_synced(&temp, json.as_bytes()).is_err() {
         if temp.is_file() {
             let _ = std::fs::remove_file(&temp);
         }
-        return Err(NOT_WRITTEN.into());
+        return Err(tr(NOT_WRITTEN).into());
     }
     // Checked again: the path may have been taken while writing.
     if path.exists() {
         let _ = std::fs::remove_file(&temp);
-        return Err(ALREADY_EXISTS.into());
+        return Err(tr(ALREADY_EXISTS).into());
     }
     std::fs::rename(&temp, path).map_err(|_| {
         let _ = std::fs::remove_file(&temp);
-        NOT_PUBLISHED.to_string()
+        tr(NOT_PUBLISHED).to_string()
     })
 }
 
@@ -535,17 +543,14 @@ impl Addon for FlightRecorder {
     fn id(&self) -> &'static str {
         "flight-recorder"
     }
-    fn name(&self) -> &'static str {
-        "Flight Recorder"
-    }
     fn description(&self) -> &'static str {
-        "Records performance samples so you can look back at a slowdown."
+        crate::i18n::t("flightRecorder.description")
     }
     fn requirements(&self) -> Requirements {
-        Requirements { note: Some(DISK_NOTE), ..Requirements::default() }
+        Requirements { note: Some(crate::i18n::t(DISK_NOTE)), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "None", disk: "Only when saving", when: "Every sample while recording" }
+        Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::new(Intensity::Low, "flightRecorder.use.disk"), when: "flightRecorder.use.when" }
     }
 
     fn start(&mut self, context: &AddonContext) {
@@ -587,20 +592,20 @@ impl Addon for FlightRecorder {
     fn settings_section(&mut self, ui: &mut Ui, page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_folder, setting_switch, FolderAct};
         let _ = page;
-        group_heading(ui, "Storage");
+        group_heading(ui, tr("flightRecorder.settings.storage"));
         let folder = self.prefs.trace_folder().to_string_lossy().into_owned();
         let custom = !self.prefs.trace_folder.is_empty();
-        match setting_folder(ui, "Save traces in", None, &folder, Some(("Use Documents", custom)), true) {
+        match setting_folder(ui, tr("flightRecorder.settings.saveIn"), None, &folder, Some((tr("flightRecorder.settings.useDocuments"), custom)), true) {
             FolderAct::Choose => {
-                if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder("Choose the folder for Flight Recorder traces", "Choose"), &mut page.actions)) {
+                if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder(tr("flightRecorder.settings.chooseFolder"), tr("flightRecorder.settings.choose")), &mut page.actions)) {
                     self.prefs.trace_folder = dir;
                 }
             }
             FolderAct::Reset => self.prefs.trace_folder.clear(),
             FolderAct::None => {}
         }
-        group_heading(ui, "Summary");
-        setting_switch(ui, "Show a tile on Summary", Some("While recording"), &mut self.prefs.summary_tile);
+        group_heading(ui, tr("flightRecorder.settings.summary"));
+        setting_switch(ui, tr("flightRecorder.settings.tile"), Some(tr("flightRecorder.settings.tileHint")), &mut self.prefs.summary_tile);
     }
 
     /// While recording: a red dot, the time, the samples and Stop.
@@ -614,9 +619,9 @@ impl Addon for FlightRecorder {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             // The record dot; its word in the readable red.
-            page::dot_word(ui, t.record, t.red, "Flight Recorder");
+            page::dot_word(ui, t.record, t.red, self.name());
             ui.label(RichText::new(line).monospace().color(t.label));
-            if crate::widgets::parts::destructive_button(ui, "Stop", true).on_hover_text("Stop recording").clicked() {
+            if crate::widgets::parts::destructive_button(ui, tr("flightRecorder.record.stop"), true).on_hover_text(tr("flightRecorder.record.stopHover")).clicked() {
                 self.stop_recording(&mut page.actions);
             }
         });
@@ -694,9 +699,9 @@ impl Addon for FlightRecorder {
 impl UnsavedWork for FlightRecorder {
     fn unsaved_work(&self) -> Option<&'static str> {
         if self.is_recording() {
-            Some(OFF_RECORDING)
+            Some(tr(OFF_RECORDING))
         } else if self.has_unsaved() {
-            Some(OFF_UNSAVED)
+            Some(tr(OFF_UNSAVED))
         } else {
             None
         }
@@ -1021,13 +1026,13 @@ mod tests {
     fn record_is_off_while_a_trace_waits_unsaved_or_its_save_failed() {
         let mut fr = started();
         assert_eq!(fr.record_blocked(NORMAL), None);
-        assert_eq!(fr.record_blocked(0), Some(PAUSED));
+        assert_eq!(fr.record_blocked(0), Some(tr(PAUSED)));
         fr.offer_save(one_sample_trace(), &mut Vec::new());
-        assert_eq!(fr.record_blocked(NORMAL), Some(SAVE_OR_DISCARD_FIRST));
-        assert_eq!(fr.record(NORMAL, &sample(1.0)), Err(SAVE_OR_DISCARD_FIRST));
+        assert_eq!(fr.record_blocked(NORMAL), Some(tr(SAVE_OR_DISCARD_FIRST)));
+        assert_eq!(fr.record(NORMAL, &sample(1.0)), Err(tr(SAVE_OR_DISCARD_FIRST)));
         assert!(!fr.is_recording());
-        fr.failure = Some(ALREADY_EXISTS.into());
-        assert_eq!(fr.record_blocked(NORMAL), Some(SAVE_OR_DISCARD_FIRST), "a failed save too");
+        fr.failure = Some(tr(ALREADY_EXISTS).into());
+        assert_eq!(fr.record_blocked(NORMAL), Some(tr(SAVE_OR_DISCARD_FIRST)), "a failed save too");
         fr.discard_failed();
         assert_eq!(fr.record_blocked(NORMAL), None, "discarded, Record is back");
         assert_eq!(fr.record(NORMAL, &sample(1.0)), Ok(()));
@@ -1049,8 +1054,8 @@ mod tests {
         assert_eq!(
             runner.dialogs(),
             vec![
-                Dialog::Save { types: vec![TRACE_FILE], default: save_default },
-                Dialog::Open { title: PICKER_TITLE.into(), types: vec![TRACE_FILE], folder: fr.prefs.replay_folder().to_string_lossy().into_owned() },
+                Dialog::Save { types: vec![trace::trace_file()], default: save_default },
+                Dialog::Open { title: tr(PICKER_TITLE).into(), types: vec![trace::trace_file()], folder: fr.prefs.replay_folder().to_string_lossy().into_owned() },
                 Dialog::Save { types: vec![CSV_FILE], default: csv_default },
             ],
             "Save offers trace files, Replay opens trace files, Export as CSV saves a CSV file"
@@ -1063,10 +1068,10 @@ mod tests {
         let mut fr = started();
         assert_eq!(fr.replay_blocked(), None);
         fr.record(NORMAL, &sample(1.0)).unwrap();
-        assert_eq!(fr.replay_blocked(), Some(STOP_RECORDING_FIRST));
+        assert_eq!(fr.replay_blocked(), Some(tr(STOP_RECORDING_FIRST)));
         let said = fr.replay_picked(Ok(Some(path.to_string_lossy().into())));
         let _ = std::fs::remove_file(&path);
-        assert_eq!(said, Some(STOP_RECORDING_FIRST.to_string()));
+        assert_eq!(said, Some(tr(STOP_RECORDING_FIRST).to_string()));
         assert!(!fr.is_replaying() && fr.is_recording());
         fr.stop();
     }
@@ -1074,7 +1079,7 @@ mod tests {
     #[test]
     fn record_is_refused_while_updates_are_paused() {
         let mut fr = started();
-        assert_eq!(fr.record(0, &sample(1.0)), Err(PAUSED));
+        assert_eq!(fr.record(0, &sample(1.0)), Err(tr(PAUSED)));
         assert!(!fr.is_recording());
     }
 
@@ -1411,9 +1416,9 @@ mod tests {
 
     #[test]
     fn the_save_messages_read_as_written() {
-        assert_eq!(SAVE_FAILED, "The Flight Recorder trace could not be saved. Close and discard the captured trace?");
-        assert_eq!(UNSAVED, "Unsaved Flight Recorder trace");
-        assert_eq!((DISCARD, CANCEL), ("Discard", "Cancel"));
+        assert_eq!(tr(SAVE_FAILED), "The Flight Recorder trace could not be saved. Close and discard the captured trace?");
+        assert_eq!(tr(UNSAVED), "Unsaved Flight Recorder trace");
+        assert_eq!((tr(DISCARD), tr(CANCEL)), ("Discard", "Cancel"));
     }
 
     #[test]
@@ -1452,7 +1457,7 @@ mod tests {
         assert_eq!(said(&actions), [shown.as_str()], "Export as CSV");
         let mut actions = Vec::new();
         fr.open_replay(&mut actions);
-        assert_eq!(said(&actions), [format!("{} {shown}", replay::PICKER_FAILED)], "Replay's picker");
+        assert_eq!(said(&actions), [format!("{} {shown}", tr(replay::PICKER_FAILED))], "Replay's picker");
     }
 
     /// What `actions` said, in order.
@@ -1472,7 +1477,7 @@ mod tests {
         assert_eq!(host.record_sensors(false, &mut page), Ok(()), "Stop");
         let dialogs = runner.dialogs();
         let [Dialog::Save { types, default }] = dialogs.as_slice() else { panic!("Stop asks one Save dialog: {dialogs:?}") };
-        assert_eq!(types, &vec![TRACE_FILE]);
+        assert_eq!(types, &vec![trace::trace_file()]);
         let default = Path::new(default);
         // The XDG documents folder (XDG_DOCUMENTS_DIR, else ~/Documents);
         // without one, the temporary folder.
@@ -1533,7 +1538,7 @@ mod tests {
     #[test]
     fn a_picker_that_cannot_open_says_so_and_replays_nothing() {
         let mut fr = started();
-        assert_eq!(fr.replay_picked(Err("no chooser".into())), Some(format!("{} The file dialog could not be shown: no chooser.", replay::PICKER_FAILED)));
+        assert_eq!(fr.replay_picked(Err("no chooser".into())), Some(format!("{} The file dialog could not be shown: no chooser.", tr(replay::PICKER_FAILED))));
         assert!(!fr.is_replaying());
     }
 
@@ -1629,7 +1634,7 @@ mod tests {
     fn it_needs_no_admin_internet_or_program_and_says_traces_take_disk_space() {
         let r = FlightRecorder::default().requirements();
         assert!(!r.admin && !r.network && r.programs.is_empty());
-        assert_eq!(r.note, Some(DISK_NOTE));
+        assert_eq!(r.note, Some(crate::i18n::t(DISK_NOTE)));
     }
 
     #[test]
@@ -1648,11 +1653,11 @@ mod tests {
         let mut fr = started();
         assert_eq!(fr.unsaved_work(), None);
         fr.record(NORMAL, &sample(1.0)).unwrap();
-        assert_eq!(fr.unsaved_work(), Some(OFF_RECORDING));
+        assert_eq!(fr.unsaved_work(), Some(tr(OFF_RECORDING)));
         fr.on_sample(&sample(5.0));
         let trace = fr.finish().unwrap();
         fr.offer_save(trace, &mut Vec::new());
-        assert_eq!(fr.unsaved_work(), Some(OFF_UNSAVED), "its Save dialog was cancelled");
+        assert_eq!(fr.unsaved_work(), Some(tr(OFF_UNSAVED)), "its Save dialog was cancelled");
         fr.discard();
         assert_eq!(fr.unsaved_work(), None);
     }
@@ -1684,7 +1689,7 @@ mod tests {
         let mut host = recording_host();
         assert_eq!(host.threads("flight-recorder"), 1);
         host.set_enabled("flight-recorder", false);
-        assert_eq!(host.off_question().map(|q| q.question), Some(OFF_RECORDING));
+        assert_eq!(host.off_question().map(|q| q.question), Some(tr(OFF_RECORDING)));
         assert_eq!(host.threads("flight-recorder"), 1, "still recording while it asks");
         assert!(host.answer_off(OffAnswer::Discard));
         assert!(!host.is_enabled("flight-recorder"));
@@ -1697,7 +1702,7 @@ mod tests {
         use crate::addons::OffAnswer;
         let mut host = recording_host();
         assert!(!host.request_close(), "the app stays open");
-        assert_eq!(host.close_save_question().map(|q| q.question), Some(OFF_RECORDING));
+        assert_eq!(host.close_save_question().map(|q| q.question), Some(tr(OFF_RECORDING)));
         assert_eq!(host.threads("flight-recorder"), 1, "still recording while it asks");
         assert!(host.answer_close(OffAnswer::Discard), "the app closes");
         assert_eq!(host.threads("flight-recorder"), 0, "the recorder thread does not outlive closing");
@@ -1711,7 +1716,7 @@ mod tests {
         assert!(!host.answer_close(crate::addons::OffAnswer::Save), "a save that did not happen keeps the app open");
         assert_eq!(host.threads("flight-recorder"), 0);
         assert!(!host.request_close());
-        assert_eq!(host.close_save_question().map(|q| q.question), Some(OFF_UNSAVED));
+        assert_eq!(host.close_save_question().map(|q| q.question), Some(tr(OFF_UNSAVED)));
     }
 
     #[test]
@@ -1773,9 +1778,9 @@ mod tests {
     fn another_page_can_record_only_while_record_is_on() {
         assert_eq!(recording_state(true, false, None), Recording::Running);
         assert_eq!(recording_state(false, false, None), Recording::Ready);
-        assert_eq!(recording_state(false, false, Some(PAUSED)), Recording::Locked(PAUSED));
-        assert_eq!(recording_state(false, false, Some(SAVE_OR_DISCARD_FIRST)), Recording::Locked(SAVE_OR_DISCARD_FIRST));
-        assert_eq!(recording_state(false, true, None), Recording::Locked(CLOSE_REPLAY_FIRST), "a replay is open");
+        assert_eq!(recording_state(false, false, Some(tr(PAUSED))), Recording::Locked(tr(PAUSED)));
+        assert_eq!(recording_state(false, false, Some(tr(SAVE_OR_DISCARD_FIRST))), Recording::Locked(tr(SAVE_OR_DISCARD_FIRST)));
+        assert_eq!(recording_state(false, true, None), Recording::Locked(tr(CLOSE_REPLAY_FIRST)), "a replay is open");
     }
 
     #[test]
@@ -1789,19 +1794,19 @@ mod tests {
         assert!(fr.recording_sensors.is_some(), "the recording holds its sensor interest");
         assert_eq!(fr.threads(), 1);
         assert_eq!(fr.sensor_recording(NORMAL), Recording::Running);
-        assert_eq!(fr.set_sensor_recording(true, &mut page), Err(ALREADY_RECORDING));
+        assert_eq!(fr.set_sensor_recording(true, &mut page), Err(tr(ALREADY_RECORDING)));
         assert_eq!(fr.set_sensor_recording(false, &mut page), Ok(()));
         assert!(!fr.is_recording());
         assert_eq!(fr.threads(), 0);
         assert!(fr.has_unsaved(), "Stop offers to save it (no dialog in tests)");
-        assert_eq!(fr.sensor_recording(NORMAL), Recording::Locked(SAVE_OR_DISCARD_FIRST));
+        assert_eq!(fr.sensor_recording(NORMAL), Recording::Locked(tr(SAVE_OR_DISCARD_FIRST)));
     }
 
     #[test]
     fn its_own_record_and_stop_still_behave_as_before() {
         let mut fr = started();
         assert_eq!(fr.record(NORMAL, &sample(1.0)), Ok(()));
-        assert_eq!(fr.record(NORMAL, &sample(1.0)), Err(ALREADY_RECORDING));
+        assert_eq!(fr.record(NORMAL, &sample(1.0)), Err(tr(ALREADY_RECORDING)));
         assert!(fr.recording_sensors.is_some());
         assert_eq!(fr.sensor_recording(NORMAL), Recording::Running, "another page sees its own recording");
         fr.stop_recording(&mut Vec::new());
@@ -1809,7 +1814,7 @@ mod tests {
         assert!(fr.recording_sensors.is_none());
         assert_eq!(fr.threads(), 0);
         assert!(fr.has_unsaved());
-        assert_eq!(fr.record_blocked(NORMAL), Some(SAVE_OR_DISCARD_FIRST));
+        assert_eq!(fr.record_blocked(NORMAL), Some(tr(SAVE_OR_DISCARD_FIRST)));
     }
 
     /// A page that notes what the host told it about the sensor recording.
@@ -1829,7 +1834,7 @@ mod tests {
             crate::addons::Requirements::default()
         }
         fn consumption(&self) -> crate::addons::Consumption {
-            crate::addons::Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+            crate::addons::Consumption { cpu: crate::addons::Declared::NONE, network: crate::addons::Declared::NONE, disk: crate::addons::Declared::NONE, when: "Never" }
         }
         fn ui(&mut self, _: &mut egui::Ui, page: &mut PageContext) {
             *self.0.lock().unwrap() = Some(page.recording);
@@ -1863,11 +1868,11 @@ mod tests {
         let (settings, s) = (crate::settings::Settings::default(), sample(1.0));
         let record = |host: &mut crate::addons::AddonHost| host.record_sensors(true, &mut PageContext::new(&settings, &s));
         assert_eq!(recording_told(&mut host, &told), Some(Recording::Running), "another page is told it records");
-        assert_eq!(record(&mut host), Err(ALREADY_RECORDING), "it answers while it is on");
+        assert_eq!(record(&mut host), Err(tr(ALREADY_RECORDING)), "it answers while it is on");
         host.set_enabled("flight-recorder", false);
         host.answer_off(crate::addons::OffAnswer::Discard);
         assert_eq!(recording_told(&mut host, &told), Some(Recording::Off), "another page is told it is off");
-        assert_eq!(record(&mut host), Err(crate::addons::RECORDING_OFF), "the host says off");
+        assert_eq!(record(&mut host), Err(crate::i18n::t(crate::addons::RECORDING_OFF)), "the host says off");
     }
 
     #[test]

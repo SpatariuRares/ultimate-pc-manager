@@ -252,7 +252,13 @@ fn visuals(t: &Theme) -> egui::Visuals {
 /// headlines, Space Grotesk Medium for page titles and figures. Each falls
 /// back to egui's default fonts for a character it does not have.
 pub fn install_fonts(ctx: &egui::Context) {
-    ctx.set_fonts(font_definitions(INTER, INTER_SEMIBOLD, SPACE_GROTESK));
+    ctx.set_fonts(app_fonts());
+}
+
+/// The font set [`install_fonts`] installs (a Chinese font may be added to
+/// it, see [`crate::cjk_font`]).
+pub fn app_fonts() -> egui::FontDefinitions {
+    font_definitions(INTER, INTER_SEMIBOLD, SPACE_GROTESK)
 }
 
 const INTER: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");

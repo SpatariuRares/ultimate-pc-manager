@@ -115,7 +115,7 @@ pub fn custom_cpu() -> (crate::settings::Settings, egui::Color32) {
 
 /// Where the string, character literal or comment that starts at `i` ends (the
 /// index just past it); `None` when none starts there. Lifetimes are not literals.
-fn literal_end(b: &[u8], i: usize) -> Option<usize> {
+pub fn literal_end(b: &[u8], i: usize) -> Option<usize> {
     let ident = |at: usize| b.get(at).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_');
     match b[i] {
         b'/' if b.get(i + 1) == Some(&b'/') => Some(b[i..].iter().position(|c| *c == b'\n').map_or(b.len(), |n| i + n)),
@@ -212,6 +212,17 @@ fn item_end(text: &str) -> usize {
 /// item, field or statement it marks, wherever it sits in the file. A marker
 /// inside a string, character literal or comment is not an attribute.
 pub fn non_test_code(src: &str) -> String {
+    without_test_items(src, |_| String::new())
+}
+
+/// [`non_test_code`] with each dropped item replaced by its line breaks, so
+/// the code left keeps its line numbers (for scans that report `file:line`).
+pub fn non_test_code_keeping_lines(src: &str) -> String {
+    without_test_items(src, |dropped| "\n".repeat(dropped.matches('\n').count()))
+}
+
+/// `src` with every test-only item replaced by `filler(item)`.
+fn without_test_items(src: &str, filler: impl Fn(&str) -> String) -> String {
     const MARKER: &str = "#[cfg(test)]";
     let b = src.as_bytes();
     let (mut out, mut kept, mut i) = (String::new(), 0usize, 0usize);
@@ -221,7 +232,9 @@ pub fn non_test_code(src: &str) -> String {
         } else if b[i..].starts_with(MARKER.as_bytes()) {
             out.push_str(&src[kept..i]);
             let after = i + MARKER.len();
-            i = after + item_end(&src[after..]);
+            let end = (after + item_end(&src[after..])).min(src.len());
+            out.push_str(&filler(&src[i..end]));
+            i = end;
             kept = i;
         } else {
             i += 1;

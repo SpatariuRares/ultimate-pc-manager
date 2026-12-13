@@ -6,9 +6,13 @@
 use crate::sensors::{cpu, disk};
 use crate::sensors::model::{DeviceKind, Group, Kind};
 use crate::sensors::{Frame, Stats};
+use crate::i18n::{t as tr, tf};
 
-/// Points EcoQoS (per-program slowdown) to where it lives.
-pub const ECOQOS_NOTE: &str = "To slow down a single program (EcoQoS), use Processes › Efficiency mode.";
+/// Points EcoQoS (per-program slowdown) to where it lives (a catalog key).
+pub const ECOQOS_NOTE: &str = "powerFreq.panel.ecoqos";
+
+/// The state of a source that works (a catalog key).
+pub const WORKING: &str = "powerFreq.panel.working";
 
 /// What the panel shows of the selected sensor.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,16 +77,16 @@ impl Detail {
     pub fn copy_text(&self) -> String {
         let mut text = format!("{} ({} › {}): {}", self.name, self.device, self.group, self.value);
         if let Some(s) = &self.stats {
-            text += &format!(", Min {}, Avg {}, Max {}, {}", s.min, s.avg, s.max, s.since);
+            text += &tf("powerFreq.panel.copyStats", &[("min", &s.min), ("avg", &s.avg), ("max", &s.max), ("since", &s.since)]);
         }
-        text + &format!(", read from {}", self.source)
+        text + &tf("powerFreq.panel.copySource", &[("source", &self.source)])
     }
 
     /// The caption under its graph: the time shown (`shown`, e.g. "Last
     /// minute") and, on a CPU clock, what the dashed line is.
     pub fn graph_caption(&self, shown: &str) -> String {
         match self.base_hz {
-            Some(b) => format!("{shown}; dashed line = {} base", crate::sensors::model::Unit::Hz.format(b)),
+            Some(b) => tf("powerFreq.panel.graphCaption", &[("shown", &shown), ("clock", &crate::sensors::model::Unit::Hz.format(b))]),
             None => shown.to_string(),
         }
     }
@@ -96,7 +100,7 @@ impl Detail {
 pub fn sources(frame: &Frame) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     for s in &frame.sources {
-        out.push((s.name, s.problem.clone().unwrap_or_else(|| "Working".into())));
+        out.push((s.name, s.problem.clone().unwrap_or_else(|| tr(WORKING).into())));
         let parts: &[&'static str] = match s.name {
             disk::SOURCE => &[disk::SMART_SOURCE],
             cpu::SOURCE => &[cpu::LIMITS_SOURCE, cpu::IDLE_SOURCE],
@@ -115,7 +119,7 @@ pub fn sources(frame: &Frame) -> Vec<(&'static str, String)> {
 fn part_state(frame: &Frame, source: &str) -> Option<String> {
     let rows: Vec<_> = frame.readings().filter(|r| r.source == source).collect();
     let first = rows.first()?;
-    Some(if rows.iter().any(|r| r.value.is_some()) { "Working".into() } else { first.unavailable.clone().unwrap_or_else(|| "no value".into()) })
+    Some(if rows.iter().any(|r| r.value.is_some()) { tr(WORKING).into() } else { first.unavailable.clone().unwrap_or_else(|| tr("powerFreq.panel.noValue").into()) })
 }
 
 #[cfg(test)]

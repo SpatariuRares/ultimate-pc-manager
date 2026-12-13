@@ -7,13 +7,15 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
+use crate::i18n::{t as tr, tn};
+
 use super::kind::Category;
 use super::tree::{SavedFolder, SpaceTree};
 
 /// The most a snapshot file may take.
 pub const LIMIT: usize = 16 * 1024 * 1024;
 
-pub const TOO_BIG: &str = "Couldn't save scan history because the retained result exceeds the 16 MiB safety limit.";
+pub const TOO_BIG: &str = "diskSpace.history.tooBig";
 
 /// A saved scan, as written in its file.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -175,7 +177,7 @@ fn kind_maps(kinds: &[(u64, u64); 7]) -> (BTreeMap<String, u64>, BTreeMap<String
 pub fn encode(s: &Snapshot) -> Result<String, String> {
     let text = serde_json::to_string(s).map_err(|e| e.to_string())?;
     if text.len() > LIMIT {
-        return Err(TOO_BIG.into());
+        return Err(tr(TOO_BIG).into());
     }
     Ok(text)
 }
@@ -194,11 +196,12 @@ pub fn decode(text: &str) -> Result<Snapshot, String> {
     Ok(s)
 }
 
-pub const NO_FOLDER: &str = "Couldn't locate the scan history folder.";
-pub const UNREADABLE_FOLDER: &str = "The scan history folder could not be read.";
-pub const BAD_ID: &str = "Couldn't save scan history because the scan id is malformed.";
-pub const TOO_MANY: &str = "Couldn't save scan history because its folder contains too many entries to manage safely.";
-pub const NOT_WRITTEN: &str = "Couldn't save scan history: the snapshot file could not be written.";
+// The errors History shows (catalog keys, translated where said).
+pub const NO_FOLDER: &str = "diskSpace.history.noFolder";
+pub const UNREADABLE_FOLDER: &str = "diskSpace.history.unreadableFolder";
+pub const BAD_ID: &str = "diskSpace.history.badId";
+pub const TOO_MANY: &str = "diskSpace.history.tooMany";
+pub const NOT_WRITTEN: &str = "diskSpace.history.notWritten";
 /// Where History is kept unless the "History folder" setting says otherwise,
 /// as the setting shows it (the system's data folder names the place).
 pub fn default_folder() -> String {
@@ -208,35 +211,27 @@ pub fn default_folder() -> String {
 /// [`default_folder`] for the data folder `data` (none: the system names no
 /// such folder, so the setting says so instead of showing a wrong place).
 fn default_folder_in(data: Option<PathBuf>) -> String {
-    data.map_or_else(|| NO_FOLDER.to_string(), |d| d.join("DiskScans").display().to_string())
+    data.map_or_else(|| tr(NO_FOLDER).to_string(), |d| d.join("DiskScans").display().to_string())
 }
 /// History's caption while it is empty.
-pub const EMPTY: &str = "Finished scans are saved here.";
+pub const EMPTY: &str = "diskSpace.history.empty";
 /// The note before a scan: what happens to it once it finishes.
-pub const SAVED_NOTE: &str = "Saved to History when it finishes";
+pub const SAVED_NOTE: &str = "diskSpace.history.savedNote";
 /// The note once the scan shown is in History.
-pub const SAVED: &str = "Saved to History";
-pub const CLEAR_TITLE: &str = "Clear the scan history?";
+pub const SAVED: &str = "diskSpace.history.saved";
+pub const CLEAR_TITLE: &str = "diskSpace.history.clearTitle";
 
 /// How many files the history folder may hold before saving stops.
 const MAX_ENTRIES: usize = 10_000;
 
 /// "%1 saved scans could not be read and were left out of History."
 pub fn left_out(n: u64) -> String {
-    if n == 1 {
-        "One saved scan could not be read and was left out of History.".into()
-    } else {
-        format!("{n} saved scans could not be read and were left out of History.")
-    }
+    tn("diskSpace.history.leftOut", n, &[])
 }
 
 /// The text of the Clear History confirmation.
 pub fn clear_text(n: usize) -> String {
-    if n == 1 {
-        "One saved scan will be removed. This cannot be undone.".into()
-    } else {
-        format!("{n} saved scans will be removed. This cannot be undone.")
-    }
+    tn("diskSpace.history.clearText", n as u64, &[])
 }
 
 /// What History lists of a saved scan (its small `.summary.json` file).
@@ -314,19 +309,19 @@ impl Store {
     /// The history folder inside the app's data folder `data` (none: the
     /// system names no such folder).
     fn in_data_folder(data: Option<PathBuf>) -> Result<Store, String> {
-        let data = data.ok_or_else(|| NO_FOLDER.to_string())?;
+        let data = data.ok_or_else(|| tr(NO_FOLDER).to_string())?;
         Ok(Store::new(data.join("DiskScans")))
     }
 
     /// Writes a finished scan; gives what History lists of it.
     pub fn save(&self, s: &Snapshot) -> Result<Summary, String> {
         if !valid_id(&s.id) {
-            return Err(BAD_ID.into());
+            return Err(tr(BAD_ID).into());
         }
         let text = encode(s)?;
-        std::fs::create_dir_all(&self.dir).map_err(|_| NOT_WRITTEN.to_string())?;
-        if std::fs::read_dir(&self.dir).map_err(|_| UNREADABLE_FOLDER.to_string())?.count() >= MAX_ENTRIES {
-            return Err(TOO_MANY.into());
+        std::fs::create_dir_all(&self.dir).map_err(|_| tr(NOT_WRITTEN).to_string())?;
+        if std::fs::read_dir(&self.dir).map_err(|_| tr(UNREADABLE_FOLDER).to_string())?.count() >= MAX_ENTRIES {
+            return Err(tr(TOO_MANY).into());
         }
         let summary = s.summary();
         let write = |name: String, text: &str| -> std::io::Result<()> {
@@ -334,8 +329,8 @@ impl Store {
             std::fs::write(&tmp, text)?;
             std::fs::rename(&tmp, self.dir.join(name))
         };
-        let small = serde_json::to_string(&summary).map_err(|_| NOT_WRITTEN.to_string())?;
-        write(format!("{}.json", s.id), &text).and_then(|_| write(format!("{}.summary.json", s.id), &small)).map_err(|_| NOT_WRITTEN.to_string())?;
+        let small = serde_json::to_string(&summary).map_err(|_| tr(NOT_WRITTEN).to_string())?;
+        write(format!("{}.json", s.id), &text).and_then(|_| write(format!("{}.summary.json", s.id), &small)).map_err(|_| tr(NOT_WRITTEN).to_string())?;
         Ok(summary)
     }
 
@@ -347,7 +342,7 @@ impl Store {
             Ok(d) => d,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return shelf,
             Err(_) => {
-                shelf.error = Some(UNREADABLE_FOLDER.into());
+                shelf.error = Some(tr(UNREADABLE_FOLDER).into());
                 return shelf;
             }
         };
@@ -372,7 +367,7 @@ impl Store {
     /// One saved scan, whole.
     pub fn load(&self, id: &str) -> Result<Snapshot, String> {
         if !valid_id(id) {
-            return Err(BAD_ID.into());
+            return Err(tr(BAD_ID).into());
         }
         let text = std::fs::read_to_string(self.dir.join(format!("{id}.json"))).map_err(|e| e.to_string())?;
         decode(&text)
@@ -386,7 +381,7 @@ impl Store {
         }
         for old in shelf.entries.iter().skip(keep) {
             for name in [format!("{}.json", old.id), format!("{}.summary.json", old.id)] {
-                std::fs::remove_file(self.dir.join(name)).map_err(|_| UNREADABLE_FOLDER.to_string())?;
+                std::fs::remove_file(self.dir.join(name)).map_err(|_| tr(UNREADABLE_FOLDER).to_string())?;
             }
         }
         Ok(())
@@ -397,12 +392,12 @@ impl Store {
         let dir = match std::fs::read_dir(&self.dir) {
             Ok(d) => d,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(_) => return Err(UNREADABLE_FOLDER.into()),
+            Err(_) => return Err(tr(UNREADABLE_FOLDER).into()),
         };
         for e in dir.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with(".json") || name.ends_with(".tmp") {
-                std::fs::remove_file(e.path()).map_err(|_| UNREADABLE_FOLDER.to_string())?;
+                std::fs::remove_file(e.path()).map_err(|_| tr(UNREADABLE_FOLDER).to_string())?;
             }
         }
         Ok(())
@@ -620,7 +615,7 @@ pub(crate) mod tests {
         assert_eq!(store.list().entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec![s.id.as_str()]);
         assert_eq!(store.load(&s.id).unwrap(), s);
         let _ = std::fs::remove_dir_all(&home);
-        assert_eq!(Store::in_data_folder(None).unwrap_err(), NO_FOLDER);
+        assert_eq!(Store::in_data_folder(None).unwrap_err(), crate::i18n::t(NO_FOLDER));
     }
 
     #[test]
@@ -628,7 +623,7 @@ pub(crate) mod tests {
         use std::path::PathBuf;
         let shown = default_folder_in(Some(PathBuf::from("data")));
         assert_eq!(PathBuf::from(shown), PathBuf::from("data").join("DiskScans"));
-        assert_eq!(default_folder_in(None), NO_FOLDER, "no data folder: no folder from another system is shown");
+        assert_eq!(default_folder_in(None), crate::i18n::t(NO_FOLDER), "no data folder: no folder from another system is shown");
         #[cfg(windows)]
         assert_eq!(default_folder(), "%APPDATA%\\UltimatePCManager\\DiskScans");
     }

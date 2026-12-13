@@ -18,7 +18,7 @@ use crate::sensors::npu::NpuSample;
 pub const SAFE_CAPTURE_LIMIT: usize = 14_400;
 
 /// Shown once the limit is reached.
-pub const LIMIT_REACHED: &str = "Safe capture limit reached; stop to save the samples collected.";
+pub const LIMIT_REACHED: &str = "flightRecorder.record.limitReached";
 
 /// What the recorder is fed: one app sample's values.
 #[derive(Clone, Debug)]
@@ -232,6 +232,7 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::t as tr;
     use crate::addons::flight_recorder::trace::{Header, Panel, PanelHeader};
     use std::time::{Duration, Instant};
 
@@ -429,6 +430,6 @@ mod tests {
 
     #[test]
     fn the_limit_message_tells_to_stop_and_save() {
-        assert_eq!(LIMIT_REACHED, "Safe capture limit reached; stop to save the samples collected.");
+        assert_eq!(tr(LIMIT_REACHED), "Safe capture limit reached; stop to save the samples collected.");
     }
 }

@@ -12,7 +12,8 @@
 //! Signalling a process is one function, [`signal`]: the only place that
 //! knows how a signal reaches a process.
 
-use super::{Affinity, DUMP_FAILED, PRIORITIES, UAC_FAILED};
+use super::{Affinity, dump_failed, PRIORITIES, uac_failed};
+use crate::i18n::{t as tr, tf};
 use crate::action_elevation::{self, Spawned};
 use crate::availability::{unavailable_error, SystemFacility};
 use crate::fs_root::FsRoot;
@@ -48,12 +49,12 @@ fn on_system<T>(f: impl FnOnce(&Host) -> T) -> T {
 
 /// Dumps cannot be written: an error.
 pub fn write_dump_file(_: u32, _: &std::path::Path) -> Result<(), String> {
-    Err(DUMP_FAILED.into())
+    Err(dump_failed().into())
 }
 
 /// UAC virtualization does not exist here: an error.
 pub fn toggle_uac_virtualization(_: u32) -> Result<(), String> {
-    Err(UAC_FAILED.into())
+    Err(uac_failed().into())
 }
 
 /// End a process: politely (SIGTERM) or forced (SIGKILL); with `tree`, the
@@ -232,10 +233,10 @@ fn run(h: &Host, argv: &[String], elevate: bool) -> Result<(), String> {
         // pkexec's own refusals keep their plain wording.
         Spawned::Exited { code, stderr } if code != 0 && !(elevate && (code == 126 || code == 127)) => {
             let stderr = stderr.trim();
-            Err(if stderr.is_empty() { format!("{program} failed (exit code {code}).") } else { stderr.to_string() })
+            Err(if stderr.is_empty() { tf("processes.errors.toolFailed", &[("program", &program), ("code", &code)]) } else { stderr.to_string() })
         }
-        Spawned::NotFound if !elevate => Err(format!("{program} was not found on this system.")),
-        Spawned::Failed(e) if !elevate => Err(format!("{program} could not be started: {e}")),
+        Spawned::NotFound if !elevate => Err(tf("processes.errors.toolMissing", &[("program", &program)])),
+        Spawned::Failed(e) if !elevate => Err(tf("processes.errors.toolNotStarted", &[("program", &program), ("error", &e)])),
         other => action_elevation::interpret(System::Linux, other),
     }
 }
@@ -269,7 +270,7 @@ fn end(h: &Host, pid: u32, force: bool, tree: bool) -> Result<(), String> {
 
 fn renice(h: &Host, pid: u32, class: &str) -> Result<(), String> {
     let Some(index) = PRIORITIES.iter().position(|p| *p == class) else {
-        return Err(format!("\"{class}\" is not a priority."));
+        return Err(tf("processes.errors.notAPriority", &[("class", &class)]));
     };
     let nice = NICE_OF[index];
     // Lowering one's own priority is free; raising it is not.
@@ -289,7 +290,7 @@ fn threads_of(h: &Host, pid: u32) -> Vec<u32> {
 
 fn taskset(h: &Host, pid: u32, mask: u64) -> Result<(), String> {
     if mask == 0 {
-        return Err("A process must be allowed to run on at least one processor.".into());
+        return Err(tr("processes.errors.lastProcessor").into());
     }
     let cpus: Vec<u32> = (0..64).filter(|cpu| mask & (1u64 << cpu) != 0).collect();
     taskset_cpus(h, pid, &cpus)
@@ -299,7 +300,7 @@ fn taskset(h: &Host, pid: u32, mask: u64) -> Result<(), String> {
 /// takes (it has no limit of 64 processors, as a mask has).
 fn taskset_cpus(h: &Host, pid: u32, cpus: &[u32]) -> Result<(), String> {
     if cpus.is_empty() {
-        return Err("A process must be allowed to run on at least one processor.".into());
+        return Err(tr("processes.errors.lastProcessor").into());
     }
     let list = cpus.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     let argv = ["taskset".to_string(), "-a".into(), "-p".into(), "-c".into(), list, pid.to_string()];
@@ -512,8 +513,8 @@ mod tests {
 
     #[test]
     fn the_windows_only_actions_still_say_so() {
-        assert_eq!(write_dump_file(1, std::path::Path::new("x")), Err(DUMP_FAILED.into()));
-        assert_eq!(toggle_uac_virtualization(1), Err(UAC_FAILED.into()));
+        assert_eq!(write_dump_file(1, std::path::Path::new("x")), Err(dump_failed().into()));
+        assert_eq!(toggle_uac_virtualization(1), Err(uac_failed().into()));
         assert_eq!(set_efficiency(1), Err("Not available on this system.".into()));
         assert_eq!(shell_pid(), None);
     }

@@ -222,7 +222,8 @@ impl Switch {
                 None
             }
             Err(e) => {
-                let why = format!("AI clients (MCP) could not be answered: {e}");
+                // Shown on Settings and in a notice, so in the app's language.
+                let why = crate::i18n::tf("settings.general.aiClients.couldNotAnswer", &[("error", &e)]);
                 self.failed = Some(why.clone());
                 Some(why)
             }

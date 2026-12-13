@@ -17,11 +17,12 @@ mod pins;
 /// Switching the power profile (Linux; nothing on the other systems).
 mod power_mode;
 #[cfg_attr(not(test), allow(unused_imports))] // the paths tests and other add-ons name
-pub use pins::{pinned_lines, NOT_ON_THIS_PC, PIN, PINS_TIER_ID, UNPIN};
+pub use pins::{pinned_lines, PIN, PINS_TIER_ID, UNPIN};
 
 use egui::{vec2, Align, Color32, Layout, RichText, Ui};
 
-use crate::addons::{read_settings, Addon, Consumption, Recording, Requirements, Tier};
+use crate::addons::{read_settings, Addon, Consumption, Declared, Recording, Requirements, Tier};
+use crate::i18n::{t as tr, tf, tn};
 use crate::availability::{Availability, SystemFacility};
 use crate::platform::{Action, AddonContext, PageContext};
 use crate::sensors::cpu::{BASE_HZ, CORE_AVERAGE, LIMIT_REASONS, NO_LIMIT};
@@ -44,7 +45,7 @@ pub mod notice;
 mod words;
 
 /// Shown until every provider answered once.
-pub const WAITING: &str = "Waiting for all sensors to report...";
+pub const WAITING: &str = "powerFreq.waiting";
 
 /// A reading older than this many intervals is marked "(stale)".
 pub const STALE_INTERVALS: u32 = 3;
@@ -91,7 +92,7 @@ pub const POWER_SOURCE: &str = "system.power.source";
 /// The metric of the thermal state (nominal / elevated / ...), #52.
 pub const THERMAL_STATE: &str = "system.thermal_state";
 /// Why a metric no provider gives yet is missing.
-const NOT_READ: &str = "no provider on this PC yet";
+const NOT_READ: &str = "powerFreq.details.notRead";
 
 /// The sentence of the status band: "Cores run at 5.11 GHz, 9% above the
 /// 4.70 GHz base" (or "below", or "at the ... base" when within 0.5 %).
@@ -99,25 +100,20 @@ const NOT_READ: &str = "no provider on this PC yet";
 /// "... below the 4.70 GHz base: power limit".
 pub fn band(core_average_hz: Option<f64>, base_hz: Option<f64>, limit_reason: Option<&str>) -> String {
     let Some(avg) = core_average_hz else {
-        return "The cores' clock is not available".into();
+        return tr("powerFreq.band.noClock").into();
     };
-    let ghz = |v| Unit::Hz.format(v);
+    let clock = Unit::Hz.format(avg);
     match base_hz.filter(|b| *b > 0.0) {
-        None => format!("Cores run at {}", ghz(avg)),
+        None => tf("powerFreq.band.noBase", &[("clock", &clock)]),
         Some(base) => {
             let pct = ((avg / base - 1.0) * 100.0).round();
-            let how = if pct > 0.0 {
-                format!("{pct:.0}% above the")
-            } else if pct < 0.0 {
-                format!("{:.0}% below the", -pct)
-            } else {
-                "at the".into()
-            };
-            let cause = match limit_reason {
-                Some(reason) if pct < 0.0 => format!(": {reason} limit"),
-                _ => String::new(),
-            };
-            format!("Cores run at {}, {how} {} base{cause}", ghz(avg), ghz(base))
+            let (percent, base) = (format!("{:.0}", pct.abs()), Unit::Hz.format(base));
+            match limit_reason {
+                _ if pct > 0.0 => tf("powerFreq.band.above", &[("clock", &clock), ("percent", &percent), ("base", &base)]),
+                _ if pct == 0.0 => tf("powerFreq.band.at", &[("clock", &clock), ("base", &base)]),
+                Some(reason) => tf("powerFreq.band.belowLimited", &[("clock", &clock), ("percent", &percent), ("base", &base), ("reason", &reason)]),
+                None => tf("powerFreq.band.below", &[("clock", &clock), ("percent", &percent), ("base", &base)]),
+            }
         }
     }
 }
@@ -141,9 +137,9 @@ const TILE_METRICS: [&str; 4] = [CORE_AVERAGE, BASE_HZ, POWER_SOURCE, THERMAL_ST
 /// The small line under each KPI tile: Core Average's Min/Max, how many
 /// logical processors, "No battery in this PC".
 pub fn tile_notes(frame: &Frame, stats: &Stats) -> [Option<String>; 4] {
-    let min_max = stats.min_max(CORE_AVERAGE).map(|(lo, hi)| format!("Min {} · Max {}", Unit::Hz.format(lo), Unit::Hz.format(hi)));
+    let min_max = stats.min_max(CORE_AVERAGE).map(|(lo, hi)| tf("powerFreq.tiles.minMax", &[("min", &Unit::Hz.format(lo)), ("max", &Unit::Hz.format(hi))]));
     let cpus = frame.readings().filter(|r| r.id.ends_with(".parked")).count();
-    let cpus = (cpus > 0).then(|| format!("{cpus} logical processor{}", if cpus == 1 { "" } else { "s" }));
+    let cpus = (cpus > 0).then(|| tn("powerFreq.tiles.logicalProcessors", cpus as u64, &[]));
     let battery = frame.reading("battery.present").filter(|r| r.value.is_none()).map(|r| r.text());
     [min_max, cpus, battery, None]
 }
@@ -158,34 +154,34 @@ fn limit_reason(frame: &Frame) -> Option<String> {
 /// °F when `fahrenheit`).
 pub fn status(frame: &Frame, fahrenheit: bool) -> Status {
     let value = |id: &str| frame.reading(id).and_then(|r| r.value);
-    let text = |id: &str| frame.reading(id).map_or_else(|| NOT_READ.to_string(), |r| r.text());
+    let text = |id: &str| frame.reading(id).map_or_else(|| tr(NOT_READ).to_string(), |r| r.text());
     let missing = TILE_METRICS.iter().map(|id| value(id).is_none()).collect();
     let parked = frame.readings().filter(|r| r.id.ends_with(".parked") && r.value == Some(1.0)).count();
     let source = frame.reading(POWER_SOURCE);
-    let package = frame.reading(PACKAGE_TEMPERATURE).filter(|r| r.value.is_some()).map(|r| format!("Package {}", r.text_in(fahrenheit)));
+    let package = frame.reading(PACKAGE_TEMPERATURE).filter(|r| r.value.is_some()).map(|r| tf("powerFreq.details.package", &[("temperature", &r.text_in(fahrenheit))]));
     Status {
         band: band(value(CORE_AVERAGE), value(BASE_HZ), limit_reason(frame).as_deref()),
         details: [
-            format!("Reported {}", text(REPORTED)),
-            format!("{parked} logical processor{} parked", if parked == 1 { "" } else { "s" }),
+            tf("powerFreq.details.reported", &[("clock", &text(REPORTED))]),
+            tn("powerFreq.details.parked", parked as u64, &[]),
             match frame.reading(GOVERNOR) {
                 Some(r) if r.value.is_some() => r.text(),
-                Some(r) => format!("Power plan: {}", r.text()),
-                None => format!("Power plan: {NOT_READ}"),
+                Some(r) => tf("powerFreq.details.powerPlan", &[("plan", &r.text())]),
+                None => tf("powerFreq.details.powerPlan", &[("plan", &tr(NOT_READ))]),
             },
             match source {
                 Some(r) if r.value.is_some() => r.text(),
-                _ => format!("Power source: {}", text(POWER_SOURCE)),
+                _ => tf("powerFreq.details.powerSource", &[("source", &text(POWER_SOURCE))]),
             },
         ]
         .into_iter()
         .chain(package)
         .collect(),
         tiles: vec![
-            ("Core Average", text(CORE_AVERAGE)),
-            ("Base frequency", text(BASE_HZ)),
-            ("Power source", text(POWER_SOURCE)),
-            ("Thermal state", text(THERMAL_STATE)),
+            (tr("powerFreq.tiles.coreAverage"), text(CORE_AVERAGE)),
+            (tr("powerFreq.tiles.baseFrequency"), text(BASE_HZ)),
+            (tr("powerFreq.tiles.powerSource"), text(POWER_SOURCE)),
+            (tr("powerFreq.tiles.thermalState"), text(THERMAL_STATE)),
         ],
         missing,
     }
@@ -261,7 +257,7 @@ impl View {
         let stale = self.is_stale(r);
         let mut value = r.text_in(self.fahrenheit);
         if stale {
-            value.push_str(" (stale)");
+            value.push_str(&stale_suffix());
         }
         let (min, avg, max) = match (r.kind, stats.min_max(&r.id), stats.avg(&r.id)) {
             (Kind::Measure, Some((lo, hi)), Some(avg)) => (r.unit.format_in(lo, self.fahrenheit), r.unit.format_in(avg, self.fahrenheit), r.unit.format_in(hi, self.fahrenheit)),
@@ -269,6 +265,11 @@ impl View {
         };
         (value, min, avg, max, stale)
     }
+}
+
+/// What a stale value ends with (" (stale)").
+fn stale_suffix() -> String {
+    format!(" {}", tr("powerFreq.tree.stale"))
 }
 
 /// The tree of a frame with the Min/Max seen so far and everything open;
@@ -286,7 +287,7 @@ pub fn tree_view(frame: Option<&Frame>, stats: &Stats, view: &View) -> Option<Ve
     let frame = frame?;
     let finding = !view.find.trim().is_empty();
     let root_open = view.is_open(ROOT);
-    let mut rows = vec![Row { kind: Some(DeviceKind::ThisPc), ..Row::heading(0, "This PC", ROOT.into(), root_open) }];
+    let mut rows = vec![Row { kind: Some(DeviceKind::ThisPc), ..Row::heading(0, tr("powerFreq.tree.thisPc"), ROOT.into(), root_open) }];
     if !root_open && !finding {
         return Some(rows);
     }
@@ -397,13 +398,13 @@ const HEALTHY: &str = "Healthy";
 /// Later lines (pinned sensors) are appended after these.
 pub fn tile_lines(frame: &Frame, fahrenheit: bool) -> Vec<String> {
     let read = |id: &str| frame.reading(id).filter(|r| r.value.is_some()).map(|r| r.text_in(fahrenheit));
-    let mut lines: Vec<String> = [("Core Average", CORE_AVERAGE), ("Package temperature", PACKAGE_TEMPERATURE), ("Package power", PACKAGE_POWER)]
+    let mut lines: Vec<String> = [("powerFreq.summary.coreAverage", CORE_AVERAGE), ("powerFreq.summary.packageTemperature", PACKAGE_TEMPERATURE), ("powerFreq.summary.packagePower", PACKAGE_POWER)]
         .into_iter()
-        .filter_map(|(name, id)| read(id).map(|v| format!("{name}: {v}")))
+        .filter_map(|(key, id)| read(id).map(|v| tf(key, &[("value", &v)])))
         .collect();
     // The power profile, where the system has a power mode switch and its
     // service answers.
-    lines.extend(power_mode::PROFILE.and_then(read).map(|v| format!("Power mode: {v}")));
+    lines.extend(power_mode::PROFILE.and_then(read).map(|v| tf("powerFreq.summary.powerMode", &[("value", &v)])));
     for card in frame.devices.iter().filter(|d| d.device.kind == DeviceKind::Gpu) {
         let values: Vec<String> = [crate::sensors::gpu::BOARD_POWER, crate::sensors::gpu::TEMPERATURE].into_iter().filter_map(|what| read(&crate::sensors::gpu::metric(&card.device, what))).collect();
         if !values.is_empty() {
@@ -428,7 +429,7 @@ fn smart_line(frame: &Frame) -> Option<String> {
 pub use words::SMART_PROBE_WARNING;
 
 /// The question under the warning.
-pub const SMART_PROBE_QUESTION: &str = "Probe SMART data once now?";
+pub const SMART_PROBE_QUESTION: &str = "powerFreq.probe.question";
 
 /// Its choices in Settings (saved under its id, kept while it is off).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -538,16 +539,16 @@ impl Default for Tiers {
 
 /// Said where a feature whose [`crate::addons::FEATURE_TIERS`] line is not Free
 /// would be: there is no way to buy one yet, so it is simply not offered.
-pub const NOT_INCLUDED: &str = "Not included in this version.";
+pub const NOT_INCLUDED: &str = "powerFreq.alerts.notIncluded";
 
 /// The page's "Record with Flight Recorder" button.
-pub const RECORD_WITH_FLIGHT_RECORDER: &str = "Record with Flight Recorder";
+pub const RECORD_WITH_FLIGHT_RECORDER: &str = "powerFreq.record.button";
 
 /// Why the button is off while Flight Recorder is off.
-pub const FLIGHT_RECORDER_OFF: &str = "Flight Recorder is off: turn it on in Settings \u{203a} Add-ons to record.";
+pub const FLIGHT_RECORDER_OFF: &str = "powerFreq.record.off";
 
 /// Shown next to Stop while Flight Recorder records.
-pub const RECORDING_NOW: &str = "Recording\u{2026}";
+pub const RECORDING_NOW: &str = "powerFreq.record.recording";
 
 /// "Record with Flight Recorder" as the page shows it, from Flight
 /// Recorder's state.
@@ -563,8 +564,9 @@ pub enum RecordAction {
 /// reason while it is off or locked, Stop while it records.
 pub fn record_action(recording: Recording) -> RecordAction {
     match recording {
-        Recording::Off => RecordAction::Record(Some(FLIGHT_RECORDER_OFF)),
-        Recording::Locked(why) => RecordAction::Record(Some(why)),
+        Recording::Off => RecordAction::Record(Some(tr(FLIGHT_RECORDER_OFF))),
+        // Flight Recorder's reason: a catalog key, or a text shown as given.
+        Recording::Locked(why) => RecordAction::Record(Some(tr(why))),
         Recording::Ready => RecordAction::Record(None),
         Recording::Running => RecordAction::Recording,
     }
@@ -579,7 +581,7 @@ impl PowerFreq {
 
     /// "Restart as administrator": this app again, elevated, on this page.
     pub fn restart_as_administrator(&self) -> Result<(), String> {
-        let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
+        let ctx = self.context.as_ref().ok_or(tr("powerFreq.off"))?;
         ctx.restart_elevated(self.id())
     }
 
@@ -596,7 +598,7 @@ impl PowerFreq {
             self.refresh();
             return Ok(());
         }
-        let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
+        let ctx = self.context.as_ref().ok_or(tr("powerFreq.off"))?;
         if !ctx.is_admin() {
             return self.restart_as_administrator();
         }
@@ -611,7 +613,7 @@ impl PowerFreq {
 
     /// "Get AMD's add-on": AMD's page of the Ryzen Master Monitoring SDK.
     pub fn get_amd_addon(&self) -> Result<(), String> {
-        let ctx = self.context.as_ref().ok_or("Power & Freq is off.")?;
+        let ctx = self.context.as_ref().ok_or(tr("powerFreq.off"))?;
         ctx.open(crate::sensors::amd_addon::AMD_URL)
     }
 
@@ -690,21 +692,18 @@ impl Addon for PowerFreq {
     fn id(&self) -> &'static str {
         "power-freq"
     }
-    fn name(&self) -> &'static str {
-        "Power & Freq"
-    }
     fn aliases(&self) -> &'static [&'static str] {
         // A longer page id.
         &["power-and-freq"]
     }
     fn description(&self) -> &'static str {
-        "Hardware sensors of the CPU, GPUs, NPU, disks, power and battery: clocks, load, temperatures, power and S.M.A.R.T."
+        crate::i18n::t("powerFreq.description")
     }
     fn requirements(&self) -> Requirements {
         words::requirements()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "None", disk: "None", when: "While its page or its Summary tile is shown, or while an alert is set" }
+        Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::NONE, when: "powerFreq.use.when" }
     }
 
     fn start(&mut self, context: &AddonContext) {
@@ -750,10 +749,10 @@ impl Addon for PowerFreq {
         // Between frames the host alone holds the interest.
         self.drawing = None;
         let Some(frame) = frame else {
-            crate::addons::summary_tile(ui, page, "Power & Freq", vec![WAITING.to_string()]);
+            crate::addons::summary_tile(ui, page, self.name(), vec![tr(WAITING).to_string()]);
             return;
         };
-        crate::addons::summary_tile(ui, page, "Power & Freq", tile_lines(&frame, page.settings.fahrenheit));
+        crate::addons::summary_tile(ui, page, self.name(), tile_lines(&frame, page.settings.fahrenheit));
         self.power_mode_control(ui, "tile");
         self.pinned_rows(ui, &frame, page);
     }
@@ -761,17 +760,17 @@ impl Addon for PowerFreq {
     fn settings_section(&mut self, ui: &mut Ui, page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_note, setting_switch};
         let _ = page;
-        group_heading(ui, "Readings");
-        setting_switch(ui, "Show readings that are not available", None, &mut self.prefs.show_unavailable);
-        if setting_switch(ui, "Allow the Manual SMART Probe", None, &mut self.prefs.smart_probe) {
+        group_heading(ui, tr("powerFreq.settings.readings"));
+        setting_switch(ui, tr("powerFreq.settings.showUnavailable"), None, &mut self.prefs.show_unavailable);
+        if setting_switch(ui, tr("powerFreq.settings.allowProbe"), None, &mut self.prefs.smart_probe) {
             self.share_probe_consent();
         }
-        setting_note(ui, SMART_PROBE_WARNING);
-        group_heading(ui, "Summary");
-        setting_switch(ui, "Show a tile on Summary", Some("Reads the sensors while Summary is open"), &mut self.prefs.summary_tile);
-        group_heading(ui, "Sensor graph");
+        setting_note(ui, tr(SMART_PROBE_WARNING));
+        group_heading(ui, tr("powerFreq.settings.summary"));
+        setting_switch(ui, tr("powerFreq.settings.summaryTile"), Some(tr("powerFreq.settings.summaryTileNote")), &mut self.prefs.summary_tile);
+        group_heading(ui, tr("powerFreq.settings.graph"));
         ui.horizontal(|ui| {
-            ui.label("The sensor graph shows the");
+            ui.label(tr("powerFreq.settings.graphShows"));
             let shown = |s: u64| crate::sensors::service::History::new(std::time::Duration::from_secs(s)).caption("").to_lowercase();
             egui::ComboBox::from_id_salt("power_history_window").selected_text(shown(self.prefs.history_window_s)).show_ui(ui, |ui| {
                 for s in HISTORY_WINDOWS_S {
@@ -832,7 +831,7 @@ impl Addon for PowerFreq {
         self.sync_alerts();
         let triggered = self.watcher.as_ref().map(|w| w.tracked()).unwrap_or_default().into_iter().filter(|t| t.status.active).count();
         if triggered > 0 {
-            let words = if triggered == 1 { "1 alert triggered".to_string() } else { format!("{triggered} alerts triggered") };
+            let words = tn("powerFreq.alerts.active", triggered as u64, &[]);
             ui.label(RichText::new(words).color(theme::of_ui(ui).red));
         }
     }
@@ -904,7 +903,7 @@ impl PowerFreq {
     fn status_band(&self, ui: &mut Ui, now: Option<(&Frame, &Status)>, accent: Color32) -> Option<notice::Offer> {
         let t = theme::of_ui(ui);
         let Some((frame, top)) = now else {
-            StatusBand::new(Mark::Busy, WAITING).actions_width(0.0).show(ui, |_, _| {});
+            StatusBand::new(Mark::Busy, tr(WAITING)).actions_width(0.0).show(ui, |_, _| {});
             return None;
         };
         let admin = self.context.as_ref().is_some_and(|c| c.is_admin());
@@ -926,8 +925,8 @@ impl PowerFreq {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 for (offer, _) in &lines {
                     let button = match offer {
-                        notice::Offer::GetAddon => primary_button(ui, "Get AMD's add-on", true),
-                        notice::Offer::Restart => admin_button(ui, "Restart as administrator", false, true),
+                        notice::Offer::GetAddon => primary_button(ui, tr("powerFreq.band.getAmdAddon"), true),
+                        notice::Offer::Restart => admin_button(ui, tr("powerFreq.band.restartAsAdmin"), false, true),
                     };
                     if button.clicked() {
                         clicked = Some(*offer);
@@ -953,8 +952,8 @@ impl PowerFreq {
         ui.set_max_width(width);
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.horizontal(|ui| {
-            ui.label(small("Core Average".into()));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(small(format!("max seen {}", Unit::Hz.format(seen)))));
+            ui.label(small(tr("powerFreq.tiles.coreAverage").into()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(small(tf("powerFreq.band.maxSeen", &[("clock", &Unit::Hz.format(seen))]))));
         });
         meter_with_tick(ui, width, (avg / top) as f32, base.map(|b| (b / top) as f32), accent);
         ui.horizontal(|ui| {
@@ -963,7 +962,7 @@ impl PowerFreq {
                 ui.label(small(Unit::Hz.format(top)));
                 if let Some(b) = base {
                     ui.add_space((width / 2.0 - 110.0).max(4.0));
-                    ui.label(small(format!("tick = {} base", Unit::Hz.format(b))));
+                    ui.label(small(tf("powerFreq.band.tick", &[("clock", &Unit::Hz.format(b))])));
                 }
             });
         });
@@ -978,7 +977,7 @@ impl PowerFreq {
         ui.horizontal(|ui| {
             let pressed = match record_action(self.recording) {
                 RecordAction::Record(reason) => {
-                    let button = outline_button(ui, RECORD_WITH_FLIGHT_RECORDER, reason.is_none());
+                    let button = outline_button(ui, tr(RECORD_WITH_FLIGHT_RECORDER), reason.is_none());
                     let pressed = button.on_disabled_hover_text(reason.unwrap_or_default()).clicked();
                     if let Some(why) = reason {
                         ui.label(RichText::new(why).size(12.0).color(sub));
@@ -986,8 +985,8 @@ impl PowerFreq {
                     pressed
                 }
                 RecordAction::Recording => {
-                    ui.label(RichText::new(RECORDING_NOW).strong());
-                    outline_button(ui, "Stop", true).on_hover_text("Stop the Flight Recorder recording").clicked()
+                    ui.label(RichText::new(tr(RECORDING_NOW)).strong());
+                    outline_button(ui, tr("powerFreq.record.stop"), true).on_hover_text(tr("powerFreq.record.stopHint")).clicked()
                 }
             };
             if pressed {
@@ -1036,20 +1035,20 @@ impl PowerFreq {
         let t = theme::of_ui(ui);
         ui.spacing_mut().item_spacing.y = 8.0;
         ui.horizontal(|ui| {
-            search_field(ui, &mut self.view.find, "Find a sensor", (width - 260.0).clamp(160.0, 320.0));
+            search_field(ui, &mut self.view.find, tr("powerFreq.tree.find"), (width - 260.0).clamp(160.0, 320.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if outline_button(ui, "Reset statistics", frame.is_some()).on_hover_text("Min, Avg and Max start again from now").clicked() {
+                if outline_button(ui, tr("powerFreq.tree.resetStatistics"), frame.is_some()).on_hover_text(tr("powerFreq.tree.resetStatisticsHint")).clicked() {
                     self.reset_statistics();
                 }
                 if frame.is_some() {
-                    ui.label(RichText::new(format!("Statistics {}", self.stats.since_text())).size(12.0).color(t.label));
+                    ui.label(RichText::new(tf("powerFreq.tree.statistics", &[("since", &self.stats.since_text())])).size(12.0).color(t.label));
                 }
-                if outline_button(ui, "Collapse all", true).clicked() {
+                if outline_button(ui, tr("powerFreq.tree.collapseAll"), true).clicked() {
                     if let Some(f) = frame {
                         self.view.collapse_all(f);
                     }
                 }
-                if outline_button(ui, "Expand all", true).clicked() {
+                if outline_button(ui, tr("powerFreq.tree.expandAll"), true).clicked() {
                     self.view.expand_all();
                 }
             });
@@ -1075,14 +1074,14 @@ impl PowerFreq {
     /// colours; what was clicked.
     fn tree_rows(&self, ui: &mut Ui, rows: Option<&[Row]>, width: f32, user: &theme::Theme) -> Option<Pick> {
         ui.spacing_mut().item_spacing.y = 0.0;
-        tree_header(ui, width, ["Sensor", "Value", "Min", "Avg", "Max"]);
+        tree_header(ui, width, [tr("powerFreq.tree.sensor"), tr("powerFreq.tree.value"), tr("powerFreq.tree.min"), tr("powerFreq.tree.avg"), tr("powerFreq.tree.max")]);
         let t = theme::of_ui(ui);
         let Some(rows) = rows else {
             ui.add_space(24.0);
             ui.horizontal(|ui| {
                 ui.add_space(16.0);
                 ui.add(egui::Spinner::new().size(14.0));
-                ui.label(RichText::new(WAITING).color(t.label));
+                ui.label(RichText::new(tr(WAITING)).color(t.label));
             });
             ui.add_space(24.0);
             return None;
@@ -1090,8 +1089,9 @@ impl PowerFreq {
         let mut picked = None;
         let mut dot_color = hue(Hue::Grey, user);
         let alerted = self.alerted_ids();
+        let stale = stale_suffix();
         for r in rows {
-            let stale_free = r.value.strip_suffix(" (stale)").filter(|_| r.stale).unwrap_or(&r.value);
+            let stale_free = r.value.strip_suffix(stale.as_str()).filter(|_| r.stale).unwrap_or(&r.value);
             let mut row = TreeRow {
                 depth: r.depth,
                 lead: RowLead::Dot(dot_color),
@@ -1121,7 +1121,7 @@ impl PowerFreq {
             }
             let alert = r.expanded.is_none() && alerted.contains(&r.id);
             if alert {
-                (row.note, row.lead) = ("Alert", RowLead::Dot(t.red));
+                (row.note, row.lead) = (tr("powerFreq.tree.alert"), RowLead::Dot(t.red));
             }
             let response = tree_row(ui, &row, width);
             if alert {
@@ -1140,7 +1140,7 @@ impl PowerFreq {
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 ui.add_space(16.0);
-                ui.label(RichText::new(format!("No sensor called \u{201c}{finding}\u{201d}.")).color(t.label));
+                ui.label(RichText::new(tf("powerFreq.tree.noMatch", &[("query", &finding)])).color(t.label));
             });
             ui.add_space(12.0);
         }
@@ -1167,17 +1167,17 @@ impl PowerFreq {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(RichText::new("Manual SMART Probe").font(egui::FontId::new(13.0, theme::semibold())).color(t.text));
+                ui.label(RichText::new(tr("powerFreq.probe.title")).font(egui::FontId::new(13.0, theme::semibold())).color(t.text));
                 if self.probe_asking {
-                    ui.label(RichText::new(SMART_PROBE_WARNING).size(12.5).color(t.label));
-                    ui.label(RichText::new(SMART_PROBE_QUESTION).size(12.5).color(t.text));
+                    ui.label(RichText::new(tr(SMART_PROBE_WARNING)).size(12.5).color(t.label));
+                    ui.label(RichText::new(tr(SMART_PROBE_QUESTION)).size(12.5).color(t.text));
                     ui.horizontal(|ui| {
-                        probe = outline_button(ui, "Probe", true).clicked();
-                        if probe || outline_button(ui, "Cancel", true).clicked() {
+                        probe = outline_button(ui, tr("powerFreq.probe.probe"), true).clicked();
+                        if probe || outline_button(ui, tr("powerFreq.probe.cancel"), true).clicked() {
                             self.probe_asking = false;
                         }
                     });
-                } else if outline_button(ui, "Manual SMART Probe", true).clicked() {
+                } else if outline_button(ui, tr("powerFreq.probe.title"), true).clicked() {
                     probe = self.prefs.smart_probe;
                     self.probe_asking = !probe;
                 }
@@ -1203,12 +1203,12 @@ impl PowerFreq {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 12.0;
             let Some(frame) = frame else {
-                ui.label(RichText::new(WAITING).color(t.label));
+                ui.label(RichText::new(tr(WAITING)).color(t.label));
                 return;
             };
             match panel::Detail::of(frame, &self.stats, self.view.fahrenheit, self.selected()) {
                 None => {
-                    ui.add(egui::Label::new(RichText::new(crate::widgets::parts::EMPTY_DETAIL).color(t.label)).wrap());
+                    ui.add(egui::Label::new(RichText::new(crate::i18n::t(crate::widgets::parts::EMPTY_DETAIL)).color(t.label)).wrap());
                 }
                 Some(d) => {
                     ui.vertical(|ui| {
@@ -1231,8 +1231,8 @@ impl PowerFreq {
                         });
                     };
                     if let Some(s) = &d.stats {
-                        pairs(ui, "power_min_max", &[("Min", &s.min), ("Avg", &s.avg), ("Max", &s.max)]);
-                        ui.label(RichText::new(format!("Statistics {}", s.since)).size(11.5).color(t.faint));
+                        pairs(ui, "power_min_max", &[(tr("powerFreq.tree.min"), &s.min), (tr("powerFreq.tree.avg"), &s.avg), (tr("powerFreq.tree.max"), &s.max)]);
+                        ui.label(RichText::new(tf("powerFreq.tree.statistics", &[("since", &s.since)])).size(11.5).color(t.faint));
                     }
                     let scale = |v: f64| if d.base_hz.is_some() { (v / 1e9) as f32 } else { v as f32 };
                     let graph = self.drawing.as_ref().filter(|_| !d.unavailable).map(|s| s.history_graph(&d.id, crate::widgets::HISTORY)).unwrap_or_default();
@@ -1241,23 +1241,23 @@ impl PowerFreq {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         sparkline(ui, vec2(ui.available_width(), 70.0), &history, base, value_ink);
-                        let shown = self.drawing.as_ref().map(|s| s.history_caption(&d.id)).unwrap_or_else(|| "Last minute".into());
+                        let shown = self.drawing.as_ref().map(|s| s.history_caption(&d.id)).unwrap_or_else(|| tr("powerFreq.panel.lastMinute").into());
                         let caption = d.graph_caption(&shown);
                         ui.label(RichText::new(caption).size(11.5).color(t.faint));
                     });
-                    pairs(ui, "power_source", &[("Read from", d.source)]);
+                    pairs(ui, "power_source", &[(tr("powerFreq.panel.readFrom"), d.source)]);
                 }
             }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
-                if frame.reading(self.selected()).is_some() && ui.link(RichText::new("Copy reading").size(12.5)).clicked() {
+                if frame.reading(self.selected()).is_some() && ui.link(RichText::new(tr("powerFreq.panel.copyReading")).size(12.5)).clicked() {
                     page.actions.extend(self.copy_reading(frame));
                 }
                 let id = self.selected().to_string();
-                if self.pins_offered() && frame.reading(&id).is_some() && ui.link(RichText::new(self.pin_label(&id)).size(12.5)).clicked() {
+                if self.pins_offered() && frame.reading(&id).is_some() && ui.link(RichText::new(tr(self.pin_label(&id))).size(12.5)).clicked() {
                     self.toggle_pin(&id);
                 }
-                if self.availability().is_available(SystemFacility::PowerOptionsPanel) && ui.link(RichText::new(words::POWER_OPTIONS_LABEL).size(12.5)).clicked() {
+                if self.availability().is_available(SystemFacility::PowerOptionsPanel) && ui.link(RichText::new(tr(words::POWER_OPTIONS_LABEL)).size(12.5)).clicked() {
                     page.actions.push(Action::OpenPowerOptions);
                 }
             });
@@ -1269,11 +1269,11 @@ impl PowerFreq {
                 ui.spacing_mut().item_spacing.y = 7.0;
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), egui::Sense::hover());
                 ui.painter().rect_filled(r, egui::CornerRadius::ZERO, t.line);
-                ui.label(RichText::new("Sources on this PC").font(egui::FontId::new(13.0, theme::semibold())).color(t.text));
+                ui.label(RichText::new(tr("powerFreq.panel.sources")).font(egui::FontId::new(13.0, theme::semibold())).color(t.text));
                 for (name, status) in panel::sources(frame) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        let working = status == "Working";
+                        let working = status == tr(panel::WORKING);
                         dot(ui, if working { t.green } else { t.faint });
                         ui.label(RichText::new(name).size(13.0).color(t.text));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1284,7 +1284,7 @@ impl PowerFreq {
             });
             // Efficiency mode is a Windows facility: no pointer to it elsewhere.
             if self.availability().is_available(SystemFacility::ProcessEfficiency) {
-                neutral_note(ui, panel::ECOQOS_NOTE);
+                neutral_note(ui, tr(panel::ECOQOS_NOTE));
             }
         });
     }
@@ -1363,8 +1363,8 @@ mod tests {
     fn record_with_flight_recorder_follows_flight_recorders_state() {
         use crate::addons::flight_recorder::PAUSED;
         assert_eq!(record_action(Recording::Ready), RecordAction::Record(None));
-        assert_eq!(record_action(Recording::Off), RecordAction::Record(Some(FLIGHT_RECORDER_OFF)), "off, saying why");
-        assert_eq!(record_action(Recording::Locked(PAUSED)), RecordAction::Record(Some(PAUSED)), "locked, saying why");
+        assert_eq!(record_action(Recording::Off), RecordAction::Record(Some(tr(FLIGHT_RECORDER_OFF))), "off, saying why");
+        assert_eq!(record_action(Recording::Locked(PAUSED)), RecordAction::Record(Some(tr(PAUSED))), "locked, saying why");
         assert_eq!(record_action(Recording::Running), RecordAction::Recording, "Recording… with Stop");
     }
 
@@ -1401,14 +1401,14 @@ mod tests {
         assert!(crate::sensors::disk::probe_requests() > before, "one probe asked for");
         assert!(runner.launches().is_empty(), "the app is not restarted: the disk provider runs smartctl through pkexec");
         assert_eq!(p.settings()["smart_probe"], serde_json::Value::Bool(true), "consent saved");
-        assert!(!SMART_PROBE_WARNING.contains("Windows"), "{SMART_PROBE_WARNING}");
+        assert!(!tr(SMART_PROBE_WARNING).contains("Windows"), "{}", tr(SMART_PROBE_WARNING));
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_smart_probe_warning_names_the_mac_not_another_system() {
-        assert!(!SMART_PROBE_WARNING.contains("Windows"), "{SMART_PROBE_WARNING}");
-        assert!(SMART_PROBE_WARNING.contains("the Mac"), "{SMART_PROBE_WARNING}");
+        assert!(!tr(SMART_PROBE_WARNING).contains("Windows"), "{}", tr(SMART_PROBE_WARNING));
+        assert!(tr(SMART_PROBE_WARNING).contains("the Mac"), "{}", tr(SMART_PROBE_WARNING));
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -1886,7 +1886,7 @@ mod tests {
             .iter()
             .filter_map(|s| if let egui::Shape::Text(t) = s { Some(t.galley.text().to_string()) } else { None })
             .collect();
-        assert!(texts.iter().any(|t| t == crate::widgets::parts::EMPTY_DETAIL), "{texts:?}");
+        assert!(texts.iter().any(|t| t == crate::i18n::t(crate::widgets::parts::EMPTY_DETAIL)), "{texts:?}");
     }
 
     /// The words of one frame of the side panel and of the status band, with
@@ -1914,13 +1914,30 @@ mod tests {
 
     #[test]
     fn an_unavailable_feature_is_hidden_while_the_power_and_freq_page_stays() {
-        let link = words::POWER_OPTIONS_LABEL;
+        let link = tr(words::POWER_OPTIONS_LABEL);
         let offers = |words: &[String]| (words.iter().any(|w| w.contains("Restart as administrator")), words.iter().any(|w| w == link));
         let everything = side_and_band_words(Availability::everything());
         assert_eq!(offers(&everything), (true, true), "{everything:?}");
         let words = side_and_band_words(Availability::everything_without(&[SystemFacility::Elevation, SystemFacility::PowerOptionsPanel]));
         assert_eq!(offers(&words), (false, false), "{words:?}");
         assert!(words.iter().any(|w| w == "Sources on this PC"), "the page stays: {words:?}");
+    }
+
+    #[test]
+    fn with_italian_active_the_page_and_its_settings_speak_italian() {
+        crate::i18n::apply_choice("it");
+        let page = side_and_band_words(Availability::everything());
+        let mut p = PowerFreq::default();
+        let settings = settings_words(&mut p);
+        crate::i18n::apply_choice("");
+        for word in ["Fonti su questo PC", "Riavvia come amministratore", "Copia lettura"] {
+            // The administrator button's text follows its shield icon.
+            assert!(page.iter().any(|w| w.trim_start() == word), "{word}: {page:?}");
+        }
+        // Group headings are drawn in capitals.
+        for word in ["LETTURE", "Mostra un riquadro in Riepilogo"] {
+            assert!(settings.iter().any(|w| w == word), "{word}: {settings:?}");
+        }
     }
 
     /// The words of one frame of Settings › Power & Freq.
@@ -1965,7 +1982,7 @@ mod tests {
     fn on_windows_the_requirements_and_the_power_settings_link_are_as_they_were() {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (true, false, None), "administrator for some sensors, no internet");
-        assert_eq!(r.programs, ["the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"]);
+        assert_eq!(r.programs.iter().map(|p| tr(*p)).collect::<Vec<_>>(), ["the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"]);
         assert!(side_and_band_words(Availability::this_system()).iter().any(|w| w == "Open Windows power options"));
     }
 
@@ -1975,7 +1992,7 @@ mod tests {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (false, false, None), "the app asks for no administrator rights on Linux");
         assert_eq!(
-            r.programs,
+            r.programs.iter().map(|p| tr(*p)).collect::<Vec<_>>(),
             ["NVIDIA's management library (NVML) if installed", "gdbus, to read and switch the power profile", "smartctl (smartmontools) for the disks' health, if installed"],
             "no Windows vendor library; gdbus for the power profile service; smartctl for the disks' health"
         );
@@ -2048,7 +2065,7 @@ mod tests {
         let d = crate::addons::overview::Overview::of(&host, Some("power-freq")).detail.unwrap();
         let here = requirements_here();
         assert_eq!(d.note, here.note);
-        assert!(d.requirements.ends_with(&here.programs.iter().map(|p| format!("Runs {p}")).collect::<Vec<_>>()), "{:?}", d.requirements);
+        assert!(d.requirements.ends_with(&here.programs.iter().map(|p| format!("Runs {}", tr(*p))).collect::<Vec<_>>()), "{:?}", d.requirements);
     }
 
     #[test]
