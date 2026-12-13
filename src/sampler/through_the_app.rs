@@ -151,6 +151,26 @@ fn counters_over(script: &Arc<Script>) -> SensorService {
 }
 
 #[test]
+fn the_sampler_wakes_the_ui_on_every_sample_it_sends() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let script = Script::new(counted(110.0));
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let counter = wakes.clone();
+    let wake = Box::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    let sampler = crate::sampler::Sampler::start_with(settings(FAST).interval_ms(), counters_over(&script), wake, || Box::new(|_: &mut Snapshot| {}));
+    for _ in 0..3 {
+        sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the Sampler sends a sample");
+    }
+    let end = Instant::now() + Duration::from_secs(5);
+    while wakes.load(Ordering::SeqCst) < 3 {
+        assert!(Instant::now() < end, "woken {} times for 3 samples", wakes.load(Ordering::SeqCst));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
 fn the_counters_are_read_once_per_tick_at_the_settings_speed_whatever_interval_an_addon_asks() {
     let script = Script::new(counted(110.0));
     let service = counters_over(&script);
@@ -679,7 +699,7 @@ fn real_mac_the_band_is_healthy_and_the_gpu_is_shown_over_the_native_providers()
 /// (0: paused), with an empty fill; its first sample (taken at start) is
 /// already received.
 fn sampler_every(script: &Arc<Script>, interval_ms: u64) -> crate::sampler::Sampler {
-    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), || Box::new(|_: &mut Snapshot| {}));
+    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), Box::new(|| {}), || Box::new(|_: &mut Snapshot| {}));
     let first = sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the sample taken at start");
     assert_eq!(first.seq, 1);
     sampler

@@ -187,6 +187,9 @@ impl LatestSnapshot {
 /// it: processes, memory, networks, disks. It runs on the sampler's thread.
 pub type Fill = Box<dyn FnMut(&mut Snapshot)>;
 
+/// Wakes the window: the sampler calls it after each sample it sends.
+pub type Waker = Box<dyn Fn() + Send>;
+
 /// The longest the sampler waits for the counter providers' frame. A
 /// provider that does not answer ends the wait at its own read timeout (it
 /// is "not responding"); this is only the backstop.
@@ -209,13 +212,14 @@ pub struct Sampler {
 impl Sampler {
     /// Starts sampling the PC; the counters the sensor service's providers
     /// read come from `service` (the one every page shares).
-    pub fn start(interval_ms: u64, service: SensorService) -> Self {
-        Self::start_with(interval_ms, service, system_fill)
+    /// `wake` is called after each sample is sent.
+    pub fn start(interval_ms: u64, service: SensorService, wake: Waker) -> Self {
+        Self::start_with(interval_ms, service, wake, system_fill)
     }
 
     /// Like [`Sampler::start`], filling a snapshot with `make_fill()` (built
     /// on the sampler's thread) instead of reading the system.
-    pub fn start_with(interval_ms: u64, service: SensorService, make_fill: impl FnOnce() -> Fill + Send + 'static) -> Self {
+    pub fn start_with(interval_ms: u64, service: SensorService, wake: Waker, make_fill: impl FnOnce() -> Fill + Send + 'static) -> Self {
         let (tx, rx) = channel();
         let interval = Arc::new(AtomicU64::new(interval_ms));
         let refresh_requested = Arc::new(AtomicBool::new(true));
@@ -225,7 +229,7 @@ impl Sampler {
         let (i2, r2) = (interval.clone(), refresh_requested.clone());
         let handle = thread::Builder::new()
             .name("sampler".into())
-            .spawn(move || run(tx, i2, r2, interest, make_fill()))
+            .spawn(move || run(tx, wake, i2, r2, interest, make_fill()))
             .expect("start sampler thread");
         Sampler { rx, interval_ms: interval, refresh_requested, thread: Some(handle.thread().clone()) }
     }
@@ -240,18 +244,18 @@ impl Sampler {
     /// it is made from counters read after it began.
     pub fn refresh(&self) {
         self.refresh_requested.store(true, Ordering::Relaxed);
-        self.wake();
+        self.unpark_thread();
     }
 
     /// Sets the milliseconds between samples (0 pauses); a new speed acts at
     /// once, from the last sample.
     pub fn set_interval_ms(&self, ms: u64) {
         self.interval_ms.store(ms, Ordering::Relaxed);
-        self.wake();
+        self.unpark_thread();
     }
 
     /// Wakes the sampler's thread to look again at what it waits for.
-    fn wake(&self) {
+    fn unpark_thread(&self) {
         if let Some(thread) = &self.thread {
             thread.unpark();
         }
@@ -618,7 +622,7 @@ fn counted_frame(interest: &Interest, ticket: Option<&Ticket>) -> Option<Arc<cra
 /// (and on Refresh, also while paused), until the app drops the receiver.
 /// `counters` is its interest in the counter providers, held for as long as
 /// it runs.
-fn run(tx: Sender<Snapshot>, interval: Arc<AtomicU64>, refresh_requested: Arc<AtomicBool>, counters: Interest, mut fill: Fill) {
+fn run(tx: Sender<Snapshot>, wake: Waker, interval: Arc<AtomicU64>, refresh_requested: Arc<AtomicBool>, counters: Interest, mut fill: Fill) {
     let mut seq = 0u64;
     let mut machine = None;
     loop {
@@ -649,6 +653,7 @@ fn run(tx: Sender<Snapshot>, interval: Arc<AtomicU64>, refresh_requested: Arc<At
         if tx.send(snap).is_err() {
             return;
         }
+        wake();
         wait_until_due(&interval, &refresh_requested, Instant::now());
     }
 }

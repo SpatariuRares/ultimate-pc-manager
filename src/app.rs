@@ -116,6 +116,30 @@ pub fn health_colour(t: &crate::theme::Theme, paused: bool, providers: ProviderS
     }
 }
 
+/// When `TaskApp::update` asks egui for the next frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextRepaint {
+    Now,
+    After(Duration),
+}
+
+/// The fallback redraw while updates are paused (Refresh wakes the window
+/// through the sampler's waker anyway).
+const PAUSED_REPAINT: Duration = Duration::from_millis(500);
+
+/// The next repaint of a frame: at once when a sample arrived or input or an
+/// operation is still going on (`active`), otherwise at the update speed
+/// (`interval_ms`, 0 is paused), since the sampler wakes the window when the
+/// next sample comes. Pages that need sooner frames (timers, animations)
+/// ask egui themselves; the shortest request wins.
+pub fn next_repaint(interval_ms: u64, sample_arrived: bool, active: bool) -> NextRepaint {
+    match interval_ms {
+        _ if sample_arrived || active => NextRepaint::Now,
+        0 => NextRepaint::After(PAUSED_REPAINT),
+        ms => NextRepaint::After(Duration::from_millis(ms)),
+    }
+}
+
 /// The status bar's words, as in the Design A anatomy: provider health,
 /// process count, IP address and sample generation (joined with " · ").
 pub fn status_parts(paused: bool, providers: ProviderState, procs: usize, ip: &str, generation: u64) -> [String; 4] {
@@ -278,7 +302,10 @@ impl TaskApp {
         let mut addons = AddonHost::from_section(&settings.addons, availability);
         // The sampler reads the performance counters through the sensor
         // service every page shares, so each counter is read once.
-        let sampler = Sampler::start(settings.interval_ms(), addons.context().sensors().clone());
+        // The sampler wakes the window when it sends a sample, so a new
+        // sample is drawn at once and an idle window is not redrawn.
+        let ctx = cc.egui_ctx.clone();
+        let sampler = Sampler::start(settings.interval_ms(), addons.context().sensors().clone(), Box::new(move || ctx.request_repaint()));
         // `--page <id or name>` opens a given page (handy for pictures of it).
         let args: Vec<String> = std::env::args().collect();
         // Flags owned by add-ons (e.g. `--scan`); one that is off ignores them.
@@ -381,7 +408,7 @@ impl TaskApp {
     /// service. Samples reach the app when the test calls `pull_samples`.
     #[cfg(test)]
     pub fn headless_over(settings: Settings, sensors: crate::sensors::SensorService, fill: impl FnMut(&mut Snapshot) + Send + 'static) -> Self {
-        let sampler = Sampler::start_with(settings.interval_ms(), sensors.clone(), move || Box::new(fill));
+        let sampler = Sampler::start_with(settings.interval_ms(), sensors.clone(), Box::new(|| {}), move || Box::new(fill));
         let addons = AddonHost::over_sensors(sensors);
         Self::recording_build(settings, sampler, addons)
     }
@@ -529,7 +556,8 @@ impl TaskApp {
         }
     }
 
-    pub(crate) fn pull_samples(&mut self) {
+    /// Takes the samples the sampler sent; true when one reached the pages.
+    pub(crate) fn pull_samples(&mut self) -> bool {
         let mut got = None;
         let paused = self.settings.interval_ms() == 0;
         while let Ok(s) = self.sampler.rx.try_recv() {
@@ -542,7 +570,7 @@ impl TaskApp {
             self.addons.on_sample(&s);
             got = Some(s);
         }
-        let Some(s) = got else { return };
+        let Some(s) = got else { return false };
         // The order a sample is handled in (the add-ons came first, above):
         // the Performance history, the short histories, App history,
         // process tracking, the Summary rebuild, signatures. A page's
@@ -563,6 +591,7 @@ impl TaskApp {
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
         self.pages.on_sample(SampleSlot::Last, &PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability });
         self.ask_signatures();
+        true
     }
 
     /// The snapshot the pages show, readable from another thread (the MCP
@@ -714,7 +743,7 @@ impl eframe::App for TaskApp {
             let level = if self.settings.always_on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
         }
-        self.pull_samples();
+        let sample_arrived = self.pull_samples();
         self.settle_addons();
         self.addons.tell_package_changes();
         self.guard_close(ctx);
@@ -746,11 +775,13 @@ impl eframe::App for TaskApp {
             self.settings.save();
         }
         self.handle_screenshot(ctx);
-        let wait = match self.settings.interval_ms() {
-            0 => 500,
-            ms => ms.min(250),
-        };
-        ctx.request_repaint_after(Duration::from_millis(wait));
+        // Held input (a drag) or an elevated task still running keeps
+        // frames coming; otherwise the sampler's waker brings the next one.
+        let active = pointer_down || self.run_admin_pending.is_some();
+        match next_repaint(self.settings.interval_ms(), sample_arrived, active) {
+            NextRepaint::Now => ctx.request_repaint(),
+            NextRepaint::After(wait) => ctx.request_repaint_after(wait),
+        }
     }
 
     /// The app quits: no File activity trace outlives it (dropping the app
@@ -1714,6 +1745,23 @@ mod tests {
         let words = crate::test_ui::texts(&page_frame(&ctx, &mut again, vec![]));
         crate::i18n::apply_choice("");
         assert!(words.iter().any(|w| w == "Impostazioni"), "{words:?}");
+    }
+
+    #[test]
+    fn an_idle_frame_is_redrawn_at_the_update_speed_not_four_times_a_second() {
+        let idle = |ms| next_repaint(ms, false, false);
+        assert_eq!(idle(1_000), NextRepaint::After(Duration::from_millis(1_000)));
+        assert_eq!(idle(2_000), NextRepaint::After(Duration::from_millis(2_000)));
+        assert_eq!(idle(100), NextRepaint::After(Duration::from_millis(100)));
+        assert_eq!(idle(0), NextRepaint::After(Duration::from_millis(500)), "paused keeps a slow fallback");
+    }
+
+    #[test]
+    fn a_new_sample_input_or_a_running_operation_is_redrawn_at_once() {
+        for ms in [0, 100, 1_000, 5_000] {
+            assert_eq!(next_repaint(ms, true, false), NextRepaint::Now, "a new sample at {ms} ms");
+            assert_eq!(next_repaint(ms, false, true), NextRepaint::Now, "input or an operation at {ms} ms");
+        }
     }
 
     #[test]
