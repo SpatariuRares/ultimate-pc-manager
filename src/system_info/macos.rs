@@ -96,7 +96,7 @@ impl MacFacts {
 
     /// The facts as System Info fields (named like the page's own), in page order.
     pub fn fields(&self) -> Vec<(&'static str, String)> {
-        let on_off = |b: Option<bool>| b.map(|on| if on { "Enabled" } else { "Disabled" }.to_string());
+        let on_off = |b: Option<bool>| b.map(crate::page_system::on_off);
         let disks = (!self.disks.is_empty()).then(|| self.disks.join("\n"));
         let items: [(&'static str, Option<String>); 12] = [
             ("Computer name", self.host_name.clone()),

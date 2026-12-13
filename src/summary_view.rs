@@ -15,6 +15,7 @@ use crate::perfdata::{counter, PERF_INFO};
 use crate::metrics::{combine_adapters, cpu_speed_mhz, fmt_ghz, physical_disk_bps, DISKS_TOTAL};
 use crate::sampler::ProcRow;
 use crate::locale_format::Format;
+use crate::i18n::{t as tr, tf, tn};
 use crate::widgets::{auto_max, local_ip, pct, HISTORY};
 
 /// How a figure with no reading is drawn.
@@ -38,7 +39,7 @@ fn disk_card(ctx: &PageCtx, waiting: bool) -> Card {
     Card {
         metric: Metric::Disk,
         value: rw.map(|(r, w)| Format::active().rate(r + w)),
-        sub: rw.map(|(r, w)| format!("R {}  W {}", Format::active().rate(r), Format::active().rate(w))),
+        sub: rw.map(|(r, w)| tf("summary.disk.readWrite", &[("read", &Format::active().rate(r)), ("write", &Format::active().rate(w))])),
         // The busiest disk's active time says how hard the disks work.
         pressure: (!waiting && perf.answered(counter::IDLE))
             .then(|| perf.disks.iter().map(|d| d.active).fold(None, |m: Option<f32>, a| Some(m.map_or(a, |m| m.max(a)))))
@@ -56,9 +57,8 @@ fn network_card(ctx: &PageCtx, waiting: bool) -> Card {
     let fmt_net = |bps: f64| fmt_net(ctx.settings.bits_per_second, bps);
     let (value, sub) = match (waiting, all.count) {
         (true, _) => (None, None),
-        (false, 0) => (None, Some("No adapter".to_string())),
-        (false, 1) => (Some(fmt_net(all.rx_bps + all.tx_bps)), Some("1 adapter".to_string())),
-        (false, k) => (Some(fmt_net(all.rx_bps + all.tx_bps)), Some(format!("{k} adapters combined"))),
+        (false, 0) => (None, Some(tr("summary.network.noAdapter").to_string())),
+        (false, k) => (Some(fmt_net(all.rx_bps + all.tx_bps)), Some(tn("summary.network.adapters", k as u64, &[]))),
     };
     // No adapter says how much it could carry, so the network has no pressure.
     Card { metric: Metric::Network, value, sub, pressure: None, max: auto_max(&history, 1024.0), history: history.into() }
@@ -96,24 +96,62 @@ pub enum Metric {
 impl Metric {
     /// The row's title, as drawn at its start.
     pub fn title(self) -> &'static str {
-        match self {
-            Metric::Cpu => "CPU",
-            Metric::Memory => "Memory",
-            Metric::Disk => "Disk",
-            Metric::Network => "Network",
-            Metric::Gpu => "GPU",
-        }
+        tr(match self {
+            Metric::Cpu => "summary.metrics.cpu.title",
+            Metric::Memory => "summary.metrics.memory.title",
+            Metric::Disk => "summary.metrics.disk.title",
+            Metric::Network => "summary.metrics.network.title",
+            Metric::Gpu => "summary.metrics.gpu.title",
+        })
     }
 
-    /// The resource inside a sentence ("Most memory goes to ...").
-    pub fn noun(self) -> &'static str {
-        match self {
-            Metric::Cpu => "CPU",
-            Metric::Memory => "memory",
-            Metric::Disk => "disk",
-            Metric::Network => "network",
-            Metric::Gpu => "GPU",
-        }
+    // Each sentence about a resource is a whole key per resource: in a
+    // translation the resource's noun takes its own article and agreement.
+
+    /// "Your PC is busy: CPU at {value}".
+    fn busy(self, value: &str) -> String {
+        let key = match self {
+            Metric::Cpu => "summary.metrics.cpu.busy",
+            Metric::Memory => "summary.metrics.memory.busy",
+            Metric::Disk => "summary.metrics.disk.busy",
+            Metric::Network => "summary.metrics.network.busy",
+            Metric::Gpu => "summary.metrics.gpu.busy",
+        };
+        tf(key, &[("value", &value)])
+    }
+
+    /// "Your PC is under load: the CPU is saturated".
+    fn saturated(self) -> &'static str {
+        tr(match self {
+            Metric::Cpu => "summary.metrics.cpu.saturated",
+            Metric::Memory => "summary.metrics.memory.saturated",
+            Metric::Disk => "summary.metrics.disk.saturated",
+            Metric::Network => "summary.metrics.network.saturated",
+            Metric::Gpu => "summary.metrics.gpu.saturated",
+        })
+    }
+
+    /// "Most CPU goes to {name} ({figure})".
+    fn most_goes_to(self, name: &str, figure: &str) -> String {
+        let key = match self {
+            Metric::Cpu => "summary.metrics.cpu.mostGoesTo",
+            Metric::Memory => "summary.metrics.memory.mostGoesTo",
+            Metric::Disk => "summary.metrics.disk.mostGoesTo",
+            Metric::Network => "summary.metrics.network.mostGoesTo",
+            Metric::Gpu => "summary.metrics.gpu.mostGoesTo",
+        };
+        tf(key, &[("name", &name), ("figure", &figure)])
+    }
+
+    /// "No process is using the CPU", under an empty "who is using it" group.
+    pub fn unused(self) -> &'static str {
+        tr(match self {
+            Metric::Cpu => "summary.metrics.cpu.unused",
+            Metric::Memory => "summary.metrics.memory.unused",
+            Metric::Disk => "summary.metrics.disk.unused",
+            Metric::Network => "summary.metrics.network.unused",
+            Metric::Gpu => "summary.metrics.gpu.unused",
+        })
     }
 }
 
@@ -128,11 +166,11 @@ pub enum Pressure {
 impl Pressure {
     /// The word drawn on the row.
     pub fn word(self) -> &'static str {
-        match self {
-            Pressure::Calm => "Calm",
-            Pressure::Busy => "Busy",
-            Pressure::Saturated => "Saturated",
-        }
+        tr(match self {
+            Pressure::Calm => "summary.pressure.calm",
+            Pressure::Busy => "summary.pressure.busy",
+            Pressure::Saturated => "summary.pressure.saturated",
+        })
     }
 }
 
@@ -212,23 +250,23 @@ pub struct Verdict {
 /// PC is explained by the band's one-line summary, `calm_reason`.
 pub fn verdict(waiting: bool, cards: &[&Card], consumers: &[Consumers], calm_reason: &str) -> Verdict {
     if waiting {
-        return Verdict { pressure: None, headline: "Waiting for the first sample".into(), reason: String::new() };
+        return Verdict { pressure: None, headline: tr("summary.verdict.waiting").into(), reason: String::new() };
     }
     let worst = cards.iter().filter_map(|c| c.pressure.map(|p| (p, *c))).fold(None, |w: Option<(Pressure, &Card)>, (p, c)| match w {
         Some((wp, _)) if wp >= p => w,
         _ => Some((p, c)),
     });
     let Some((pressure, card)) = worst else {
-        return Verdict { pressure: None, headline: "Nothing to judge by yet".into(), reason: calm_reason.into() };
+        return Verdict { pressure: None, headline: tr("summary.verdict.nothing").into(), reason: calm_reason.into() };
     };
     let headline = match pressure {
-        Pressure::Calm => return Verdict { pressure: Some(pressure), headline: "Your PC is running smoothly".into(), reason: calm_reason.into() },
-        Pressure::Busy => format!("Your PC is busy: {} at {}", card.metric.noun(), card.value_text()),
-        Pressure::Saturated => format!("Your PC is under load: the {} is saturated", card.metric.noun()),
+        Pressure::Calm => return Verdict { pressure: Some(pressure), headline: tr("summary.verdict.calm").into(), reason: calm_reason.into() },
+        Pressure::Busy => card.metric.busy(card.value_text()),
+        Pressure::Saturated => card.metric.saturated().to_string(),
     };
     let busiest = consumers.iter().find(|c| c.metric == card.metric).and_then(|c| c.top.first());
     let reason = match busiest {
-        Some(p) => format!("Most {} goes to {} ({})", card.metric.noun(), p.name, p.figure),
+        Some(p) => card.metric.most_goes_to(&p.name, &p.figure),
         None => card.sub_text().to_string(),
     };
     Verdict { pressure: Some(pressure), headline, reason }
@@ -367,7 +405,7 @@ impl SummaryView {
         let providers = ProviderState::of(s);
         let [headline, ..] = status_parts(built.paused, providers, s.procs.len(), &local_ip(), s.seq);
         let band_sub = if waiting {
-            "Waiting for the first sample".to_string()
+            tr("summary.verdict.waiting").to_string()
         } else {
             // No speed (0) leaves it out of the line.
             summary_sub(s.cpu_total, speed_mhz.unwrap_or(0), memory, s.procs.len())
@@ -423,10 +461,10 @@ impl SummaryView {
 fn cpu_footer(processors: usize, speed_mhz: Option<u64>, clocks: bool) -> String {
     let count = if processors > 0 { processors.to_string() } else { GAP.to_string() };
     if !clocks {
-        return format!("{count} logical processors");
+        return tf("summary.cpu.processors", &[("count", &count)]);
     }
     let speed = speed_mhz.map_or_else(|| GAP.to_string(), |mhz| fmt_ghz(mhz as f32));
-    format!("{count} logical processors \u{b7} Speed {speed}")
+    tf("summary.cpu.processorsAndSpeed", &[("count", &count), ("speed", &speed)])
 }
 
 /// The Memory card's footer: available memory, the system cache and the
@@ -439,7 +477,7 @@ fn memory_footer(s: &crate::sampler::Snapshot) -> String {
     // Swap is sysinfo's page file in use, with the page-file counter as a
     // fallback: a gap only when neither read it.
     let swap = read(s.swap_total > 0 || s.perf.answered(counter::PAGEFILE), s.swap_used);
-    format!("Available {available} \u{b7} Cached {cached} \u{b7} Swap {swap}")
+    tf("summary.memory.footer", &[("available", &available), ("cached", &cached), ("swap", &swap)])
 }
 
 /// The CPU's base frequency in MHz, from the machine's fixed facts the

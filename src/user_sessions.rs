@@ -38,21 +38,31 @@ pub struct Session {
 impl Session {
     /// One line telling where and how the session runs, for the Users page.
     pub fn describe(&self) -> String {
+        use crate::i18n::{t as tr, tf};
         let place = if !self.remote_host.is_empty() {
-            format!("from {}", self.remote_host)
+            tf("users.session.from", &[("host", &self.remote_host)])
         } else if !self.seat.is_empty() {
-            format!("on {}", self.seat)
+            tf("users.session.on", &[("seat", &self.seat)])
         } else {
-            "local".to_string()
+            tr("users.session.local").to_string()
         };
-        let mut parts = vec![format!("Session {}", self.id), place];
+        let mut parts = vec![tf("users.session.id", &[("id", &self.id)]), place];
         if !self.tty.is_empty() {
             parts.push(self.tty.clone());
         }
-        parts.push(if self.state.is_empty() { "unknown".to_string() } else { self.state.clone() });
+        // The login manager's own states in words; one it adds later as it says it.
+        let state = match self.state.as_str() {
+            "" => tr("users.session.states.unknown"),
+            "active" => tr("users.session.states.active"),
+            "online" => tr("users.session.states.online"),
+            "closing" => tr("users.session.states.closing"),
+            other => other,
+        };
+        parts.push(state.to_string());
         if let Some(since) = self.since {
             // "2026-11-17T07:37:00" → "since 2026-11-17 07:37".
-            parts.push(format!("since {}", crate::platform::iso_text(since)[..16].replacen('T', " ", 1)));
+            let time = crate::platform::iso_text(since)[..16].replacen('T', " ", 1);
+            parts.push(tf("users.session.since", &[("time", &time)]));
         }
         parts.join(" \u{b7} ")
     }

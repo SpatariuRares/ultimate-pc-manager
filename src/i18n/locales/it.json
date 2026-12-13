@@ -96,5 +96,212 @@
       "linux": "Annullato: Linux non ha ottenuto l'autorizzazione di amministratore.",
       "macos": "Annullato: macOS non ha ottenuto l'autorizzazione di amministratore."
     }
+  },
+  "summary": {
+    "title": "Riepilogo",
+    "headings": {
+      "resources": "Risorse · ultimo minuto",
+      "devices": "Dispositivi"
+    },
+    "metrics": {
+      "cpu": {
+        "title": "CPU",
+        "busy": "Il PC è impegnato: CPU al {value}",
+        "saturated": "Il PC è sotto carico: la CPU è satura",
+        "mostGoesTo": "La maggior parte della CPU va a {name} ({figure})",
+        "unused": "Nessun processo sta usando la CPU"
+      },
+      "memory": {
+        "title": "Memoria",
+        "busy": "Il PC è impegnato: memoria al {value}",
+        "saturated": "Il PC è sotto carico: la memoria è satura",
+        "mostGoesTo": "La maggior parte della memoria va a {name} ({figure})",
+        "unused": "Nessun processo sta usando la memoria"
+      },
+      "disk": {
+        "title": "Disco",
+        "busy": "Il PC è impegnato: disco a {value}",
+        "saturated": "Il PC è sotto carico: il disco è saturo",
+        "mostGoesTo": "La maggior parte dell'attività del disco va a {name} ({figure})",
+        "unused": "Nessun processo sta usando il disco"
+      },
+      "network": {
+        "title": "Rete",
+        "busy": "Il PC è impegnato: rete a {value}",
+        "saturated": "Il PC è sotto carico: la rete è satura",
+        "mostGoesTo": "La maggior parte del traffico di rete va a {name} ({figure})",
+        "unused": "Nessun processo sta usando la rete"
+      },
+      "gpu": {
+        "title": "GPU",
+        "busy": "Il PC è impegnato: GPU al {value}",
+        "saturated": "Il PC è sotto carico: la GPU è satura",
+        "mostGoesTo": "La maggior parte della GPU va a {name} ({figure})",
+        "unused": "Nessun processo sta usando la GPU"
+      }
+    },
+    "pressure": {
+      "calm": "Nella norma",
+      "busy": "Sotto sforzo",
+      "saturated": "Al limite"
+    },
+    "chip": {
+      "calm": "Tutto bene",
+      "busy": "Impegnato",
+      "saturated": "Sotto carico"
+    },
+    "verdict": {
+      "waiting": "In attesa del primo campione",
+      "nothing": "Ancora niente da valutare",
+      "calm": "Il PC funziona senza problemi"
+    },
+    "network": {
+      "noAdapter": "Nessuna scheda di rete",
+      "adapters_one": "{count} scheda di rete",
+      "adapters_other": "{count} schede di rete insieme"
+    },
+    "disk": {
+      "readWrite": "L {read}  S {write}"
+    },
+    "cpu": {
+      "processors": "{count} processori logici",
+      "processorsAndSpeed": "{count} processori logici · Velocità {speed}"
+    },
+    "memory": {
+      "footer": "Disponibile {available} · Cache {cached} · Swap {swap}"
+    },
+    "band": {
+      "line": "CPU {cpu} · memoria {memory} · {processes}",
+      "lineWithSpeed": "CPU {cpu} a {speed} · memoria {memory} · {processes}",
+      "processes_one": "{count} processo",
+      "processes_other": "{count} processi"
+    },
+    "consumers": {
+      "title": "Chi lo sta usando",
+      "disk": "Disco e I/O",
+      "diskNote": "letture e scritture dei processi",
+      "seeAll": "Vedi tutti i processi →"
+    },
+    "tiles": {
+      "noReading": "Nessuna lettura",
+      "noGpuReading": "temperatura e potenza: nessuna lettura",
+      "readWrite": "Lettura {read}  Scrittura {write}",
+      "active": "Attività {active}",
+      "gpu": "GPU",
+      "gpus": "GPU",
+      "cpuPackage": "Package della CPU",
+      "cpuPower": "Potenza CPU"
+    }
+  },
+  "systemInfo": {
+    "title": "Informazioni di sistema",
+    "header": {
+      "up": "{identity} · acceso da {up}"
+    },
+    "copyAll": "Copia tutto",
+    "showText": "Mostra come testo",
+    "hideText": "Nascondi testo",
+    "sections": {
+      "memory": "Memoria",
+      "storage": "Archiviazione",
+      "board": "Scheda madre e firmware",
+      "network": "Rete",
+      "security": "Sicurezza"
+    },
+    "fields": {
+      "computerName": "Nome del computer",
+      "operatingSystem": "Sistema operativo",
+      "version": "Versione",
+      "kernel": "Kernel",
+      "architecture": "Architettura",
+      "processor": "Processore",
+      "cores": "Core",
+      "logicalProcessors": "Processori logici",
+      "maxSpeed": "Velocità massima",
+      "baseSpeed": "Velocità di base",
+      "speed": "Velocità",
+      "cache": "Cache",
+      "virtualization": "Virtualizzazione",
+      "usableMemory": "Memoria utilizzabile",
+      "installedMemory": "Memoria installata",
+      "memoryType": "Tipo di memoria",
+      "slots": "Slot",
+      "swap": "Swap",
+      "pageFile": "File di paging",
+      "graphics": "Grafica",
+      "disks": "Dischi",
+      "localIp": "IP locale",
+      "networkAdapters": "Schede di rete",
+      "upTime": "Tempo di attività",
+      "session": "Sessione",
+      "desktop": "Desktop",
+      "vendor": "Produttore",
+      "board": "Scheda madre",
+      "biosMaker": "Produttore del BIOS",
+      "bios": "BIOS",
+      "model": "Modello",
+      "sip": "Protezione dell'integrità del sistema",
+      "gatekeeper": "Gatekeeper"
+    },
+    "values": {
+      "enabled": "Abilitato",
+      "disabled": "Disabilitato",
+      "slotsUsed": "{used} di {total} occupati",
+      "driver": "driver {version}",
+      "systemDisk": "disco di sistema"
+    },
+    "bands": {
+      "upTo": "fino a {speed}",
+      "base": "base {speed}",
+      "cores": "{count} core",
+      "threads": "{count} thread",
+      "slotsUsed": "{used} di {total} slot occupati",
+      "usable": "utilizzabile dal sistema",
+      "more": "più altre {count}",
+      "disks_one": "{count} disco",
+      "disks_other": "{count} dischi",
+      "free": "{size} liberi",
+      "desktopOn": "{desktop} su {session}"
+    }
+  },
+  "users": {
+    "title": "Utenti",
+    "columns": {
+      "user": "Utente",
+      "cpu": "CPU",
+      "memory": "Memoria",
+      "processes": "Processi"
+    },
+    "system": "Sistema",
+    "band": {
+      "sub": "{processes} · CPU {cpu} · memoria {memory}"
+    },
+    "processes_one": "{count} processo",
+    "processes_other": "{count} processi",
+    "sessions_one": "{count} sessione",
+    "sessions_other": "{count} sessioni",
+    "headline": {
+      "none": "Nessuna sessione utente segnalata",
+      "loggedIn_one": "{count} account ha effettuato l'accesso",
+      "loggedIn_other": "{count} account hanno effettuato l'accesso",
+      "onlyOne": "Solo {name} sta eseguendo processi",
+      "running_one": "{count} account sta eseguendo processi",
+      "running_other": "{count} account stanno eseguendo processi"
+    },
+    "pid": "PID {pid}",
+    "loggedIn": "Accesso effettuato",
+    "session": {
+      "id": "Sessione {id}",
+      "from": "da {host}",
+      "on": "su {seat}",
+      "local": "locale",
+      "since": "dal {time}",
+      "states": {
+        "active": "attiva",
+        "online": "online",
+        "closing": "in chiusura",
+        "unknown": "sconosciuto"
+      }
+    }
   }
 }

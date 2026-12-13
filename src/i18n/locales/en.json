@@ -96,5 +96,212 @@
       "linux": "Cancelled: Linux did not get administrator permission.",
       "macos": "Cancelled: macOS did not get administrator permission."
     }
+  },
+  "summary": {
+    "title": "Summary",
+    "headings": {
+      "resources": "Resources · last minute",
+      "devices": "Devices"
+    },
+    "metrics": {
+      "cpu": {
+        "title": "CPU",
+        "busy": "Your PC is busy: CPU at {value}",
+        "saturated": "Your PC is under load: the CPU is saturated",
+        "mostGoesTo": "Most CPU goes to {name} ({figure})",
+        "unused": "No process is using the CPU"
+      },
+      "memory": {
+        "title": "Memory",
+        "busy": "Your PC is busy: memory at {value}",
+        "saturated": "Your PC is under load: the memory is saturated",
+        "mostGoesTo": "Most memory goes to {name} ({figure})",
+        "unused": "No process is using the memory"
+      },
+      "disk": {
+        "title": "Disk",
+        "busy": "Your PC is busy: disk at {value}",
+        "saturated": "Your PC is under load: the disk is saturated",
+        "mostGoesTo": "Most disk goes to {name} ({figure})",
+        "unused": "No process is using the disk"
+      },
+      "network": {
+        "title": "Network",
+        "busy": "Your PC is busy: network at {value}",
+        "saturated": "Your PC is under load: the network is saturated",
+        "mostGoesTo": "Most network goes to {name} ({figure})",
+        "unused": "No process is using the network"
+      },
+      "gpu": {
+        "title": "GPU",
+        "busy": "Your PC is busy: GPU at {value}",
+        "saturated": "Your PC is under load: the GPU is saturated",
+        "mostGoesTo": "Most GPU goes to {name} ({figure})",
+        "unused": "No process is using the GPU"
+      }
+    },
+    "pressure": {
+      "calm": "Calm",
+      "busy": "Busy",
+      "saturated": "Saturated"
+    },
+    "chip": {
+      "calm": "All good",
+      "busy": "Busy",
+      "saturated": "Under load"
+    },
+    "verdict": {
+      "waiting": "Waiting for the first sample",
+      "nothing": "Nothing to judge by yet",
+      "calm": "Your PC is running smoothly"
+    },
+    "network": {
+      "noAdapter": "No adapter",
+      "adapters_one": "{count} adapter",
+      "adapters_other": "{count} adapters combined"
+    },
+    "disk": {
+      "readWrite": "R {read}  W {write}"
+    },
+    "cpu": {
+      "processors": "{count} logical processors",
+      "processorsAndSpeed": "{count} logical processors · Speed {speed}"
+    },
+    "memory": {
+      "footer": "Available {available} · Cached {cached} · Swap {swap}"
+    },
+    "band": {
+      "line": "CPU {cpu} · memory {memory} · {processes}",
+      "lineWithSpeed": "CPU {cpu} at {speed} · memory {memory} · {processes}",
+      "processes_one": "{count} process",
+      "processes_other": "{count} processes"
+    },
+    "consumers": {
+      "title": "Who is using it",
+      "disk": "Disk & I/O",
+      "diskNote": "process reads and writes",
+      "seeAll": "See every process →"
+    },
+    "tiles": {
+      "noReading": "No reading",
+      "noGpuReading": "temperature and power: no reading",
+      "readWrite": "Read {read}  Write {write}",
+      "active": "Active {active}",
+      "gpu": "GPU",
+      "gpus": "GPUs",
+      "cpuPackage": "CPU package",
+      "cpuPower": "CPU Power"
+    }
+  },
+  "systemInfo": {
+    "title": "System Info",
+    "header": {
+      "up": "{identity} · up {up}"
+    },
+    "copyAll": "Copy all",
+    "showText": "Show as text",
+    "hideText": "Hide text",
+    "sections": {
+      "memory": "Memory",
+      "storage": "Storage",
+      "board": "Motherboard & firmware",
+      "network": "Network",
+      "security": "Security"
+    },
+    "fields": {
+      "computerName": "Computer name",
+      "operatingSystem": "Operating system",
+      "version": "Version",
+      "kernel": "Kernel",
+      "architecture": "Architecture",
+      "processor": "Processor",
+      "cores": "Cores",
+      "logicalProcessors": "Logical processors",
+      "maxSpeed": "Max speed",
+      "baseSpeed": "Base speed",
+      "speed": "Speed",
+      "cache": "Cache",
+      "virtualization": "Virtualization",
+      "usableMemory": "Usable memory",
+      "installedMemory": "Installed memory",
+      "memoryType": "Memory type",
+      "slots": "Slots",
+      "swap": "Swap",
+      "pageFile": "Page file",
+      "graphics": "Graphics",
+      "disks": "Disks",
+      "localIp": "Local IP",
+      "networkAdapters": "Network adapters",
+      "upTime": "Up time",
+      "session": "Session",
+      "desktop": "Desktop",
+      "vendor": "Vendor",
+      "board": "Board",
+      "biosMaker": "BIOS maker",
+      "bios": "BIOS",
+      "model": "Model",
+      "sip": "System Integrity Protection",
+      "gatekeeper": "Gatekeeper"
+    },
+    "values": {
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "slotsUsed": "{used} of {total} used",
+      "driver": "driver {version}",
+      "systemDisk": "system disk"
+    },
+    "bands": {
+      "upTo": "up to {speed}",
+      "base": "base {speed}",
+      "cores": "{count} cores",
+      "threads": "{count} threads",
+      "slotsUsed": "{used} of {total} slots used",
+      "usable": "usable by the system",
+      "more": "plus {count} more",
+      "disks_one": "{count} disk",
+      "disks_other": "{count} disks",
+      "free": "{size} free",
+      "desktopOn": "{desktop} on {session}"
+    }
+  },
+  "users": {
+    "title": "Users",
+    "columns": {
+      "user": "User",
+      "cpu": "CPU",
+      "memory": "Memory",
+      "processes": "Processes"
+    },
+    "system": "System",
+    "band": {
+      "sub": "{processes} · CPU {cpu} · {memory} memory"
+    },
+    "processes_one": "{count} process",
+    "processes_other": "{count} processes",
+    "sessions_one": "{count} session",
+    "sessions_other": "{count} sessions",
+    "headline": {
+      "none": "No user sessions were reported",
+      "loggedIn_one": "{count} account is logged in",
+      "loggedIn_other": "{count} accounts are logged in",
+      "onlyOne": "Only {name} is running processes",
+      "running_one": "{count} account is running processes",
+      "running_other": "{count} accounts are running processes"
+    },
+    "pid": "PID {pid}",
+    "loggedIn": "Logged in",
+    "session": {
+      "id": "Session {id}",
+      "from": "from {host}",
+      "on": "on {seat}",
+      "local": "local",
+      "since": "since {time}",
+      "states": {
+        "active": "active",
+        "online": "online",
+        "closing": "closing",
+        "unknown": "unknown"
+      }
+    }
   }
 }
