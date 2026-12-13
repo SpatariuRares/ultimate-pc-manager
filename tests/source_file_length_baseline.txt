@@ -1,5 +1,3 @@
-4546 src/addons/drivers/page.rs
-3365 src/addons/drivers/engine.rs
 3238 src/addons/package_manager.rs
 2819 src/addons/power_freq.rs
 2295 src/addons/benchmarks.rs
@@ -8,7 +6,6 @@
 1697 src/addons/disk_space/canvas.rs
 1498 src/addons/disk_space.rs
 1491 src/sensors/service.rs
-1453 src/addons/drivers/linux.rs
 1242 src/sampler.rs
 1208 src/addons/flight_recorder/layout.rs
 1196 src/file_activity.rs
@@ -20,6 +17,5 @@
 864 src/sampler/through_the_app.rs
 859 src/addons/package_manager/page.rs
 853 src/addons/disk_space/page.rs
-828 src/addons/drivers/windows.rs
 812 src/addons/disk_space/tree.rs
 677 src/addons/disk_space/history.rs
