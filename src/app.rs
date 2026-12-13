@@ -200,6 +200,8 @@ pub struct TaskApp {
     pub addons: AddonHost,
     pub sampler: Sampler,
     pub snap: Snapshot,
+    /// `snap`, shared with other threads (see [`LatestSnapshot`]).
+    latest: crate::sampler::LatestSnapshot,
     pub cpu_hist: VecDeque<f32>,
     pub mem_hist: VecDeque<f32>,
     /// The core pages that moved to the shared interface (see
@@ -253,6 +255,8 @@ pub struct TaskApp {
     /// Closing was confirmed: the app closes once the add-ons' current
     /// steps end ([`AddonHost::can_close`]).
     closing: bool,
+    /// The MCP endpoint, listening while "Answer AI clients (MCP)" is on.
+    mcp: crate::mcp::endpoint::Switch,
 }
 
 impl TaskApp {
@@ -287,6 +291,7 @@ impl TaskApp {
         }
         crate::theme::install_fonts(&cc.egui_ctx);
         app.apply_theme(&cc.egui_ctx);
+        app.follow_mcp_switch();
         app
     }
 
@@ -306,6 +311,7 @@ impl TaskApp {
             settings,
             sampler,
             snap: Snapshot::default(),
+            latest: Default::default(),
             cpu_hist: VecDeque::new(),
             mem_hist: VecDeque::new(),
             pages: Default::default(),
@@ -334,6 +340,7 @@ impl TaskApp {
             shot_sent_at: None,
             close_questions: None,
             closing: false,
+            mcp: crate::mcp::endpoint::Switch::new(crate::mcp::endpoint::address()),
         };
         app.process_table_saved = app.settings.process_table.clone();
         app
@@ -446,6 +453,9 @@ impl TaskApp {
     /// the page asks for one, then the page.
     fn draw_core_page(&mut self, core: Core, ui: &mut Ui, actions: &mut Vec<Action>) {
         let Some(title) = self.pages.page_mut(core).map(|p| p.title()) else { return };
+        if core == Core::Settings {
+            self.pages.settings.ai_clients.shown = self.ai_clients();
+        }
         if let Some(title) = title {
             self.header(ui, title);
         }
@@ -531,11 +541,23 @@ impl TaskApp {
         // them a moment; the sampler does not).
         self.sample_pages(SampleSlot::ProcessTracking, &s);
         self.sample_pages(SampleSlot::Summary, &s);
+        self.latest.publish(s.clone());
         self.snap = s;
         let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
         self.pages.on_sample(SampleSlot::Last, &PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability });
         self.ask_signatures();
+    }
+
+    /// The snapshot the pages show, readable from another thread (the MCP
+    /// endpoint's).
+    pub fn latest_snapshot(&self) -> crate::sampler::LatestSnapshot {
+        self.latest.clone()
+    }
+
+    /// The App history totals the page shows, readable from another thread.
+    pub fn app_history(&self) -> crate::app_history::AppHistory {
+        self.pages.app_history.history()
     }
 
     /// Delivers the new sample `s` to the core pages of `slot`.
@@ -564,6 +586,30 @@ impl TaskApp {
         if self.settings.hide_microsoft && !hide_was_on {
             self.ask_signatures();
         }
+        self.follow_mcp_switch();
+    }
+
+    /// Opens the MCP endpoint while "Answer AI clients (MCP)" is on (not
+    /// while taking a screenshot) and closes it while it is off; tells in
+    /// the status line why it could not open.
+    fn follow_mcp_switch(&mut self) {
+        let on = self.settings.answer_ai_clients && self.screenshot.is_none();
+        let (latest, availability, history) = (self.latest_snapshot(), self.availability, self.app_history());
+        let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> {
+            // The machine's own lists, as the app's pages read them (the
+            // page's handle is not shared across threads).
+            std::sync::Arc::new(crate::mcp::live::Live { latest, availability, system: std::sync::Arc::new(crate::system_lists::native::NativeSystem), history })
+        };
+        if let Some(problem) = self.mcp.follow(on, readers) {
+            self.say(problem);
+        }
+    }
+
+    /// What Settings › General › AI clients shows: the endpoint's real
+    /// status and this program's own path plus `--mcp`.
+    fn ai_clients(&self) -> crate::page_settings::AiClients {
+        let command = std::env::current_exe().ok().map(|exe| crate::mcp::endpoint::command_line(&exe));
+        crate::page_settings::AiClients { status: self.mcp.status(), command }
     }
 
     pub fn set_speed(&mut self, idx: usize) {
@@ -2708,6 +2754,204 @@ mod tests {
         feed.send(busy("late.exe", false)).expect("sent");
         app.pull_samples();
         assert!(!page_texts(&mut app).iter().any(|w| w == "late.exe"), "paused, nothing is counted");
+    }
+
+    #[test]
+    fn the_latest_snapshot_is_read_on_another_thread_after_each_sample() {
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let latest = app.latest_snapshot();
+        feed.send(Snapshot { seq: 7, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        let seq = std::thread::spawn(move || latest.get().seq).join().expect("reader thread");
+        assert_eq!(seq, 7);
+    }
+
+    #[test]
+    fn the_ai_clients_switch_answers_from_the_snapshot_the_pages_show_while_on() {
+        use crate::mcp::endpoint::{connect, test_address, Switch};
+        use std::io::{BufRead, Write};
+        let address = test_address();
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.mcp = Switch::new(Some(address.clone()));
+        app.adopt_settings(app.settings.clone());
+        assert!(connect(&address).is_err(), "off by default: nothing listens");
+        let mut on = app.settings.clone();
+        on.answer_ai_clients = true;
+        app.adopt_settings(on);
+        feed.send(Snapshot { seq: 1, mem_total: 8 << 30, mem_used: 2 << 30, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        let mut link = connect(&address).expect("on: the app answers");
+        writeln!(link.writer, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"system_summary"}}}}"#).unwrap();
+        link.writer.flush().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(link.reader).read_line(&mut line).expect("a reply");
+        let reply: serde_json::Value = serde_json::from_str(&line).expect("JSON");
+        assert_eq!(reply["result"]["structuredContent"]["memory"]["total_bytes"], 8u64 << 30, "{reply}");
+        let mut off = app.settings.clone();
+        off.answer_ai_clients = false;
+        app.adopt_settings(off);
+        assert!(connect(&address).is_err(), "off again: nothing listens");
+        crate::mcp::endpoint::forget_test_address(&address);
+    }
+
+    #[test]
+    fn the_ai_clients_app_history_is_the_one_the_app_history_page_shows() {
+        use crate::mcp::endpoint::{connect, test_address, Switch};
+        use std::io::{BufRead, Write};
+        let busy = || {
+            let p = crate::sampler::ProcRow { name: "first.exe".into(), cpu: 100.0, disk_read: 50e6, ..Default::default() };
+            Snapshot { procs: vec![p], cpu_per_core: vec![0.0; 2], ..Default::default() }
+        };
+        let address = test_address();
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.page = Page::Core(Core::AppHistory);
+        app.mcp = Switch::new(Some(address.clone()));
+        let mut on = app.settings.clone();
+        on.answer_ai_clients = true;
+        app.adopt_settings(on);
+        feed.send(busy()).expect("sent");
+        app.pull_samples();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        feed.send(busy()).expect("sent");
+        app.pull_samples();
+        let shown = page_texts(&mut app);
+        let mut link = connect(&address).expect("on: the app answers");
+        writeln!(link.writer, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"app_history"}}}}"#).unwrap();
+        link.writer.flush().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(link.reader).read_line(&mut line).expect("a reply");
+        let reply: serde_json::Value = serde_json::from_str(&line).expect("JSON");
+        let program = &reply["result"]["structuredContent"]["programs"][0];
+        assert_eq!(program["name"], "first.exe", "{reply}");
+        for figure in ["cpu_time", "disk_traffic"] {
+            let text = program[figure].as_str().expect("a figure");
+            assert!(shown.iter().any(|w| w == text), "{figure} {text:?} is on the page: {shown:?}");
+        }
+        assert!(shown.iter().any(|w| w == reply["result"]["structuredContent"]["since"].as_str().unwrap()), "{shown:?}");
+        crate::mcp::endpoint::forget_test_address(&address);
+    }
+
+    #[test]
+    fn closing_the_app_with_the_ai_clients_switch_on_ends_promptly_and_removes_the_endpoint() {
+        use crate::mcp::endpoint::{connect, test_address, Switch};
+        use std::io::{BufRead, Write};
+        use std::sync::mpsc::channel;
+        let address = test_address();
+        let (listening, on_now) = channel();
+        let (close, closing) = channel::<()>();
+        let (closed, done) = channel();
+        // The app lives on a thread of its own, so that a close that never
+        // ends fails this test instead of holding it.
+        let at = address.clone();
+        std::thread::spawn(move || {
+            let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+            app.mcp = Switch::new(Some(at));
+            let mut on = app.settings.clone();
+            on.answer_ai_clients = true;
+            app.adopt_settings(on);
+            feed.send(Snapshot::default()).expect("sent");
+            app.pull_samples();
+            let _ = listening.send(());
+            let _ = closing.recv();
+            drop(app);
+            drop(feed);
+            let _ = closed.send(());
+        });
+        on_now.recv_timeout(std::time::Duration::from_secs(10)).expect("the app starts");
+        // A client that was answered and stays connected.
+        let mut client = connect(&address).expect("on: the app answers");
+        writeln!(client.writer, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"system_summary"}}}}"#).unwrap();
+        client.writer.flush().unwrap();
+        let mut reader = std::io::BufReader::new(client.reader);
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("a reply");
+        close.send(()).unwrap();
+        done.recv_timeout(std::time::Duration::from_secs(10)).expect("the app closes while the switch is on");
+        line.clear();
+        assert_eq!(reader.read_line(&mut line).ok(), Some(0), "the client's connection is closed: {line:?}");
+        assert!(connect(&address).is_err(), "nothing answers once the app is closed");
+        #[cfg(unix)]
+        assert!(!address.exists(), "{address:?} removed");
+        crate::mcp::endpoint::forget_test_address(&address);
+    }
+
+    #[test]
+    fn settings_shows_the_apps_own_command_line_and_the_endpoints_real_status() {
+        use crate::mcp::endpoint::{command_line, connect, test_address, Switch};
+        let address = test_address();
+        let (mut app, _feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.mcp = Switch::new(Some(address.clone()));
+        app.page = Page::Core(Core::Settings);
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut words = |app: &mut TaskApp| crate::test_ui::texts(&crate::test_ui::run(&ctx, (1400.0, 2400.0), vec![], |ui| app.draw_page(ui, &mut Vec::new())));
+        let exe = std::env::current_exe().expect("the test's own path");
+        let shown = words(&mut app);
+        assert!(shown.iter().any(|w| *w == command_line(&exe)), "{shown:?}");
+        assert!(shown.iter().any(|w| w == "Not answering"), "{shown:?}");
+        let mut on = app.settings.clone();
+        on.answer_ai_clients = true;
+        app.adopt_settings(on);
+        let shown = words(&mut app);
+        assert!(shown.iter().any(|w| w == "Waiting for an AI client"), "{shown:?}");
+        let _client = connect(&address).expect("on");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut shown = words(&mut app);
+        while !shown.iter().any(|w| w == "1 AI client connected") && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            shown = words(&mut app);
+        }
+        assert!(shown.iter().any(|w| w == "1 AI client connected"), "{shown:?}");
+        let mut off = app.settings.clone();
+        off.answer_ai_clients = false;
+        app.adopt_settings(off);
+        crate::mcp::endpoint::forget_test_address(&address);
+    }
+
+    #[test]
+    fn a_reader_holding_the_latest_snapshot_does_not_hold_up_the_next_sample() {
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let latest = app.latest_snapshot();
+        feed.send(Snapshot { seq: 1, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        let held = latest.get();
+        feed.send(Snapshot { seq: 2, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        assert_eq!((held.seq, latest.get().seq, app.snap.seq), (1, 2, 2), "the reader keeps its copy, the app moves on");
+    }
+
+    #[test]
+    fn paused_the_latest_snapshot_stays_what_the_pages_show() {
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let latest = app.latest_snapshot();
+        feed.send(Snapshot { seq: 1, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        app.settings.speed = SPEEDS.iter().position(|s| s.1 == 0).expect("a Paused speed");
+        feed.send(Snapshot { seq: 2, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        assert_eq!(latest.get().seq, 1, "a sample the pages skip is not the latest either");
+        feed.send(Snapshot { seq: 3, forced: true, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        assert_eq!(latest.get().seq, 3, "Refresh still counts while paused");
+    }
+
+    #[test]
+    fn the_app_history_totals_the_page_shows_are_read_on_another_thread() {
+        let busy = || {
+            let p = crate::sampler::ProcRow { name: "busy.exe".into(), cpu: 100.0, ..Default::default() };
+            Snapshot { procs: vec![p], cpu_per_core: vec![0.0; 2], ..Default::default() }
+        };
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let history = app.app_history();
+        feed.send(busy()).expect("sent");
+        app.pull_samples();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        feed.send(busy()).expect("sent");
+        app.pull_samples();
+        let read = std::thread::spawn(move || history.usage()).join().expect("reader thread");
+        assert_eq!(read.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(), ["busy.exe"]);
+        assert!(read[0].cpu_seconds > 0.0, "{read:?}");
+        app.page = Page::Core(Core::AppHistory);
+        assert!(page_texts(&mut app).iter().any(|w| w == "busy.exe"), "the page shows the same totals");
     }
 
     #[test]

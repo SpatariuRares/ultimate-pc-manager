@@ -26,8 +26,8 @@ use crate::sensors::model::{CounterSet, Instance};
 use crate::availability::SystemFacility;
 
 /// The system facilities this reader implements here: the graphics usage of
-/// each process.
-pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessGpuUsage];
+/// each process and of each card as a whole.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessGpuUsage, SystemFacility::GpuUsage];
 
 /// The GPU counters query, over a root.
 pub struct Counters {

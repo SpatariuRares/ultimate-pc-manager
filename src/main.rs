@@ -6,6 +6,7 @@ compile_error!("supported systems: Windows, Linux, macOS");
 mod action_elevation;
 mod app;
 mod app_folders;
+mod app_history;
 mod system;
 mod system_info;
 mod disks;
@@ -17,6 +18,7 @@ mod proc_fast;
 mod plist;
 mod user_sessions;
 mod availability;
+mod cli;
 mod core_page;
 mod page_summary;
 mod page_colors;
@@ -31,6 +33,7 @@ mod addons;
 mod file_activity;
 mod inspector;
 mod list_pages;
+mod mcp;
 mod metrics;
 mod page_perf;
 mod page_processes;
@@ -68,6 +71,17 @@ mod win_ffi;
 
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    // Before any window, folder move or system read.
+    match cli::mode(&args) {
+        cli::Mode::Help => {
+            #[cfg(windows)]
+            attach_parent_console();
+            print!("{}", cli::HELP);
+            return Ok(());
+        }
+        cli::Mode::Mcp => std::process::exit(mcp_bridge()),
+        cli::Mode::App => {}
+    }
     let screenshot = args
         .iter()
         .position(|a| a == "--screenshot")
@@ -109,4 +123,36 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| Ok(Box::new(app::TaskApp::new(cc, screenshot, availability)))),
     )
+}
+
+/// `--mcp`: standard input and output forwarded to the running app's MCP
+/// endpoint; the exit code is 1 when the app did not answer.
+fn mcp_bridge() -> i32 {
+    use mcp::endpoint;
+    let link = endpoint::address()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no folder for the endpoint"))
+        .and_then(|address| endpoint::connect(&address));
+    match endpoint::bridge(std::io::stdin(), std::io::stdout(), link) {
+        Ok(()) => 0,
+        Err(e) => {
+            // Standard output carries the protocol; what went wrong goes to
+            // standard error, which AI clients show in their logs.
+            eprintln!("ultimate-pc-manager --mcp: {e}");
+            1
+        }
+    }
+}
+
+/// The release build has no console of its own: `--help` writes to the
+/// console it was started from, unless its output is redirected.
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE};
+    // SAFETY: both calls take plain values; a failure only leaves the
+    // output where it was.
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
 }
