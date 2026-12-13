@@ -741,7 +741,7 @@ impl TaskApp {
 }
 
 impl eframe::App for TaskApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.apply_theme(ctx);
         // Chinese needs a system font the app's faces lack (once, on demand).
         crate::cjk_font::ensure(ctx, crate::i18n::language(), &crate::cjk_font::NativeFonts);
@@ -758,7 +758,9 @@ impl eframe::App for TaskApp {
         // `App::logic`): [`repaint_on_sample`] brings one per sample, so
         // the add-ons and the histories keep up, nothing is drawn and no
         // repaint is asked. Restoring draws what was recorded meanwhile.
-        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+        // A screenshot run always draws: its picture is the frame itself.
+        let egui_minimized = ctx.input(|i| i.viewport().minimized);
+        if self.screenshot.is_none() && crate::window_state::hidden(egui_minimized, crate::window_state::native_hidden(frame)) {
             return;
         }
         self.shortcuts(ctx);
@@ -1968,6 +1970,17 @@ mod tests {
         }
         let idle = whole_frame(&mut app, &ctx, true);
         assert_eq!(repaint_delay(&idle), Duration::MAX, "an idle minimized frame asks for none either");
+    }
+
+    #[test]
+    fn a_screenshot_run_draws_even_while_the_window_is_hidden() {
+        let (mut app, _tx) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.screenshot = Some(String::from("unused.png"));
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        whole_frame(&mut app, &ctx, true);
+        let out = whole_frame(&mut app, &ctx, true);
+        assert!(!out.shapes.is_empty(), "the picture is the drawn frame");
     }
 
     #[test]

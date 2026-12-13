@@ -41,9 +41,26 @@ printf '1.0 102400\n3.0 204800\n8.0 153600\n' | sh scripts/measure-idle.sh --sta
 |---|---|---|---|---|---|---|
 | 2026-12-13 | macOS, Apple Silicon | release | baseline | 4.9% / 0.9% / 13.8% | 108 MB / 132 MB | 246 MB (about 54 MB graphics) |
 | 2026-12-13 | macOS, Apple Silicon | release | after (#380-#383 and review fixes, `3fb2f05`), window open | 4.2% / 0.3% / 18.1% | 83.8 MB / 105.1 MB | 206 MB |
-| 2026-12-13 | macOS, Apple Silicon | release | after (`3fb2f05`), window minimized | 3.5% / 0.1% / 15.8% | 83.2 MB / 84.3 MB | 211 MB |
+| 2026-12-13 | macOS, Apple Silicon | release | after #386 (minimized window detected), window open | 4.0% / 0.4% / 17.0% | 105.4 MB / 107.3 MB | 210 MB |
+| 2026-12-13 | macOS, Apple Silicon | release | after #386, window minimized | 3.7% / 0.3% / 15.8% | 96.1 MB / 98.5 MB | 215 MB |
 | | Linux | release | baseline | not measured yet | | |
 | | Windows | release | baseline | not measured yet | | |
+
+The earlier "window minimized" row (`3fb2f05`, 3.5% / 0.1% / 15.8%) was measured while macOS minimization was not detected: every frame was still drawn. It is replaced by the two #386 rows, measured back to back on the same process.
+
+### Minimized on macOS (#386)
+
+egui-winit 0.33.3 reads the minimized flag on macOS only when the window is created (emilk/egui#3494), so the app asks the `NSWindow` itself (`src/window_state.rs`): minimized (`isMiniaturized`) or not visible (occlusion state without `Visible`) means hidden.
+
+How it was checked, release build, scratch `HOME` with the Summary start page, update speed Normal (1 s):
+
+1. A temporary, uncommitted build printed one line per `update()` call: drawn or hidden, with egui's flag and the window's own answer.
+2. The app was brought to the front, then minimized through the accessibility API (`osascript`: `set value of attribute "AXMinimized" of window 1 ... to true`); AX read it back as `true`.
+3. Open, 30 s: 56 frames, all drawn. Minimized, 90 s: 84 frames (one per sample), all hidden, 0 drawn; egui's flag stayed `Some(false)` the whole time, the window's answer was `Some(true)`.
+4. Restored through AX (`AXMinimized` to `false`): the first frame after it was drawn, 850 ms after the `osascript` call began (the call and the restore animation), followed by two more within 40 ms.
+5. CPU and memory: an uninstrumented build of the same code, `sh scripts/measure-idle.sh <pid>` with the defaults, open then minimized (rows above).
+
+Minimized saves about 0.3 points of one core: what is left is the sampler thread, which keeps sampling for the add-ons and the histories.
 
 ## Graphics and memory breakdown (#383)
 

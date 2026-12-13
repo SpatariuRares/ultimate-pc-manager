@@ -62,6 +62,7 @@ mod theme;
 mod version_info;
 mod wait_chain;
 mod widgets;
+mod window_state;
 mod file_description;
 mod long_path;
 mod process_actions;
