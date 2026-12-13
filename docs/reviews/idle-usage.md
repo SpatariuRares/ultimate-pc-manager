@@ -20,7 +20,7 @@ Options, for a quick check of the script itself: `--warmup`, `--interval`, `--co
 |---|---|---|---|
 | CPU, % of one core | `ps -o %cpu=` (decaying average) | utime + stime delta of `/proc/<pid>/stat` over each interval | `TotalProcessorTime` delta over each interval |
 | RSS | `ps -o rss=` | `VmRSS` of `/proc/<pid>/status` | working set |
-| Footprint | `footprint <pid>` (what Activity Monitor shows) | `Pss` and `Private_*` of `/proc/<pid>/smaps_rollup` | private working set |
+| Footprint | `footprint <pid>` (macOS's physical footprint figure) | `Pss` and `Private_*` of `/proc/<pid>/smaps_rollup` | private working set |
 
 CPU can exceed 100% when the app uses more than one core. Linux `ps` is not used for CPU because it reports the average since the process started.
 
