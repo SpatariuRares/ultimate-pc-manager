@@ -3054,7 +3054,7 @@ mod tests {
         let mut normal = Settings::default();
         normal.speed = 1;
         app.adopt_settings(normal);
-        assert_eq!(app.sampler.interval_ms(), SPEEDS[1].1 as u64);
+        assert_eq!(app.sampler.interval_ms(), SPEEDS[1].1);
     }
 
     #[test]
