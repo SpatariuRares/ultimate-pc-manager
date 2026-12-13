@@ -9,8 +9,9 @@
 //! through the same rules as the startup entries
 //! ([`crate::startup_entries::gather`]).
 //!
-//! Linux reads the user's systemd timers and, read-only, the cron jobs; the
-//! other systems have no source yet and do not offer the system facility.
+//! Linux reads the user's systemd timers and, read-only, the cron jobs;
+//! Windows reads Task Scheduler's tasks; macOS has no source yet and does
+//! not offer the system facility.
 
 use crate::availability::SystemFacility;
 use crate::startup_entries::{gather, source_named};
@@ -21,12 +22,15 @@ mod systemd_timers;
 // Cron jobs, read-only (Linux; tested on every system).
 #[cfg(any(target_os = "linux", test))]
 mod cron;
+// Task Scheduler's tasks (Windows; tested on every system).
+#[cfg(any(windows, test))]
+mod task_scheduler;
 
 /// The system facilities the scheduled tasks implement: the user's systemd
-/// timers on Linux, nothing yet elsewhere.
-#[cfg(target_os = "linux")]
+/// timers on Linux, Task Scheduler on Windows, nothing yet elsewhere.
+#[cfg(any(target_os = "linux", windows))]
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ScheduledTasks];
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 pub const FACILITIES: &[SystemFacility] = &[];
 /// The reasons it names for a missing system facility: none, on any system.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
@@ -49,6 +53,14 @@ pub struct ScheduledTask {
     pub last_run: String,
     /// When it runs next, as shown.
     pub next_run: String,
+    /// What its last run returned, as shown (a Task Scheduler task).
+    pub last_result: String,
+    /// The program file whose publisher is shown: the path, its folders
+    /// spelled out; empty when the task names no file to check.
+    pub program_file: String,
+    /// Whether it is a system task (Windows: under `\Microsoft\`), hidden
+    /// unless the tab is asked to show system tasks.
+    pub system: bool,
     /// Whether it is on; `None` when the system did not say.
     pub enabled: Option<bool>,
     /// The source that read this task, so a change goes back to it.
@@ -60,7 +72,7 @@ pub struct ScheduledTask {
 }
 
 /// One way the system runs tasks on a schedule.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub trait ScheduledSource {
     /// Names this source in [`ScheduledTask::source`].
     fn id(&self) -> &'static str;
@@ -70,6 +82,11 @@ pub trait ScheduledSource {
     fn set_enabled(&self, task: &ScheduledTask, enable: bool) -> Result<(), String>;
     /// Runs one of this source's tasks now.
     fn run_now(&self, task: &ScheduledTask) -> Result<(), String>;
+    /// How many tasks the last [`ScheduledSource::list`] could not read with
+    /// this account's rights (they are not listed).
+    fn not_shown(&self) -> usize {
+        0
+    }
 }
 
 /// The tasks of every source, in the sources' order, and the sources that
@@ -133,15 +150,28 @@ pub fn run_scheduled(id: &str) -> Result<(), String> {
 fn sources() -> Vec<Box<dyn ScheduledSource>> {
     #[cfg(target_os = "linux")]
     let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::system()), Box::new(cron::Cron::system())];
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(task_scheduler::TaskScheduler::system())];
+    #[cfg(not(any(target_os = "linux", windows)))]
     let sources = Vec::new();
     sources
 }
 
 /// Where the list comes from, as the tab's band says it.
+#[cfg(not(windows))]
 pub fn sources_note() -> &'static str {
     "From the user's systemd timers and the cron tables the user can read"
 }
+#[cfg(windows)]
+pub fn sources_note() -> &'static str {
+    "From Task Scheduler"
+}
+
+/// What the tab calls what a task starts.
+#[cfg(not(windows))]
+pub const PROGRAM_LABEL: &str = "Unit started";
+#[cfg(windows)]
+pub const PROGRAM_LABEL: &str = "Program";
 
 /// Why `task` can only be viewed here, as its side panel says it (a cron
 /// job); empty for a task its source could change or run.
@@ -160,19 +190,32 @@ fn label(id: &str) -> &str {
         systemd_timers::ID => "systemd user timers",
         #[cfg(any(target_os = "linux", test))]
         cron::ID => "cron tables",
+        #[cfg(any(windows, test))]
+        task_scheduler::ID => "Task Scheduler",
         other => other,
     }
 }
 
-/// The tasks of every source that can be read, and a notice ("source:
-/// why") for each one that cannot (it lists nothing; the others still show).
-pub fn list_scheduled_noticed() -> (Vec<ScheduledTask>, Vec<String>) {
+/// What the tab reads: the tasks of every source that can be read, a
+/// notice ("source: why") for each one that cannot (it lists nothing; the
+/// others still show), and how many tasks could not be read with this
+/// account's rights.
+#[derive(Debug, Default)]
+pub struct Read {
+    pub tasks: Vec<ScheduledTask>,
+    pub notices: Vec<String>,
+    pub not_shown: usize,
+}
+
+/// [`Read`] on this system.
+pub fn list_scheduled_noticed() -> Read {
     noticed(&sources())
 }
 
-fn noticed(sources: &[Box<dyn ScheduledSource>]) -> (Vec<ScheduledTask>, Vec<String>) {
+fn noticed(sources: &[Box<dyn ScheduledSource>]) -> Read {
     let (tasks, failures) = list_all(sources);
-    (tasks, failures.into_iter().map(|(id, why)| format!("{}: {why}", label(id))).collect())
+    let notices = failures.into_iter().map(|(id, why)| format!("{}: {why}", label(id))).collect();
+    Read { tasks, notices, not_shown: sources.iter().map(|s| s.not_shown()).sum() }
 }
 
 #[cfg(test)]
@@ -211,7 +254,7 @@ mod tests {
     #[test]
     fn every_task_carries_its_source_and_a_failing_source_does_not_hide_the_others() {
         let sources = vec![boxed("a", Err("no bus")), boxed("b", Ok(vec!["one", "two"]))];
-        let (tasks, notices) = noticed(&sources);
+        let Read { tasks, notices, .. } = noticed(&sources);
         let seen: Vec<_> = tasks.iter().map(|t| (t.source.as_str(), t.name.as_str())).collect();
         assert_eq!(seen, [("b", "one"), ("b", "two")]);
         assert_eq!(notices, ["a: no bus"]);
@@ -243,12 +286,23 @@ mod tests {
     }
 
     #[test]
+    fn the_tasks_task_scheduler_could_not_read_are_counted_and_the_readable_ones_listed() {
+        use task_scheduler::{fake::FakeReader, RawTask, TaskScheduler};
+        let reader = FakeReader::with(vec![RawTask { path: r"\Updater".into(), ..Default::default() }], 2);
+        let sources: Vec<Box<dyn ScheduledSource>> = vec![boxed("a", Ok(vec!["one"])), Box::new(TaskScheduler::over(reader, |_| None))];
+        let read = noticed(&sources);
+        assert_eq!(read.tasks.iter().map(task_id).collect::<Vec<_>>(), ["a|one", r"task-scheduler|\Updater"]);
+        assert_eq!(read.notices, Vec::<String>::new());
+        assert_eq!(read.not_shown, 2);
+    }
+
+    #[test]
     fn a_timer_source_that_cannot_be_read_is_named_in_its_notice() {
         let runner = Arc::new(RecordingRunner::default());
         runner.prepare(When::Nth(0), 1, "boom");
         runner.prepare(When::Nth(1), 1, "boom");
         let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::over(runner, 0))];
-        let (tasks, notices) = noticed(&sources);
+        let Read { tasks, notices, .. } = noticed(&sources);
         assert!(tasks.is_empty());
         assert_eq!(notices, ["systemd user timers: boom"]);
     }
@@ -263,7 +317,7 @@ mod tests {
             Box::new(systemd_timers::SystemdTimers::over(no_systemctl, 0)),
             Box::new(cron::Cron::over(crontab, crate::fs_root::fixture("cron-none"))),
         ];
-        let (tasks, notices) = noticed(&sources);
+        let Read { tasks, notices, .. } = noticed(&sources);
         let seen: Vec<_> = tasks.iter().map(|t| (t.source.as_str(), t.trigger.as_str(), t.program.as_str())).collect();
         assert_eq!(seen, [(cron::ID, "0 9 * * *", "backup-notes")]);
         assert_eq!(notices, ["systemd user timers: systemd is not running here"]);

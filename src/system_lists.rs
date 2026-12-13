@@ -125,6 +125,8 @@ pub trait SystemLists {
 pub struct ScheduledList {
     pub rows: Vec<ScheduledRow>,
     pub notices: Vec<String>,
+    /// Tasks this account could not read: counted, not listed.
+    pub not_shown: usize,
 }
 
 /// One scheduled task as the Scheduled tab shows it; a field the system
@@ -142,6 +144,12 @@ pub struct ScheduledRow {
     pub trigger: String,
     pub last_run: String,
     pub next_run: String,
+    /// What its last run returned (a Task Scheduler task).
+    pub last_result: String,
+    /// The program file whose publisher the tab shows; empty for none.
+    pub program_file: String,
+    /// A system task: hidden unless the tab shows system tasks.
+    pub system: bool,
     /// Whether it is on; `None` when the system did not say.
     pub enabled: Option<bool>,
     /// Whether its source can turn it off and on.

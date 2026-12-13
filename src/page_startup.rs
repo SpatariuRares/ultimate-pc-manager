@@ -40,8 +40,12 @@ pub struct StartupPage {
     scheduled: Option<Vec<ScheduledRow>>,
     /// The scheduled sources that could not be read at the last read, and why.
     scheduled_notices: Vec<String>,
-    /// The chosen scheduled task, by position in its list.
+    /// The chosen scheduled task, by position in the list shown.
     scheduled_selected: Option<usize>,
+    /// How many tasks the last read could not read with this account's rights.
+    scheduled_not_shown: usize,
+    /// Whether the Scheduled tab shows the system tasks (off by default).
+    show_system: bool,
 }
 
 impl StartupPage {
@@ -50,6 +54,12 @@ impl StartupPage {
         let read = if availability.is_available(SystemFacility::ScheduledTasks) { system.list_scheduled() } else { Default::default() };
         self.scheduled = Some(read.rows);
         self.scheduled_notices = read.notices;
+        self.scheduled_not_shown = read.not_shown;
+    }
+
+    /// The scheduled tasks the tab shows: the system ones only when asked.
+    fn scheduled_shown(&self) -> Vec<ScheduledRow> {
+        self.scheduled.iter().flatten().filter(|r| self.show_system || !r.system).cloned().collect()
     }
 
     /// Reads the tab shown again.
@@ -108,7 +118,7 @@ impl CorePage for StartupPage {
                         actions.push(Action::Startup(list[i].id.clone(), !list[i].enabled));
                     }
                 }
-                let tasks = self.scheduled.as_deref().unwrap_or_default();
+                let tasks = self.scheduled_shown();
                 if let Some(r) = self.scheduled_selected.and_then(|i| tasks.get(i)).filter(|_| self.tab == Tab::Scheduled) {
                     for (word, action) in scheduled_actions(r) {
                         if parts::header_button(ui, word, true).clicked() {
@@ -142,13 +152,26 @@ impl StartupPage {
             summary_band(ui, Mark::None, "Scheduled tasks are not listed on this system", &why);
             return;
         }
-        let list = self.scheduled.clone().unwrap_or_default();
+        let list = self.scheduled_shown();
         let sub = format!("{}, read when the tab opens and on Refresh.", crate::scheduled_tasks::sources_note());
         summary_band(ui, Mark::None, &scheduled_headline(&list), &sub);
         for notice in &self.scheduled_notices {
             let t = theme::of_ui(ui);
             ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).font(t.fonts.label.clone()));
         }
+        if let Some(line) = not_shown_line(self.scheduled_not_shown) {
+            ui.label(line);
+        }
+        if self.scheduled.iter().flatten().any(|r| r.system) && ui.checkbox(&mut self.show_system, SHOW_SYSTEM).changed() {
+            // The positions change with the list shown: nothing stays chosen.
+            self.scheduled_selected = None;
+        }
+        let list = self.scheduled_shown();
+        // The publishers of the programs, checked on the signature worker.
+        let signatures = ctx.processes.signatures;
+        signatures.ask(list.iter().map(|r| r.program_file.as_str()).filter(|f| !f.is_empty()));
+        let publishers: Vec<String> =
+            list.iter().map(|r| if r.program_file.is_empty() { String::new() } else { signatures.of(&r.program_file).map(crate::signature::publisher).unwrap_or_default() }).collect();
         let selected = self.scheduled_selected;
         let new_sel = list_with_panel(
             ui,
@@ -190,8 +213,8 @@ impl StartupPage {
             },
             |ui, new_sel| {
                 let i = new_sel.or(selected).filter(|i| *i < list.len());
-                SidePanel::new("scheduled-detail").show(ui, i.map(|i| (i, &list[i])), |ui, (_, r)| {
-                    actions.extend(scheduled_detail(ui, r));
+                SidePanel::new("scheduled-detail").show(ui, i.map(|i| (i, &list[i])), |ui, (i, r)| {
+                    actions.extend(scheduled_detail(ui, r, &publishers[i]));
                 });
             },
         );
@@ -374,8 +397,11 @@ fn location_target(r: &StartupRow) -> String {
     }
 }
 
+/// The Scheduled tab's switch that shows the system tasks.
+const SHOW_SYSTEM: &str = "Show system tasks";
+
 /// The Scheduled tab's columns.
-const SCHEDULED_HEADINGS: [&str; 4] = ["Name", "Unit started", "Last run", "Next run"];
+const SCHEDULED_HEADINGS: [&str; 4] = ["Name", crate::scheduled_tasks::PROGRAM_LABEL, "Last run", "Next run"];
 
 /// What the chosen task offers, with the action each asks for: Turn off or
 /// Turn on when its source can change it and says whether it is on, Run now
@@ -393,7 +419,7 @@ fn scheduled_actions(r: &ScheduledRow) -> Vec<(&'static str, Action)> {
 
 /// The Scheduled tab's side panel: the chosen task's fields, those it has,
 /// and what it offers ([`scheduled_actions`]). The action clicked, if any.
-fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow) -> Option<Action> {
+fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow, publisher: &str) -> Option<Action> {
     panel_title(ui, &r.name);
     let status = match r.enabled {
         Some(true) => "On",
@@ -402,10 +428,12 @@ fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow) -> Option<Action> {
     };
     let (labels, values): (Vec<&str>, Vec<&str>) = [
         ("Status", status),
-        ("Unit started", r.starts.as_str()),
+        (crate::scheduled_tasks::PROGRAM_LABEL, r.starts.as_str()),
         ("Trigger", r.trigger.as_str()),
         ("Last run", r.last_run.as_str()),
         ("Next run", r.next_run.as_str()),
+        ("Last result", r.last_result.as_str()),
+        ("Publisher", publisher),
     ]
     .into_iter()
     .filter(|(_, v)| !v.is_empty())
@@ -424,6 +452,16 @@ fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow) -> Option<Action> {
         }
     }
     clicked
+}
+
+/// "3 tasks are not shown: this account cannot read them"; nothing when
+/// every task could be read.
+fn not_shown_line(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 task is not shown: this account cannot read it".to_string()),
+        n => Some(format!("{n} tasks are not shown: this account cannot read them")),
+    }
 }
 
 /// "3 of 5 timers are on"; "No timers were found" for an empty list.
@@ -740,6 +778,64 @@ mod tests {
         click(&ui, &mut page, &env.ctx(), "backup.timer");
         let shown = texts(&ui, &mut page, &env.ctx());
         assert!(!["Turn off", "Turn on", "Run now"].iter().any(|w| has(&shown, w)), "{shown:?}");
+    }
+
+    /// A Task Scheduler task: a system one when under `\Microsoft\`.
+    fn task(path: &str, file: &str) -> ScheduledRow {
+        let system = path.starts_with(r"\Microsoft\");
+        ScheduledRow { id: format!("task-scheduler|{path}"), name: path.into(), starts: file.into(), program_file: file.into(), system, enabled: Some(true), can_change: true, can_run: true, ..Default::default() }
+    }
+
+    const DEFRAG: &str = r"\Microsoft\Windows\Defrag\ScheduledDefrag";
+
+    #[test]
+    fn system_tasks_are_hidden_until_the_switch_shows_them() {
+        let env = Env::new();
+        env.system.script_scheduled(vec![task(r"\Updater", r"C:\u.exe"), task(DEFRAG, r"C:\Windows\system32\defrag.exe")]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&shown, r"\Updater") && !has(&shown, DEFRAG), "hidden by default: {shown:?}");
+        click(&ui, &mut page, &env.ctx(), SHOW_SYSTEM);
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&shown, r"\Updater") && has(&shown, DEFRAG), "shown with the switch on: {shown:?}");
+        click(&ui, &mut page, &env.ctx(), SHOW_SYSTEM);
+        assert!(!has(&texts(&ui, &mut page, &env.ctx()), DEFRAG), "hidden again");
+    }
+
+    #[test]
+    fn the_tasks_the_account_cannot_read_are_counted_as_not_shown_on_the_tab() {
+        let env = Env::new();
+        env.system.script_scheduled(vec![task(r"\Updater", "")]);
+        env.system.script_scheduled_not_shown(3);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        assert!(has(&texts(&ui, &mut page, &env.ctx()), "3 tasks are not shown: this account cannot read them"));
+        env.system.script_scheduled_not_shown(1);
+        click(&ui, &mut page, &env.ctx(), "Refresh");
+        assert!(has(&texts(&ui, &mut page, &env.ctx()), "1 task is not shown: this account cannot read it"));
+        env.system.script_scheduled_not_shown(0);
+        click(&ui, &mut page, &env.ctx(), "Refresh");
+        assert!(!texts(&ui, &mut page, &env.ctx()).iter().any(|w| w.contains("not shown")));
+    }
+
+    #[test]
+    fn a_chosen_task_shows_its_trigger_last_result_and_the_publisher_of_its_program() {
+        let mut env = Env::new();
+        let file = r"C:\Windows\system32\defrag.exe";
+        env.know_signatures(&[file]);
+        let row = ScheduledRow { trigger: "Weekly".into(), last_result: "Success (0x0)".into(), ..task(r"\Defrag", file) };
+        env.system.script_scheduled(vec![row]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        click(&ui, &mut page, &env.ctx(), r"\Defrag");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        for w in ["Trigger", "Weekly", "Last result", "Success (0x0)", "Publisher", "Microsoft Windows"] {
+            assert!(has(&shown, w), "{w} in {shown:?}");
+        }
     }
 
     fn two_timers() -> Vec<ScheduledRow> {

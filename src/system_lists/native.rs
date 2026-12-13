@@ -34,7 +34,7 @@ impl SystemLists for NativeSystem {
     }
 
     fn list_scheduled(&self) -> ScheduledList {
-        let (tasks, notices) = crate::scheduled_tasks::list_scheduled_noticed();
+        let crate::scheduled_tasks::Read { tasks, notices, not_shown } = crate::scheduled_tasks::list_scheduled_noticed();
         let rows = tasks
             .into_iter()
             .map(|t| ScheduledRow {
@@ -45,12 +45,15 @@ impl SystemLists for NativeSystem {
                 trigger: t.trigger,
                 last_run: t.last_run,
                 next_run: t.next_run,
+                last_result: t.last_result,
+                program_file: t.program_file,
+                system: t.system,
                 enabled: t.enabled,
                 can_change: t.can_change,
                 can_run: t.can_run,
             })
             .collect();
-        ScheduledList { rows, notices }
+        ScheduledList { rows, notices, not_shown }
     }
 
     fn set_scheduled_enabled(&self, id: &str, enable: bool) -> Result<(), String> {

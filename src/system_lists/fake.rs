@@ -22,6 +22,7 @@ struct State {
 
     scheduled: Vec<ScheduledRow>,
     scheduled_notices: Vec<String>,
+    scheduled_not_shown: usize,
     scheduled_reads: usize,
     scheduled_change: Result<(), String>,
     scheduled_requests: Vec<(String, bool)>,
@@ -51,6 +52,7 @@ impl Default for FakeSystem {
                 startup_requests: Vec::new(),
                 scheduled: Vec::new(),
                 scheduled_notices: Vec::new(),
+                scheduled_not_shown: 0,
                 scheduled_reads: 0,
                 scheduled_change: Ok(()),
                 scheduled_requests: Vec::new(),
@@ -132,6 +134,11 @@ impl FakeSystem {
         self.state.lock().unwrap().scheduled_notices = notices;
     }
 
+    /// How many unreadable tasks the next scheduled reads count.
+    pub fn script_scheduled_not_shown(&self, count: usize) {
+        self.state.lock().unwrap().scheduled_not_shown = count;
+    }
+
     /// How many times the scheduled tasks were read.
     pub fn scheduled_reads(&self) -> usize {
         self.state.lock().unwrap().scheduled_reads
@@ -187,7 +194,7 @@ impl SystemLists for FakeSystem {
     fn list_scheduled(&self) -> ScheduledList {
         let mut s = self.state.lock().unwrap();
         s.scheduled_reads += 1;
-        ScheduledList { rows: s.scheduled.clone(), notices: s.scheduled_notices.clone() }
+        ScheduledList { rows: s.scheduled.clone(), notices: s.scheduled_notices.clone(), not_shown: s.scheduled_not_shown }
     }
 
     fn set_scheduled_enabled(&self, id: &str, enable: bool) -> Result<(), String> {
