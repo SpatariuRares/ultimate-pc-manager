@@ -16,6 +16,7 @@ use std::sync::Arc;
 use super::sources::{check_name, run_text, ControlHost, Output, ServiceSource, SourceError, ALL_ACTIONS};
 use super::RunningService;
 use crate::fs_root::FsRoot;
+use crate::i18n::{t as tr, tf};
 use crate::platform::ProcessRunner;
 use crate::plist::{self, Value};
 use crate::system_lists::ServiceRow;
@@ -24,13 +25,13 @@ use crate::system_lists::ServiceRow;
 pub const SOURCE: &str = "launchd";
 
 /// Why a protected job offers no action.
-pub const PROTECTED: &str = "Protected by System Integrity Protection: macOS does not let this job be changed.";
+pub const PROTECTED: &str = "services.protectedBySip";
 
 /// What a refused change of a protected job says.
-pub const SIP_REFUSED: &str = "macOS refused: this job is protected by System Integrity Protection.";
+pub const SIP_REFUSED: &str = "services.errors.sipRefused";
 
 /// Why Stop is refused on a job launchd keeps alive.
-pub const KEPT_ALIVE: &str = "launchd keeps this job alive and would start it again at once. Disable it so it no longer starts at boot or login.";
+pub const KEPT_ALIVE: &str = "services.errors.keptAlive";
 
 /// A job that is not loaded can only be turned on or off.
 const UNLOADED_ACTIONS: &[&str] = &["enable", "disable"];
@@ -132,7 +133,7 @@ impl Launchd {
             Output::Exited(0, text) => Ok(parse_print(&text)),
             // The domain is not there (the user's, without a GUI session).
             Output::Exited(_, text) if text.contains("Could not find domain") => Err(SourceError::Absent),
-            Output::Exited(code, text) => Err(SourceError::Failed(first_line(&text).unwrap_or_else(|| format!("launchctl ended with code {code}")))),
+            Output::Exited(code, text) => Err(SourceError::Failed(first_line(&text).unwrap_or_else(|| tf("services.errors.programEnded", &[("program", &"launchctl"), ("code", &code)])))),
         }
     }
 
@@ -222,16 +223,16 @@ impl ServiceSource for Launchd {
             "restart" => &["kickstart", "-k"],
             "enable" => &["enable"],
             "disable" => &["disable"],
-            _ => return Err(format!("\"{action}\" is not something a service can be asked to do.")),
+            _ => return Err(tf("services.errors.notAnAction", &[("action", &action)])),
         };
         check_name(name)?;
         if name.contains('/') {
-            return Err(format!("\"{name}\" is not a service name."));
+            return Err(tf("services.errors.notAName", &[("name", &name)]));
         }
         let domain = if scope == Domain::User.label() { Domain::User } else { Domain::System };
         // Stopping a job launchd keeps alive would only restart it.
         if action == "stop" && self.job_files(domain).get(name).is_some_and(|f| f.kept_alive) {
-            return Err(KEPT_ALIVE.into());
+            return Err(tr(KEPT_ALIVE).into());
         }
         let service = format!("{}/{name}", self.target(domain));
         let args: Vec<&str> = words.iter().copied().chain([service.as_str()]).collect();
@@ -241,7 +242,7 @@ impl ServiceSource for Launchd {
                 (exit.code, exit.stderr)
             }
             Domain::User => match run_text(self.runner.as_ref(), "launchctl", &args) {
-                Output::NotStarted => return Err("launchctl could not be started.".into()),
+                Output::NotStarted => return Err(tf("services.errors.programNotStarted", &[("program", &"launchctl")])),
                 Output::Exited(code, text) => (code, text),
             },
         };
@@ -249,9 +250,9 @@ impl ServiceSource for Launchd {
             return Ok(());
         }
         if code == 150 || said.contains("System Integrity Protection") {
-            return Err(SIP_REFUSED.into());
+            return Err(tr(SIP_REFUSED).into());
         }
-        Err(first_line(&said).unwrap_or_else(|| format!("launchctl failed (exit code {code}).")))
+        Err(first_line(&said).unwrap_or_else(|| tf("services.errors.programFailed", &[("program", &"launchctl"), ("code", &code)])))
     }
 
     fn actions(&self, _scope: &str) -> &'static [&'static str] {
@@ -550,7 +551,7 @@ mod tests {
     #[test]
     fn stopping_a_job_launchd_keeps_alive_says_it_would_start_again_and_runs_nothing() {
         let (result, asked) = controlled("System", "com.example.keeper", "stop", granted);
-        assert_eq!(result, Err(KEPT_ALIVE.to_string()));
+        assert_eq!(result, Err(tr(KEPT_ALIVE).to_string()));
         assert!(asked.is_empty(), "{asked:?}");
         let (restart, asked) = controlled("System", "com.example.keeper", "restart", granted);
         assert_eq!((restart, asked.len()), (Ok(()), 1), "the other actions still run");
@@ -569,9 +570,9 @@ mod tests {
         let (system, _) = controlled("System", "com.example.helper", "disable", |r| {
             r.elevate_as(System::MacOs, Spawned::Exited { code: 1, stderr: "0:80: execution error: Operation not permitted while System Integrity Protection is engaged (150)\n".into() })
         });
-        assert_eq!(system, Err(SIP_REFUSED.to_string()));
+        assert_eq!(system, Err(tr(SIP_REFUSED).to_string()));
         let (user, _) = controlled("User", "com.apple.Siri.agent", "stop", |r| r.prepare(When::Nth(0), 150, "Could not kill service: 150: Operation not permitted while System Integrity Protection is engaged\n"));
-        assert_eq!(user, Err(SIP_REFUSED.to_string()));
+        assert_eq!(user, Err(tr(SIP_REFUSED).to_string()));
     }
 
     #[test]

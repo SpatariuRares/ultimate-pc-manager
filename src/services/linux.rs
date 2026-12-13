@@ -18,8 +18,9 @@ use crate::action_elevation::spawn_and_wait;
 use crate::platform::SystemRunner;
 use crate::system_lists::ServiceKey;
 
-/// Where the Services page says the list comes from, and when it is read.
-pub const SOURCE_NOTE: &str = "From the service managers of this system, read when the page opens and on Refresh.";
+/// Where the Services page says the list comes from, and when it is read (a
+/// catalog key).
+pub const SOURCE_NOTE: &str = "services.sourceNote.linux";
 
 /// Every service manager this app can read, in the order they are asked.
 fn sources() -> Vec<Box<dyn ServiceSource>> {

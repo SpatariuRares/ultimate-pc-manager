@@ -5,11 +5,13 @@ use egui::{Align, Layout, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::addons::Core;
+use crate::i18n::{t as tr, tf, tn};
 use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::list_pages::{by_words, fact_values, panel_title, summary_band, GAP};
 use crate::platform::Action;
 use crate::settings::SettingsChange;
+use crate::services::shown_value;
 use crate::system_lists::{ServiceKey, ServiceRow, SystemLists};
 use crate::theme;
 use crate::widgets::parts::{
@@ -17,8 +19,9 @@ use crate::widgets::parts::{
 };
 use crate::widgets::refresh_button;
 
-/// What Services can do to a service: the button's words and the action.
-const SERVICE_ACTIONS: [(&str, &str); 3] = [("Start", "start"), ("Stop", "stop"), ("Restart", "restart")];
+/// What Services can do to a service: the button's words (a catalog key)
+/// and the action.
+const SERVICE_ACTIONS: [(&str, &str); 3] = [("services.actions.start", "start"), ("services.actions.stop", "stop"), ("services.actions.restart", "restart")];
 
 /// Turning a service on or off at boot, offered for the services of the
 /// system's service managers (not the Windows ones) by their start type:
@@ -29,17 +32,18 @@ fn boot_action(s: &ServiceRow) -> Option<(&'static str, &'static str)> {
     }
     // launchd's jobs load at boot (the system's) or at login (the user's).
     let offered = match s.start_type.as_str() {
-        "Enabled" | "At boot" => ("Disable at boot", "disable"),
-        "At login" => ("Disable at login", "disable"),
-        "Disabled" | "Disabled at boot" => ("Enable at boot", "enable"),
-        "Disabled at login" => ("Enable at login", "enable"),
+        "Enabled" | "At boot" => ("services.actions.disableAtBoot", "disable"),
+        "At login" => ("services.actions.disableAtLogin", "disable"),
+        "Disabled" | "Disabled at boot" => ("services.actions.enableAtBoot", "enable"),
+        "Disabled at login" => ("services.actions.enableAtLogin", "enable"),
         _ => return None,
     };
     // Hidden, not shown and failing, where the row's manager cannot do it.
     s.can(offered.1).then_some(offered)
 }
 
-/// The buttons of Start, Stop and Restart the row's manager supports.
+/// The buttons (catalog keys) of Start, Stop and Restart the row's
+/// manager supports.
 fn offered_actions(s: Option<&ServiceRow>) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
     SERVICE_ACTIONS.into_iter().filter(move |(_, what)| s.is_none_or(|s| s.can(what)))
 }
@@ -98,7 +102,7 @@ impl CorePage for ServicesPage {
             self.reload(ctx.system, ctx.availability);
         }
         ui.horizontal(|ui| {
-            page_title(ui, Core::Services.id(), "Services");
+            page_title(ui, Core::Services.id(), tr("services.title"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if refresh_button(ui).clicked() {
                     self.reload(ctx.system, ctx.availability);
@@ -117,14 +121,14 @@ impl CorePage for ServicesPage {
                     };
                     let shown: Vec<_> = offered_actions(chosen).collect();
                     for (label, what) in shown.into_iter().rev() {
-                        if parts::header_button(ui, label, sel.is_some()).clicked() {
+                        if parts::header_button(ui, tr(label), sel.is_some()).clicked() {
                             if let Some(n) = &sel {
                                 actions.push(Action::Service(n.clone(), what));
                             }
                         }
                     }
                 }
-                crate::widgets::search_field(ui, &mut self.search, "Filter services", 260.0);
+                crate::widgets::search_field(ui, &mut self.search, tr("services.filter"), 260.0);
             });
         });
         ui.add_space(GAP);
@@ -132,16 +136,16 @@ impl CorePage for ServicesPage {
             Some(Ok(l)) => l.clone(),
             Some(Err(e)) => {
                 let t = theme::of_ui(ui);
-                summary_band(ui, Mark::Dot(t.red), "The services could not be read", e);
+                summary_band(ui, Mark::Dot(t.red), tr("services.readFailed"), e);
                 return;
             }
             None => Vec::new(),
         };
         let scoped = list.iter().any(|s| !s.scope.is_empty());
-        summary_band(ui, Mark::None, &services_headline(&list), crate::services::SOURCE_NOTE);
+        summary_band(ui, Mark::None, &services_headline(&list), tr(crate::services::SOURCE_NOTE));
         for notice in &self.notices {
             let t = theme::of_ui(ui);
-            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).font(t.fonts.label.clone()));
+            ui.label(egui::RichText::new(tf("services.couldNotRead", &[("notice", notice)])).color(t.red).font(t.fonts.label.clone()));
         }
         let q = self.search.trim().to_lowercase();
         // By name or display name, or by the PID of the host (Go to
@@ -170,18 +174,25 @@ impl CorePage for ServicesPage {
                         .column(Column::remainder().at_least(100.0).clip(true))
                         .column(Column::initial(90.0))
                         .column(Column::initial(90.0).clip(true));
-                    let mut headings = vec!["Name", "PID", "Description", "Status", "Start type"];
+                    // The column (the name the saved sort keeps) and its words.
+                    let mut headings = vec![
+                        ("Name", tr("services.columns.name")),
+                        ("PID", tr("services.columns.pid")),
+                        ("Description", tr("services.columns.description")),
+                        ("Status", tr("services.columns.status")),
+                        ("Start type", tr("services.columns.startType")),
+                    ];
                     if scoped {
                         table = table.column(Column::initial(70.0)).column(Column::initial(70.0));
-                        headings.push("Scope");
-                        headings.push("Source");
+                        headings.push(("Scope", tr("services.columns.scope")));
+                        headings.push(("Source", tr("services.columns.source")));
                     }
                     table
                         .header(TABLE_HEADER_HEIGHT, |mut h| {
-                            for t in headings {
+                            for (column, label) in headings {
                                 h.col(|ui| {
-                                    if parts::sortable_heading(ui, t, sort) {
-                                        new_sort = Some(sort.clicked(t));
+                                    if parts::sortable_heading_of(ui, column, label, sort) {
+                                        new_sort = Some(sort.clicked(column));
                                     }
                                 });
                             }
@@ -201,14 +212,14 @@ impl CorePage for ServicesPage {
                                     cell_text(ui, &s.display, CellInk::Soft, on);
                                 });
                                 row.col(|ui| {
-                                    cell_text(ui, &s.status, status_ink(&s.status), on);
+                                    cell_text(ui, shown_value(&s.status), status_ink(&s.status), on);
                                 });
                                 row.col(|ui| {
-                                    cell_text(ui, &s.start_type, CellInk::Soft, on);
+                                    cell_text(ui, shown_value(&s.start_type), CellInk::Soft, on);
                                 });
                                 if scoped {
                                     row.col(|ui| {
-                                        cell_text(ui, &s.scope, CellInk::Soft, on);
+                                        cell_text(ui, shown_value(&s.scope), CellInk::Soft, on);
                                     });
                                     row.col(|ui| {
                                         cell_text(ui, &s.source, CellInk::Soft, on);
@@ -223,7 +234,7 @@ impl CorePage for ServicesPage {
                                         let mut any = false;
                                         for (label, what) in offered_actions(Some(s)).chain(boot_action(s)) {
                                             any = true;
-                                            if ui.button(label).clicked() {
+                                            if ui.button(tr(label)).clicked() {
                                                 actions.push(Action::Service(s.key(), what));
                                                 ui.close();
                                             }
@@ -232,15 +243,15 @@ impl CorePage for ServicesPage {
                                             ui.separator();
                                         }
                                     }
-                                    if has_process_jump(s) && ui.button(GO_TO_PROCESS).clicked() {
+                                    if has_process_jump(s) && ui.button(tr(GO_TO_PROCESS)).clicked() {
                                         actions.push(Action::GoToProcess(s.pid));
                                         ui.close();
                                     }
-                                    if ui.button("Copy name").clicked() {
+                                    if ui.button(tr("services.actions.copyName")).clicked() {
                                         actions.push(Action::Copy(s.name.clone()));
                                         ui.close();
                                     }
-                                    if ui.button("Search online").clicked() {
+                                    if ui.button(tr("services.actions.searchOnline")).clicked() {
                                         actions.push(Action::SearchOnline(s.name.clone()));
                                         ui.close();
                                     }
@@ -277,9 +288,9 @@ fn service_order(a: &ServiceRow, b: &ServiceRow, column: &str) -> std::cmp::Orde
         "Name" => by_words(&a.name, &b.name),
         "PID" => a.pid.cmp(&b.pid),
         "Description" => by_words(&a.display, &b.display),
-        "Status" => by_words(&a.status, &b.status),
-        "Start type" => by_words(&a.start_type, &b.start_type),
-        "Scope" => by_words(&a.scope, &b.scope),
+        "Status" => by_words(shown_value(&a.status), shown_value(&b.status)),
+        "Start type" => by_words(shown_value(&a.start_type), shown_value(&b.start_type)),
+        "Scope" => by_words(shown_value(&a.scope), shown_value(&b.scope)),
         "Source" => by_words(&a.source, &b.source),
         _ => std::cmp::Ordering::Equal,
     }
@@ -292,46 +303,55 @@ fn service_detail(ui: &mut Ui, s: &ServiceRow, availability: Availability) -> Op
     let pid = if s.pid > 0 { s.pid.to_string() } else { String::new() };
     // A field the service has not is left out, not shown empty.
     let (labels, values): (Vec<&str>, Vec<&str>) = [
-        ("Description", s.display.as_str()),
-        ("PID", pid.as_str()),
-        ("Status", s.status.as_str()),
-        ("Start type", s.start_type.as_str()),
-        ("Scope", s.scope.as_str()),
-        ("Source", s.source.as_str()),
+        ("services.columns.description", s.display.as_str()),
+        ("services.columns.pid", pid.as_str()),
+        ("services.columns.status", s.status.as_str()),
+        ("services.columns.startType", s.start_type.as_str()),
+        ("services.columns.scope", s.scope.as_str()),
+        ("services.columns.source", s.source.as_str()),
     ]
     .into_iter()
     .filter(|(_, v)| !v.is_empty())
     .unzip();
-    facts(ui, &labels, |ui, i| {
-        if labels[i] == "Status" {
-            cell_text(ui, values[i], status_ink(values[i]), false);
+    let names: Vec<&str> = labels.iter().map(|key| tr(key)).collect();
+    let shown: Vec<&str> = values.iter().map(|v| shown_value(v)).collect();
+    facts(ui, &names, |ui, i| {
+        if labels[i] == "services.columns.status" {
+            cell_text(ui, shown[i], status_ink(values[i]), false);
         } else {
-            fact_values(ui, &values, i);
+            fact_values(ui, &shown, i);
         }
     });
     if !s.read_only.is_empty() {
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(s.read_only).color(theme::of_ui(ui).soft));
+        ui.label(egui::RichText::new(tr(s.read_only)).color(theme::of_ui(ui).soft));
     }
     ui.add_space(8.0);
     let mut clicked = None;
-    ui.horizontal(|ui| {
-        if availability.is_available(SystemFacility::ServiceControl) {
-            for (label, what) in offered_actions(Some(s)).chain(boot_action(s)) {
-                if parts::outline_button(ui, label, true).clicked() {
+    let control = availability.is_available(SystemFacility::ServiceControl);
+    // Two lines: five buttons (and their longer words in another language)
+    // do not fit on one line of the panel. Start, Stop and Restart first,
+    // then the change at boot and the jump to the process.
+    let first: Vec<_> = if control { offered_actions(Some(s)).collect() } else { Vec::new() };
+    let mut second: Vec<_> = if control { boot_action(s).into_iter().collect() } else { Vec::new() };
+    if has_process_jump(s) {
+        second.push((GO_TO_PROCESS, GO_TO_PROCESS_ACTION));
+    }
+    for line in [first, second].into_iter().filter(|line| !line.is_empty()) {
+        ui.horizontal(|ui| {
+            for (label, what) in line {
+                if parts::outline_button(ui, tr(label), true).clicked() {
                     clicked = Some(what);
                 }
             }
-        }
-        if has_process_jump(s) && parts::outline_button(ui, GO_TO_PROCESS, true).clicked() {
-            clicked = Some(GO_TO_PROCESS_ACTION);
-        }
-    });
+        });
+    }
     clicked
 }
 
-/// The jump to Processes: the words and the panel's answer for it.
-const GO_TO_PROCESS: &str = "Go to process";
+/// The jump to Processes: its words (a catalog key) and the panel's answer
+/// for it.
+const GO_TO_PROCESS: &str = "services.actions.goToProcess";
 const GO_TO_PROCESS_ACTION: &str = "go-to-process";
 
 /// A service that runs shows the jump to its process when its manager says
@@ -354,17 +374,22 @@ fn status_ink(status: &str) -> CellInk {
 /// "339 services (152 running, 187 stopped, 2 failed)"; a part with
 /// nothing in it is left out.
 fn services_headline(rows: &[ServiceRow]) -> String {
-    let noun = if rows.len() == 1 { "service" } else { "services" };
-    let parts: Vec<String> = [("Running", "running"), ("Stopped", "stopped"), ("Failed", "failed")]
-        .into_iter()
-        .map(|(status, word)| (rows.iter().filter(|s| s.status == status).count(), word))
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, word)| format!("{n} {word}"))
-        .collect();
+    let services = tn("services.headline.count", rows.len() as u64, &[]);
+    let count = |status: &str| rows.iter().filter(|s| s.status == status).count() as u64;
+    let (running, stopped, failed) = (count("Running"), count("Stopped"), count("Failed"));
+    let parts: Vec<String> = [
+        (running, tn("services.headline.running", running, &[])),
+        (stopped, tn("services.headline.stopped", stopped, &[])),
+        (failed, tn("services.headline.failed", failed, &[])),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(_, text)| text)
+    .collect();
     if parts.is_empty() {
-        format!("{} {noun}", rows.len())
+        services
     } else {
-        format!("{} {noun} ({})", rows.len(), parts.join(", "))
+        tf("services.headline.withParts", &[("services", &services), ("parts", &parts.join(", "))])
     }
 }
 
@@ -499,7 +524,96 @@ mod tests {
     }
 
     #[test]
+    fn in_italian_the_services_page_its_values_and_its_actions_are_italian() {
+        crate::i18n::apply_choice("it");
+        let env = Env::new();
+        let stopped = ServiceRow { status: "Stopped".into(), ..systemd_row("cron.service", "User", 0) };
+        env.system.script_services(vec![systemd_row("ssh.service", "System", 812), stopped]);
+        env.system.script_service_notices(vec!["OpenRC: boom".into()]);
+        let mut page = ServicesPage::default();
+        page.show(Some("ssh.service".into()), String::new());
+        let shown = texts(&ui_ctx(), &mut page, &env.ctx());
+        crate::i18n::apply_choice("");
+        for w in [
+            "Servizi",
+            "Filtra i servizi",
+            "2 servizi (1 in esecuzione, 1 arrestato)",
+            "Impossibile leggere OpenRC: boom",
+            "Nome",
+            "Descrizione",
+            "Stato",
+            "Tipo di avvio",
+            "Ambito",
+            "Origine",
+            "In esecuzione",
+            "Arrestato",
+            "Sistema",
+            "Utente",
+            "Attivato",
+            "Avvia",
+            "Arresta",
+            "Riavvia",
+            "Disattiva all'avvio",
+            "Vai al processo",
+        ] {
+            assert!(has(&shown, w), "{w} in {shown:?}");
+        }
+        for english in ["Services", "Start type", "Running", "Stop", "Go to process"] {
+            assert!(!has(&shown, english), "{english} left in English: {shown:?}");
+        }
+    }
+
+    #[test]
+    fn the_panels_italian_buttons_stay_inside_the_panel() {
+        // The panel's room: its width less its 20 of margin on each side
+        // (the test window adds the central panel's 8 on each side).
+        let room = crate::widgets::parts::SIDE_PANEL_WIDTH - 40.0;
+        crate::i18n::apply_choice("it");
+        let s = systemd_row("ssh.service", "System", 812);
+        let out = crate::test_ui::run(&ui_ctx(), (room + 16.0, 600.0), vec![], |ui| {
+            service_detail(ui, &s, Availability::everything());
+        });
+        crate::i18n::apply_choice("");
+        let words: Vec<_> = crate::test_ui::flat_shapes(&out)
+            .into_iter()
+            .filter_map(|sh| match sh {
+                egui::Shape::Text(g) => Some((g.galley.text().to_string(), g.visual_bounding_rect())),
+                _ => None,
+            })
+            .collect();
+        assert!(words.iter().any(|(w, _)| w == "Vai al processo"), "{words:?}");
+        for (w, r) in &words {
+            assert!(r.right() <= room + 8.5, "{w} overflows the panel: {r:?}");
+        }
+    }
+
+    #[test]
+    fn a_heading_sorts_by_its_column_in_any_language_and_the_choice_is_saved_by_the_column() {
+        crate::i18n::apply_choice("it");
+        let mut env = Env::new();
+        env.system.script_services(vec![hosted("Spooler", 900), hosted("sshd", 80)]);
+        let actions = click(&ui_ctx(), &mut ServicesPage::default(), &env.ctx(), "PID");
+        crate::i18n::apply_choice("");
+        let [Action::ChangeSettings(change)] = actions.as_slice() else { panic!("one settings change: {actions:?}") };
+        change.apply(&mut env.settings);
+        assert_eq!(env.settings.services_sort.column, "PID", "saved by the column, not its words");
+    }
+
+    #[test]
+    fn the_side_panel_stays_whole_beside_a_list_with_every_column_in_italian() {
+        crate::i18n::apply_choice("it");
+        side_panel_fits("Origine");
+        crate::i18n::apply_choice("");
+    }
+
+    #[test]
     fn the_side_panel_stays_whole_beside_a_list_with_every_column() {
+        side_panel_fits("Source");
+    }
+
+    /// The side panel and the list's last heading (`source`, in the active
+    /// language) both fit at the window's first size.
+    fn side_panel_fits(source: &str) {
         // The page area of the window at its first size (1335 wide, less
         // the sidebar and the margins).
         let width = 1085.0;
@@ -515,9 +629,9 @@ mod tests {
                 _ => None,
             })
         };
-        let panel = left_of(EMPTY_DETAIL).expect("the panel's words");
+        let panel = left_of(crate::i18n::t(EMPTY_DETAIL)).expect("the panel's words");
         assert!(panel.left() <= width - crate::widgets::parts::SIDE_PANEL_WIDTH, "the panel fits in the page: {panel:?}");
-        let source = left_of("Source").expect("the Source heading");
+        let source = left_of(source).expect("the Source heading");
         // The panel's words sit 20 inside its frame, the frame 16 after the list.
         assert!(source.right() <= panel.left() - 36.0, "every column fits beside the panel: {source:?} {panel:?}");
     }
@@ -567,15 +681,15 @@ mod tests {
         let shown = words(|ui| {
             service_detail(ui, &s, Availability::everything());
         });
-        assert!(has(&shown, GO_TO_PROCESS), "{shown:?}");
+        assert!(has(&shown, tr(GO_TO_PROCESS)), "{shown:?}");
         let stopped = ServiceRow { pid: 0, status: "Stopped".into(), ..s };
         assert!(!has(&words(|ui| {
             service_detail(ui, &stopped, Availability::everything());
-        }), GO_TO_PROCESS), "no process, no jump");
+        }), tr(GO_TO_PROCESS)), "no process, no jump");
         let windows = ServiceRow { name: "WSearch".into(), pid: 14192, ..service("Running") };
         assert!(!has(&words(|ui| {
             service_detail(ui, &windows, Availability::everything());
-        }), GO_TO_PROCESS), "the Windows panel is unchanged");
+        }), tr(GO_TO_PROCESS)), "the Windows panel is unchanged");
     }
 
     #[test]
@@ -622,7 +736,7 @@ mod tests {
         for action in ["Start", "Stop", "Restart"] {
             assert!(!has(&shown, action), "{action} hidden: {shown:?}");
         }
-        assert!(has(&shown, GO_TO_PROCESS) && has(&shown, "ssh.service"), "{shown:?}");
+        assert!(has(&shown, tr(GO_TO_PROCESS)) && has(&shown, "ssh.service"), "{shown:?}");
     }
 
     #[test]

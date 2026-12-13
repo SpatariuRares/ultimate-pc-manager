@@ -12,6 +12,7 @@
 //! folder, disabling removes the link.
 use super::sources::{check_name, run_elevated, run_text, ControlHost, Output, ServiceSource, SourceError, ALL_ACTIONS};
 use crate::fs_root::FsRoot;
+use crate::i18n::{t as tr, tf};
 use crate::platform::ProcessRunner;
 use crate::system_lists::ServiceRow;
 
@@ -97,13 +98,13 @@ impl ServiceSource for Runit {
     fn control(&self, host: &ControlHost, _scope: &str, name: &str, action: &str) -> Result<(), String> {
         check_name(name)?;
         if name.contains('/') || name == "." || name == ".." {
-            return Err(format!("\"{name}\" is not a service name."));
+            return Err(tf("services.errors.notAName", &[("name", &name)]));
         }
         if !ALL_ACTIONS.contains(&action) {
-            return Err(format!("\"{action}\" is not something a service can be asked to do."));
+            return Err(tf("services.errors.notAnAction", &[("action", &action)]));
         }
         let Some(supervised) = SUPERVISED.iter().find(|d| self.root.probe(d)) else {
-            return Err("The folder runit supervises its services from was not found.".into());
+            return Err(tr("services.errors.runitMissing").into());
         };
         let link = format!("/{supervised}/{name}");
         match action {
@@ -112,7 +113,7 @@ impl ServiceSource for Runit {
             "restart" => run_elevated(host, "sv", &["restart", &link]),
             "enable" => {
                 let Some(available) = AVAILABLE.iter().find(|d| self.root.probe(&format!("{d}/{name}"))) else {
-                    return Err(format!("\"{name}\" has no service folder to link to."));
+                    return Err(tf("services.errors.noServiceFolder", &[("name", &name)]));
                 };
                 run_elevated(host, "ln", &["-s", &format!("/{available}/{name}"), &link])
             }

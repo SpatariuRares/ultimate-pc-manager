@@ -29,7 +29,7 @@ impl SystemLists for NativeSystem {
         // is Windows' business, not the page's.
         match crate::startup_entries::list_startup_noticed().0.iter().find(|e| startup_id(e) == id) {
             Some(entry) => crate::startup_entries::set_startup_enabled(entry, enable),
-            None => Err(STARTUP_GONE.into()),
+            None => Err(crate::i18n::t(STARTUP_GONE).into()),
         }
     }
 }

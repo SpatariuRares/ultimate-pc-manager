@@ -678,10 +678,12 @@ pub fn sort_heading_total(ui: &mut Ui, total: Option<(&str, Color32)>, text: &st
 
 /// The heading of a column that sorts its table, its whole cell the
 /// target, showing `sort`'s arrow while the table is sorted by it. True on
-/// a click.
-pub fn sortable_heading(ui: &mut Ui, text: &str, sort: &crate::settings::TableSort) -> bool {
-    let cell = ui.interact(ui.max_rect(), ui.id().with(("sortable-heading", text)), egui::Sense::click());
-    let heading = sort_heading(ui, text, sort.shown(text));
+/// a click. It shows `label` (the column's words in the active language)
+/// for the column `column` (the name the saved sort keeps, the same in
+/// every language).
+pub fn sortable_heading_of(ui: &mut Ui, column: &str, label: &str, sort: &crate::settings::TableSort) -> bool {
+    let cell = ui.interact(ui.max_rect(), ui.id().with(("sortable-heading", column)), egui::Sense::click());
+    let heading = sort_heading(ui, label, sort.shown(column));
     let both = cell.union(heading).on_hover_cursor(egui::CursorIcon::PointingHand);
     both.clicked()
 }
@@ -807,7 +809,7 @@ pub fn switch(ui: &mut Ui, on: bool, enabled: bool) -> Response {
     if resp.has_focus() {
         p.rect_stroke(rect.expand(2.0), CornerRadius::same(12), Stroke::new(1.5, t.link), egui::StrokeKind::Outside);
     }
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, on, if on { "On" } else { "Off" }));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, on, crate::i18n::t(if on { "shell.switch.on" } else { "shell.switch.off" })));
     if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
 }
 
