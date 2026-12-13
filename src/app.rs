@@ -730,7 +730,7 @@ impl TaskApp {
     /// [`process_list_interval_ms`]); `hidden`: the window is minimized or
     /// not visible. Restored, the list is refreshed at once.
     pub(crate) fn pace_process_list(&self, hidden: bool) {
-        let ms = process_list_interval_ms(hidden, self.answers_ai_clients(), self.addons.reads_process_samples(), crate::sampler::MINIMIZED_PROCESS_MS);
+        let ms = process_list_interval_ms(hidden, self.answers_ai_clients(), self.addons.reads_process_samples(), self.settings.minimized_process_ms());
         self.sampler.set_process_interval_ms(ms);
     }
 
@@ -1919,6 +1919,28 @@ mod tests {
         app.pace_process_list(false);
         assert_eq!(app.sampler.process_interval_ms(), 0);
         assert!(app.sampler.take_refresh(), "restored: the list is refreshed at once");
+    }
+
+    #[test]
+    fn changing_the_minimized_rate_reaches_the_sampler_at_once() {
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.pace_process_list(true);
+        let mut every_minute = Settings::default();
+        every_minute.minimized_process_list = 3;
+        app.adopt_settings(every_minute);
+        app.pace_process_list(true);
+        assert_eq!(app.sampler.process_interval_ms(), 60_000, "every 60 s");
+        let mut at_the_update_speed = Settings::default();
+        at_the_update_speed.minimized_process_list = 0;
+        app.adopt_settings(at_the_update_speed);
+        app.pace_process_list(true);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "at the update speed, hidden too");
+        assert!(app.sampler.take_refresh(), "a faster rate refreshes the list at once");
+        let mut mcp_on = Settings::default();
+        (mcp_on.minimized_process_list, mcp_on.answer_ai_clients) = (3, true);
+        app.settings = mcp_on;
+        app.pace_process_list(true);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "MCP on keeps the full rate, whatever the setting says");
     }
 
     #[test]

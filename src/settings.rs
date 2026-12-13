@@ -13,11 +13,24 @@ pub const SPEEDS: [(&str, u64); 5] = [
     ("settings.general.speeds.paused", 0),
 ];
 
+/// How often the process list refreshes while the window is minimized, by
+/// the catalog key of the choice's name, and the milliseconds between two
+/// refreshes (0: at the update speed). The second is the default.
+pub const MINIMIZED_PROCESS_RATES: [(&str, u64); 4] = [
+    ("settings.general.minimizedRates.updateSpeed", 0),
+    ("settings.general.minimizedRates.every5s", crate::sampler::MINIMIZED_PROCESS_MS),
+    ("settings.general.minimizedRates.every15s", 15_000),
+    ("settings.general.minimizedRates.every60s", 60_000),
+];
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub dark: bool,
     pub speed: usize,
+    /// "Process list while minimized": the index of the choice in
+    /// [`MINIMIZED_PROCESS_RATES`] (every 5 s by default).
+    pub minimized_process_list: usize,
     pub always_on_top: bool,
     /// The interface language: a catalog code ("en", "it"), or empty to
     /// follow the system (see `i18n::resolve`).
@@ -164,6 +177,7 @@ impl Default for Settings {
         Settings {
             dark: true,
             speed: 2,
+            minimized_process_list: 1,
             always_on_top: false,
             language: String::new(),
             start_page: "Last used".into(),
@@ -481,6 +495,13 @@ impl Settings {
     pub fn interval_ms(&self) -> u64 {
         SPEEDS.get(self.speed).map(|s| s.1).unwrap_or(1000)
     }
+
+    /// The milliseconds between two refreshes of the process list while the
+    /// window is minimized (0: at the update speed); an unknown choice
+    /// gives the default, every 5 s.
+    pub fn minimized_process_ms(&self) -> u64 {
+        MINIMIZED_PROCESS_RATES.get(self.minimized_process_list).map(|r| r.1).unwrap_or(crate::sampler::MINIMIZED_PROCESS_MS)
+    }
 }
 
 #[cfg(test)]
@@ -516,6 +537,17 @@ mod tests {
         assert_eq!(s.language, "it");
         let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
         assert_eq!(saved["language"], json!("it"));
+    }
+
+    #[test]
+    fn the_minimized_process_list_rate_is_saved_and_an_old_file_gets_5_s() {
+        assert_eq!(Settings::from_json(r#"{ "dark": false }"#).minimized_process_ms(), 5_000, "a file from before the setting");
+        let s = Settings::from_json(r#"{ "minimized_process_list": 3 }"#);
+        assert_eq!(s.minimized_process_ms(), 60_000);
+        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
+        assert_eq!(saved["minimized_process_list"], json!(3));
+        assert_eq!(Settings::from_json(r#"{ "minimized_process_list": 0 }"#).minimized_process_ms(), 0, "at the update speed");
+        assert_eq!(Settings::from_json(r#"{ "minimized_process_list": 9 }"#).minimized_process_ms(), 5_000, "an unknown choice falls back to 5 s");
     }
 
     #[test]
