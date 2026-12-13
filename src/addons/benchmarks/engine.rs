@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+use crate::i18n::{t as tr, tf};
 use crate::platform::lock_state;
 
 /// The unit a figure is measured in, with the decimals it is shown with.
@@ -68,7 +69,8 @@ pub enum Outcome {
 pub struct EngineState {
     /// The name of the test running, if any.
     pub running: Option<&'static str>,
-    /// The phase of the running test, e.g. "Testing one CPU core".
+    /// The phase of the running test, as a catalog key (shown with `tr`),
+    /// e.g. "benchmarks.phase.oneCore" ("Testing one CPU core").
     pub phase: Option<&'static str>,
     /// The running test's progress, 0 to 1.
     pub progress: f32,
@@ -93,15 +95,16 @@ impl EngineState {
     }
 
     /// The line that tells how the run is going or ended: "Cancelling",
-    /// "Test complete", "Cancelled" or "%1 test failed: %2".
+    /// "Test complete", "Cancelled" or "%1 test failed: %2", in the active
+    /// language (an error that is a catalog key is translated here).
     pub fn status(&self) -> Option<String> {
         if self.running.is_some() {
-            return self.cancelling.then(|| "Cancelling".to_string());
+            return self.cancelling.then(|| tr("benchmarks.status.cancelling").to_string());
         }
         match self.outcome.as_ref()? {
-            Outcome::Complete => Some("Test complete".into()),
-            Outcome::Cancelled => Some("Cancelled".into()),
-            Outcome::Failed { test, error } => Some(format!("{test} test failed: {error}")),
+            Outcome::Complete => Some(tr("benchmarks.status.complete").into()),
+            Outcome::Cancelled => Some(tr("benchmarks.status.cancelled").into()),
+            Outcome::Failed { test, error } => Some(tf("benchmarks.status.failed", &[("test", &super::shown_test(test)), ("error", &tr(error))])),
         }
     }
 }
@@ -160,7 +163,7 @@ impl Probe<'_> {
         self.shared.cancel.clone()
     }
 
-    /// Enters `phase`.
+    /// Enters `phase` (a catalog key, translated where shown).
     pub fn phase(&self, phase: &'static str) {
         lock_state(&self.shared.state).phase = Some(phase);
     }
@@ -312,7 +315,7 @@ fn panic_text(panic: &(dyn Any + Send)) -> String {
     match (panic.downcast_ref::<&str>(), panic.downcast_ref::<String>()) {
         (Some(text), _) => (*text).to_string(),
         (_, Some(text)) => text.clone(),
-        _ => "the test stopped unexpectedly".to_string(),
+        _ => tr("benchmarks.status.stoppedUnexpectedly").to_string(),
     }
 }
 

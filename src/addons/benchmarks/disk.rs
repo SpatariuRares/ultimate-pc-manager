@@ -11,15 +11,19 @@ use std::time::Instant;
 use super::engine::{Probe, MBS};
 use super::{READ_SPEED, WRITE_SPEED};
 
-/// The disk test's messages.
-pub const NOT_ENOUGH_SPACE: &str = "Not enough free space to run the test.";
+/// The disk test's messages, as catalog keys (the engine's status
+/// translates them).
+pub const NOT_ENOUGH_SPACE: &str = "benchmarks.errors.disk.notEnoughSpace";
 /// The drive's filesystem refuses direct I/O: no score is possible.
-pub const DIRECT_IO_REFUSED: &str = "This drive does not allow direct I/O.";
-const CREATE_FAILED: &str = "Unable to create the test file.";
-const WRITE_FAILED: &str = "Writing the test file failed.";
-const FLUSH_FAILED: &str = "Flushing the test file failed.";
-const REWIND_FAILED: &str = "Rewinding the test file failed.";
-const READ_FAILED: &str = "Reading the test file failed.";
+pub const DIRECT_IO_REFUSED: &str = "benchmarks.errors.disk.directIo";
+const CREATE_FAILED: &str = "benchmarks.errors.disk.create";
+const WRITE_FAILED: &str = "benchmarks.errors.disk.write";
+const FLUSH_FAILED: &str = "benchmarks.errors.disk.flush";
+const REWIND_FAILED: &str = "benchmarks.errors.disk.rewind";
+const READ_FAILED: &str = "benchmarks.errors.disk.read";
+/// The phases (catalog keys).
+const WRITING: &str = "benchmarks.phase.diskWrite";
+const READING: &str = "benchmarks.phase.diskRead";
 
 /// The test file's name, before the process id (a leading dot keeps it
 /// hidden).
@@ -184,7 +188,7 @@ fn speeds(probe: &Probe, job: &DiskJob) -> Result<Option<(f64, f64)>, String> {
     let (n, total) = (job.chunks, job.chunk * job.chunks);
     let (mut buf, off) = aligned(job.chunk, 0xA5);
 
-    probe.phase("Writing test file");
+    probe.phase(WRITING);
     let t = Instant::now();
     for i in 0..n {
         if probe.cancelled() {
@@ -197,7 +201,7 @@ fn speeds(probe: &Probe, job: &DiskJob) -> Result<Option<(f64, f64)>, String> {
     let write = mb_per_sec(total, t.elapsed().as_secs_f64());
 
     f.seek(SeekFrom::Start(0)).map_err(step_failure(REWIND_FAILED))?;
-    probe.phase("Reading test file");
+    probe.phase(READING);
     let t = Instant::now();
     for i in 0..n {
         if probe.cancelled() {
@@ -342,7 +346,7 @@ mod tests {
 
     #[test]
     fn the_missing_default_folder_has_a_message() {
-        assert!(!NO_DEFAULT_FOLDER.is_empty());
+        assert!(!crate::i18n::t(NO_DEFAULT_FOLDER).is_empty());
     }
 
     #[test]

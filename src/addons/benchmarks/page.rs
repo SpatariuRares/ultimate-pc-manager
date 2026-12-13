@@ -1,6 +1,8 @@
 //! The pure parts of the Benchmarks page: the views of its rail, the full
 //! scale of a gauge, and the short texts the rail and the view show.
 
+use crate::i18n::{t as tr, tf, tn};
+
 /// One entry of the page's rail, in order: CPU, GPU, Disk | Internet |
 /// Score, then Memory at the bottom.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -21,12 +23,12 @@ impl View {
     /// Its label on the rail.
     pub fn label(self) -> &'static str {
         match self {
-            View::Cpu => "CPU",
-            View::Gpu => "GPU",
-            View::Disk => "Disk",
-            View::Internet => "Internet",
-            View::Score => super::score::NAME,
-            View::Memory => "Memory",
+            View::Cpu => tr("benchmarks.tests.cpu"),
+            View::Gpu => tr("benchmarks.tests.gpu"),
+            View::Disk => tr("benchmarks.tests.disk"),
+            View::Internet => tr("benchmarks.tests.internet"),
+            View::Score => tr(super::score::NAME),
+            View::Memory => tr("benchmarks.tests.memory"),
         }
     }
 
@@ -60,12 +62,12 @@ impl View {
     /// The title of its view.
     pub fn title(self) -> &'static str {
         match self {
-            View::Cpu => "CPU Benchmark",
-            View::Gpu => "GPU Benchmark",
-            View::Disk => "Disk Benchmark",
-            View::Internet => "Internet Benchmark",
-            View::Score => super::score::NAME,
-            View::Memory => "Memory Benchmark",
+            View::Cpu => tr("benchmarks.views.cpu"),
+            View::Gpu => tr("benchmarks.views.gpu"),
+            View::Disk => tr("benchmarks.views.disk"),
+            View::Internet => tr("benchmarks.views.internet"),
+            View::Score => tr(super::score::NAME),
+            View::Memory => tr("benchmarks.views.memory"),
         }
     }
 
@@ -87,8 +89,8 @@ impl View {
     }
 }
 
-/// What a view that has no test yet says.
-pub const NOT_AVAILABLE: &str = "Not available yet";
+/// What a view that has no test yet says (a catalog key).
+pub const NOT_AVAILABLE: &str = "benchmarks.rail.notAvailable";
 
 /// The full scale of a gauge showing `value`: the first 1, 2 or 5 times a
 /// power of ten above the value (1 for nothing measured).
@@ -122,12 +124,13 @@ pub fn card_scale(values: &[Option<f64>]) -> f64 {
 pub fn when(at: i64, now: i64) -> String {
     let today = now.div_euclid(86_400);
     let day = at.div_euclid(86_400).min(today);
-    let word = crate::addons::disk_space::text::day_word(day, today);
-    if today - day > 1 {
-        return word;
-    }
     let d = at.rem_euclid(86_400);
-    format!("{word} at {:02}:{:02}", d / 3600, (d % 3600) / 60)
+    let time = format!("{:02}:{:02}", d / 3600, (d % 3600) / 60);
+    match today - day {
+        0 => tf("benchmarks.when.todayAt", &[("time", &time)]),
+        1 => tf("benchmarks.when.yesterdayAt", &[("time", &time)]),
+        n => tn("benchmarks.when.daysAgo", n as u64, &[]),
+    }
 }
 
 #[cfg(test)]
