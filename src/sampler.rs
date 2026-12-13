@@ -941,7 +941,7 @@ fn run(tx: Sender<Snapshot>, on_sample: OnSample, shared: Shared, counters: Inte
             return;
         }
         on_sample();
-        wait_until_due(&interval, &refresh_requested, Instant::now());
+        wait_until_due(&interval, &refresh_requested, Instant::now(), ms);
     }
 }
 
@@ -949,9 +949,12 @@ fn run(tx: Sender<Snapshot>, on_sample: OnSample, shared: Shared, counters: Inte
 /// Refresh, and at once when updates resume after a pause. The setters
 /// unpark the thread, so a speed change or "Refresh now" acts at once;
 /// paused, it waits for one of them. An unpark that comes before the park is
-/// not lost (the park returns at once).
-fn wait_until_due(interval: &AtomicU64, refresh_requested: &AtomicBool, since: Instant) {
-    let mut paused = false;
+/// not lost (the park returns at once). `tick_ms` is the speed the last
+/// sample was taken at: a sample taken while paused (on Refresh, or at
+/// start) counts as paused, so updates resumed while it was being taken
+/// sample at once instead of waiting a whole interval.
+fn wait_until_due(interval: &AtomicU64, refresh_requested: &AtomicBool, since: Instant, tick_ms: u64) {
+    let mut paused = tick_ms == 0;
     loop {
         if refresh_requested.load(Ordering::Relaxed) {
             return;
@@ -976,6 +979,25 @@ mod through_the_app;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updates_resumed_while_a_paused_sample_was_taken_sample_at_once() {
+        // The speed went from paused to 60 s before the thread began to wait.
+        let interval = AtomicU64::new(60_000);
+        let refresh = AtomicBool::new(false);
+        let start = Instant::now();
+        wait_until_due(&interval, &refresh, start, 0);
+        assert!(start.elapsed() < Duration::from_secs(1), "waited {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn a_sample_taken_at_a_speed_waits_that_speed() {
+        let interval = AtomicU64::new(150);
+        let refresh = AtomicBool::new(false);
+        let start = Instant::now();
+        wait_until_due(&interval, &refresh, start, 150);
+        assert!(start.elapsed() >= Duration::from_millis(150), "waited {:?}", start.elapsed());
+    }
 
     #[test]
     fn a_process_using_3_of_8_cores_reads_37_5_percent_over_any_window() {
