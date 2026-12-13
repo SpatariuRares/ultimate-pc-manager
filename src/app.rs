@@ -748,6 +748,13 @@ impl eframe::App for TaskApp {
         self.settle_addons();
         self.addons.tell_package_changes();
         self.guard_close(ctx);
+        // Minimized, the frame only takes the samples (eframe 0.33 has no
+        // `App::logic`): the sampler's waker brings one per sample, so the
+        // add-ons and the histories keep up, nothing is drawn and no
+        // repaint is asked. Restoring draws what was recorded meanwhile.
+        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+            return;
+        }
         self.shortcuts(ctx);
         let mut actions: Vec<Action> = Vec::new();
 
@@ -1881,6 +1888,62 @@ mod tests {
         // The page was given sample 2 after sample 1: it noticed the end.
         let names = table_names(&mut app);
         assert!(names.contains(&"ended.exe".to_string()) && names.contains(&"stays.exe".to_string()), "{names:?}");
+    }
+
+    /// Runs one whole frame of `app` (its `eframe::App::update`) with the
+    /// window `minimized` or not, as eframe would.
+    fn whole_frame(app: &mut TaskApp, ctx: &egui::Context, minimized: bool) -> egui::FullOutput {
+        let mut raw = egui::RawInput::default();
+        raw.viewports.entry(egui::ViewportId::ROOT).or_default().minimized = Some(minimized);
+        let mut frame = eframe::Frame::_new_kittest();
+        ctx.run(raw, |ctx| eframe::App::update(app, ctx, &mut frame))
+    }
+
+    /// The delay before the frame after `out` (`Duration::MAX` is none asked).
+    fn repaint_delay(out: &egui::FullOutput) -> Duration {
+        out.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay)
+    }
+
+    #[test]
+    fn a_minimized_window_requests_no_repaints_while_sampling_continues() {
+        let (mut app, tx) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        // The window opens shown, then is minimized: egui follows the last
+        // shown frame's repaint request with one more frame, then none.
+        whole_frame(&mut app, &ctx, false);
+        whole_frame(&mut app, &ctx, true);
+        for seq in 1..=3 {
+            tx.send(Snapshot { seq, ..Default::default() }).unwrap();
+            let out = whole_frame(&mut app, &ctx, true);
+            assert_eq!(app.snap.seq, seq, "sample {seq} is taken while minimized");
+            assert_eq!(repaint_delay(&out), Duration::MAX, "no repaint asked after sample {seq}");
+            assert!(out.shapes.is_empty(), "nothing is drawn while minimized");
+        }
+        let idle = whole_frame(&mut app, &ctx, true);
+        assert_eq!(repaint_delay(&idle), Duration::MAX, "an idle minimized frame asks for none either");
+    }
+
+    #[test]
+    fn samples_taken_while_minimized_reach_the_addons_and_the_histories_and_show_on_restore() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (mut app, tx) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.addons = AddonHost::for_tests_with(vec![crate::addons::Entry::Addon(Box::new(Tap(log.clone())))], &json!({ "tap": { "enabled": true } })).0;
+        app.page = Page::Core(Core::Performance);
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        whole_frame(&mut app, &ctx, false);
+        for seq in 1..=3 {
+            tx.send(Snapshot { seq, cpu_total: 10.0 * seq as f32, ..Default::default() }).unwrap();
+            whole_frame(&mut app, &ctx, true);
+        }
+        assert_eq!(*log.lock().unwrap(), ["1", "2", "3"], "each sample reaches the add-on's on_sample while minimized");
+        assert_eq!(app.cpu_hist.iter().copied().collect::<Vec<_>>(), [10.0, 20.0, 30.0], "and the CPU history");
+        let restored = whole_frame(&mut app, &ctx, false);
+        assert!(!restored.shapes.is_empty(), "restoring draws the window at once");
+        assert_eq!(app.cpu_hist.len(), 3, "with the history recorded while minimized");
+        assert_eq!(app.snap.seq, 3, "and the latest figures");
+        assert!(repaint_delay(&restored) < Duration::MAX, "shown again, frames follow the update speed");
     }
 
     #[test]
