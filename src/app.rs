@@ -200,6 +200,8 @@ pub struct TaskApp {
     pub addons: AddonHost,
     pub sampler: Sampler,
     pub snap: Snapshot,
+    /// `snap`, shared with other threads (see [`LatestSnapshot`]).
+    latest: crate::sampler::LatestSnapshot,
     pub cpu_hist: VecDeque<f32>,
     pub mem_hist: VecDeque<f32>,
     /// The core pages that moved to the shared interface (see
@@ -306,6 +308,7 @@ impl TaskApp {
             settings,
             sampler,
             snap: Snapshot::default(),
+            latest: Default::default(),
             cpu_hist: VecDeque::new(),
             mem_hist: VecDeque::new(),
             pages: Default::default(),
@@ -531,11 +534,26 @@ impl TaskApp {
         // them a moment; the sampler does not).
         self.sample_pages(SampleSlot::ProcessTracking, &s);
         self.sample_pages(SampleSlot::Summary, &s);
+        self.latest.publish(s.clone());
         self.snap = s;
         let histories = Histories { cpu: &self.cpu_hist, mem: &self.mem_hist, perf: &self.ph };
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
         self.pages.on_sample(SampleSlot::Last, &PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability });
         self.ask_signatures();
+    }
+
+    /// The snapshot the pages show, readable from another thread.
+    // Read by the MCP endpoint inside the running app (#358, #360).
+    #[allow(dead_code)]
+    pub fn latest_snapshot(&self) -> crate::sampler::LatestSnapshot {
+        self.latest.clone()
+    }
+
+    /// The App history totals the page shows, readable from another thread.
+    // Read by the MCP endpoint inside the running app (#358, #360).
+    #[allow(dead_code)]
+    pub fn app_history(&self) -> crate::app_history::AppHistory {
+        self.pages.app_history.history()
     }
 
     /// Delivers the new sample `s` to the core pages of `slot`.
@@ -2708,6 +2726,63 @@ mod tests {
         feed.send(busy("late.exe", false)).expect("sent");
         app.pull_samples();
         assert!(!page_texts(&mut app).iter().any(|w| w == "late.exe"), "paused, nothing is counted");
+    }
+
+    #[test]
+    fn the_latest_snapshot_is_read_on_another_thread_after_each_sample() {
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let latest = app.latest_snapshot();
+        feed.send(Snapshot { seq: 7, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        let seq = std::thread::spawn(move || latest.get().seq).join().expect("reader thread");
+        assert_eq!(seq, 7);
+    }
+
+    #[test]
+    fn a_reader_holding_the_latest_snapshot_does_not_hold_up_the_next_sample() {
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let latest = app.latest_snapshot();
+        feed.send(Snapshot { seq: 1, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        let held = latest.get();
+        feed.send(Snapshot { seq: 2, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        assert_eq!((held.seq, latest.get().seq, app.snap.seq), (1, 2, 2), "the reader keeps its copy, the app moves on");
+    }
+
+    #[test]
+    fn paused_the_latest_snapshot_stays_what_the_pages_show() {
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let latest = app.latest_snapshot();
+        feed.send(Snapshot { seq: 1, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        app.settings.speed = SPEEDS.iter().position(|s| s.1 == 0).expect("a Paused speed");
+        feed.send(Snapshot { seq: 2, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        assert_eq!(latest.get().seq, 1, "a sample the pages skip is not the latest either");
+        feed.send(Snapshot { seq: 3, forced: true, ..Default::default() }).expect("sent");
+        app.pull_samples();
+        assert_eq!(latest.get().seq, 3, "Refresh still counts while paused");
+    }
+
+    #[test]
+    fn the_app_history_totals_the_page_shows_are_read_on_another_thread() {
+        let busy = || {
+            let p = crate::sampler::ProcRow { name: "busy.exe".into(), cpu: 100.0, ..Default::default() };
+            Snapshot { procs: vec![p], cpu_per_core: vec![0.0; 2], ..Default::default() }
+        };
+        let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let history = app.app_history();
+        feed.send(busy()).expect("sent");
+        app.pull_samples();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        feed.send(busy()).expect("sent");
+        app.pull_samples();
+        let read = std::thread::spawn(move || history.usage()).join().expect("reader thread");
+        assert_eq!(read.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(), ["busy.exe"]);
+        assert!(read[0].cpu_seconds > 0.0, "{read:?}");
+        app.page = Page::Core(Core::AppHistory);
+        assert!(page_texts(&mut app).iter().any(|w| w == "busy.exe"), "the page shows the same totals");
     }
 
     #[test]

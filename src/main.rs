@@ -6,6 +6,7 @@ compile_error!("supported systems: Windows, Linux, macOS");
 mod action_elevation;
 mod app;
 mod app_folders;
+mod app_history;
 mod system;
 mod system_info;
 mod disks;
