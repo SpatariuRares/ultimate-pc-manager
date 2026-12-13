@@ -656,6 +656,8 @@ impl TaskApp {
 impl eframe::App for TaskApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.apply_theme(ctx);
+        // Chinese needs a system font the app's faces lack (once, on demand).
+        crate::cjk_font::ensure(ctx, crate::i18n::language(), &crate::cjk_font::NativeFonts);
         if self.applied_top != Some(self.settings.always_on_top) && self.screenshot.is_none() {
             self.applied_top = Some(self.settings.always_on_top);
             let level = if self.settings.always_on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };

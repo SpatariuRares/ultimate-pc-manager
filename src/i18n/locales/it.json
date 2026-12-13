@@ -53,6 +53,7 @@
       "language": "Lingua",
       "appLanguage": "Lingua dell'app",
       "appLanguageHint": "Segue il sistema, a meno che tu non ne scelga una",
+      "cjkFontMissing": "Nessun font cinese trovato nel sistema: il testo cinese appare come quadratini. Installane uno (ad esempio Noto Sans CJK SC), poi riavvia l'app.",
       "system": "Sistema ({language})",
       "look": "Stile",
       "theme": "Tema dell'app",

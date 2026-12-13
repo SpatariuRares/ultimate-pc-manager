@@ -53,6 +53,7 @@
       "language": "Language",
       "appLanguage": "App language",
       "appLanguageHint": "Follows the system unless you pick one",
+      "cjkFontMissing": "No Chinese font was found on this system, so Chinese text shows as boxes. Install one (for example Noto Sans CJK SC), then restart the app.",
       "system": "System ({language})",
       "look": "Look",
       "theme": "App theme",

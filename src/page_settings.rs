@@ -15,7 +15,7 @@ use crate::settings::{Settings, SPEEDS};
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{
     category_heading, facts, group_heading, link_button, neutral_note, outline_button, panel, primary_button, row_fill, segmented,
-    set_settings_query, setting_combo, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
+    set_settings_query, setting_combo, setting_note, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
     tag, warm_note, BandArea, Mark, SidePanel, StatusBand,
 };
 use crate::widgets::{need_icon, tick};
@@ -558,6 +558,10 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
             ui.selectable_value(language, code.clone(), name);
         }
     });
+    if crate::cjk_font::needs_cjk(crate::i18n::language()) && crate::cjk_font::status(ui.ctx()) == crate::cjk_font::Status::Missing {
+        // In English: without the font, Chinese words would be boxes too.
+        setting_note(ui, crate::i18n::english("settings.appearance.cjkFontMissing"));
+    }
     group_heading(ui, tr("settings.appearance.look"));
     setting_row(ui, tr("settings.appearance.theme"), None, |ui| {
         if let Some(dark) = segmented(ui, s.dark, &[(false, tr("settings.appearance.light")), (true, tr("settings.appearance.dark"))]).clicked {
@@ -787,6 +791,23 @@ mod tests {
         let mut expected = before.clone();
         expected.set_dark(false);
         assert_eq!(b.click("Light"), [Action::ChangeSettings(crate::settings::SettingsChange::new(&before, expected))]);
+    }
+
+    #[test]
+    fn with_chinese_and_no_chinese_font_the_language_picker_says_so_in_english() {
+        use crate::cjk_font::{set_status, Status};
+        let missing = |words: &[String]| words.iter().any(|w| w.contains("No Chinese font was found on this system"));
+        let mut b = Bench::new();
+        b.click("Appearance");
+        set_status(&b.ctx, Status::Missing);
+        assert!(!missing(&b.words()), "English draws fine: no notice");
+        crate::i18n::apply_choice("zh");
+        let words = b.words();
+        set_status(&b.ctx, Status::Loaded);
+        let loaded = b.words();
+        crate::i18n::apply_choice("");
+        assert!(missing(&words), "{words:?}");
+        assert!(!missing(&loaded), "a Chinese font found: no notice");
     }
 
     #[test]

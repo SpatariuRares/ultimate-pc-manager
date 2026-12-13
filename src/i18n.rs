@@ -475,6 +475,15 @@ mod tests {
     }
 
     #[test]
+    fn chinese_system_locales_resolve_to_the_chinese_catalog() {
+        let codes = ["en", "it", "zh"];
+        for locale in ["zh-CN", "zh-Hans-CN", "zh_CN.UTF-8", "zh"] {
+            assert_eq!(resolve("", Some(locale), &codes), "zh", "{locale}");
+        }
+        assert!(super::catalogs().codes().contains(&"zh"), "the Chinese catalog is embedded");
+    }
+
+    #[test]
     fn the_embedded_catalogs_are_english_and_italian() {
         let codes = super::catalogs().codes();
         assert!(codes.contains(&"en") && codes.contains(&"it"), "{codes:?}");

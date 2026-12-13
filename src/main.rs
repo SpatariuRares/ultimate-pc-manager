@@ -10,6 +10,7 @@ mod system;
 mod system_info;
 mod disks;
 mod fs_root;
+mod cjk_font;
 mod i18n;
 mod locale_format;
 #[cfg(target_os = "linux")]
