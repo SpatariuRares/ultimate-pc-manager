@@ -1,0 +1,84 @@
+{
+  "language": {
+    "name": "Italiano"
+  },
+  "settings": {
+    "title": "Impostazioni",
+    "search": "Cerca un'impostazione",
+    "noMatch": "Nessuna impostazione corrisponde a “{query}”.",
+    "band": {
+      "title": "Ogni impostazione si applica appena la cambi",
+      "sub": "Non c'è niente da salvare: le impostazioni si salvano da sole.",
+      "reset": "Ripristina i valori predefiniti"
+    },
+    "categories": {
+      "app": "App",
+      "general": "Generale",
+      "appearance": "Aspetto",
+      "addons": "Componenti aggiuntivi",
+      "manage": "Gestisci",
+      "about": "Informazioni e supporto"
+    },
+    "cards": {
+      "general": "Come l'app si avvia e si aggiorna.",
+      "appearance": "La lingua, il tema e le unità in cui sono mostrati i valori.",
+      "about": "Il progetto vive di donazioni.",
+      "openAddon": "Apri {name}"
+    },
+    "general": {
+      "startAndRefresh": "Avvio e aggiornamento",
+      "speed": "Velocità di aggiornamento in tempo reale",
+      "speedHint": "Quanto spesso grafici ed elenchi leggono il PC",
+      "speeds": {
+        "fast": "Veloce — 4/s",
+        "high": "Alta — 2/s",
+        "normal": "Normale — 1/s",
+        "slow": "Lenta — 0,5/s",
+        "paused": "In pausa"
+      },
+      "startPage": "Pagina iniziale",
+      "startPageHint": "La pagina mostrata quando l'app si apre",
+      "lastUsed": "Ultima usata",
+      "processes": "Processi",
+      "highlightUpdates": "Evidenzia gli aggiornamenti dei processi",
+      "showSelf": "Mostra Task Manager nei rapporti",
+      "hideMicrosoft": "Nascondi servizi e processi Microsoft",
+      "hideMicrosoftNote": "Nasconde i servizi e i processi il cui file di programma ha una firma Microsoft Windows verificata.",
+      "askEfficiency": "Chiedi prima di applicare la modalità efficienza",
+      "window": "Finestra",
+      "alwaysOnTop": "Sempre in primo piano",
+      "alwaysOnTopHint": "Tiene l'app sopra le altre finestre"
+    },
+    "appearance": {
+      "language": "Lingua",
+      "appLanguage": "Lingua dell'app",
+      "appLanguageHint": "Segue il sistema, a meno che tu non ne scelga una",
+      "system": "Sistema ({language})",
+      "look": "Stile",
+      "theme": "Tema dell'app",
+      "light": "Chiaro",
+      "dark": "Scuro",
+      "units": "Unità",
+      "temperature": "Temperatura",
+      "celsius": "Celsius (°C)",
+      "fahrenheit": "Fahrenheit (°F)",
+      "networkSpeed": "Velocità di rete",
+      "networkSpeedHint": "Bit al secondo (Mbps) o byte al secondo (MB/s)",
+      "bytes": "MB/s",
+      "bits": "Mbps"
+    },
+    "about": {
+      "donate": "Offrimi un caffè",
+      "github": "GitHub",
+      "donateLine": "Ogni componente aggiuntivo è gratuito. Se l'app ti fa risparmiare tempo, un caffè aiuta a mandarla avanti.",
+      "remembered": "Le impostazioni sono salvate in settings.json con i dati dell'app. Larghezza delle colonne, ordinamenti e posizione della finestra sono ricordati senza un controllo qui."
+    },
+    "addons": {
+      "title": "Componenti aggiuntivi",
+      "core": "Base, sempre attiva",
+      "on": "Attivo",
+      "state": "Componente aggiuntivo · {state}",
+      "needs": "Richiede"
+    }
+  }
+}

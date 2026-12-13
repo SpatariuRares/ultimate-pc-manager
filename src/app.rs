@@ -301,6 +301,7 @@ impl TaskApp {
         actions: std::sync::Arc<dyn crate::system_actions::SystemActions>,
     ) -> Self {
         let availability = addons.context().availability();
+        crate::i18n::apply_choice(&settings.language);
         let mut app = TaskApp {
             addons,
             settings,
@@ -560,6 +561,8 @@ impl TaskApp {
     fn adopt_settings(&mut self, new: Settings) {
         let hide_was_on = self.settings.hide_microsoft;
         self.settings = new;
+        // The next frame is drawn in the language chosen.
+        crate::i18n::apply_choice(&self.settings.language);
         self.sampler.interval_ms.store(self.settings.interval_ms(), Ordering::Relaxed);
         if self.settings.hide_microsoft && !hide_was_on {
             self.ask_signatures();
@@ -1518,6 +1521,59 @@ mod tests {
 
     use crate::addons::fake::test_registry;
     use serde_json::json;
+
+    /// One frame of `app`'s page in a Settings-sized window; the actions
+    /// it queued are run as the app runs them.
+    fn page_frame(ctx: &egui::Context, app: &mut TaskApp, events: Vec<egui::Event>) -> egui::FullOutput {
+        let mut actions = Vec::new();
+        let out = crate::test_ui::run(ctx, (1400.0, 1600.0), events, |ui| app.draw_page(ui, &mut actions));
+        for a in actions {
+            app.run_action(ctx, a);
+        }
+        out
+    }
+
+    /// Clicks the text `word` on `app`'s page, as a user does.
+    fn click_page(ctx: &egui::Context, app: &mut TaskApp, word: &str) {
+        let at = crate::core_page::testing::place(&page_frame(ctx, app, vec![]), word);
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        page_frame(ctx, app, vec![egui::Event::PointerMoved(at), press(true)]);
+        page_frame(ctx, app, vec![press(false)]);
+    }
+
+    #[test]
+    fn on_an_italian_system_with_no_saved_choice_the_app_starts_in_italian() {
+        crate::i18n::fake_system_locale(Some("it-IT"));
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.page = Page::Core(Core::Settings);
+        let words = crate::test_ui::texts(&page_frame(&ctx, &mut app, vec![]));
+        crate::i18n::fake_system_locale(None);
+        crate::i18n::apply_choice("");
+        assert!(words.iter().any(|w| w == "Impostazioni"), "{words:?}");
+        assert!(words.iter().any(|w| w == "Velocità di aggiornamento in tempo reale"), "{words:?}");
+        assert!(!words.iter().any(|w| w == "Settings"), "{words:?}");
+    }
+
+    #[test]
+    fn picking_a_language_on_settings_changes_its_labels_at_once_and_saves_the_choice() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.page = Page::Core(Core::Settings);
+        click_page(&ctx, &mut app, "Appearance");
+        click_page(&ctx, &mut app, "System (English)");
+        click_page(&ctx, &mut app, "Italiano");
+        assert_eq!(app.settings.language, "it", "the choice is kept with the other settings");
+        let words = crate::test_ui::texts(&page_frame(&ctx, &mut app, vec![]));
+        assert!(words.iter().any(|w| w == "Lingua dell'app") && words.iter().any(|w| w == "Aspetto"), "{words:?}");
+        assert!(!words.iter().any(|w| w == "Appearance"), "{words:?}");
+        // A restart reads the saved choice.
+        let mut again = TaskApp::headless(Settings::from_json(&app.settings.to_json()), Snapshot::default());
+        again.page = Page::Core(Core::Settings);
+        let words = crate::test_ui::texts(&page_frame(&ctx, &mut again, vec![]));
+        crate::i18n::apply_choice("");
+        assert!(words.iter().any(|w| w == "Impostazioni"), "{words:?}");
+    }
 
     #[test]
     fn the_status_line_reads_like_the_design_a_anatomy() {

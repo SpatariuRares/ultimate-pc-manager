@@ -2,14 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Update speeds and their samples per second, fastest first: Fast 4/sec,
-/// High 2/sec, Normal 1/sec, Slow 0.5/sec, Paused.
+/// Update speeds, by the catalog key of their name, and their interval in
+/// milliseconds, fastest first: Fast 4/sec, High 2/sec, Normal 1/sec,
+/// Slow 0.5/sec, Paused.
 pub const SPEEDS: [(&str, u64); 5] = [
-    ("Fast \u{2014} 4/sec", 250),
-    ("High \u{2014} 2/sec", 500),
-    ("Normal \u{2014} 1/sec", 1000),
-    ("Slow \u{2014} 0.5/sec", 2000),
-    ("Paused", 0),
+    ("settings.general.speeds.fast", 250),
+    ("settings.general.speeds.high", 500),
+    ("settings.general.speeds.normal", 1000),
+    ("settings.general.speeds.slow", 2000),
+    ("settings.general.speeds.paused", 0),
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -18,6 +19,9 @@ pub struct Settings {
     pub dark: bool,
     pub speed: usize,
     pub always_on_top: bool,
+    /// The interface language: a catalog code ("en", "it"), or empty to
+    /// follow the system (see `i18n::resolve`).
+    pub language: String,
     pub start_page: String,
     /// The page shown when the app was closed (the app reopens there).
     pub last_page: String,
@@ -158,6 +162,7 @@ impl Default for Settings {
             dark: true,
             speed: 2,
             always_on_top: false,
+            language: String::new(),
             start_page: "Last used".into(),
             last_page: "summary".into(),
             bits_per_second: true,
@@ -491,6 +496,15 @@ mod tests {
         let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
         assert_eq!(saved["addons"]["drivers"], json!({ "enabled": false, "settings": { "sort": "date" } }));
         assert_eq!(saved["kept"], json!(7));
+    }
+
+    #[test]
+    fn the_language_choice_is_saved_and_starts_on_the_system() {
+        assert_eq!(Settings::default().language, "", "a fresh install follows the system");
+        let s = Settings::from_json(r#"{ "language": "it" }"#);
+        assert_eq!(s.language, "it");
+        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
+        assert_eq!(saved["language"], json!("it"));
     }
 
     #[test]

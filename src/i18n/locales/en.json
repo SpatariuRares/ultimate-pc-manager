@@ -1,0 +1,84 @@
+{
+  "language": {
+    "name": "English"
+  },
+  "settings": {
+    "title": "Settings",
+    "search": "Find a setting",
+    "noMatch": "No setting matches “{query}”.",
+    "band": {
+      "title": "Every setting applies as soon as you change it",
+      "sub": "There is nothing to save: settings are saved automatically.",
+      "reset": "Reset to defaults"
+    },
+    "categories": {
+      "app": "App",
+      "general": "General",
+      "appearance": "Appearance",
+      "addons": "Add-ons",
+      "manage": "Manage",
+      "about": "About & support"
+    },
+    "cards": {
+      "general": "How the app starts and refreshes.",
+      "appearance": "The language, the theme and the units figures are shown in.",
+      "about": "The project lives on donations.",
+      "openAddon": "Open {name}"
+    },
+    "general": {
+      "startAndRefresh": "Start and refresh",
+      "speed": "Real-time update speed",
+      "speedHint": "How often graphs and lists read the PC",
+      "speeds": {
+        "fast": "Fast — 4/sec",
+        "high": "High — 2/sec",
+        "normal": "Normal — 1/sec",
+        "slow": "Slow — 0.5/sec",
+        "paused": "Paused"
+      },
+      "startPage": "Default start page",
+      "startPageHint": "The page shown when the app opens",
+      "lastUsed": "Last used",
+      "processes": "Processes",
+      "highlightUpdates": "Highlight Process Updates",
+      "showSelf": "Show Task Manager in Reports",
+      "hideMicrosoft": "Hide Microsoft Services and Processes",
+      "hideMicrosoftNote": "Hides services and processes whose program file carries a verified Microsoft Windows signature.",
+      "askEfficiency": "Ask before applying Efficiency mode",
+      "window": "Window",
+      "alwaysOnTop": "Always on top",
+      "alwaysOnTopHint": "Keep the app above other windows"
+    },
+    "appearance": {
+      "language": "Language",
+      "appLanguage": "App language",
+      "appLanguageHint": "Follows the system unless you pick one",
+      "system": "System ({language})",
+      "look": "Look",
+      "theme": "App theme",
+      "light": "Light",
+      "dark": "Dark",
+      "units": "Units",
+      "temperature": "Temperature",
+      "celsius": "Celsius (°C)",
+      "fahrenheit": "Fahrenheit (°F)",
+      "networkSpeed": "Network speed",
+      "networkSpeedHint": "Bits per second (Mbps) or bytes per second (MB/sec)",
+      "bytes": "MB/sec",
+      "bits": "Mbps"
+    },
+    "about": {
+      "donate": "Buy me a coffee",
+      "github": "GitHub",
+      "donateLine": "Every add-on is free. If the app saves you time, a coffee helps keep it going.",
+      "remembered": "Settings are saved in settings.json with the app's data. Column widths, sort orders and the window position are remembered without a control here."
+    },
+    "addons": {
+      "title": "Add-ons",
+      "core": "Core, always on",
+      "on": "On",
+      "state": "Add-on · {state}",
+      "needs": "Needs"
+    }
+  }
+}
