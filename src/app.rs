@@ -116,28 +116,38 @@ pub fn health_colour(t: &crate::theme::Theme, paused: bool, providers: ProviderS
     }
 }
 
-/// When `TaskApp::update` asks egui for the next frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NextRepaint {
-    Now,
-    After(Duration),
-}
-
 /// The fallback redraw while updates are paused (Refresh wakes the window
-/// through the sampler's waker anyway).
+/// through the sampler's [`repaint_on_sample`] anyway).
 const PAUSED_REPAINT: Duration = Duration::from_millis(500);
 
-/// The next repaint of a frame: at once when a sample arrived or input or an
-/// operation is still going on (`active`), otherwise at the update speed
-/// (`interval_ms`, 0 is paused), since the sampler wakes the window when the
-/// next sample comes. Pages that need sooner frames (timers, animations)
-/// ask egui themselves; the shortest request wins.
-pub fn next_repaint(interval_ms: u64, sample_arrived: bool, active: bool) -> NextRepaint {
+/// How long a status-bar message ([`TaskApp::say`]) stays shown.
+const MESSAGE_SHOWN_FOR: Duration = Duration::from_secs(6);
+
+/// The wait between frames while the pointer is held (a drag) or an
+/// elevated task is pending: prompt, but not every frame. Input itself
+/// brings frames through egui.
+const HELD_OR_PENDING_REPAINT: Duration = Duration::from_millis(100);
+
+/// The wait before the next frame of a frame: [`HELD_OR_PENDING_REPAINT`]
+/// while the pointer is held or an elevated task is pending
+/// (`held_or_pending`), otherwise the update speed (`interval_ms`, 0 is
+/// paused), since the sampler brings a frame when the next sample comes
+/// ([`repaint_on_sample`]). Pages that need sooner frames (timers,
+/// animations) ask egui themselves; the shortest request wins.
+pub fn next_repaint(interval_ms: u64, held_or_pending: bool) -> Duration {
     match interval_ms {
-        _ if sample_arrived || active => NextRepaint::Now,
-        0 => NextRepaint::After(PAUSED_REPAINT),
-        ms => NextRepaint::After(Duration::from_millis(ms)),
+        _ if held_or_pending => HELD_OR_PENDING_REPAINT,
+        0 => PAUSED_REPAINT,
+        ms => Duration::from_millis(ms),
     }
+}
+
+/// What the sampler calls after each sample it sends: a frame at once, so
+/// the sample is drawn without waiting. One frame: egui follows a zero
+/// delay request with a second frame, which would draw the sample twice;
+/// a non-zero delay (shortened by the frame time, so still at once) does not.
+pub(crate) fn repaint_on_sample(ctx: egui::Context) -> crate::sampler::OnSample {
+    Box::new(move || ctx.request_repaint_after(Duration::from_millis(1)))
 }
 
 /// The status bar's words, as in the Design A anatomy: provider health,
@@ -304,8 +314,7 @@ impl TaskApp {
         // service every page shares, so each counter is read once.
         // The sampler wakes the window when it sends a sample, so a new
         // sample is drawn at once and an idle window is not redrawn.
-        let ctx = cc.egui_ctx.clone();
-        let sampler = Sampler::start(settings.interval_ms(), addons.context().sensors().clone(), Box::new(move || ctx.request_repaint()));
+        let sampler = Sampler::start(settings.interval_ms(), addons.context().sensors().clone(), repaint_on_sample(cc.egui_ctx.clone()));
         // `--page <id or name>` opens a given page (handy for pictures of it).
         let args: Vec<String> = std::env::args().collect();
         // Flags owned by add-ons (e.g. `--scan`); one that is off ignores them.
@@ -556,8 +565,7 @@ impl TaskApp {
         }
     }
 
-    /// Takes the samples the sampler sent; true when one reached the pages.
-    pub(crate) fn pull_samples(&mut self) -> bool {
+    pub(crate) fn pull_samples(&mut self) {
         let mut got = None;
         let paused = self.settings.interval_ms() == 0;
         while let Ok(s) = self.sampler.rx.try_recv() {
@@ -570,7 +578,7 @@ impl TaskApp {
             self.addons.on_sample(&s);
             got = Some(s);
         }
-        let Some(s) = got else { return false };
+        let Some(s) = got else { return };
         // The order a sample is handled in (the add-ons came first, above):
         // the Performance history, the short histories, App history,
         // process tracking, the Summary rebuild, signatures. A page's
@@ -591,7 +599,6 @@ impl TaskApp {
         let processes = ProcessInputs::new(&self.signatures, &*self.actions);
         self.pages.on_sample(SampleSlot::Last, &PageCtx { settings: &self.settings, snapshot: &self.snap, histories, system: &*self.system, processes, availability: self.availability });
         self.ask_signatures();
-        true
     }
 
     /// The snapshot the pages show, readable from another thread (the MCP
@@ -743,13 +750,13 @@ impl eframe::App for TaskApp {
             let level = if self.settings.always_on_top { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(level));
         }
-        let sample_arrived = self.pull_samples();
+        self.pull_samples();
         self.settle_addons();
         self.addons.tell_package_changes();
         self.guard_close(ctx);
         // Minimized, the frame only takes the samples (eframe 0.33 has no
-        // `App::logic`): the sampler's waker brings one per sample, so the
-        // add-ons and the histories keep up, nothing is drawn and no
+        // `App::logic`): [`repaint_on_sample`] brings one per sample, so
+        // the add-ons and the histories keep up, nothing is drawn and no
         // repaint is asked. Restoring draws what was recorded meanwhile.
         if ctx.input(|i| i.viewport().minimized == Some(true)) {
             return;
@@ -782,13 +789,10 @@ impl eframe::App for TaskApp {
             self.settings.save();
         }
         self.handle_screenshot(ctx);
-        // Held input (a drag) or an elevated task still running keeps
-        // frames coming; otherwise the sampler's waker brings the next one.
-        let active = pointer_down || self.run_admin_pending.is_some();
-        match next_repaint(self.settings.interval_ms(), sample_arrived, active) {
-            NextRepaint::Now => ctx.request_repaint(),
-            NextRepaint::After(wait) => ctx.request_repaint_after(wait),
-        }
+        // The frame that took a sample has drawn it: the next one follows
+        // the update speed (the sampler brings it with the next sample).
+        let held_or_pending = pointer_down || self.run_admin_pending.is_some();
+        ctx.request_repaint_after(next_repaint(self.settings.interval_ms(), held_or_pending));
     }
 
     /// The app quits: no File activity trace outlives it (dropping the app
@@ -1075,11 +1079,12 @@ impl TaskApp {
         let s = &self.snap;
         let paused = self.settings.interval_ms() == 0;
         let providers = ProviderState::of(s);
-        let msg = self
-            .message
-            .as_ref()
-            .filter(|(_, t)| t.elapsed() < Duration::from_secs(6))
-            .map(|(m, _)| m.clone());
+        let shown = self.message.as_ref().and_then(|(m, at)| Some((m, MESSAGE_SHOWN_FOR.checked_sub(at.elapsed()).filter(|left| !left.is_zero())?)));
+        let msg = shown.map(|(m, left)| {
+            // A frame when the message goes, not at the next sample.
+            ctx.request_repaint_after(left);
+            m.clone()
+        });
         // Settings › Add-ons keeps its status line here while it is open.
         let note = (self.page == Page::Core(Core::Settings) && self.pages.settings.showing_addons())
             .then(|| crate::addons::overview::Overview::of(&self.addons, None).status());
@@ -1694,7 +1699,6 @@ mod system_words;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::Ordering;
     use crate::addons::AddonHost;
     use crate::page_processes::{DUMP_QUESTION, SHOW_MICROSOFT_QUESTION};
 
@@ -1756,18 +1760,19 @@ mod tests {
 
     #[test]
     fn an_idle_frame_is_redrawn_at_the_update_speed_not_four_times_a_second() {
-        let idle = |ms| next_repaint(ms, false, false);
-        assert_eq!(idle(1_000), NextRepaint::After(Duration::from_millis(1_000)));
-        assert_eq!(idle(2_000), NextRepaint::After(Duration::from_millis(2_000)));
-        assert_eq!(idle(100), NextRepaint::After(Duration::from_millis(100)));
-        assert_eq!(idle(0), NextRepaint::After(Duration::from_millis(500)), "paused keeps a slow fallback");
+        let idle = |ms| next_repaint(ms, false);
+        assert_eq!(idle(1_000), Duration::from_millis(1_000));
+        assert_eq!(idle(2_000), Duration::from_millis(2_000));
+        assert_eq!(idle(100), Duration::from_millis(100));
+        assert_eq!(idle(0), Duration::from_millis(500), "paused keeps a slow fallback");
     }
 
     #[test]
-    fn a_new_sample_input_or_a_running_operation_is_redrawn_at_once() {
+    fn a_held_pointer_or_a_pending_elevated_task_is_redrawn_promptly_without_spinning() {
         for ms in [0, 100, 1_000, 5_000] {
-            assert_eq!(next_repaint(ms, true, false), NextRepaint::Now, "a new sample at {ms} ms");
-            assert_eq!(next_repaint(ms, false, true), NextRepaint::Now, "input or an operation at {ms} ms");
+            let wait = next_repaint(ms, true);
+            assert!(wait > Duration::ZERO, "not every frame at {ms} ms: {wait:?}");
+            assert!(wait <= Duration::from_millis(100), "promptly at {ms} ms: {wait:?}");
         }
     }
 
@@ -1808,7 +1813,7 @@ mod tests {
     fn f5_still_asks_for_a_new_snapshot() {
         let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
         press(&mut app, egui::Key::F5, egui::Modifiers::NONE);
-        assert!(app.sampler.refresh_requested.load(Ordering::Relaxed));
+        assert!(app.sampler.refresh_requested());
         assert_eq!(app.run_dialog, None);
     }
 
@@ -1818,13 +1823,13 @@ mod tests {
         let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
         let f5 = || egui::Event::Key { key: egui::Key::F5, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
         crate::test_ui::run(&ctx, (400.0, 300.0), vec![f5()], |ui| app.shortcuts(ui.ctx()));
-        assert!(app.sampler.refresh_requested.swap(false, Ordering::Relaxed), "the press refreshes");
+        assert!(app.sampler.take_refresh(), "the press refreshes");
         // Held down: the key repeats without a release in between.
         crate::test_ui::run(&ctx, (400.0, 300.0), vec![f5(), f5()], |ui| app.shortcuts(ui.ctx()));
-        assert!(!app.sampler.refresh_requested.load(Ordering::Relaxed), "key repeats refresh nothing more");
+        assert!(!app.sampler.refresh_requested(), "key repeats refresh nothing more");
         let up = egui::Event::Key { key: egui::Key::F5, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE };
         crate::test_ui::run(&ctx, (400.0, 300.0), vec![up, f5()], |ui| app.shortcuts(ui.ctx()));
-        assert!(app.sampler.refresh_requested.load(Ordering::Relaxed), "the next press refreshes again");
+        assert!(app.sampler.refresh_requested(), "the next press refreshes again");
     }
 
     #[test]
@@ -1902,6 +1907,47 @@ mod tests {
     /// The delay before the frame after `out` (`Duration::MAX` is none asked).
     fn repaint_delay(out: &egui::FullOutput) -> Duration {
         out.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay)
+    }
+
+    #[test]
+    fn the_frame_that_takes_a_sample_asks_for_no_extra_frame_at_once() {
+        let (mut app, tx) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        whole_frame(&mut app, &ctx, false);
+        whole_frame(&mut app, &ctx, false);
+        tx.send(Snapshot { seq: 1, ..Default::default() }).unwrap();
+        // As the sampler does after sending it.
+        repaint_on_sample(ctx.clone())();
+        let out = whole_frame(&mut app, &ctx, false);
+        assert_eq!(app.snap.seq, 1, "the sample is drawn by the frame the sampler brought");
+        assert!(about_the_idle_wait(repaint_delay(&out), 1_000), "then the idle wait, not a second drawing: {:?}", repaint_delay(&out));
+    }
+
+    /// `delay` is the wait of `interval_ms` a frame asked (egui takes the
+    /// frame time off it).
+    fn about_the_idle_wait(delay: Duration, interval_ms: u64) -> bool {
+        let interval = Duration::from_millis(interval_ms);
+        delay <= interval && delay > interval - Duration::from_millis(50)
+    }
+
+    #[test]
+    fn a_status_message_goes_away_when_it_expires_even_at_the_slow_speed() {
+        let slow = SPEEDS.iter().position(|s| s.1 == 2_000).unwrap();
+        let mut settings = Settings::default();
+        settings.speed = slow;
+        let (mut app, _tx) = TaskApp::fed(settings, Snapshot::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        whole_frame(&mut app, &ctx, false);
+        whole_frame(&mut app, &ctx, false);
+        app.message = Some(("Copied".into(), Instant::now() - Duration::from_millis(5_500)));
+        let out = whole_frame(&mut app, &ctx, false);
+        let wait = repaint_delay(&out);
+        assert!(wait <= Duration::from_millis(500), "a frame when the message expires, not at the next sample: {wait:?}");
+        std::thread::sleep(wait + Duration::from_millis(50));
+        let gone = whole_frame(&mut app, &ctx, false);
+        assert!(about_the_idle_wait(repaint_delay(&gone), 2_000), "once gone, the idle wait again: {:?}", repaint_delay(&gone));
     }
 
     #[test]
@@ -2085,7 +2131,7 @@ mod tests {
         let row = |pid, name: &str| ProcRow { pid, name: name.into(), ..Default::default() };
         let procs = vec![row(A, "alpha.exe"), row(B, "beta.exe"), row(C, "gamma.exe")];
         let app = TaskApp::headless(Settings::default(), Snapshot { procs, ..Default::default() });
-        app.sampler.refresh_requested.store(false, Ordering::Relaxed);
+        app.sampler.take_refresh();
         app
     }
 
@@ -2094,7 +2140,7 @@ mod tests {
     }
 
     fn refreshed(app: &TaskApp) -> bool {
-        app.sampler.refresh_requested.load(Ordering::Relaxed)
+        app.sampler.refresh_requested()
     }
 
     fn end(pid: u32, force: bool, tree: bool, name: &str) -> Action {
@@ -2171,7 +2217,7 @@ mod tests {
         app.run_action(&ctx, action(vec![B]));
         assert_eq!(said(&app), Some(format!("{done} beta.exe")), "one process");
         assert!(refreshed(&app));
-        app.sampler.refresh_requested.store(false, Ordering::Relaxed);
+        app.sampler.take_refresh();
         app.run_action(&ctx, action(vec![A, B, C]));
         assert_eq!(said(&app), Some(format!("{done} 3 processes")), "several processes");
         assert!(refreshed(&app));
@@ -3004,11 +3050,11 @@ mod tests {
         new.speed = paused;
         app.adopt_settings(new);
         assert_eq!(app.settings.speed, paused);
-        assert_eq!(app.sampler.interval_ms.load(Ordering::Relaxed), 0, "Paused stops the sampler");
+        assert_eq!(app.sampler.interval_ms(), 0, "Paused stops the sampler");
         let mut normal = Settings::default();
         normal.speed = 1;
         app.adopt_settings(normal);
-        assert_eq!(app.sampler.interval_ms.load(Ordering::Relaxed), SPEEDS[1].1 as u64);
+        assert_eq!(app.sampler.interval_ms(), SPEEDS[1].1 as u64);
     }
 
     #[test]

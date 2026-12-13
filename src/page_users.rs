@@ -59,6 +59,10 @@ impl CorePage for UsersPage {
     fn draw(&mut self, ui: &mut Ui, ctx: &PageCtx, _actions: &mut Vec<Action>) {
         let t = ctx.settings.theme();
         let accounts = accounts_with_sessions(&ctx.snapshot.procs, self.sessions());
+        // A frame when the sessions are due again, not at the next sample.
+        if let Some(at) = self.read_at {
+            ui.ctx().request_repaint_after(SESSIONS_EVERY.saturating_sub(at.elapsed()));
+        }
         let n: usize = accounts.iter().map(|a| a.procs.len()).sum();
         let cpu: f32 = accounts.iter().map(|a| a.cpu).sum();
         let mem: u64 = accounts.iter().map(|a| a.mem).sum();
@@ -377,6 +381,20 @@ mod tests {
             proc(16244, "Code.exe", "spata", 8.0, 4_300_000_000),
             proc(8944, "explorer.exe", "spata", 0.0, 470_000_000),
         ]
+    }
+
+    #[test]
+    fn the_page_asks_for_a_frame_when_the_sessions_are_due_again_whatever_the_update_speed() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let settings = Settings::default();
+        let snap = Snapshot::default();
+        let lent = crate::core_page::testing::Lent::default();
+        let page_ctx = lent.ctx(&settings, &snap);
+        let mut page = UsersPage::with_reader(Vec::new);
+        crate::test_ui::run(&ctx, (1400.0, 900.0), vec![], |ui| page.draw(ui, &page_ctx, &mut Vec::new()));
+        let out = crate::test_ui::run(&ctx, (1400.0, 900.0), vec![], |ui| page.draw(ui, &page_ctx, &mut Vec::new()));
+        let wait = out.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);
+        assert!(wait <= SESSIONS_EVERY, "a frame reads the sessions again when due: {wait:?}");
     }
 
     /// The colours every text `s` was drawn in, in a frame of the Users
