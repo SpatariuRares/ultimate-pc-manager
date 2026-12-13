@@ -126,7 +126,7 @@ pub fn write_dump(pid: u32, name: &str, dir: &std::path::Path) -> Result<std::pa
 /// the UI thread); the error is the status bar's words.
 pub fn restart_explorer(pid: u32) -> Result<(), String> {
     use crate::platform::{EXPLORER_NOT_ENDED, EXPLORER_NOT_RESTARTED};
-    end_process(pid, true, false).map_err(|e| format!("{EXPLORER_NOT_ENDED} {e}"))?;
+    end_process(pid, true, false).map_err(|e| format!("{} {e}", tr(EXPLORER_NOT_ENDED)))?;
     // A new shell window, from another process than the one ended.
     let back = |tries: u32| {
         (0..tries).any(|_| {
@@ -139,11 +139,11 @@ pub fn restart_explorer(pid: u32) -> Result<(), String> {
     if back(30) {
         return Ok(());
     }
-    std::process::Command::new(explorer_path(std::env::var_os("WINDIR").as_deref())).spawn().map_err(|_| EXPLORER_NOT_RESTARTED.to_string())?;
+    std::process::Command::new(explorer_path(std::env::var_os("WINDIR").as_deref())).spawn().map_err(|_| tr(EXPLORER_NOT_RESTARTED).to_string())?;
     if back(50) {
         Ok(())
     } else {
-        Err(EXPLORER_NOT_RESTARTED.into())
+        Err(tr(EXPLORER_NOT_RESTARTED).into())
     }
 }
 

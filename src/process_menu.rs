@@ -63,7 +63,7 @@ pub const PLURAL_LABELS: [(&str, &str); 7] = [
 /// its plural when `many` rows are selected and it has one.
 pub fn menu_label(key: &'static str, many: bool) -> &'static str {
     match PLURAL_LABELS.iter().find(|(one, _)| *one == key) {
-        Some((_, plural)) if many => tr(*plural),
+        Some((_, plural)) if many => tr(plural),
         _ => tr(key),
     }
 }

@@ -1272,7 +1272,7 @@ impl TaskApp {
         });
         match spawned {
             Ok(_) => self.pages.processes.watch_restart(rx),
-            Err(_) => self.say(crate::platform::EXPLORER_NOT_RESTARTED.to_string()),
+            Err(_) => self.say(tr(crate::platform::EXPLORER_NOT_RESTARTED)),
         }
     }
 
@@ -2337,7 +2337,7 @@ mod tests {
     fn a_restart_of_explorer_that_could_not_end_or_restart_it_says_why() {
         use crate::system_actions::Request;
         let ctx = egui::Context::default();
-        for said in [crate::platform::EXPLORER_NOT_ENDED, crate::platform::EXPLORER_NOT_RESTARTED] {
+        for said in [tr(crate::platform::EXPLORER_NOT_ENDED), tr(crate::platform::EXPLORER_NOT_RESTARTED)] {
             let mut app = with_windows_process(false);
             app.message = None;
             app.recording().fail(Request::RestartExplorer(4242), said);

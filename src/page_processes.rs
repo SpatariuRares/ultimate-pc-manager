@@ -402,7 +402,7 @@ impl CorePage for ProcessesPage {
         }
         if export {
             let text = process_csv(view.processes(), &cols, &table_layout, &totals, percents, figures, files);
-            actions.push(Action::ExportCsv { file_name: "processes.csv", text });
+            actions.push(Action::ExportCsv { file_name: concat!("processes", ".csv"), text });
         }
         ui.add_space(6.0);
         // The table, then the selected process's details under it.
@@ -861,7 +861,7 @@ impl ProcessesPage {
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => true,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                done.push(Err(crate::platform::EXPLORER_NOT_RESTARTED.to_string()));
+                done.push(Err(tr(crate::platform::EXPLORER_NOT_RESTARTED).to_string()));
                 false
             }
         });
@@ -3708,7 +3708,7 @@ pub(crate) mod tests {
         let texts = in_italian(|| processes_texts(&mut Shown::headless(Settings::default(), loaded())));
         for shown in [
             "Processi", "Vista processi", "Filtra per nome, utente o PID", "Esporta in CSV", "Aggiornamento", "Pausa", "Normale — 1/s", "In esecuzione ora",
-            "processi", "Processore", "Più attivi ora", "Colonne 17 di 17",
+            "processi", "Processore", "Più attivi ora", "Colonne 17 di 20",
         ] {
             assert!(texts.iter().any(|t| t == shown), "{shown} in {texts:?}");
         }

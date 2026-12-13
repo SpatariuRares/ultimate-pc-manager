@@ -408,7 +408,9 @@
       "denied": "Accesso negato: questo processo non può essere modificato.",
       "noSuspendCall": "Windows non fornisce la funzione per sospendere i processi.",
       "notSuspended": "Impossibile sospendere il processo ({code}).",
-      "notResumed": "Impossibile riprendere il processo ({code})."
+      "notResumed": "Impossibile riprendere il processo ({code}).",
+      "explorerNotRestarted": "Task Manager ha terminato Esplora risorse di Windows, ma non si è riavviato. Usa Esegui nuova attività per avviare explorer.exe.",
+      "explorerNotEnded": "Task Manager non ha potuto terminare Esplora risorse di Windows."
     },
     "inspector": {
       "title": "Ispettore processi",

@@ -339,7 +339,7 @@ mod tests {
         let ctx = crate::test_ui::context(Mode::Dark);
         let mut w = WaitChain { pid: 5120, name: "steam.exe".into(), result: Some(Err(Missing::Exited)), running: None };
         let drawn = texts(&ctx, &mut w);
-        assert!(drawn.contains(&crate::inspector::EXITED.to_string()), "{drawn:?}");
+        assert!(drawn.contains(&tr(crate::inspector::EXITED).to_string()), "{drawn:?}");
         assert!(!drawn.contains(&"Threads analyzed".to_string()), "{drawn:?}");
     }
 }

@@ -408,7 +408,9 @@
       "denied": "Access denied: this process can't be changed.",
       "noSuspendCall": "Windows did not provide the call to suspend processes.",
       "notSuspended": "The process could not be suspended ({code}).",
-      "notResumed": "The process could not be resumed ({code})."
+      "notResumed": "The process could not be resumed ({code}).",
+      "explorerNotRestarted": "Task Manager ended Windows Explorer, but it did not start again. Use Run new task to start explorer.exe.",
+      "explorerNotEnded": "Task Manager could not end Windows Explorer."
     },
     "inspector": {
       "title": "Process Inspector",
