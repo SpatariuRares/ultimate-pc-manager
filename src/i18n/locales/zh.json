@@ -1,5 +1,3767 @@
 {
   "language": {
     "name": "简体中文"
+  },
+  "settings": {
+    "title": "设置",
+    "search": "查找设置",
+    "noMatch": "没有与“{query}”匹配的设置。",
+    "band": {
+      "title": "每项设置在你更改后立即生效",
+      "sub": "无需保存：设置会自动保存。",
+      "reset": "恢复默认值"
+    },
+    "categories": {
+      "app": "应用",
+      "general": "常规",
+      "appearance": "外观",
+      "addons": "附加组件",
+      "manage": "管理",
+      "about": "关于与支持"
+    },
+    "cards": {
+      "general": "应用如何启动和刷新。",
+      "appearance": "界面语言、主题以及数值显示所用的单位。",
+      "about": "本项目依靠捐赠维持。",
+      "openAddon": "打开{name}"
+    },
+    "general": {
+      "startAndRefresh": "启动与刷新",
+      "speed": "实时更新速度",
+      "speedHint": "图表和列表读取电脑数据的频率",
+      "speeds": {
+        "fast": "快速 — 每秒 4 次",
+        "high": "较快 — 每秒 2 次",
+        "normal": "正常 — 每秒 1 次",
+        "slow": "慢速 — 每秒 0.5 次",
+        "paused": "已暂停"
+      },
+      "startPage": "默认起始页面",
+      "startPageHint": "应用打开时显示的页面",
+      "lastUsed": "上次使用的页面",
+      "processes": "进程",
+      "highlightUpdates": "高亮显示进程更新",
+      "showSelf": "在报告中显示任务管理器",
+      "hideMicrosoft": "隐藏 Microsoft 服务和进程",
+      "hideMicrosoftNote": "隐藏程序文件带有已验证 Microsoft Windows 签名的服务和进程。",
+      "askEfficiency": "应用效率模式前先询问",
+      "window": "窗口",
+      "alwaysOnTop": "窗口置顶",
+      "alwaysOnTopHint": "让应用保持在其他窗口之上"
+    },
+    "appearance": {
+      "language": "语言",
+      "appLanguage": "应用语言",
+      "appLanguageHint": "除非你手动选择，否则跟随系统",
+      "cjkFontMissing": "此系统上未找到中文字体，因此中文文本显示为方框。请安装一个中文字体（例如 Noto Sans CJK SC），然后重新启动应用。",
+      "system": "跟随系统（{language}）",
+      "look": "外观",
+      "theme": "应用主题",
+      "light": "浅色",
+      "dark": "深色",
+      "units": "单位",
+      "temperature": "温度",
+      "celsius": "摄氏度（°C）",
+      "fahrenheit": "华氏度（°F）",
+      "networkSpeed": "网络速度",
+      "networkSpeedHint": "以每秒比特数（Mbps）或每秒字节数（MB/秒）显示",
+      "bytes": "MB/秒",
+      "bits": "Mbps"
+    },
+    "about": {
+      "donate": "请我喝杯咖啡",
+      "github": "GitHub",
+      "donateLine": "所有附加组件都是免费的。如果这个应用帮你节省了时间，一杯咖啡就能帮它继续运行下去。",
+      "remembered": "设置保存在 settings.json 中，与应用数据放在一起。列宽、排序顺序和窗口位置会被记住，此处没有对应的设置项。"
+    },
+    "addons": {
+      "title": "附加组件",
+      "core": "核心功能，始终开启",
+      "on": "开启",
+      "state": "附加组件 · {state}",
+      "needs": "需要"
+    }
+  },
+  "addons": {
+    "tier": {
+      "free": "免费",
+      "paid": "付费"
+    },
+    "recordingOff": "没有开启任何用于记录传感器的附加组件：请在设置 › 附加组件中开启一个，才能进行记录。",
+    "lastChecked": "上次检查时间：{time}",
+    "switch": {
+      "on": "开",
+      "off": "关",
+      "stopping": "当前操作结束后关闭",
+      "stoppingHint": "正在进行安装、卸载或更新，不会被中途打断。",
+      "stoppingBadge": "完成后关闭"
+    },
+    "act": {
+      "turnOn": "开启",
+      "turnOff": "关闭",
+      "openPage": "打开页面"
+    },
+    "needs": {
+      "admin": "某些操作需要管理员权限",
+      "internet": "需要联网",
+      "programs": "运行{programs}",
+      "and": "和",
+      "nothing": "无需额外条件"
+    },
+    "use": {
+      "cpu": "CPU",
+      "network": "网络",
+      "disk": "磁盘",
+      "when": "触发时机",
+      "none": "无",
+      "low": "低",
+      "medium": "中",
+      "highWhileRunning": "运行时占用高",
+      "onOpenAndActions": "打开时以及你执行操作时"
+    },
+    "overview": {
+      "banner_one": "{count} 个附加组件中有 {on} 个已开启",
+      "banner_other": "{count} 个附加组件中有 {on} 个已开启",
+      "coreNote": "核心页面始终开启。",
+      "saved": "更改立即生效并自动保存。",
+      "oneStopping": "{name}将在当前操作结束后关闭。",
+      "manyStopping": "{names}将在各自当前操作结束后关闭。"
+    },
+    "queue": {
+      "installing_one": "{name}正在安装 {count} 项",
+      "installing_other": "{name}正在安装 {count} 项",
+      "updating_one": "{name}正在更新 {count} 项",
+      "updating_other": "{name}正在更新 {count} 项",
+      "uninstalling_one": "{name}正在卸载 {count} 项",
+      "uninstalling_other": "{name}正在卸载 {count} 项",
+      "changing_one": "{name}正在更改 {count} 项",
+      "changing_other": "{name}正在更改 {count} 项",
+      "repairing_one": "{name}正在修复 {count} 项",
+      "repairing_other": "{name}正在修复 {count} 项",
+      "waiting": "{doing}；待其完成后开始……"
+    }
+  },
+  "powerFreq": {
+    "name": "电源与频率",
+    "description": "CPU、GPU、NPU、磁盘、电源和电池的硬件传感器：时钟频率、负载、温度、功耗以及 S.M.A.R.T.",
+    "use": {
+      "when": "其页面或摘要磁贴显示期间，或设置了警报时"
+    },
+    "off": "电源与频率已关闭。",
+    "waiting": "正在等待所有传感器返回数据……",
+    "band": {
+      "noClock": "无法获取核心时钟频率",
+      "noBase": "核心运行在 {clock}",
+      "above": "核心运行在 {clock}，比 {base} 基础频率高 {percent}%",
+      "below": "核心运行在 {clock}，比 {base} 基础频率低 {percent}%",
+      "belowLimited": "核心运行在 {clock}，比 {base} 基础频率低 {percent}%：受 {reason} 限制",
+      "at": "核心运行在 {clock}，与 {base} 基础频率持平",
+      "getAmdAddon": "获取 AMD 的附加组件",
+      "restartAsAdmin": "以管理员身份重新启动",
+      "maxSeen": "最高见过 {clock}",
+      "tick": "tick = {clock}（基准）"
+    },
+    "details": {
+      "reported": "报告值 {clock}",
+      "parked_one": "已停放 {count} 个逻辑处理器",
+      "parked_other": "已停放 {count} 个逻辑处理器",
+      "powerPlan": "电源计划：{plan}",
+      "powerSource": "供电来源：{source}",
+      "package": "封装 {temperature}",
+      "notRead": "此电脑上尚无数据提供程序"
+    },
+    "tiles": {
+      "coreAverage": "核心平均值",
+      "baseFrequency": "基础频率",
+      "powerSource": "供电来源",
+      "thermalState": "散热状态",
+      "minMax": "最小 {min} · 最大 {max}",
+      "logicalProcessors_one": "{count} 个逻辑处理器",
+      "logicalProcessors_other": "{count} 个逻辑处理器"
+    },
+    "summary": {
+      "coreAverage": "核心平均值：{value}",
+      "packageTemperature": "封装温度：{value}",
+      "packagePower": "封装功耗：{value}",
+      "powerMode": "电源模式：{value}",
+      "unpin": "取消固定"
+    },
+    "tree": {
+      "thisPc": "此电脑",
+      "stale": "（已过时）",
+      "sensor": "传感器",
+      "value": "当前值",
+      "min": "最小",
+      "avg": "平均",
+      "max": "最大",
+      "alert": "警报",
+      "find": "查找传感器",
+      "resetStatistics": "重置统计",
+      "resetStatisticsHint": "最小、平均和最大值从现在起重新统计",
+      "statistics": "统计 {since}",
+      "collapseAll": "全部折叠",
+      "expandAll": "全部展开",
+      "noMatch": "没有名为“{query}”的传感器。"
+    },
+    "record": {
+      "button": "用飞行记录器录制",
+      "off": "飞行记录器已关闭：请在 设置 › 附加组件 中开启后再录制。",
+      "recording": "正在录制……",
+      "stop": "停止",
+      "stopHint": "停止飞行记录器录制"
+    },
+    "probe": {
+      "title": "手动 SMART 检测",
+      "question": "现在检测一次 SMART 数据吗？",
+      "probe": "检测",
+      "cancel": "取消"
+    },
+    "panel": {
+      "lastMinute": "最近一分钟",
+      "readFrom": "读取自",
+      "copyReading": "复制读数",
+      "pin": "固定到摘要",
+      "unpin": "从摘要取消固定",
+      "notOnThisPc": "此电脑上没有",
+      "sources": "此电脑上的数据来源",
+      "working": "处理中",
+      "noValue": "无数值",
+      "ecoqos": "若要降低单个程序的速度（EcoQoS），请使用 进程 › 效率模式。",
+      "graphCaption": "{shown}；虚线 = {clock} 基础频率",
+      "copyStats": "，最小 {min}，平均 {avg}，最大 {max}，{since}",
+      "copySource": "，读取自 {source}"
+    },
+    "notice": {
+      "newerAddon": "Ryzen 温度和功耗需要 AMD 提供的较新附加组件，参见 {site}",
+      "freeAddon": "Ryzen 温度和功耗需要 AMD 提供的免费附加组件，参见 {site}",
+      "restartForRyzen": "以管理员身份重新启动，以读取 Ryzen 温度和功耗",
+      "someNeedAdmin": "部分传感器需要管理员权限"
+    },
+    "settings": {
+      "readings": "读数",
+      "showUnavailable": "显示不可用的读数",
+      "allowProbe": "允许手动 SMART 检测",
+      "summary": "摘要",
+      "summaryTile": "在摘要中显示磁贴",
+      "summaryTileNote": "摘要打开时读取传感器",
+      "graph": "传感器图表",
+      "graphShows": "传感器图表显示",
+      "powerMode": "电源模式"
+    },
+    "alerts": {
+      "title": "警报",
+      "about": "当某个传感器持续超过设定值达到设定时长时发送一条系统通知；传感器恢复正常并保持相同时长后，再发送一条通知。存在警报期间，会在后台读取传感器。",
+      "notIncluded": "本版本未包含此功能。",
+      "above": "高于",
+      "below": "低于",
+      "for": "持续",
+      "delete": "删除",
+      "add": "添加警报",
+      "quiet": "静默：{reason}",
+      "triggered": "已触发",
+      "triggeredWhen": "已触发 · {when}",
+      "lastTriggered": "上次触发于 {when}",
+      "dayAt": "{day} {time}",
+      "notRead": "此电脑上不读取该传感器。",
+      "unavailable": "不可用",
+      "notStarted": "无法监视警报：其线程未能启动（{error}）",
+      "active_one": "已触发 {count} 个警报",
+      "active_other": "已触发 {count} 个警报",
+      "triggeredTitle": "警报：{sensor}",
+      "clearedTitle": "警报已解除：{sensor}",
+      "triggeredAbove": "高于 {threshold}，持续 {duration}（当前 {value}）。",
+      "triggeredBelow": "低于 {threshold}，持续 {duration}（当前 {value}）。",
+      "clearedAbove": "已不再高于 {threshold}，持续 {duration}（当前 {value}）。",
+      "clearedBelow": "已不再低于 {threshold}，持续 {duration}（当前 {value}）。"
+    },
+    "words": {
+      "programs": {
+        "makers": {
+          "windows": "若已安装，则使用硬件厂商的库（NVML、ADLX、IGCL、AMD SDK、Intel DTT）"
+        },
+        "nvml": {
+          "linux": "若已安装，则使用 NVIDIA 管理库（NVML）"
+        },
+        "gdbus": {
+          "linux": "gdbus，用于读取和切换电源配置文件"
+        },
+        "smartctl": {
+          "linux": "若已安装，则使用 smartctl（smartmontools）检查磁盘健康状况"
+        }
+      },
+      "note": {
+        "macos": "在 macOS 上，时钟频率、温度、风扇以及 CPU 和 GPU 功耗需要 root 权限，因此不予显示。"
+      },
+      "powerOptions": {
+        "windows": "打开 Windows 电源选项",
+        "linux": "打开电源设置",
+        "macos": "打开电源设置"
+      },
+      "smartProbeWarning": {
+        "windows": "这会手动向物理磁盘驱动程序和固件发送只读存储查询。某些有缺陷的存储堆栈在这些查询期间曾导致 Windows 卡死。",
+        "linux": "这会以管理员身份，通过 smartctl（来自 smartmontools）读取每块磁盘的健康状况一次：系统会为每块磁盘要求输入一次密码。它只向磁盘固件发送只读查询。",
+        "macos": "这会手动向磁盘驱动程序和固件发送只读存储查询。某些有缺陷的存储堆栈在这些查询期间曾导致 Mac 卡死。"
+      }
+    }
+  },
+  "flightRecorder": {
+    "name": "飞行记录器",
+    "description": "记录性能采样数据，以便回看性能下降的原因。",
+    "note": "保存的跟踪文件需要磁盘空间（每个最多约 64 MB）。",
+    "use": {
+      "disk": "仅在保存时",
+      "when": "录制期间的每次采样"
+    },
+    "record": {
+      "button": "录制",
+      "hover": "开始录制",
+      "stop": "停止",
+      "stopHover": "停止录制",
+      "alreadyRecording": "已有一个跟踪正在录制。",
+      "paused": "更新已暂停：请先选择更新速度，然后再录制。",
+      "saveOrDiscardFirst": "请先保存或放弃上一个跟踪，然后再次录制。",
+      "stopRecordingFirst": "请先停止录制，然后再打开回放。",
+      "closeReplayFirst": "请先关闭回放，然后再开始录制。",
+      "limitReached": "已达到安全捕获上限；请停止以保存已收集的采样。",
+      "limitShare": "已使用安全捕获上限的比例（{samples}）。"
+    },
+    "save": {
+      "button": "保存……",
+      "failed": "无法保存飞行记录器跟踪。要关闭并放弃已捕获的跟踪吗？",
+      "discard": "放弃",
+      "cancel": "取消",
+      "noSamples": "本次录制未捕获到任何采样。",
+      "alreadyExists": "该路径下已存在录制文件。",
+      "tooLarge": "录制内容过大，无法安全保存。",
+      "folderNotCreated": "无法创建录制文件夹。",
+      "notWritten": "无法写入录制文件。",
+      "notPublished": "无法发布录制文件。",
+      "unsaved": "未保存的飞行记录器跟踪",
+      "saved": "已保存 {path}",
+      "couldNotSave": "无法保存：{error}"
+    },
+    "off": {
+      "recording": "正在录制。要先保存跟踪吗？",
+      "unsaved": "上一个跟踪尚未保存。要先保存吗？"
+    },
+    "export": {
+      "button": "导出为 CSV",
+      "hover": "将跟踪导出为 CSV",
+      "nothing": "请先录制或打开一个跟踪，然后再导出。"
+    },
+    "replay": {
+      "button": "回放……",
+      "close": "关闭回放",
+      "position": "回放位置",
+      "recorded": "录制于 {date}",
+      "unknownMachine": "未知设备",
+      "nothingLive": "正在回放已录制的运行数据。关闭回放之前，此页面上的内容都不是实时数据。",
+      "pickerTitle": "选择要回放的飞行记录器跟踪",
+      "pickerFailed": "无法打开回放文件选择器。",
+      "otherPlatform": "该跟踪是在其他平台上录制的。",
+      "newerVersion": "该跟踪由较新版本的应用保存。",
+      "notATrace": "该文件不是有效的飞行记录器跟踪。",
+      "tooManySamples": "该跟踪包含的采样过多。",
+      "noSamples": "该跟踪不包含任何采样。",
+      "notAtZero": "跟踪必须从时间戳零开始。",
+      "outOfOrder": "跟踪的时间戳顺序有误。",
+      "invalidValue": "跟踪包含无效的数值。",
+      "cellsMismatch": "跟踪中的采样与其文件头不一致。",
+      "fileTooLarge": "该跟踪文件过大，无法打开。"
+    },
+    "mode": {
+      "live": "实时",
+      "recording": "录制中",
+      "replay": "回放"
+    },
+    "page": {
+      "thisMachine": "本机",
+      "hardware": "{performance} 个性能核心 • {efficiency} 个能效核心 • {gpu} 个 GPU 引擎",
+      "legend": "实线：负载百分比。虚线：有效时钟频率（核心）或 GPU 时钟频率。红色点线：温度（若存在该传感器）。能效核心仅在混合架构处理器上以第七个面板显示。",
+      "recordings": "录制记录",
+      "format": "格式",
+      "name": "名称",
+      "folder": "文件夹",
+      "limit": "上限",
+      "formatLine": "飞行记录器跟踪（.{extension}）：一个 JSON 文件，包含文件头以及从 00:00 开始的采样",
+      "documents": "文档（设置 › 附加组件）",
+      "limitLine_one": "{samples}（按每秒 1 次计，约 {hours} 小时）",
+      "limitLine_other": "{samples}（按每秒 1 次计，约 {hours} 小时）",
+      "saving": "正在保存",
+      "opening": "正在打开跟踪",
+      "openingHint": "“回放……”会在播放前检查文件，遇到损坏的文件会拒绝打开并说明原因，例如“{example}”",
+      "export": "导出",
+      "samples_one": "{samples} 个采样",
+      "samples_other": "{samples} 个采样",
+      "pressure": "压力停滞，最近 10 秒：{figures}"
+    },
+    "panels": {
+      "performanceCores": "性能核心",
+      "efficiencyCores": "能效核心",
+      "gpuCores": "GPU 核心",
+      "neuralEngine": "神经网络引擎",
+      "mediaEngine": "媒体引擎",
+      "thermals": "温度",
+      "memory": "内存",
+      "logicalProcessors_one": "{count} 个逻辑处理器",
+      "logicalProcessors_other": "{count} 个逻辑处理器",
+      "coresNote": "每个逻辑核心一格，颜色越亮表示越繁忙。",
+      "coresClock": "虚线：有效时钟频率。",
+      "coresTemperature": "点线：CPU 温度。",
+      "coresNoTemperature": "此处未读取到 CPU 温度传感器的数据。",
+      "gpuNote_one": "{by} 报告的 {count} 个引擎。",
+      "gpuNote_other": "{by} 报告的全部 {count} 个引擎。",
+      "gpuClock": "虚线：GPU 时钟频率。",
+      "gpuTemperature": "点线：GPU 温度。",
+      "mediaNote": "视频引擎，同时计入 GPU 引擎之中。",
+      "memoryNote": "按已安装内存的占比计算的使用量。",
+      "memoryValue": "{used} / {total}",
+      "memoryInUse": "已用内存",
+      "unavailable": "不可用",
+      "thermalsNote": "每个传感器一格；温度最高者以圆环标出。跟随 °C / °F 设置。",
+      "hottest": "{name}（温度最高）",
+      "sensors_one": "{count} 个传感器",
+      "sensors_other": "{count} 个传感器"
+    },
+    "settings": {
+      "storage": "存储",
+      "saveIn": "保存跟踪的位置",
+      "useDocuments": "使用“文档”文件夹",
+      "chooseFolder": "选择飞行记录器跟踪的保存文件夹",
+      "choose": "选择",
+      "summary": "摘要",
+      "tile": "在摘要中显示磁贴",
+      "tileHint": "录制期间"
+    },
+    "traceFile": "飞行记录器跟踪",
+    "system": {
+      "explanation": {
+        "windows": "在你使用应用的其他部分时，“录制”会捕获本页面的每一条数据序列。CPU 核心逐一显示；GPU、神经网络引擎和媒体引擎网格显示 Windows 报告的硬件引擎。",
+        "linux": "在你使用应用的其他部分时，“录制”会捕获本页面的每一条数据序列。CPU 核心逐一显示；GPU、神经网络引擎和媒体引擎网格显示系统报告的硬件引擎。",
+        "macos": "在你使用应用的其他部分时，“录制”会捕获本页面的每一条数据序列。CPU 核心逐一显示；GPU、神经网络引擎和媒体引擎网格显示 macOS 报告的硬件引擎。"
+      },
+      "npuNote": {
+        "windows": "每个 DXCore 报告的 NPU 占一格。虚线：引擎时钟频率。点线：NPU 温度（若有报告）。",
+        "linux": "每个系统报告的 NPU 占一格。虚线：引擎时钟频率。点线：NPU 温度（若有报告）。",
+        "macos": "每个系统报告的 NPU 占一格。虚线：引擎时钟频率。点线：NPU 温度（若有报告）。"
+      },
+      "noNpuNote": {
+        "windows": "DXCore 未报告任何 NPU 适配器：此面板保持空白，而不是显示 0%。",
+        "linux": "系统未报告任何 NPU：此面板保持空白，而不是显示 0%。",
+        "macos": "没有 root 权限时，macOS 不报告神经网络引擎负载：此面板保持空白，而不是显示 0%。"
+      },
+      "saveHint": {
+        "windows": "点击停止会打开 Windows 保存对话框，并使用带日期的文件名。若取消，跟踪将以未保存状态留在此处。",
+        "linux": "点击停止会打开保存对话框，并使用带日期的文件名。若取消，跟踪将以未保存状态留在此处。",
+        "macos": "点击停止会打开保存面板，并使用带日期的文件名。若取消，跟踪将以未保存状态留在此处。"
+      },
+      "gpuEnginesBy": {
+        "windows": "Windows",
+        "linux": "系统",
+        "macos": "macOS"
+      }
+    }
+  },
+  "connections": {
+    "name": "连接",
+    "description": "了解你的电脑向互联网暴露了哪些端口",
+    "use": {
+      "when": "仅在此页面、摘要磁贴或进程列显示期间"
+    },
+    "page": {
+      "subtitle": "连接管理",
+      "unknown": "未知",
+      "addition": "添加",
+      "find": "查找",
+      "findHint": "查找应用、地址、端口、状态或 PID",
+      "noMatch": "没有匹配的连接",
+      "groupingNote": "各行按每个连接的暴露程度分组。",
+      "sortHint": "点击排序（添加顺序）"
+    },
+    "scopes": {
+      "all": "全部",
+      "connected": "已连接",
+      "listening": "监听中",
+      "public": "公开",
+      "udp": "UDP",
+      "localIpc": "本地 IPC"
+    },
+    "columns": {
+      "application": "应用",
+      "protocol": "协议",
+      "state": "状态",
+      "local": "本地端点",
+      "remote": "远程 / 服务",
+      "exposure": "暴露程度",
+      "type": "类型",
+      "pathOrName": "路径或名称",
+      "executable": "可执行文件",
+      "user": "用户"
+    },
+    "states": {
+      "closed": "已关闭",
+      "listening": "监听中",
+      "synSent": "SYN 已发送",
+      "synReceived": "SYN 已接收",
+      "established": "已建立",
+      "finWait1": "FIN 等待 1",
+      "finWait2": "FIN 等待 2",
+      "closeWait": "关闭等待",
+      "closing": "正在关闭",
+      "lastAck": "最后 ACK",
+      "timeWait": "时间等待",
+      "deleteTcb": "删除 TCB",
+      "datagram": "数据报",
+      "unconnected": "未连接",
+      "connecting": "正在连接",
+      "connected": "已连接",
+      "disconnecting": "正在断开"
+    },
+    "ipc": {
+      "stream": "流",
+      "datagram": "数据报",
+      "seqPacket": "顺序包",
+      "unnamed": "（未命名）",
+      "gap": {
+        "note": {
+          "windows": "Windows 上不可用",
+          "macos": "此系统上不可用"
+        },
+        "summary": {
+          "windows": "Windows 上无法获取本地 IPC 清单。",
+          "macos": "此系统上无法获取本地 IPC 清单。"
+        }
+      }
+    },
+    "exposure": {
+      "internet": "互联网",
+      "allInterfaces": "所有接口",
+      "localNetwork": "本地网络",
+      "loopback": "环回",
+      "unspecified": "未指定",
+      "notes": {
+        "allInterfaces": "此套接字接受所有匹配网络接口上的流量。能否被访问仍取决于防火墙和路由器规则。",
+        "loopback": "此套接字仅限于在本机上运行的软件访问。",
+        "localNetwork": "此端点位于专用、链路本地或本地 IPv6 网络中。",
+        "internet": "远程端点不在本地地址范围内。共享或 CDN 地址可能代表多项服务。",
+        "unspecified": "现有套接字数据不足，无法判定暴露程度。",
+        "localIpc": "Unix 域套接字承载本地进程间通信，不会访问网络。"
+      }
+    },
+    "status": {
+      "collecting": "正在收集连接清单。",
+      "unavailable": "当前无法获取连接清单。",
+      "partialLimit": "部分清单 · 限制为 20,000 行",
+      "partial": "连接清单不完整，或限制为 20,000 行。",
+      "full_other": "完整清单：{count}（最多 20,000 行）"
+    },
+    "settings": {
+      "whenOpens": "页面打开时",
+      "scope": "打开时的范围",
+      "group": "按暴露程度分组",
+      "sortBy": "排序依据",
+      "descending": "降序",
+      "descendingHint": "适用于“排序依据”",
+      "traffic": "显示系统流量",
+      "summary": "摘要",
+      "tile": "在摘要中显示磁贴",
+      "tileHint": "公开监听和连接"
+    },
+    "summary": {
+      "publicListeners_one": "{count} 个公开监听",
+      "publicListeners_other": "{count} 个公开监听",
+      "connections_one": "{count} 个连接",
+      "connections_other": "{count} 个连接",
+      "open": "打开连接"
+    },
+    "processColumn": {
+      "title": "连接",
+      "menuItem": "前往连接"
+    },
+    "grant": {
+      "offer": "读取全部所有者……",
+      "asking": "正在请求管理员权限以读取全部所有者……",
+      "failed": "未能读取所有者：{why}。表格未作更改。",
+      "unowned_one": "{count} 个连接属于其他用户的进程：可通过管理员权限读取其所有者（仅此一次读取）。",
+      "unowned_other": "{count} 个连接属于其他用户的进程：可通过管理员权限读取其所有者（仅此一次读取）。"
+    },
+    "band": {
+      "headlineNone": "没有套接字监听所有接口",
+      "headline_one": "{count} 个套接字监听所有接口",
+      "headline_other": "{count} 个套接字监听所有接口",
+      "subtitleNone": "没有程序接受来自所有网络接口的连接。",
+      "subtitle_one": "位于{ports}，来自{processes}：{groups}。能否被访问仍取决于防火墙和路由器规则。",
+      "subtitle_other": "位于{ports}，来自{processes}：{groups}。能否被访问仍取决于防火墙和路由器规则。",
+      "ports_one": "{count} 个端口",
+      "ports_other": "{count} 个端口",
+      "processes_one": "{count} 个进程",
+      "processes_other": "{count} 个进程",
+      "windowsComponents_one": "{count} 个 Windows 组件",
+      "windowsComponents_other": "{count} 个 Windows 组件",
+      "otherPrograms_one": "{count} 个其他程序",
+      "otherPrograms_other": "{count} 个其他程序",
+      "group": "{group}（{names}）",
+      "namesAndMore": "{names} 等 {more} 个",
+      "both": "{first} 和 {second}",
+      "showPublic": "显示“公开”范围",
+      "tiles": {
+        "connections": "连接",
+        "listening": "监听中",
+        "public": "公开",
+        "processes": "进程",
+        "traffic": "系统流量 ↓/↑"
+      }
+    },
+    "groups": {
+      "show": "显示 {hidden}",
+      "showMore": "再显示 {hidden}",
+      "public": "公开：{tcp} 和 {udp}",
+      "tcpListeners_one": "{count} 个 TCP 监听",
+      "tcpListeners_other": "{count} 个 TCP 监听",
+      "udpSockets_one": "{count} 个 UDP 套接字",
+      "udpSockets_other": "{count} 个 UDP 套接字",
+      "internet": "对外连接",
+      "home": "家中的设备",
+      "homeSubnet": "家中的设备，{subnet}.x",
+      "loopback": "本机程序之间的通信",
+      "unspecified": "套接字数据不足，无法分类"
+    },
+    "panel": {
+      "empty": "选择一行以查看其路由和所有者",
+      "otherNotes": "其他暴露说明",
+      "actions": "操作",
+      "local": "本地",
+      "remote": "远程",
+      "observed": "观察时间",
+      "noOthers": "此进程没有其他连接",
+      "others_one": "此进程还有 {count} 个其他连接",
+      "others_other": "此进程还有 {count} 个其他连接",
+      "seconds": "{seconds} 秒",
+      "hours": "{hours} 小时 {minutes} 分钟"
+    },
+    "actions": {
+      "end": "结束进程……",
+      "goTo": "转到进程",
+      "copyDetails": "复制详细信息",
+      "copyAddress": "复制远程地址",
+      "search": "在线搜索",
+      "systemReason": "这是 Windows 本身，无法结束。",
+      "confirmTitle": "结束进程？",
+      "confirmQuestion": "确定要结束“{name}”（PID {pid}）吗？",
+      "confirmWarning": "它的连接会随之关闭。其中未保存的工作可能丢失。",
+      "confirmEnd": "结束进程",
+      "cancel": "取消"
+    },
+    "globe": {
+      "title": "全球连接",
+      "described": {
+        "unavailable": "全球连接示意图。当前无法获取连接清单。",
+        "partial": "全球连接示意图。清单不完整，或限制为 20,000 行。选择一个连接以查看其路由和所有者。",
+        "full": "全球连接示意图。选择一个连接以查看其路由和所有者。"
+      },
+      "partial": "清单不完整，或限制为 20,000 行。"
+    },
+    "a11y": {
+      "ipcSummary": "范围 {scope}。共 {sockets} 个本地 IPC 套接字，其中 {listening} 个处于监听状态，分布于 {processes} 个进程中。",
+      "ipcCount": "共 {count} 个本地 IPC 套接字。",
+      "summary": "范围 {scope}。共 {connections} 个连接，其中 {listening} 个处于监听状态、{public} 个为公开监听，分布于 {processes} 个进程中。{ipc}",
+      "ipcRow": "{application}，PID {pid}。{type}，{state}。路径或名称 {name}。所有者 {owner}。",
+      "row": "{application}，PID {pid}。{protocol}，{state}。本地 {local}。远程 {remote}。暴露程度 {exposure}。所有者 {owner}。",
+      "scope": "连接范围：{scope}"
+    }
+  },
+  "installedApps": {
+    "name": "已安装应用",
+    "use": {
+      "network": "检查和更新时",
+      "disk": "安装和卸载时"
+    },
+    "newer_one": "{count} 个应用有较新版本",
+    "newer_other": "{count} 个应用有较新版本",
+    "settings": {
+      "updates": "更新",
+      "checkOnOpen": "打开页面时检查更新",
+      "list": "列表",
+      "allPackages": "列出所有已安装的软件包",
+      "allPackagesHint": "关闭时：仅显示桌面应用，即在应用菜单中有条目的软件包",
+      "summary": "摘要",
+      "tile": "在摘要中显示磁贴",
+      "tileHint": "检查后，有较新版本的应用"
+    },
+    "report": {
+      "about_one": "{count} 个应用，含版本和来源",
+      "about_other": "{count} 个应用，含版本和来源"
+    },
+    "source": {
+      "registry": "注册表",
+      "bundle": "应用包",
+      "cask": "Homebrew cask",
+      "desktopEntry": "桌面条目"
+    },
+    "scope": {
+      "user": "当前用户",
+      "machine": "计算机：此电脑上的所有用户"
+    },
+    "blocker": {
+      "noRemove": "Windows 将 {name} 标记为无法卸载的应用。"
+    },
+    "busy": {
+      "checking": "正在向 winget 查询较新版本……",
+      "updating_one": "正在更新 {count} 个应用——安装程序可能会请求权限……",
+      "updating_other": "正在更新 {count} 个应用——安装程序可能会请求权限……",
+      "updatingOne": "正在将 {name} 更新到 {version}——其安装程序可能会请求权限……",
+      "updatingOf": "正在更新 {name}（第 {index} 个，共 {count} 个）——安装程序可能会请求权限……",
+      "updatingPackages_one": "正在更新 {count} 个应用……",
+      "updatingPackages_other": "正在更新 {count} 个应用……",
+      "updatingWith": "正在通过 {source} 更新 {names}……",
+      "uninstalling_one": "正在卸载 {count} 个应用……",
+      "uninstalling_other": "正在卸载 {count} 个应用……",
+      "uninstallingWith": "正在通过 {source} 卸载 {names}……",
+      "waitingUninstaller": "正在等待 {name} 的卸载程序——请在其自己的窗口中回答其提问……",
+      "uninstallingOf": "正在卸载 {name}（第 {index} 个，共 {count} 个）——请在其自己的窗口中回答其提问……",
+      "waitingSetup": "正在等待 {name} 的安装程序完成……",
+      "waitingRepair": "正在等待 {name} 的修复程序完成……"
+    },
+    "message": {
+      "wingetNoList": "winget 未返回应用列表。请参见下方输出。",
+      "setupClosed": "{name} 的安装程序已关闭。",
+      "repairClosed": "{name} 的修复程序已关闭。",
+      "setupStopped": "已停止等待；{name} 的安装程序可能仍处于打开状态。",
+      "repairStopped": "已停止等待；{name} 的修复程序可能仍处于打开状态。",
+      "setupTimedOut": "{name} 的安装程序在一小时后仍在运行。",
+      "repairTimedOut": "{name} 的修复程序在一小时后仍在运行。",
+      "stillIn": "{name} 仍位于 {folder} 中。",
+      "brewFailed": "Homebrew 无法卸载 {name}（退出代码 {code}）。{why}",
+      "brewNotStarted": "无法卸载 {name}：Homebrew 未能启动。",
+      "stoppedUninstalling": "已停止卸载 {name}。"
+    },
+    "linux": {
+      "systemImage": "{name} 属于系统映像：此处无法卸载或更新它。",
+      "exitCode": "{program} 以退出代码 {code} 结束",
+      "notRead": "{program} 无法读取其记录（{why}）",
+      "notStarted": "{program} 未能启动",
+      "otherUser": "{name} 属于其他用户：只有该用户才能卸载它。",
+      "readOnlyStore": "{name} 位于只读存储中，例如 Nix 的存储：安装它的工具会将其移除。",
+      "unsafeFolder": "只有 root 才能移除 {name}，但它位于你可以更改的文件夹中：因此不会以 root 身份从该处移除。",
+      "dpkgUnread": "无法读取其状态文件（{error}）",
+      "newerBuild": "较新的构建版本",
+      "flatpakSystemUnread": "无法读取系统安装的 {kind} 文件夹（{error}）",
+      "flatpakUserUnread": "无法读取你的安装的 {kind} 文件夹（{error}）",
+      "flatpakNamedUnread": "无法读取安装项 {name} 的 {kind} 文件夹（{error}）",
+      "flatpakMoved": "{name} 位于 FLATPAK_SYSTEM_DIR 所指向的系统安装中，即 {dir}：此处无法卸载或更新它，因为以 root 身份运行的命令会改为作用于 /{system}。",
+      "pacmanUnread": "无法读取其本地数据库（{error}）",
+      "pacmanRecords_one": "无法读取其本地数据库中 {count} 个软件包的记录",
+      "pacmanRecords_other": "无法读取其本地数据库中 {count} 个软件包的记录",
+      "noCheckupdates": "检查更新需要 pacman-contrib（未安装 checkupdates）",
+      "noFrontEnd": "未找到受支持的软件包管理器（dnf、yum 或 zypper）：此处无法卸载或更新 {name}。"
+    },
+    "page": {
+      "ago": {
+        "today": "今天",
+        "yesterday": "昨天",
+        "ago": "{span}前",
+        "days_one": "{count} 天",
+        "days_other": "{count} 天",
+        "months_one": "{count} 个月",
+        "months_other": "{count} 个月",
+        "years_one": "{count} 年",
+        "years_other": "{count} 年"
+      },
+      "names": {
+        "last": "{names}和{last}",
+        "more": "{names}等{count}个"
+      },
+      "list": {
+        "scanning": "正在扫描",
+        "reading": "正在读取本机及当前用户的应用清单。",
+        "noneReported": "未报告任何已安装的应用",
+        "noMatch": "没有与你输入内容匹配的应用或发布者。",
+        "noUpdate": "没有应用有较新版本。",
+        "noApps": "此处没有应用。"
+      },
+      "kind": {
+        "msix": "Microsoft Store 应用",
+        "msi": "Windows Installer（MSI）",
+        "registry": "传统安装程序",
+        "bundle": "应用包",
+        "appStore": "Mac App Store 应用",
+        "cask": "Homebrew cask",
+        "pacman": "pacman 软件包",
+        "dpkg": "apt 软件包",
+        "rpm": "rpm 软件包",
+        "flatpak": "Flatpak 应用",
+        "desktopEntry": "桌面条目"
+      },
+      "details": {
+        "onWinget": "（winget 上为 {version}）",
+        "notSeen": "未检测到"
+      },
+      "moreActions": "更多操作",
+      "exportCsv": "将列表导出为 CSV……",
+      "checkingNewer": "正在检查较新版本……",
+      "output": "上次 winget 运行的输出",
+      "groups": {
+        "updates": "更新",
+        "all": "所有应用",
+        "store": "应用商店应用"
+      },
+      "readingList": "正在读取列表……",
+      "measuring": "正在测量应用文件夹，已完成 {done}/{all}……",
+      "hidden_one": "已隐藏 {count} 个软件包：仅列出桌面应用。",
+      "hidden_other": "已隐藏 {count} 个软件包：仅列出桌面应用。",
+      "showAllPackages": "显示所有软件包",
+      "search": "查找应用或发布者",
+      "incomplete": "列表不完整：部分来源无法读取。",
+      "band": {
+        "notChecked": "尚未检查应用是否有较新版本",
+        "upToDate": "winget 所知的每个应用都是最新版本",
+        "checkedAt": "今天 {time} 通过 winget 检查",
+        "keepUsing": "此操作运行期间，你仍可继续使用应用。",
+        "checkExplain": "检查会向 winget（App Installer）查询你的哪些应用有较新版本。这需要几秒钟，且无需管理员权限。",
+        "stopWaiting": "停止等待",
+        "check": "检查更新",
+        "checkAgain": "再次检查",
+        "sourcesNotChecked": "此电脑上未检查较新版本",
+        "packagesUpToDate": "所有软件包都是最新版本",
+        "asRoot": "它以管理员权限运行，因此无法在此处停止。运行期间，你仍可继续使用应用。",
+        "sourcesExplain": "此电脑上的所有来源在没有管理员权限的情况下都无法判断。对于 pacman，请安装 pacman-contrib（checkupdates）。",
+        "stop": "停止",
+        "updateAll": "全部更新（{count}）"
+      },
+      "cards": {
+        "recent": "你在过去 6 个月内打开过",
+        "tools": "工具及其他程序的组成部分",
+        "unused": "超过 6 个月未打开",
+        "toolsBody": "{names}。Windows 未检测到它们从“开始”菜单打开，因此其他程序可能正在使用它们。",
+        "unusedBody_one": "{names}。卸载它可释放 {size}。",
+        "unusedBody_other": "{names}。卸载它们可释放 {size}。",
+        "updateOne": "更新 {name}",
+        "updateThese": "更新这 {count} 个",
+        "permission": "安装程序可能会请求权限",
+        "review": "检查 {count} 个"
+      },
+      "columns": {
+        "application": "应用",
+        "version": "版本",
+        "lastOpened": "上次打开",
+        "size": "大小",
+        "lastOpenedHint": "Windows 会记录从“开始”菜单、任务栏或资源管理器打开的应用。短横线表示未检测到此应用以该方式打开。"
+      },
+      "tickAll": "勾选所有显示的应用",
+      "sections": {
+        "recent": "过去 6 个月内打开过",
+        "unused": "超过 6 个月未打开",
+        "unusedHint": "可考虑卸载",
+        "tools": "工具及其他程序的组成部分",
+        "toolsHint": "未检测到从“开始”菜单打开"
+      },
+      "held": "已锁定",
+      "uninstallMenu": "卸载……",
+      "openFolder": "打开文件夹",
+      "copyDetails": "复制详细信息",
+      "detailsCopied": "详细信息已复制",
+      "showFewer": "收起",
+      "showMore": "再显示 {count} 个",
+      "showAll": "显示全部 {count} 个",
+      "ticked": {
+        "count_one": "已勾选 {count} 个应用",
+        "count_other": "已勾选 {count} 个应用",
+        "size": "其文件夹共 {size}",
+        "more": "以及另外 {count} 个",
+        "update": "将 {count} 个更新到较新版本",
+        "uninstall": "卸载 {count} 个应用……",
+        "clear": "取消勾选"
+      },
+      "side": {
+        "installedOn": "安装于 {date}",
+        "installed": "已安装",
+        "from": "来自 {source}",
+        "onWinget": "在 winget 上",
+        "onWingetStore": "在 winget（Microsoft Store）上",
+        "version": "版本",
+        "noNewerFrom": "{source} 没有较新版本。",
+        "sourceCantTell": "其来源在此电脑上无法报告较新版本。",
+        "upToDate": "在 winget 上已是最新版本",
+        "wingetUnknown": "winget 不认识此应用，因此无法判断是否存在较新版本。",
+        "notChecked": "尚未检查是否有较新版本。",
+        "notOpenedFor": "已有 {span} 未打开（最后一次打开于 {date}）。",
+        "frees": "卸载它可释放 {size}。",
+        "lastOpened": "上次打开于 {ago}（{date}）。",
+        "neverSeen": "Windows 未检测到它从“开始”菜单、任务栏或资源管理器打开。其他程序可能仍在使用它。",
+        "updateToNewer": "更新到较新版本",
+        "updateTo": "更新到 {version}",
+        "installerNote": "安装程序可能会请求权限。如果 {name} 已打开，请先将其关闭。",
+        "modify": "修改",
+        "modifyHint": "启动应用自身的安装程序，以添加或移除其部分组件",
+        "repair": "修复",
+        "repairHint": "Windows Installer 会恢复缺失或损坏的文件",
+        "website": "网站"
+      },
+      "facts": {
+        "publisher": "发布者",
+        "version": "版本",
+        "installed": "安装时间",
+        "lastOpened": "上次打开",
+        "size": "大小",
+        "sizeMeasured": "其文件夹中 {size}",
+        "sizeReported": "{size}（由应用报告）",
+        "unknown": "未知",
+        "scope": "范围",
+        "source": "来源",
+        "package": "软件包",
+        "installation": "安装项",
+        "held": "已锁定",
+        "desktopEntry": "桌面条目",
+        "registryKey": "注册表项",
+        "folder": "文件夹",
+        "wingetId": "winget ID",
+        "uninstall": "卸载"
+      },
+      "dialog": {
+        "updateOne": "更新 {name}？",
+        "updateMany": "更新 {count} 个应用？",
+        "wingetNote": "winget 会依次下载并运行每个安装程序。安装程序可能会请求管理员权限；如果某个应用已打开，可能需要先将其关闭。",
+        "update": "更新",
+        "updateApps": "更新 {count} 个应用",
+        "cancel": "取消",
+        "uninstallOne": "卸载 {name}？",
+        "uninstallMany": "卸载 {count} 个应用？",
+        "sourcesNote": "每个来源都会移除其软件包，同一来源的软件包通过一条命令完成；对于为所有用户安装的软件包，会先要求输入密码。此操作无法在此撤销。",
+        "appsNote": "这些应用将依次被移除：每个应用自己的卸载程序依次启动，对于商店应用，Windows 会为你的账户将其移除。卸载程序可能会提出它自己的问题。此操作无法在此撤销。",
+        "uninstall": "卸载",
+        "uninstallApps": "卸载 {count} 个应用"
+      },
+      "saved": "已保存 {path}",
+      "notSaved": "无法保存：{error}",
+      "notes": {
+        "updatePacman": "pacman 会同步其数据库，并通过这些软件包升级整个系统：Arch 不支持部分升级。会先要求输入密码。",
+        "updateSource": "其来源会更新这些应用，并先要求输入密码。",
+        "uninstallMsix": "Windows 会为你的账户移除此商店应用。此操作无法在此撤销。",
+        "uninstallBundle": "该应用将被移到废纸篓；当该应用不属于你时，Finder 会要求输入密码。你可以从废纸篓将其放回。",
+        "uninstallCask": "Homebrew 会卸载此 cask 及其安装的应用。此操作无法在此撤销。",
+        "uninstallRegistry": "应用自带的卸载程序将启动。它可能会提出自己的问题，并决定移除哪些内容。此操作无法在此撤销。",
+        "uninstallEntryUser": "下列文件将被移到回收站，无需输入密码。你可以从回收站将其放回。",
+        "uninstallEntrySystem": "下列文件在你输入密码后将被移到 root 的回收站，而不是你自己的回收站：你无法从自己的回收站将其放回。此操作无法在此撤销。",
+        "uninstallPackageUser": "它将由其自身的来源从你的账户中移除，无需输入密码。此操作无法在此撤销。",
+        "uninstallPackage": "它将由其自身的来源（pacman、apt 等）移除，并会先要求输入密码。此操作无法在此撤销。",
+        "trash": "已移到回收站："
+      }
+    },
+    "words": {
+      "description": {
+        "windows": "已安装的程序，通过 winget 进行更新和卸载。",
+        "linux": "来自系统来源的已安装软件包和应用，以及它们的更新和卸载。",
+        "macos": "已安装的应用、Mac App Store 应用和 Homebrew cask，以及它们的卸载。"
+      },
+      "programs": {
+        "apt": {
+          "linux": "apt（dpkg 系统）"
+        },
+        "rpm": {
+          "linux": "rpm、dnf、yum 或 zypper"
+        },
+        "checkupdates": {
+          "linux": "checkupdates（pacman-contrib，用于检查更新）"
+        },
+        "gio": {
+          "linux": "gio（用于将手动安装的桌面条目移到回收站）"
+        },
+        "homebrew": {
+          "macos": "Homebrew（用于 cask）"
+        }
+      },
+      "note": {
+        "windows": "更新需要联网以及 winget（App Installer）；商店应用通过 PowerShell 读取。只有当安装程序或卸载程序需要时，才会通过 UAC 请求管理员权限：请勿以管理员身份启动此应用。",
+        "linux": "列表读取自 pacman 的本地数据库、dpkg 的状态文件（apt 会移除和更新其软件包）、Flatpak 安装项、snap，以及 rpm 数据库（dnf、yum 或 zypper 会移除和更新其软件包）。卸载或更新为整个系统安装的软件包时，会通过 pkexec 要求输入密码：请勿以 root 身份启动此应用；你自己安装的 Flatpak 则无需任何确认。较新版本通过 checkupdates 检查（需要联网）、snap、apt 已下载的软件包列表、dnf、yum 或 zypper 已下载的元数据，以及 Flatpak 已获取的元数据进行检查。没有任何软件包拥有的桌面条目（AppImage 及其他手动安装的应用）也会列出；卸载其中一个时，会将其及其 AppImage 移到你的回收站（使用 gio，否则直接移动），而对于为所有用户安装的应用，则使用 gio 移到 root 的回收站。在基于映像的系统（rpm-ostree 或只读的 /usr）上，会列出映像中的软件包，但没有“卸载”和“更新”。",
+        "macos": "应用读取自 /Applications 和 ~/Applications，cask 读取自 Homebrew 的 Caskroom，并读取每个应用通过 Spotlight 上次打开的时间。卸载时，会通过 Finder 将应用移到废纸篓；当该应用不属于你时，Finder 会要求输入密码。cask 则通过 Homebrew 卸载。"
+      },
+      "nothingReported": {
+        "windows": "Windows 未发布任何可见的卸载条目。",
+        "linux": "此电脑上的软件包来源未列出任何软件包。",
+        "macos": "在应用文件夹中未找到任何应用包或 Homebrew cask。"
+      },
+      "noSource": {
+        "linux": "此电脑上未找到任何软件包来源：没有 pacman、dpkg 或 rpm 数据库，没有 Flatpak 安装项，也没有 snapd。"
+      },
+      "essentialPackage": {
+        "linux": "{name} 是系统的必需组件：apt 不会将其移除。"
+      },
+      "heldPackage": {
+        "linux": "apt 将其保持在此版本：更新时会保持不变（apt-mark hold）。"
+      },
+      "settingsLink": {
+        "windows": "打开 Windows 设置 › 已安装的应用"
+      }
+    }
+  },
+  "drivers": {
+    "name": "驱动程序",
+    "use": {
+      "network": "检查更新时",
+      "disk": "安装时"
+    },
+    "kinds": {
+      "display": "显示",
+      "network": "网络",
+      "sound": "声音",
+      "input": "鼠标、键盘和控制器",
+      "bluetooth": "蓝牙",
+      "cameras": "摄像头",
+      "printers": "打印机",
+      "storage": "存储",
+      "usb": "USB",
+      "system": "芯片组和系统",
+      "software": "软件组件",
+      "monitors": "显示器",
+      "security": "安全",
+      "ports": "端口",
+      "other": "其他"
+    },
+    "notes": {
+      "reading": "正在读取驱动程序……",
+      "failed": "无法枚举驱动程序",
+      "nothingReported": "未报告任何驱动程序",
+      "noMatchingDrivers": "没有匹配的驱动程序。",
+      "noProblem": "没有设备存在问题。",
+      "noDriversHere": "此处没有驱动程序。",
+      "noMatch": "没有与你输入内容匹配的驱动程序或厂商。",
+      "storeReading": "正在读取驱动程序存储库……",
+      "storeFailed": "无法读取驱动程序存储库",
+      "storeNothingReported": "驱动程序存储库中没有任何软件包",
+      "noPackagesHere": "此处没有软件包。",
+      "storeNoMatch": "没有与你输入内容匹配的软件包、INF、提供商或设备。",
+      "filtersReading": "正在读取筛选器……",
+      "filtersFailed": "无法列出筛选器",
+      "filtersNoMatch": "没有与你输入内容匹配的筛选器。",
+      "noFilters": "未加载任何筛选器。",
+      "kernelNoMatch": "没有驱动程序名称、显示名称或供应商与该筛选条件匹配。"
+    },
+    "hints": {
+      "device": "查找驱动程序或厂商",
+      "kernel": "驱动程序名称、服务或供应商",
+      "filter": "筛选器名称",
+      "store": "软件包、INF、提供商或设备"
+    },
+    "panel": {
+      "selectDevice": "选择一个设备以查看其详细信息。",
+      "selectKernel": "选择一个内核模块，以查看它位于何处、占用多少内存以及能否被卸载。",
+      "connected": "已连接，{status}",
+      "notConnected": "未连接",
+      "installUpdate": "安装更新",
+      "someNeedRestart": "{who}。部分驱动程序需要重新启动。",
+      "installAnyway": "仍然安装 {version}……",
+      "makerDownloads": "打开 {maker} 驱动程序下载页面",
+      "searchNewer": "搜索较新的驱动程序",
+      "protected": "这是{kind}：禁用、重新启动或回滚它需要更严格的确认。"
+    },
+    "band": {
+      "showThem": "显示它们",
+      "keepUsing": "此操作运行期间，你仍可继续使用应用。",
+      "makerSite": "显卡和其他一些设备可能在其厂商网站上有较新的驱动程序。",
+      "showDriver": "显示此驱动程序",
+      "needsRestart": "需要重新启动才能完成。",
+      "needsShutdown": "需要关机才能完成：仅重新启动不够。",
+      "andMore": "以及另外 {count} 个",
+      "olderThanYours": "它比你已安装的 {version} 更旧，因此未列出。",
+      "notNewer": "它不比已安装的驱动程序更新，因此未列出。",
+      "installAnyway": "仍然安装",
+      "check": "检查更新",
+      "install_one": "安装更新",
+      "install_other": "安装 {count} 项更新",
+      "checkAgain": "再次检查",
+      "checkedAt": "今天 {time} 检查"
+    },
+    "say": {
+      "noPath": "此项目没有可用的可执行文件路径。",
+      "fileNotFound": "未找到文件 {path}。",
+      "shaCopied": "SHA-256 已复制。",
+      "saved": "已保存 {path}",
+      "notSaved": "无法保存：{error}"
+    },
+    "kernel": {
+      "unknownAmount": "未知数量",
+      "memoryNote": "无法读取已加载的内核模块列表，因此内核内存未知。",
+      "shown_one": "已显示 {count} 项",
+      "shown_other": "已显示 {count} 项",
+      "updated": "更新于 {time}",
+      "drivers": "驱动程序",
+      "loaded": "已加载",
+      "loadedSub": "当前已链接到内核中",
+      "thirdParty": "第三方",
+      "memory": "内核内存",
+      "memorySub": "由已加载的驱动程序映像占用",
+      "serviceName": "服务名称",
+      "kind": "类型",
+      "loadIndex": "加载索引",
+      "loadOrderGroup": "加载顺序组",
+      "dependsOn": "依赖于",
+      "location": "位置",
+      "unload": "卸载",
+      "group": "{group}（组）"
+    },
+    "menu": {
+      "more": "更多操作",
+      "installInf": "从 INF 文件安装……",
+      "scan": "扫描硬件变化",
+      "exportCsv": "将列表导出为 CSV……"
+    },
+    "page": {
+      "lastOutput": "上次工具的输出",
+      "showDisconnected": "显示未连接的设备",
+      "security": "安全"
+    },
+    "tabs": {
+      "hardware": "硬件驱动程序",
+      "problems": "问题",
+      "kernel": "内核模块",
+      "store": "驱动程序存储库",
+      "filters": "筛选器驱动程序"
+    },
+    "columns": {
+      "class": "类别",
+      "driver": "驱动程序",
+      "maker": "厂商",
+      "version": "版本",
+      "date": "日期",
+      "name": "名称",
+      "state": "状态",
+      "startType": "启动类型",
+      "type": "类型",
+      "vendor": "供应商",
+      "signature": "签名",
+      "filter": "筛选器",
+      "altitude": "高度",
+      "instances": "实例",
+      "frame": "帧",
+      "package": "软件包",
+      "provider": "提供商",
+      "signer": "签名者",
+      "usedBy": "使用者"
+    },
+    "list": {
+      "checkMaker_one": "已有 {count} 年：请向厂商核实",
+      "checkMaker_other": "已有 {count} 年：请向厂商核实",
+      "folded_one": "{count} 个条目已合并为一项",
+      "folded_other": "{count} 个条目已合并为一项",
+      "notConnected": "未连接",
+      "new": "新版本：{version}",
+      "upToDate": "已是最新"
+    },
+    "actions": {
+      "openFolder": "打开驱动程序所在文件夹",
+      "copyDetails": "复制详细信息",
+      "searchOnline": "在线搜索",
+      "device": "设备",
+      "openDeviceManager": "在设备管理器中打开",
+      "openFileLocation": "打开文件位置",
+      "openDeviceManagerShort": "打开设备管理器",
+      "advanced": "高级",
+      "copyService": "复制服务名称",
+      "copySha": "复制 SHA-256",
+      "virusTotal": "在 VirusTotal 上查询",
+      "unload": "卸载……"
+    },
+    "details": {
+      "maker": "厂商",
+      "version": "版本",
+      "released": "发布日期",
+      "package": "软件包",
+      "entries": "条目",
+      "identicalEntries_one": "{count} 个相同条目",
+      "identicalEntries_other": "{count} 个相同条目"
+    },
+    "problems": {
+      "code": "代码 {code}：{explanation}",
+      "try": "可尝试：",
+      "fixDriver": "更新或重新安装驱动程序",
+      "fixRestart": "重新启动设备",
+      "fixEnable": "启用设备",
+      "unknown": "Windows 报告此设备存在问题。",
+      "band_one": "{count} 个设备存在问题",
+      "band_other": "{count} 个设备存在问题",
+      "code1": "设备未正确配置。",
+      "code3": "驱动程序可能已损坏，或电脑内存不足。",
+      "code10": "设备无法启动。",
+      "code12": "设备找不到足够的可用资源。",
+      "code14": "在电脑重新启动之前，设备无法正常工作。",
+      "code16": "Windows 无法识别设备使用的所有资源。",
+      "code18": "需要重新安装此设备的驱动程序。",
+      "code19": "注册表中关于该设备的信息不完整或已损坏。",
+      "code21": "Windows 正在移除该设备。",
+      "code22": "设备已被禁用。",
+      "code24": "设备无法正常工作，或未安装其全部驱动程序。",
+      "code28": "未安装驱动程序。",
+      "code29": "由于固件未分配资源，设备已被禁用。",
+      "code31": "Windows 无法加载该设备所需的驱动程序。",
+      "code32": "此设备的某个驱动程序服务已被禁用。",
+      "code33": "Windows 无法确定该设备需要哪些资源。",
+      "code34": "Windows 无法确定该设备的设置。",
+      "code35": "此电脑的固件信息不足，无法设置该设备。",
+      "code36": "设备请求的中断已被占用。",
+      "code37": "Windows 无法启动该设备驱动程序。",
+      "code38": "由于之前的副本仍驻留在内存中，Windows 无法加载该驱动程序。",
+      "code39": "Windows 无法加载该驱动程序：它可能已损坏或缺失。",
+      "code40": "Windows 无法访问该设备，因为其在注册表中的服务项缺失或有误。",
+      "code41": "Windows 已加载该驱动程序，但找不到该设备。",
+      "code42": "Windows 无法加载该驱动程序，因为另一个设备使用了相同的标识符。",
+      "code43": "由于设备报告了问题，Windows 已停止该设备。",
+      "code44": "某个应用程序或服务关闭了该设备。",
+      "code45": "设备未连接。",
+      "code46": "电脑正在关机，因此 Windows 无法使用该设备。",
+      "code47": "该设备已为安全移除做好准备，因此 Windows 无法使用它。",
+      "code48": "由于已知问题，Windows 已阻止该设备的软件。",
+      "code49": "Windows 系统设置过大，无法启动新设备。",
+      "code50": "Windows 无法应用该设备的全部属性。",
+      "code51": "该设备正在等待另一个设备启动。",
+      "code52": "Windows 无法验证该驱动程序的数字签名。",
+      "code53": "该设备已保留给 Windows 内核调试器使用。",
+      "code54": "设备发生故障，Windows 正在将其重置。"
+    },
+    "store": {
+      "devices_one": "{count} 个设备",
+      "devices_other": "{count} 个设备",
+      "removeCount": "移除 {count} 个……",
+      "removeOld": "移除旧软件包",
+      "remove": "移除……",
+      "backUpSelected": "备份所选项",
+      "backUpAll": "备份驱动程序……",
+      "force": "即使正在使用也移除……",
+      "removeSelectedNote": "从不强制移除。正在使用的软件包会被拒绝。",
+      "removeOldNote": "仅限标记为“旧”且未“在用”的软件包。",
+      "unknown": "未知",
+      "packages": "软件包",
+      "thirdParty": "第三方",
+      "old": "旧",
+      "used": "在用",
+      "canBeFreed": "可释放",
+      "noDevice": "无设备",
+      "originalInf": "原始 INF",
+      "size": "大小",
+      "flags": "标记",
+      "flagOld": "旧",
+      "flagInUse": "在用",
+      "flagInbox": "内置",
+      "inUseReason": "有设备正在使用它",
+      "notRemovedInUse": "未移除：有设备正在使用它。",
+      "notInStore": "它不在驱动程序存储库中",
+      "removed_one": "已移除 {count} 个软件包。",
+      "removed_other": "已移除 {count} 个软件包。",
+      "removedFreed_one": "已移除 {count} 个软件包，释放了 {size}。",
+      "removedFreed_other": "已移除 {count} 个软件包，释放了 {size}。",
+      "notRemoved": "未移除：{name}（{why}）",
+      "restoreNote": "如需还原备份，请使用“从 INF 文件安装……”，每个软件包选择一个 INF。",
+      "backedUp_one": "已将 {count} 个驱动程序软件包备份到 {folder}。",
+      "backedUp_other": "已将 {count} 个驱动程序软件包备份到 {folder}。",
+      "notBackedUp": "未备份：{name}（{why}）"
+    },
+    "dialogs": {
+      "sendSha": "发送 SHA-256",
+      "sendShaAsk": "要将此文件的 SHA-256 发送到 VirusTotal 吗？文件本身不会被上传。",
+      "askedOnce": "只询问一次。在 设置 › 附加组件 › 驱动程序 中默认关闭。",
+      "unloadTitle": "卸载此驱动程序？",
+      "unload": "卸载",
+      "unloadEffect": "使用它的设备将停止工作，直到它重新加载或{restart}。",
+      "installVersion": "安装 {version}",
+      "olderTitle": "安装较旧的驱动程序？",
+      "olderNote": "它不比你现有的驱动程序更新。仅当你要回退到该版本时才安装。",
+      "install": "安装",
+      "infTitle": "安装此驱动程序软件包？",
+      "infWhat": "{path} 将被添加，并安装到匹配的设备上。",
+      "restoreTitle": "未创建还原点",
+      "continue": "继续",
+      "restoreAsk": "不创建新的还原点而继续吗？",
+      "removeOld_one": "移除 {count} 个旧软件包？",
+      "removeOld_other": "移除 {count} 个旧软件包？",
+      "removeForced": "即使正在使用也移除 {name}？",
+      "removeOne": "移除 {name}？",
+      "removePackages_one": "移除 {count} 个驱动程序软件包？",
+      "removePackages_other": "移除 {count} 个驱动程序软件包？",
+      "removeEvenInUse": "即使正在使用也移除",
+      "remove": "移除",
+      "aDeviceStops": "某个设备将停止工作，并且在你重新安装其驱动程序之前可能无法恢复。",
+      "devicesStop": "{devices}将停止工作，并且在你重新安装其驱动程序之前可能无法恢复。",
+      "inUseRefused": "正在使用：将被拒绝",
+      "runsPnputil": "将运行 pnputil /delete-driver {name} /uninstall /force。",
+      "backUpAll": "备份每个第三方驱动程序",
+      "backUpSelected_one": "备份所选的 {count} 个软件包",
+      "backUpSelected_other": "备份所选的 {count} 个软件包",
+      "backUp_one": "备份 {count} 个软件包",
+      "backUp_other": "备份 {count} 个软件包",
+      "folder": "文件夹",
+      "chooseFolder": "选择文件夹",
+      "browse": "浏览……",
+      "datedSubfolder": "将创建一个带日期的子文件夹（{folder}）。",
+      "backUpTo": "将驱动程序备份到",
+      "choose": "选择"
+    },
+    "compare": {
+      "installed": "已安装",
+      "download": "下载",
+      "onThisPc": "此电脑上"
+    },
+    "copy": {
+      "device": "设备",
+      "class": "类别",
+      "manufacturer": "制造商",
+      "service": "服务",
+      "status": "状态",
+      "instanceId": "实例 ID",
+      "hardwareIds": "硬件 ID",
+      "newer": "较新",
+      "notNewer": "不是较新版本"
+    },
+    "status": {
+      "notConnected": "未连接",
+      "disabled": "已禁用",
+      "problem": "存在问题（代码 {code}）",
+      "working": "正常工作",
+      "notStarted": "未启动"
+    },
+    "state": {
+      "stopped": "已停止",
+      "startPending": "等待启动",
+      "stopPending": "等待停止",
+      "running": "正在运行",
+      "continuePending": "等待继续",
+      "pausePending": "等待暂停",
+      "paused": "已暂停"
+    },
+    "unload": {
+      "notLoaded": "未加载。",
+      "offered": "可供卸载。",
+      "unreadable": "不提供卸载：无法读取其配置。",
+      "mostRefuse": "可供卸载：系统运行期间，大多数驱动程序会拒绝此请求。"
+    },
+    "scope": {
+      "all": "全部",
+      "loaded": "已加载",
+      "notLoaded": "未加载",
+      "thirdParty": "第三方",
+      "unsigned": "未签名"
+    },
+    "kind": {
+      "kernel": "内核",
+      "fileSystem": "文件系统",
+      "recognizer": "识别器",
+      "adapter": "适配器"
+    },
+    "device": {
+      "disable": "禁用设备",
+      "enable": "启用设备",
+      "restart": "重新启动设备",
+      "rollback": "回滚驱动程序",
+      "askDisable": "禁用 {name}？",
+      "askEnable": "启用 {name}？",
+      "askRestart": "重新启动 {name}？",
+      "askRollback": "回滚 {name}？",
+      "disableConsequence": "设备将停止工作，直到你重新启用它。",
+      "restartConsequence": "设备会暂停片刻，然后重新启动。",
+      "storage": "存储设备",
+      "display": "显示适配器",
+      "system": "系统设备",
+      "strongWarning": "这是{kind}：在{restart}之前，你可能会失去屏幕显示或启动磁盘。"
+    },
+    "engine": {
+      "busy": "另一个驱动程序任务正在运行。请等待其完成。",
+      "installingPackage": "正在安装驱动程序软件包",
+      "removing_one": "正在移除 {count} 个驱动程序软件包",
+      "removing_other": "正在移除 {count} 个驱动程序软件包",
+      "removalFailed": "移除失败：{error}",
+      "nothingToBackUp": "没有可备份的第三方驱动程序软件包。",
+      "backingUp_one": "正在备份 {count} 个驱动程序软件包",
+      "backingUp_other": "正在备份 {count} 个驱动程序软件包",
+      "backupFailed": "备份失败：{error}",
+      "cancelled": "已取消：未更改任何内容。",
+      "disabling": "正在禁用设备",
+      "enabling": "正在启用设备",
+      "restarting": "正在重新启动设备",
+      "rollingBack": "正在回滚驱动程序",
+      "scanning": "正在扫描硬件变化",
+      "unloading": "正在请求驱动程序卸载",
+      "cannotRead": "无法读取 {path}：{error}",
+      "unsupported": "此系统无法执行此操作。",
+      "readingSecurity": "正在读取安全设置……"
+    },
+    "setting": {
+      "on": "开",
+      "off": "关",
+      "unreadable": "无法读取"
+    },
+    "filters": {
+      "needsAdmin": "列出筛选器需要管理员权限。",
+      "intro": "当前已加载的文件系统小型过滤器，与 fltmc 显示的一致。",
+      "readOnly": "只读：卸载过滤器可能会禁用安全软件。",
+      "side": "筛选器驱动程序仅供参考。",
+      "answered": "过滤器管理器返回了 {code}。"
+    },
+    "signature": {
+      "signed": "已签名",
+      "unsigned": "未签名",
+      "couldNotCheck": "无法检查：{reason}",
+      "notChecked": "未检查",
+      "doesNotVerify": "签名验证失败（{why}）"
+    },
+    "win": {
+      "cancelled": "在 Windows 提示处取消：未更改任何内容。",
+      "restoreCreated": "已创建还原点。",
+      "restoreOff": "驱动器 {drive} 上的系统还原已关闭。",
+      "restoreRecent": "Windows 在过去 24 小时内已创建过还原点。",
+      "restoreFailedWhy": "无法创建还原点：{error}",
+      "restoreFailed": "无法创建还原点。",
+      "installFailed": "安装失败：{error}",
+      "aborted": "{title}（已中止）",
+      "installedFailed": "已安装 {count} 项；失败：{failed}",
+      "installedWithErrors_one": "已安装 {count} 个驱动程序更新（{errors} 个出错）。",
+      "installedWithErrors_other": "已安装 {count} 个驱动程序更新（{errors} 个出错）。",
+      "installed_one": "已安装 {count} 个驱动程序更新。",
+      "installed_other": "已安装 {count} 个驱动程序更新。",
+      "noPreviousDriver": "未保留此设备的旧驱动程序。",
+      "done": "完成。",
+      "restartToFinish": "请重新启动 Windows 以完成。",
+      "refused": "Windows 拒绝了操作：{why}",
+      "doneRestart": "完成。请重新启动 Windows 以完成。",
+      "infInstalled": "驱动程序软件包已安装。",
+      "infNotNeeded": "该软件包已添加，但没有设备需要它（其驱动程序不更新或不匹配）。",
+      "scanFinished": "硬件扫描已完成。",
+      "unloadAsked": "已请求驱动程序卸载。",
+      "notLoaded": "该驱动程序未加载。",
+      "refusedUnload": "驱动程序拒绝卸载；在 Windows 重新启动前它将保持加载状态。",
+      "dependents": "未卸载：其他驱动程序依赖于它。",
+      "finishedWithCode": "已结束，代码 {code}。请参见下方输出。"
+    },
+    "linux": {
+      "modulesUnread": "无法读取内核的已加载模块列表。",
+      "otherModulesUseIt": "不提供卸载：其他模块正在使用它。",
+      "inUse": "不提供卸载：它正在使用中。",
+      "cannotUnload": "不提供卸载：内核无法卸载它。",
+      "notSettled": "不提供卸载：它正在加载或卸载中。",
+      "mounted": "不提供卸载：已挂载的文件系统正在使用它。",
+      "storage": "不提供卸载：它驱动着一个存储设备。",
+      "graphics": "不提供卸载：它驱动着正在使用的显卡。",
+      "network": "不提供卸载：它驱动着正在使用的网络连接。",
+      "fwupdMissing": "固件更新需要 fwupd，但它尚未安装：请安装 “fwupd” 软件包。",
+      "exitCode": "fwupdmgr 退出代码 {code}。",
+      "didNotStart": "fwupdmgr 未能启动（{why}）。",
+      "stopped": "它已被停止。",
+      "problem": {
+        "acPower": "请将电脑连接到交流电源",
+        "battery": "请先为电池充电",
+        "lid": "请打开笔记本电脑的盖子",
+        "pending": "已有一项更新正在等待电脑重新启动",
+        "inProgress": "该设备的另一项更新正在进行中",
+        "inUse": "设备正在使用中",
+        "display": "请连接显示器",
+        "unreachable": "无法访问该设备",
+        "locked": "其固件已锁定",
+        "insecure": "系统的固件设置不安全",
+        "lowerPriority": "另一个设备正在安装此更新",
+        "license": "该设备没有对应的许可证",
+        "emulated": "该设备是模拟设备",
+        "other": "现在不提供：fwupd 报告“{problem}”。",
+        "notNow": "现在不提供：{why}。"
+      },
+      "devicesUnread": "无法读取内核的设备列表。",
+      "refreshFailed": "无法刷新固件更新列表：{why}",
+      "checkFailed": "无法检查固件更新：{why}",
+      "badId": "“{id}”不是固件设备 ID：未安装任何内容。",
+      "rereadFailed": "无法重新读取固件更新：{why} 未安装任何内容。",
+      "noLongerOffered": "设备 {id} 未更新：fwupd 已不再为其提供更新。",
+      "notUpdatedWhy": "{name} 未更新。{why}",
+      "promptClosedNothing": "权限提示已关闭：未安装任何内容。",
+      "promptClosedFor": "已为 {name} 关闭权限提示：未更新。",
+      "notUpdated": "{name} 未更新：{why}",
+      "mayNotBeUpdated": "{name} 可能未更新：无法重新读取 fwupd 的设备信息。",
+      "leftAt": "{name} 未更新：fwupd 将其保持在版本 {version}。",
+      "installed_one": "已安装 {count} 个固件更新。",
+      "installed_other": "已安装 {count} 个固件更新。",
+      "shutDown": "请关闭电脑后重新开机，以完成 {name} 的更新。",
+      "notUnloaded": "“{service}”未卸载：{why}",
+      "notLoaded": "它未加载。",
+      "notUnloadedBecause": "“{service}”未卸载。{why}",
+      "unloaded": "“{service}”已卸载。",
+      "passwordClosed": "密码提示已关闭：未更改任何内容。",
+      "notUnloadedCode": "“{service}”未卸载（modprobe 退出代码 {code}）。",
+      "pkexecDidNotStart": "pkexec 未能启动（{why}）。"
+    },
+    "cli": {
+      "invalidScope": "{value}（有效范围：{valid}）"
+    },
+    "macos": {
+      "profileNotRun": "无法运行硬件配置工具（system_profiler）。",
+      "toolsNotRun": "无法运行扩展工具（kmutil、systemextensionsctl）。",
+      "profileUnreadable": "无法读取硬件配置：{error}"
+    },
+    "startType": {
+      "boot": "引导",
+      "system": "系统",
+      "automatic": "自动",
+      "manual": "手动",
+      "disabled": "已禁用",
+      "unknown": "未知",
+      "loaded": "已加载",
+      "systemExtension": "系统扩展"
+    },
+    "description": {
+      "windows": "已安装的驱动程序、其版本以及可用更新。",
+      "linux": "已安装的驱动程序及其版本。",
+      "macos": "设备、内核和系统扩展，及其版本和签名。"
+    },
+    "needs": {
+      "windows": "搜索驱动程序更新需要联网以及 Windows Update 服务。仅在安装、扫描硬件变化、卸载驱动程序、移除驱动程序软件包、备份驱动程序、禁用、启用、重新启动或回滚设备以及创建还原点时（通过 PowerShell、pnputil 和 sc），才会通过 UAC 请求管理员权限：请勿以管理员身份启动此应用。读取列表、问题、签名、驱动程序存储库、安全设置和筛选器驱动程序只需普通权限。\n联网还用于“在 VirusTotal 上查询”，该功能默认关闭，且仅发送文件的 SHA-256。",
+      "macos": "读取设备（硬件配置）、已加载的内核扩展、系统扩展、它们的签名以及安全设置（SIP 和 Gatekeeper）只需普通权限；不会更改任何内容。\n联网仅用于“在 VirusTotal 上查询”，该功能默认关闭，且仅发送文件的 SHA-256。"
+    },
+    "sys": {
+      "kernelDriversTile": {
+        "windows": "已在 Windows 中注册",
+        "linux": "系统已知的内核模块",
+        "macos": "内核和系统扩展"
+      },
+      "kernelThirdPartyTile": {
+        "windows": "非 Microsoft 提供",
+        "linux": "非系统自带",
+        "macos": "非 Apple 提供"
+      },
+      "kernelReading": {
+        "windows": "正在向服务控制管理器查询此计算机上注册的每个驱动程序。",
+        "linux": "正在读取内核模块……",
+        "macos": "正在读取此 Mac 上的内核和系统扩展……"
+      },
+      "nothingReported": {
+        "windows": "Windows 未发布任何驱动程序注册信息。",
+        "linux": "系统未报告任何驱动程序。",
+        "macos": "macOS 未报告任何设备或扩展。"
+      },
+      "storeNothingReported": {
+        "windows": "Windows 未报告任何第三方驱动程序软件包。",
+        "linux": "系统未报告任何驱动程序软件包。",
+        "macos": "macOS 未报告任何驱动程序软件包。"
+      },
+      "storeInboxNote": {
+        "windows": "内置（Microsoft）软件包：不提供移除。",
+        "linux": "系统软件包：不提供移除。",
+        "macos": "macOS 软件包：不提供移除。"
+      },
+      "storeStripNote": {
+        "windows": "在没有管理员权限的情况下读取。Microsoft 内置软件包从不提供移除。",
+        "linux": "在没有管理员权限的情况下读取。系统软件包从不提供移除。",
+        "macos": "在没有管理员权限的情况下读取。macOS 软件包从不提供移除。"
+      },
+      "shippedWithSystem": {
+        "windows": "随 Windows 提供"
+      },
+      "driverRow": {
+        "windows": "服务",
+        "linux": "驱动程序",
+        "macos": "服务"
+      },
+      "updateColumn": {
+        "windows": "Windows Update",
+        "linux": "更新",
+        "macos": "更新"
+      },
+      "restartToFinish": {
+        "windows": "请重新启动 Windows，以完成驱动程序安装。",
+        "linux": "请重新启动电脑，以完成固件更新的安装。",
+        "macos": "请重新启动 Mac，以完成驱动程序安装。"
+      },
+      "adminPrompt": {
+        "windows": "Windows 请求管理员权限",
+        "linux": "系统请求权限",
+        "macos": "macOS 请求管理员权限"
+      },
+      "unloadAsked": {
+        "windows": "将请求 Windows 停止“{service}”。",
+        "linux": "将请求系统停止“{service}”。",
+        "macos": "将请求 macOS 停止“{service}”。"
+      },
+      "checkOnOpen": {
+        "windows": "打开页面时检查 Windows Update",
+        "linux": "打开页面时检查固件更新",
+        "macos": "打开页面时检查驱动程序更新"
+      },
+      "selectHint": {
+        "windows": "选择一个驱动程序，以查看其详细信息以及 Windows Update 为其提供的更新。",
+        "linux": "选择一个驱动程序，以查看其详细信息。",
+        "macos": "选择一个驱动程序，以查看其详细信息以及为其提供的更新。"
+      },
+      "allUpToDate": {
+        "windows": "Windows Update 显示所有驱动程序均为最新版本",
+        "linux": "所有设备都已是最新固件",
+        "macos": "所有驱动程序均为最新版本"
+      },
+      "checkExplained": {
+        "windows": "检查会将每个驱动程序与 Windows Update 进行比较。最多需要一分钟，且无需管理员权限。",
+        "linux": "检查会在从互联网获取最新列表后，为此电脑的设备向 fwupd 查询固件更新。无需管理员权限。",
+        "macos": "检查会将每个驱动程序与提供的更新进行比较。最多需要一分钟，且无需管理员权限。"
+      },
+      "searches": {
+        "windows": "正在搜索 Windows Update",
+        "linux": "正在搜索固件更新",
+        "macos": "正在搜索驱动程序更新"
+      },
+      "downloadFrom": {
+        "windows": "来自{provider}，发布于{date}。通过 Windows Update 下载，共 {size}。",
+        "linux": "来自{provider}，发布于{date}。下载 {size}。",
+        "macos": "来自{provider}，发布于{date}。下载 {size}。"
+      },
+      "alsoOffers": {
+        "windows": "Windows Update 还提供 {name} {version}，{comparison}",
+        "linux": "还提供：{name} {version}，{comparison}",
+        "macos": "还提供：{name} {version}，{comparison}"
+      },
+      "olderOffer": {
+        "windows": "Windows Update 提供较旧的 {version}",
+        "linux": "提供较旧的 {version}",
+        "macos": "提供较旧的 {version}"
+      },
+      "notCompared": {
+        "windows": "尚未与 Windows Update 进行比较。",
+        "linux": "尚未检查更新。",
+        "macos": "尚未检查更新。"
+      },
+      "newerAvailable": {
+        "windows": "Windows Update 上有较新的驱动程序",
+        "linux": "提供较新的驱动程序",
+        "macos": "提供较新的驱动程序"
+      },
+      "olderThanThis": {
+        "windows": "Windows Update 提供的 {version} 比此版本更旧。",
+        "linux": "所提供的更新 {version} 比此版本更旧。",
+        "macos": "所提供的更新 {version} 比此版本更旧。"
+      },
+      "nothingNewer": {
+        "windows": "Windows Update 上没有更新的版本",
+        "linux": "没有提供更新的版本",
+        "macos": "没有提供更新的版本"
+      },
+      "offeredColumn": {
+        "windows": "Windows Update 上",
+        "linux": "已提供",
+        "macos": "已提供"
+      },
+      "makerFirst": {
+        "windows": "显卡驱动程序通常会先在 {maker} 的网站上发布，然后才出现在 Windows Update 中。",
+        "linux": "显卡驱动程序通常会先在 {maker} 的网站上发布，然后才出现在系统更新中。",
+        "macos": "显卡驱动程序通常会先在 {maker} 的网站上发布，然后才出现在系统更新中。"
+      },
+      "makerMay": {
+        "windows": "此驱动程序发布于 {date}。Windows Update 没有更新的版本；厂商网站上可能有。",
+        "linux": "此驱动程序发布于 {date}。没有提供更新的版本；厂商网站上可能有。",
+        "macos": "此驱动程序发布于 {date}。没有提供更新的版本；厂商网站上可能有。"
+      },
+      "olderConfirm": {
+        "windows": "Windows Update 提供 {model}（{version}）。",
+        "linux": "已提供：{model}（{version}）。",
+        "macos": "已提供：{model}（{version}）。"
+      },
+      "detailsLine": {
+        "windows": "Windows Update 提供：{title}（{version}，{comparison}）",
+        "linux": "已提供的更新：{title}（{version}，{comparison}）",
+        "macos": "已提供的更新：{title}（{version}，{comparison}）"
+      },
+      "notChecked": {
+        "windows": "驱动程序尚未检查更新",
+        "linux": "固件尚未检查更新",
+        "macos": "驱动程序尚未检查更新"
+      },
+      "installTitle": {
+        "windows": "安装驱动程序更新？",
+        "linux": "安装固件更新？",
+        "macos": "安装驱动程序更新？"
+      },
+      "searching": {
+        "windows": "正在 Windows Update 中检查驱动程序更新……",
+        "linux": "正在检查固件更新……",
+        "macos": "正在检查驱动程序更新……"
+      },
+      "searchFailed": {
+        "windows": "无法检查 Windows Update",
+        "linux": "无法检查固件更新",
+        "macos": "无法检查驱动程序更新"
+      },
+      "confirmPrompt": {
+        "windows": "确认 Windows 提示",
+        "linux": "确认权限提示",
+        "macos": "确认管理员提示"
+      },
+      "startedAtBoot": {
+        "windows": "不提供卸载：Windows 在启动时加载了它，而内核拒绝停止自行启动的驱动程序。",
+        "linux": "不提供卸载：系统在启动时加载了它，而内核拒绝停止自行启动的驱动程序。",
+        "macos": "不提供卸载：macOS 在启动时加载了它，而内核拒绝停止自行启动的驱动程序。"
+      },
+      "unloadAsksRights": {
+        "windows": "需要管理员权限（Windows 会请求）；系统运行期间，大多数驱动程序会拒绝此请求。",
+        "linux": "需要管理员权限（系统会请求）。",
+        "macos": "需要管理员权限（macOS 会请求）；系统运行期间，大多数驱动程序会拒绝此请求。"
+      },
+      "enableConsequence": {
+        "windows": "Windows 会重新启动该设备。",
+        "linux": "系统会重新启动该设备。",
+        "macos": "macOS 会重新启动该设备。"
+      },
+      "rollbackConsequence": {
+        "windows": "Windows 将回退到为此设备保留的上一个驱动程序。",
+        "linux": "系统将回退到为此设备保留的上一个驱动程序。",
+        "macos": "macOS 将回退到为此设备保留的上一个驱动程序。"
+      },
+      "systemRestarts": {
+        "windows": "Windows 将重新启动",
+        "linux": "电脑将重新启动",
+        "macos": "Mac 将重新启动"
+      },
+      "shipsWithSystem": {
+        "windows": "它随 Windows 一同提供",
+        "linux": "它随系统一同提供",
+        "macos": "它随 macOS 一同提供"
+      },
+      "bothUnreadable": {
+        "windows": "Windows 未允许我们读取这些设置，因此我们不作猜测。",
+        "linux": "此系统上无法读取这些设置，因此我们不作猜测。",
+        "macos": "macOS 未向我们提供这些设置，因此我们不作猜测。"
+      },
+      "firstUnreadable": {
+        "windows": "Windows 未允许我们读取“内存完整性”，因此我们不作猜测。",
+        "linux": "无法读取驱动程序签名检查，因此我们不作猜测。",
+        "macos": "macOS 未告知我们系统完整性保护是否开启，因此我们不作猜测。"
+      },
+      "secondUnreadable": {
+        "windows": "Windows 未允许我们读取易受攻击驱动程序阻止列表，因此我们不作猜测。",
+        "linux": "无法读取内核保护，因此我们不作猜测。",
+        "macos": "macOS 未告知我们 Gatekeeper 是否开启，因此我们不作猜测。"
+      },
+      "firstOff": {
+        "windows": "内存完整性已关闭：Windows 不会将内核与不安全的代码隔离。",
+        "linux": "驱动程序签名检查已关闭：没有有效签名的驱动程序也可以加载。",
+        "macos": "系统完整性保护已关闭：macOS 不再保护其自身文件和内核免受更改。"
+      },
+      "secondOff": {
+        "windows": "阻止列表已关闭：Windows 不会阻止已知存在漏洞的驱动程序。",
+        "linux": "内核保护已关闭：正在运行的内核可能会被更改。",
+        "macos": "Gatekeeper 已关闭：来自任何来源的应用都会无检查地打开。"
+      },
+      "readOnly": {
+        "windows": "只读：请在 Windows 安全中心中更改。",
+        "linux": "只读：此页面从不更改它们。",
+        "macos": "只读：请在“系统设置”中更改（SIP 只能在 macOS 恢复模式中更改）。"
+      },
+      "noDriver": {
+        "linux": "无：没有驱动程序绑定到它"
+      },
+      "installWarning": {
+        "linux": "安装期间请勿断开设备或电源。"
+      },
+      "first": {
+        "linux": "驱动程序签名检查",
+        "macos": "系统完整性保护",
+        "windows": "内存完整性"
+      },
+      "second": {
+        "linux": "内核保护",
+        "macos": "Gatekeeper",
+        "windows": "易受攻击驱动程序阻止列表"
+      },
+      "link": {
+        "windows": "打开 Windows 安全中心",
+        "macos": "打开“隐私与安全性”"
+      },
+      "builtinTab": {
+        "windows": "Windows 内置",
+        "linux": "系统内置",
+        "macos": "Mac 内置"
+      },
+      "readyHeadline": {
+        "windows_one": "此电脑有 {count} 个较新的驱动程序可用",
+        "windows_other": "此电脑有 {count} 个较新的驱动程序可用",
+        "linux_one": "此电脑有 {count} 个固件更新可用",
+        "linux_other": "此电脑有 {count} 个固件更新可用",
+        "macos_one": "此电脑有 {count} 个较新的驱动程序可用",
+        "macos_other": "此电脑有 {count} 个较新的驱动程序可用"
+      },
+      "installConfirm": {
+        "windows_one": "Windows Update 将下载并安装 {count} 个驱动程序更新。",
+        "windows_other": "Windows Update 将下载并安装 {count} 个驱动程序更新。",
+        "linux_one": "将下载并安装 {count} 个固件更新。",
+        "linux_other": "将下载并安装 {count} 个固件更新。",
+        "macos_one": "将下载并安装 {count} 个驱动程序更新。",
+        "macos_other": "将下载并安装 {count} 个驱动程序更新。"
+      },
+      "installing": {
+        "windows_one": "正在安装 {count} 个驱动程序更新",
+        "windows_other": "正在安装 {count} 个驱动程序更新",
+        "linux_one": "正在安装 {count} 个固件更新",
+        "linux_other": "正在安装 {count} 个固件更新",
+        "macos_one": "正在安装 {count} 个驱动程序更新",
+        "macos_other": "正在安装 {count} 个驱动程序更新"
+      }
+    },
+    "summary": {
+      "newer_one": "{count} 个较新的驱动程序",
+      "newer_other": "{count} 个较新的驱动程序"
+    },
+    "settings": {
+      "updates": "更新",
+      "makerYears": "对于早于以下年限的驱动程序，建议前往厂商网站检查",
+      "years": "年",
+      "kernelModules": "内核模块",
+      "offerVirusTotal": "提供“在 VirusTotal 上查询”",
+      "offerVirusTotalHint": "你同意一次后，仅将文件的 SHA-256 发送到 VirusTotal；不会上传文件本身",
+      "summary": "摘要",
+      "summaryTile": "在摘要中显示磁贴",
+      "summaryTileHint": "检查后，有较新版本的驱动程序"
+    }
+  },
+  "diskSpace": {
+    "name": "磁盘空间",
+    "description": "每个驱动器的可用与已用空间，以及占用空间的文件夹和文件。",
+    "note": "读取你所扫描驱动器中的每个文件夹，并将每次完成的扫描保存到其历史记录中。",
+    "use": {
+      "disk": "扫描时占用高",
+      "when": "仅在你开始扫描时"
+    },
+    "group": {
+      "fileSize": "文件大小",
+      "fileType": "文件类型",
+      "folderSize": "文件夹大小"
+    },
+    "drawing": {
+      "balls": "圆球",
+      "block": "方块"
+    },
+    "category": {
+      "media": "媒体",
+      "documents": "文档",
+      "code": "代码",
+      "archives": "压缩包",
+      "applications": "应用程序",
+      "system": "系统",
+      "other": "其他"
+    },
+    "phase": {
+      "idle": "空闲",
+      "running": "正在测量……",
+      "pausePending": "等待暂停",
+      "paused": "已暂停",
+      "stopping": "正在停止……",
+      "finished": "已完成",
+      "stopped": "部分完成"
+    },
+    "strip": {
+      "done": "已完成 {when}",
+      "partial": "部分完成 {when}",
+      "notScanned": "未扫描",
+      "keepsRunning": "切换标签页或隐藏窗口时，扫描会继续运行。"
+    },
+    "when": {
+      "dayAt": "{day} {time}",
+      "today": "今天",
+      "yesterday": "昨天",
+      "daysAgo": "{days} 天前"
+    },
+    "stop": {
+      "title": "停止扫描 {root}？",
+      "textAt": "扫描已完成 {percent}。停止后，目前已测量的结果会保留在屏幕上，但不会保存到历史记录中。",
+      "textPartway": "扫描已完成一部分。停止后，目前已测量的结果会保留在屏幕上，但不会保存到历史记录中。",
+      "dontAsk": "不再询问",
+      "stopScanning": "停止扫描",
+      "keepScanning": "继续扫描"
+    },
+    "actions": {
+      "moved": "自扫描以来，此项目可能已被移动或删除。",
+      "unavailable": "项目不可用",
+      "openFolder": "打开文件夹",
+      "copyPath": "复制路径",
+      "notTrashable": "已扫描的文件夹和驱动器无法移到回收站。",
+      "trashCancelled": "无法将项目移到回收站：操作已取消。",
+      "trashFailed": "无法将项目移到回收站。",
+      "trashFailedWhy": "无法将项目移到回收站。{why}",
+      "trashed": "已移到回收站：{path}。请重新扫描以更新大小。",
+      "seeIn": "在{page}中查看 {item}",
+      "reveal": {
+        "windows": "在文件资源管理器中显示",
+        "linux": "打开位置",
+        "macos": "打开位置"
+      },
+      "trash": {
+        "windows": "移到回收站",
+        "linux": "移到回收站",
+        "macos": "移到回收站"
+      },
+      "reasons": {
+        "gio": {
+          "linux": "需要 gio"
+        }
+      }
+    },
+    "trash": {
+      "title": "移到回收站？",
+      "text": "将“{name}”{size}移到回收站？\n{path}",
+      "confirm": "移到回收站"
+    },
+    "clear": {
+      "confirm": "清除历史记录",
+      "cancel": "取消"
+    },
+    "menu": {
+      "start": "开始",
+      "pause": "暂停",
+      "resume": "继续",
+      "stop": "停止",
+      "target": "目标",
+      "chooseFolder": "选择文件夹……",
+      "group": "分组",
+      "view": "视图",
+      "clearHistory": "清除历史记录……",
+      "measure": "开始：测量 {name}",
+      "measureAgain": "开始：重新测量 {name}",
+      "pickTitle": "选择要测量的文件夹",
+      "pickButton": "选择"
+    },
+    "notice": "磁盘空间已完成对 {root} 的测量：共 {size}，{files}。",
+    "mostly": "主要为{category}",
+    "history": {
+      "tooBig": "无法保存扫描历史记录，因为保留的结果超过了 16 MiB 的安全上限。",
+      "noFolder": "无法找到扫描历史记录文件夹。",
+      "unreadableFolder": "无法读取扫描历史记录文件夹。",
+      "badId": "无法保存扫描历史记录，因为扫描 ID 格式不正确。",
+      "tooMany": "无法保存扫描历史记录，因为其文件夹中的条目过多，无法安全管理。",
+      "notWritten": "无法保存扫描历史记录：快照文件无法写入。",
+      "empty": "已完成的扫描将保存在这里。",
+      "savedNote": "完成后将保存到历史记录",
+      "saved": "已保存到历史记录",
+      "clearTitle": "清除扫描历史记录？",
+      "leftOut_one": "有一条已保存的扫描无法读取，已从历史记录中略去。",
+      "leftOut_other": "有 {count} 条已保存的扫描无法读取，已从历史记录中略去。",
+      "clearText_one": "将删除一条已保存的扫描。此操作无法撤销。",
+      "clearText_other": "将删除 {count} 条已保存的扫描。此操作无法撤销。"
+    },
+    "nav": {
+      "otherFiles_one": "其他 {count} 个文件",
+      "otherFiles_other": "其他 {count} 个文件",
+      "otherItems_one": "其他 {count} 个项目",
+      "otherItems_other": "其他 {count} 个项目",
+      "thisFolder": "此文件夹"
+    },
+    "page": {
+      "nothingYet": "尚未测量任何内容。",
+      "veil": "测量 {name}",
+      "largestFolders_one": "最大的文件夹",
+      "largestFolders_other": "最大的 {count} 个文件夹",
+      "largestFiles_one": "最大的文件",
+      "largestFiles_other": "最大的 {count} 个文件",
+      "clickSelects": "点击画布可选中文件夹；其操作位于上方的“已选”卡片中。",
+      "noDrive": "无驱动器",
+      "groupBy": "分组：{name}",
+      "viewAs": "视图：{name}",
+      "history": "历史记录",
+      "availableAtEnd": "扫描结束后可用",
+      "measuring": "正在测量 {root}",
+      "stopped": "在测量 {root} 时已停止：共 {size}，{files}。",
+      "notSaved": "已停止的扫描不会保存到历史记录中。",
+      "largestFolder": "最大的文件夹",
+      "largestFile": "最大的文件",
+      "selected": "已选",
+      "hideExamples": "隐藏示例",
+      "seeExamples": "查看最多 {count} 个示例",
+      "dismiss": "关闭",
+      "removable": "可移动",
+      "driveSpace": "共 {total}，可用 {free}（已用 {used}%）"
+    },
+    "canvas": {
+      "filesHere": "此处的文件",
+      "restTip": "此处的文件 · {size} · {of} 的零散文件及因太小而无法绘制的项目",
+      "smallItems": "小项目",
+      "smallTip": "小项目 · {size} · {of} 的零散文件及因太小而无法绘制的项目。双击可查看详情。",
+      "empty": "此文件夹中暂无内容。",
+      "closedTip": "{tip}\n已折叠：双击以查看内部",
+      "thisLevel": "当前层级",
+      "files": "文件",
+      "closed": "文件夹（已折叠）",
+      "small": "小项目（已合并）",
+      "balls_one": "{count} 个圆球",
+      "balls_other": "{count} 个圆球",
+      "dashedBalls_one": "{count} 个虚线圆球",
+      "dashedBalls_other": "{count} 个虚线圆球",
+      "oneFile": "一个文件",
+      "onePerFile": "每个文件一个",
+      "filesSub": "{balls}，{what}",
+      "closedSub": "{balls} · 双击其中一个可查看内部",
+      "smallSub": "{balls} · 零散文件及因太小而无法绘制的项目",
+      "stripTitle": "这些圆球所代表的 {of}",
+      "stripTotal": "{size} · 每个字节都归属于这三类之一",
+      "kindHint": "将指针移到某一类型上，可在画布上点亮其圆球；点击则保持点亮。",
+      "enterHint": "回车：{action}",
+      "veilHint": "点击或按回车键开始",
+      "parent": "上一级",
+      "thisFolderOnly": "仅此文件夹"
+    },
+    "text": {
+      "files_one": "1 个文件",
+      "files_other": "{count} 个文件",
+      "fileTypes_one": "1 种文件类型",
+      "fileTypes_other": "{count} 种文件类型",
+      "progress": "{files} · 目前共 {size}",
+      "finished": "已于{day} {time} 完成，耗时 {duration}：共 {size}，{files}。",
+      "where": {
+        "nearlyAll": "{name} 占用 {size}，几乎是扫描在 {root} 上统计到的全部内容。",
+        "most": "{name} 占用 {size}，是扫描在 {root} 上统计到的大部分内容。",
+        "overHalf": "{name} 占用 {size}，超过扫描在 {root} 上统计到内容的一半。",
+        "almostHalf": "{name} 占用 {size}，接近扫描在 {root} 上统计到内容的一半。",
+        "share": "{name} 占用 {size}，占扫描在 {root} 上统计到内容的 {share}%。"
+      },
+      "unmeasured": "{root} 上已使用的 {inUse} 中，有 {gap} 未被测量：包括快照、文件系统自身的数据，或扫描无法读取的文件夹。",
+      "unreadable_one": "有 1 个文件夹无法读取，因此总数只是下限。",
+      "unreadable_other": "有 {count} 个文件夹无法读取，因此总数只是下限。",
+      "unreadableUnknown": "部分项目无法读取，因此总数只是下限。",
+      "skippedHeading": "扫描已完成，但有项目被跳过",
+      "skippedCount_one": "有 1 个项目无法测量",
+      "skippedCount_other": "有 {count} 个项目无法测量",
+      "skippedSentence": "扫描已完成。这些项目无法统计，因此总数并不完整。",
+      "left": "约剩 {duration}",
+      "example": "例如 {example}。",
+      "exampleOneSystem": "例如 {example}。该项仅系统可以读取。",
+      "exampleManySystem": "例如 {example}。这些项仅系统可以读取。",
+      "examplesNote": "最多显示八个示例。部分受系统保护或不可用的项目仍可能被跳过。",
+      "hardLinkLimit": "已达到硬链接跟踪上限。请扫描较小的文件夹。"
+    },
+    "target": {
+      "allDisks": "所有磁盘",
+      "allDisksLabel_one": "{name}   {count} 个本地驱动器",
+      "allDisksLabel_other": "{name}   {count} 个本地驱动器",
+      "driveLabel": "{mount}   已用 {used}，可用 {free}",
+      "notConnectedLabel": "{mount}   未连接",
+      "noLocal": "没有本地驱动器。",
+      "notConnected": "{mount} 未连接。"
+    },
+    "tile": {
+      "drive": "{mount}   共 {total}，可用 {free}",
+      "reading": "正在读取驱动器……",
+      "last": "上次扫描：{root} {when}",
+      "none": "尚未扫描"
+    },
+    "settings": {
+      "scans": "扫描",
+      "askStop": "停止扫描前询问",
+      "listLength": "最大文件和最大文件夹列表中的项目数",
+      "items": "项",
+      "history": "历史记录",
+      "keepLatest": "仅保留最新的扫描",
+      "keepLatestHint": "保存下一次扫描时，将删除较旧的扫描",
+      "keep": "在历史记录中保留的扫描数",
+      "scansUnit": "次扫描",
+      "folder": "历史记录文件夹",
+      "reset": "恢复默认值",
+      "pickTitle": "选择扫描历史记录的保存文件夹",
+      "summary": "摘要",
+      "tile": "在摘要中显示磁贴",
+      "tileHint": "可用空间和上次扫描"
+    }
+  },
+  "benchmarks": {
+    "name": "基准测试",
+    "description": "快速的 CPU、GPU、内存、磁盘和互联网速度测试。",
+    "note": "仅在你开始互联网测试时才使用网络。磁盘测试需要其测试文件夹中有可用空间。从不请求管理员权限。",
+    "use": {
+      "network": "仅在互联网测试期间",
+      "when": "仅在你开始测试时"
+    },
+    "tests": {
+      "cpu": "CPU",
+      "gpu": "GPU",
+      "memory": "内存",
+      "disk": "磁盘",
+      "internet": "互联网"
+    },
+    "views": {
+      "cpu": "CPU 基准测试",
+      "gpu": "GPU 基准测试",
+      "disk": "磁盘基准测试",
+      "internet": "互联网基准测试",
+      "memory": "内存基准测试"
+    },
+    "about": {
+      "cpu": "先在一个核心上进行 2 秒的运算，然后在所有核心上进行 2 秒的运算。",
+      "gpu": "在所选显卡上先运行计算着色器，再使用像素着色器绘制：约需 4 秒。",
+      "memory": "复制一个 256 MB 的数据块八次。",
+      "disk": "在测试文件夹中写入并读取一个 256 MB 的文件，然后将其删除。",
+      "internet": "依次下载和上传大小逐渐增加的数据块。仅在你点击“开始”时进行。"
+    },
+    "figures": {
+      "singleCore": "单核",
+      "multiCore": "多核",
+      "copySpeed": "复制速度",
+      "writeSpeed": "写入速度",
+      "readSpeed": "读取速度",
+      "compute": "计算",
+      "graphics": "图形",
+      "download": "下载",
+      "upload": "上传"
+    },
+    "phase": {
+      "oneCore": "正在测试一个 CPU 核心",
+      "allCores": "正在测试所有 CPU 核心",
+      "memory": "正在测试内存",
+      "gpuCompute": "正在测试 GPU 计算",
+      "gpuGraphics": "正在测试 GPU 图形",
+      "diskWrite": "正在写入测试文件",
+      "diskRead": "正在读取测试文件",
+      "download": "正在测试下载速度",
+      "upload": "正在测试上传速度"
+    },
+    "status": {
+      "cancelling": "正在取消",
+      "complete": "测试完成",
+      "cancelled": "已取消",
+      "failed": "{test}测试失败：{error}",
+      "stoppedUnexpectedly": "测试意外停止"
+    },
+    "runAll": {
+      "button": "运行所有基准测试",
+      "tooltip": "CPU → GPU → 磁盘 → 互联网，然后计算得分",
+      "line": "CPU → GPU → 磁盘 → 互联网。得分将在最后更新。",
+      "testing": "正在测试{test}",
+      "done": "{test}已完成",
+      "failed": "{test}失败",
+      "cancelled": "{test}已取消",
+      "now": "正在运行所有基准测试：当前{now}",
+      "progress": "正在运行所有基准测试：已完成 {ended}，当前{now}"
+    },
+    "band": {
+      "ready": "就绪",
+      "readyLine": "选择一项测试并点击“开始”，或运行全部测试。100 = 参考电脑。",
+      "failedLine": "保留之前的结果。",
+      "cancelledLine": "之前的结果未更改。",
+      "running": "{test}：{phase}"
+    },
+    "rail": {
+      "notRun": "尚未运行",
+      "waiting": "等待中",
+      "running": "运行中 · {percent}%",
+      "failed": "失败 · 保留上次结果",
+      "added": "已添加",
+      "notAvailable": "暂不可用"
+    },
+    "when": {
+      "todayAt": "今天 {time}",
+      "yesterdayAt": "昨天 {time}",
+      "daysAgo_one": "{count} 天前",
+      "daysAgo_other": "{count} 天前"
+    },
+    "view": {
+      "start": "开始",
+      "cancel": "取消",
+      "cancelling": "正在取消……",
+      "testedOn": "测试于 {hardware}",
+      "lastRun": "上次运行 {when}",
+      "uses": "使用 {host}",
+      "referencePc": "参考电脑 {value}",
+      "yourBest": "你的最佳成绩 {value}",
+      "lastRuns_one": "最近 {count} 次运行 · {low} – {high}",
+      "lastRuns_other": "最近 {count} 次运行 · {low} – {high}",
+      "closeApps": "关闭占用资源较多的应用，结果会更稳定。当前 CPU 占用：{percent}%",
+      "free": "可用 {size}",
+      "chooseFolder": "选择……"
+    },
+    "picker": {
+      "title": "选择驱动器上要测试的文件夹",
+      "button": "选择"
+    },
+    "card": {
+      "label": "显卡",
+      "hint": "视频卡测试所使用的显卡"
+    },
+    "hardware": {
+      "cpu": "{cpu} · {cores} 个核心，{threads} 个线程",
+      "ram": "{size} 内存",
+      "testFolder": "测试文件夹 {folder}",
+      "thisConnection": "此连接"
+    },
+    "score": {
+      "name": "综合得分",
+      "reference": "100 为参考机器：AMD Ryzen 5 7600X、NVIDIA GeForce RTX 4080 和三星 980 PRO。",
+      "note": "得分仅在同一版本内可比较。",
+      "noScoreTests": "互联网和内存测试不计入得分。",
+      "how": "CPU、GPU 和磁盘的几何平均值",
+      "hardware": "参考电脑 = 100 · 取自最近一次 CPU、GPU 和磁盘运行结果",
+      "rail": "CPU、GPU 和磁盘相对于 100",
+      "none": "无得分",
+      "noneYet": "尚无得分",
+      "figure": "得分 {score}",
+      "lastRun": "上次运行 {date}"
+    },
+    "history": {
+      "title": "{test}历史记录",
+      "runs_one": "{count} 次运行",
+      "runs_other": "{count} 次运行",
+      "clear": "清除历史记录……",
+      "clearQuestion": "清除 {test} 基准测试历史记录？",
+      "cantUndo": "此操作无法撤销。",
+      "keep": "保留",
+      "clearButton": "清除",
+      "columns": {
+        "run": "运行",
+        "score": "得分",
+        "version": "版本"
+      },
+      "empty": "基准测试完成后，结果将显示在这里。",
+      "ifFails": "如果某项测试失败，状态栏会以红色说明原因，并保留之前的结果。",
+      "gpuPurged": "较旧的 GPU 结果已被删除：GPU 测试已变更",
+      "unreadable": "无法读取基准测试历史记录（{error}）；新的运行结果将不会被保存。",
+      "setAside": "无法读取基准测试历史记录。该记录已被移至 {file}，并已开始新的历史记录。",
+      "notReplaced": "无法读取基准测试历史记录，也无法替换（{error}）。",
+      "purgeFailed": "无法删除较旧的 GPU 结果（{error}）；目前将保留它们。",
+      "saveFailed": "无法保存基准测试历史记录：{error}"
+    },
+    "tips": {
+      "closeApps": "关闭占用资源较多的应用，然后再次运行。",
+      "gpu": "更新显卡驱动程序，或选择其他显卡。",
+      "disk": "请选择一个可写入的文件夹，且其所在驱动器至少有 256 MB 可用空间。",
+      "internet": "请检查连接：测试需要访问 speed.cloudflare.com。"
+    },
+    "debug": {
+      "warning": "你正在运行调试版本，基准测试结果无效",
+      "notSaved": "运行结果不会被保存。"
+    },
+    "settings": {
+      "tests": "测试",
+      "testFolder": "测试文件夹",
+      "testFolderHint": "磁盘测试在此文件夹所在的驱动器上运行",
+      "summary": "摘要",
+      "tile": "在摘要中显示磁贴",
+      "tileHint": "上次得分及其日期"
+    },
+    "errors": {
+      "disk": {
+        "notEnoughSpace": "可用空间不足，无法运行测试。",
+        "directIo": "此驱动器不允许直接 I/O。",
+        "create": "无法创建测试文件。",
+        "write": "写入测试文件失败。",
+        "flush": "刷新测试文件失败。",
+        "rewind": "将测试文件重新定位到开头失败。",
+        "read": "读取测试文件失败。",
+        "noDefaultFolder": {
+          "windows": "Windows 无法找到临时文件夹。",
+          "linux": "无法找到缓存文件夹。",
+          "macos": "无法找到临时文件夹。"
+        }
+      },
+      "gpu": {
+        "shaders": "无法编译 GPU 基准测试着色器。",
+        "pipelines": "无法创建 GPU 基准测试管线。",
+        "resources": "无法为 GPU 基准测试分配资源。",
+        "compute": "GPU 计算任务失败。",
+        "graphics": "GPU 图形任务失败。",
+        "noGpu": {
+          "windows": "此系统上没有支持 Direct3D 12 的硬件 GPU。",
+          "linux": "未找到支持 Vulkan 的硬件 GPU。请为你的显卡安装发行版提供的 Vulkan 驱动程序。",
+          "macos": "此系统上没有可用的硬件 Metal GPU。"
+        },
+        "noCard": {
+          "windows": "未找到支持 Direct3D 12 的 GPU",
+          "linux": "未找到支持 Vulkan 的 GPU：请安装发行版提供的 Vulkan 驱动程序",
+          "macos": "未找到 Metal GPU"
+        }
+      },
+      "internet": {
+        "request": "无法创建测速请求。",
+        "connect": "无法连接到测速服务。",
+        "status": "测速服务拒绝了传输（HTTP {code}）。",
+        "refusing": "测速服务持续拒绝传输。",
+        "downloadTimedOut": "下载测速超时，未收到任何数据。",
+        "uploadTimedOut": "上传测速超时，未发送任何数据。",
+        "incomplete": "测速传输未完成。",
+        "certRevoked": "服务器的证书已被吊销。",
+        "certExpired": "服务器的证书已过期或尚未生效。请检查此电脑的日期和时间。",
+        "certNotForServers": "服务器的证书不能用于保护服务器。",
+        "certInvalid": "服务器的证书无效。",
+        "certOtherName": "服务器的证书是为其他名称颁发的。",
+        "certUntrusted": "此电脑不信任服务器的证书。代理、VPN 或安全软件可能正在拦截加密连接。请让管理它的人将 {host} 排除在 HTTPS 检查之外。",
+        "certRevocationUnknown": "Windows 无法检查服务器的证书是否已被吊销。"
+      }
+    }
+  },
+  "packageManager": {
+    "name": "软件包管理器",
+    "use": {
+      "network": "检查、搜索或安装期间",
+      "disk": "安装期间",
+      "when": "仅在其页面打开或有任务运行时"
+    },
+    "notice": {
+      "interrupted": "软件包管理器：上次运行已被中断",
+      "interruptedDone": "{notice}（已完成 {done}/{total}）",
+      "interruptedHover": "打开软件包管理器以继续或忽略",
+      "agreements": "许可协议将自动接受：安装时会自动同意软件包和目录的协议，不再询问。你可以在设置中关闭此功能。",
+      "agreementsShown": "（在首次安装前一直显示）"
+    },
+    "exitCode": "退出代码 {code}",
+    "installSelected": "安装所选项（{count}）",
+    "openLog": "打开日志",
+    "lastLines": "最后几行",
+    "lastLinesFrom": "来自 {name} 的最后几行",
+    "waitingNote": "当 {source} 就绪后，将显示搜索结果、捆绑包和已安装列表。",
+    "search": {
+      "searching": "正在目录中搜索“{query}”……",
+      "noMatch": "没有与“{query}”匹配的软件包。",
+      "installedUnknown": "无法确定已安装的软件包：{error}",
+      "hint": "搜索目录并按回车键",
+      "prompt": "输入名称并按回车键。在此之前不会进行搜索。",
+      "tickNote": "勾选多个软件包可依次安装。需要管理员权限的软件包会优先安装。"
+    },
+    "outcome": {
+      "notStarted": "{name} 未启动：{why}",
+      "installedNotFound": "根据 winget（{code}），{name} 已安装，但在已安装的软件包中找不到它。",
+      "installed": "{name} 已安装（{code}）。",
+      "installedRestart": "{name} 已安装；{words}。",
+      "skipped": "{name} 已跳过：{words}。",
+      "cancelled": "{name} 已取消：{words}。",
+      "failed": "{name} 已开始安装，但失败了：{words}。",
+      "installedNotFoundReason": "根据 winget（{code}）已安装，但在已安装的软件包中找不到它"
+    },
+    "columns": {
+      "name": "名称",
+      "id": "ID",
+      "version": "版本",
+      "catalog": "目录",
+      "available": "可用"
+    },
+    "errors": {
+      "logFolder": "无法创建日志文件夹 {folder}（{error}）。",
+      "logFolderTitle": "无法创建日志文件夹 {folder}（{error}）。",
+      "stopped": "已停止。",
+      "unexpected": "软件包管理器意外停止",
+      "alreadyInstalled": "已安装",
+      "catalogUnavailable": "其目录“{catalog}”不可用",
+      "turnedOff": "软件包管理器已关闭",
+      "seriesStopped": "该系列任务已停止"
+    },
+    "busy": {
+      "installing": "正在安装 {name}……",
+      "building": "正在构建 {name}……",
+      "uninstalling": "正在卸载 {name}……",
+      "installingAny": "正在安装……",
+      "doingOne": "{doing} {name}……",
+      "doingMany_one": "{doing} {count} 个软件包……",
+      "doingMany_other": "{doing} {count} 个软件包……",
+      "doingNth": "{doing} {name}（第 {index}/{total} 个）……"
+    },
+    "queue": {
+      "holder": "安装队列：{doing}。",
+      "holderWaiting_one": "安装队列：{doing}；{count} 项等待中。",
+      "holderWaiting_other": "安装队列：{doing}；{count} 项等待中。"
+    },
+    "catalogs": {
+      "updating": "正在更新目录…… 首次更新可能需要一分钟。",
+      "updated": "目录已是最新。",
+      "failed": "无法更新目录：{why}"
+    },
+    "close": {
+      "installs": "一系列安装任务正在运行（已完成 {done}/{total}）。关闭时会让当前软件包完成安装，但不会再启动其他软件包；其余项目可在下次启动时继续。",
+      "updates": "一系列更新任务正在运行（已完成 {done}/{total}）。关闭时会让当前软件包完成更新，但不会再启动其他软件包；其余项目可在下次启动时继续。"
+    },
+    "settings": {
+      "installs": "安装",
+      "acceptWhy": "安装时会自动同意软件包和目录的协议，因此一系列任务不会因询问而中断",
+      "accept": "自动接受许可协议",
+      "bundleFolder": "捆绑包文件夹",
+      "reset": "恢复默认值",
+      "chooseFolder": "选择捆绑包的文件夹",
+      "choose": "选择"
+    },
+    "band": {
+      "checking": "正在检查 {source}……",
+      "checkingNote": "检查仅在打开此页面时运行，应用启动时从不运行。",
+      "registering": "正在注册 App Installer……",
+      "registeringNote": "通过 PowerShell 为你的账户运行 Add-AppxPackage。这需要几秒钟。",
+      "checkAgain": "再次检查",
+      "installWait": "在此操作结束前，“安装”按钮将保持等待。"
+    },
+    "scopes": {
+      "results": "搜索结果",
+      "installed": "已安装的软件包",
+      "bundles": "捆绑包"
+    },
+    "result": {
+      "installed": "已安装",
+      "install": "安装"
+    },
+    "kind": {
+      "installing": "正在安装",
+      "updating": "正在更新",
+      "installed": "已安装",
+      "updated": "已更新"
+    },
+    "status": {
+      "waiting": "等待中",
+      "running": "{doing}……",
+      "okRestart": "{done}；请重新启动 Windows 以完成",
+      "skipped": "已跳过：{why}",
+      "cancelled": "已取消",
+      "failed": "失败：{why}",
+      "notStarted": "未启动：{why}",
+      "manual": "需手动安装：{url}"
+    },
+    "series": {
+      "running": "{doing} 第 {index}/{total} 个：{name}",
+      "progress": "已完成 {done} · 等待中 {waiting}",
+      "stopping": "将在当前软件包之后停止……",
+      "stopAfter": "在此项之后停止",
+      "turningOff": "当前软件包结束后，软件包管理器将关闭。其余项目将不会开始。",
+      "retry": "重试失败的项目",
+      "retryNote": "重试会按原来的顺序，再次运行失败和未启动的软件包。",
+      "headlineInstall": "已安装 {done}/{total}",
+      "headlineUpdate": "已更新 {done}/{total}",
+      "failed": " · {count} 个失败",
+      "notStarted": " · {count} 个未启动",
+      "thisRun": "本次运行",
+      "thisSeries": "本系列任务",
+      "packages_one": "{count} 个软件包",
+      "packages_other": "{count} 个软件包",
+      "openSite": "打开网站",
+      "needsAdmin": "需要管理员权限",
+      "thePackage": "该软件包",
+      "openLogs": "打开日志文件夹"
+    },
+    "summary": {
+      "notDone": "{name} 尚未完成。",
+      "installed": "{name} 已安装。",
+      "updated": "{name} 已更新。",
+      "installedRestart": "{name} 已安装；请重新启动 Windows 以完成。",
+      "updatedRestart": "{name} 已更新；请重新启动 Windows 以完成。",
+      "skipped": "{name} 已跳过：{why}。",
+      "cancelled": "{name} 已取消。",
+      "failed": "{name} 失败：{why}。",
+      "notStarted": "{name} 未启动：{why}。",
+      "manual": "{name} 需手动安装：{url}",
+      "allInstalled": "全部 {count} 个软件包已安装。",
+      "allUpdated": "全部 {count} 个软件包已更新。",
+      "class": "{class}：{list}。",
+      "classInstalled": "已安装",
+      "classInstalledRestart": "已安装，请重新启动 Windows 以完成",
+      "classUpdated": "已更新",
+      "classUpdatedRestart": "已更新，请重新启动 Windows 以完成",
+      "classSkipped": "已跳过",
+      "classCancelled": "已取消",
+      "classFailed": "失败",
+      "classNotStarted": "未启动",
+      "classManual": "需手动安装"
+    },
+    "panel": {
+      "placeholder": "选择单个条目以查看详细信息。",
+      "ticked": "已勾选的软件包",
+      "tickedNote": "它们将依次安装。你可以在任一项之后停止；其余项目将列为未启动。",
+      "clearTicks": "取消勾选",
+      "fromCatalog": "来自 {catalog} 目录",
+      "notInstalled": "未安装",
+      "onThisPc": "此电脑上",
+      "alreadyInstalled": "已安装",
+      "install": "安装 {name}",
+      "updateTo": "更新到 {version}",
+      "aboutBundle": "关于此捆绑包",
+      "entries": "条目",
+      "entriesValue": "{count} · 已勾选 {ticked}",
+      "byHand": "手动",
+      "byHandValue": "{count} 个带链接",
+      "problems": "问题",
+      "problemsValue": "{count} 个无法在此安装",
+      "folder": "文件夹",
+      "bundleNote": "版本留空表示最新版本。默认范围由安装程序自行决定。"
+    },
+    "installed": {
+      "checkUpdates": "检查更新",
+      "adminHint": "卸载它需要管理员权限：请以管理员身份重新启动应用后再试。",
+      "shortened_one": "未显示 {count} 个软件包：winget 缩短了其 ID。",
+      "shortened_other": "未显示 {count} 个软件包：winget 缩短了其 ID。",
+      "updatedVersionNotFound": "根据 winget（{code}）已更新，但在已安装的软件包中找不到版本 {version}",
+      "updatedNotFound": "根据 winget（{code}）已更新，但在已安装的软件包中找不到它",
+      "needsAdmin": "{name} 无法卸载：{words}。{hint}",
+      "stillAfterUninstaller": "卸载程序关闭后，{name} 仍处于已安装状态。",
+      "uninstalled": "{name} 已卸载。",
+      "stillAfterWinget": "winget 卸载了 {name}（{code}）后，它仍处于已安装状态。",
+      "uninstalledRestart": "{name} 已卸载；{words}。",
+      "notUninstalled": "{name} 未卸载：{words}。",
+      "couldNotUninstall": "{name} 无法卸载：{words}。",
+      "waitingUninstaller": "正在等待 {name} 的卸载程序——请在其自己的窗口中回答其提问……",
+      "stopWaiting": "停止等待",
+      "notRead": "列出 winget 在此电脑上能看到的内容，以及哪些软件包有较新版本。",
+      "reading": "正在列出已安装的软件包……",
+      "allCurrent": "所有软件包都是最新版本。",
+      "newer_one": "{count} 个软件包有较新版本",
+      "newer_other": "{count} 个软件包有较新版本",
+      "updateAll": "全部更新（{count}）",
+      "uninstall": "卸载",
+      "update": "更新",
+      "newerGroup": "有较新版本",
+      "currentGroup": "已是最新",
+      "showFewer": "收起",
+      "showAll": "显示全部 {count} 个"
+    },
+    "journal": {
+      "interrupted": "上次运行已被中断：已完成 {done}/{total}。",
+      "ignore": "忽略",
+      "continue": "继续"
+    },
+    "bundle": {
+      "notABundleWhy": "此文件不是捆绑包：{why}。",
+      "notABundle": "此文件不是捆绑包。",
+      "noSchema": "此文件不是捆绑包：缺少 schema_version。",
+      "noEntries": "此文件不是捆绑包：缺少条目列表。",
+      "entrySkipped": "条目 {index} 已跳过：{why}。",
+      "notAnEntry": "它不是一个条目",
+      "badManual": "其 manual 字段既不是 true 也不是 false",
+      "notText": "其 {field} 不是文本",
+      "manualNeedsName": "手动条目需要名称",
+      "manualNeedsLink": "手动条目需要链接",
+      "noCatalog": "未指定目录",
+      "noId": "缺少 ID",
+      "badScope": "其范围“{scope}”既不是 user 也不是 machine",
+      "emptyField": "其 {field} 为空",
+      "longField": "其 {field} 过长（超过 {max} 个字符）",
+      "badField": "不允许其 {field}“{value}”",
+      "notWeb": "链接“{url}”不是网址（须为 http 或 https）",
+      "noEquivalent": "此系统上没有对应项",
+      "catalogUnavailable": "目录不可用",
+      "sourceLeftOut": "{source} 的应用不在捆绑包中：{error}",
+      "notAdded": "未添加该条目：{why}。",
+      "versionNotChanged": "版本未更改：{why}。",
+      "saved": "已保存到 {path}。",
+      "notSaved": "无法保存 {path}：{error}",
+      "notRead": "无法读取 {path}：{error}",
+      "newer": "此捆绑包由较新版本的应用创建：仅显示当前版本能识别的条目。",
+      "create": "根据已安装的应用创建捆绑包",
+      "open": "打开捆绑包……",
+      "about": "捆绑包是一份包含版本和范围的软件包列表，保存为文件后，可在另一台电脑上打开，以一次性安装全部软件包。",
+      "reading": "正在读取已安装的软件包……",
+      "newTitle": "根据此电脑新建捆绑包",
+      "save": "保存捆绑包……",
+      "manualNote": "添加 winget 没有的程序；它将列为需手动安装，并附带其链接。",
+      "link": "链接",
+      "add": "添加",
+      "openedTitle": "已打开的捆绑包",
+      "opened": "已打开",
+      "entries_one": "{count} 个条目",
+      "entries_other": "{count} 个条目",
+      "close": "关闭",
+      "export": "导出为 winget 格式……",
+      "idOrLink": "ID 或链接",
+      "scope": "范围",
+      "installsAs": "以 {catalog} {id} 安装",
+      "manual": "手动",
+      "latest": "最新",
+      "byHand": "手动安装",
+      "defaultScope": "默认范围",
+      "scopeUser": "用户",
+      "scopeMachine": "计算机"
+    },
+    "winget": {
+      "notAnExportWhy": "此文件不是 winget 导出文件：{why}。",
+      "notAnExport": "此文件不是 winget 导出文件。",
+      "noSources": "此文件不是 winget 导出文件：缺少软件源列表。",
+      "packageSkipped": "软件包 {index} 已跳过：{why}。",
+      "noCatalog": "其软件源未指定目录",
+      "notExported": "无法导出 {path}：{error}",
+      "exported": "已为 winget 导出到 {path}。",
+      "manualLeftOut_one": " 已略去 {count} 个手动条目。",
+      "manualLeftOut_other": " 已略去 {count} 个手动条目。"
+    },
+    "readiness": {
+      "missing": "未安装 winget",
+      "notRegistered": "winget 未注册",
+      "tooOld": "winget {version} 版本过旧",
+      "ready": "{source} {version} 已就绪",
+      "notInstalled": "{source} 未安装",
+      "aurMissing": "未安装 AUR 辅助工具",
+      "aurReady": "通过 {helper} 使用 AUR 已就绪",
+      "missingDetail": "软件包管理器需要 winget，它随 App Installer 一同提供。不含 Microsoft Store 的 Windows 版本（例如 LTSC）不包含它：请从 Microsoft 的页面获取，然后再次检查。",
+      "notRegisteredDetail": "此电脑上有 App Installer，但 winget 无法为你的账户启动。通常重新注册 App Installer 即可解决；无需管理员权限。",
+      "tooOldDetail": "软件包管理器需要 winget {version} 或更高版本。请从 Microsoft Store 更新 App Installer，然后再次检查。",
+      "readyDetail": "你可以从 winget 目录中搜索并安装程序。",
+      "homebrewMissingDetail": "软件包管理器使用 Homebrew 安装、更新和移除程序。请从其官方网站安装 Homebrew，然后再次检查。",
+      "homebrewReadyDetail": "你可以搜索并安装 Homebrew 的 formula 和 cask。",
+      "flatpakMissingDetail": "软件包管理器使用 Flatpak 安装、更新和移除应用。请使用发行版的软件包管理器安装 “flatpak” 软件包，然后再次检查。",
+      "flatpakReadyDetail": "你可以搜索并安装 Flatpak 应用。",
+      "packageKitMissingDetail": "软件包管理器使用 PackageKit 安装、更新和移除发行版的软件包。请使用发行版的软件包管理器安装 “packagekit” 软件包，然后再次检查。",
+      "packageKitReadyDetail": "你可以搜索并安装发行版的软件包。",
+      "snapMissingDetail": "不提供 Snap 应用：此电脑上没有 snap 命令，或其 snapd 服务无响应。要添加它们，请使用发行版的软件包管理器安装 “snapd” 软件包并启动其服务，然后再次检查。",
+      "snapReadyDetail": "你可以搜索并安装 Snap 应用。",
+      "aurMissingDetail": "在基于 Arch 的系统上，安装了 paru 或 yay 后即可提供 AUR 软件包。",
+      "aurReadyDetail": "你可以搜索 AUR 软件包；每个软件包只有在你确认已阅读其 PKGBUILD 后才会构建。",
+      "getAppInstaller": "获取 App Installer",
+      "register": "注册 App Installer",
+      "updateInStore": "在 Microsoft Store 中更新",
+      "getHomebrew": "获取 Homebrew",
+      "setUpFlatpak": "设置 Flatpak",
+      "setUpSnap": "设置 Snap"
+    },
+    "catalog": {
+      "registerFailed": "注册 App Installer 失败（退出代码 {code}）。{output}",
+      "searchFailed": "搜索失败：{why}。",
+      "notListed": "winget 未列出已安装的软件包。",
+      "listFailed": "winget 无法列出已安装的软件包：{why}。",
+      "listUnreadable": "无法读取 winget 的已安装软件包列表：{error}"
+    },
+    "source": {
+      "didNotStart": "{program} 未能启动。",
+      "searchFailed": "搜索失败（退出代码 {code}）。{output}",
+      "notInstalled": "{name} 未安装。",
+      "dependents": "其他软件包依赖于它：{names}。未更改任何内容。",
+      "promptClosed": "权限提示已关闭，未更改任何内容（退出代码 {code}）",
+      "notAuthorised": "未获得权限（退出代码 {code}）",
+      "named": "{source}：{error}"
+    },
+    "aur": {
+      "readPkgbuild": "阅读 PKGBUILD",
+      "page": "AUR 页面",
+      "reviewDetail": "版本 {version}，最近更改于 {changed}。构建时会以你的身份运行其脚本，并导入其中指定的 PGP 密钥。",
+      "confirm": "我已阅读 PKGBUILD——构建 {name} {version}",
+      "needsReview": "需要审阅：AUR 软件包是由其维护者编写的构建脚本，无人进行审查。请在 {pkgbuild} 阅读其 PKGBUILD（其页面：{page}）。构建时还会导入其 PKGBUILD 中指定的 PGP 密钥。然后选择“{confirm}”；一系列安装和更新任务从不会构建它。",
+      "noHelper": "未安装 AUR 辅助工具（paru 或 yay）。",
+      "notAName": "“{name}”不是 AUR 软件包名称。",
+      "yayUnreadable": "无法读取 yay 的设置，因此无法确定其 sudoloop 是否已关闭。",
+      "yaySudoloop": "yay 的设置开启了 sudoloop，这会运行 “pkexec -v” 并失败。请在 yay 的 config.json 中将 “sudoloop” 设为 false，然后重新构建。",
+      "yayUnknown": "yay 的设置未说明其 sudoloop 是否已关闭。",
+      "paruUnreadable": "无法读取 paru 的设置，因此无法确定 SudoFlags 是否为空。",
+      "paruSudoFlags": "paru 的设置中设定了 SudoFlags，paru 会将其传递给 pkexec。请在 paru.conf 中清除 SudoFlags，然后重新构建。",
+      "listFailed": "pacman 无法列出 AUR 软件包（退出代码 {code}）。{output}",
+      "depUnchecked": "无法检查其依赖项“{dependency}”。",
+      "depsFailed": "pacman 无法检查其依赖项（退出代码 {code}）。{output}",
+      "depUnmet": "其依赖项“{dependency}”未满足：软件源中的版本为 {name} {version}。",
+      "depNoVersion": "无法检查其依赖项“{dependency}”：软件源中没有列出 {name} 的任何版本。",
+      "settingsFailed": "{program} 无法显示其设置（退出代码 {code}）。",
+      "notInAur": "{name} 不在 AUR 中。",
+      "needsAurPackages": "它需要以下尚未安装的 AUR 软件包：{names}。请先分别通过各自的 AUR 安装功能安装它们，然后再安装此软件包。"
+    },
+    "flatpak": {
+      "listFailed": "Flatpak 无法列出已安装的应用（退出代码 {code}）。{output}",
+      "notAnId": "“{id}”不是 Flatpak 应用 ID。",
+      "refreshFailed": "Flatpak 无法更新其远程仓库的应用列表（退出代码 {code}）。{output}"
+    },
+    "snap": {
+      "notAName": "“{name}”不是 snap 名称。",
+      "needsClassic": "{id} 需要经典限制模式：它可以修改 Snap 通常运行所在沙盒之外的系统，因此本应用不会安装它。如仍要安装，请在终端中运行 “snap install --classic {id}”。",
+      "classic": "经典限制模式",
+      "listFailed": "Snap 无法列出已安装的 snap（退出代码 {code}）。{output}"
+    },
+    "homebrew": {
+      "listFailed": "Homebrew 无法列出已安装的软件包（退出代码 {code}）。{output}",
+      "listUnreadable": "无法读取 Homebrew 的已安装软件包列表：{error}",
+      "updateFailed": "Homebrew 无法更新（退出代码 {code}）。{output}"
+    },
+    "packageKit": {
+      "notAName": "“{id}”不是你所用发行版的软件包。",
+      "ended": "{what}：PackageKit 以退出代码 {code} 结束。",
+      "why": "{what}：{why}",
+      "listFailed": "PackageKit 无法列出已安装的软件包",
+      "updatesFailed": "PackageKit 无法列出更新",
+      "notFound": "PackageKit 找不到它",
+      "nothingToDo": "没有需要执行的操作（退出代码 {code}）",
+      "cancelled": "未获得权限，未更改任何内容（退出代码 {code}）",
+      "needsConfirmation": "需要你在系统软件工具中确认，未更改任何内容（退出代码 {code}）",
+      "untrusted": "某个软件包未由本系统信任的密钥签名，未更改任何内容（退出代码 {code}）",
+      "failed": "PackageKit 无法完成操作（退出代码 {code}）",
+      "searchFailed": "搜索失败",
+      "notInRepos": "{id} 不在你所用发行版的软件仓库中。",
+      "removalFailed": "PackageKit 无法确定移除操作"
+    },
+    "words": {
+      "description": {
+        "windows": "从 winget 目录中安装、更新和移除程序。",
+        "linux": "安装、更新和移除 Flatpak 应用、Snap 应用、发行版的软件包以及 AUR 软件包。",
+        "macos": "安装、更新和移除 Homebrew 的 formula 和 cask。"
+      },
+      "programs": {
+        "aur": {
+          "linux": "paru 或 yay（AUR）"
+        }
+      },
+      "needs": {
+        "windows": "安装需要联网以及 winget（App Installer）。部分安装程序会通过其自身的 UAC 提示请求管理员权限；本应用不以管理员身份启动。",
+        "linux": "搜索和安装需要联网以及 Flatpak。你自己的 Flatpak 安装中的应用无需提示即可安装；对系统安装的更改则会通过 pkexec 请求权限。发行版的软件包通过 PackageKit 提供（如已安装）：对于这些软件包的更改，系统会自行请求权限。Snap 应用通过 snapd 提供（如已安装）。安装了 paru 或 yay 时会提供 AUR 软件包：只有在你确认已阅读其 PKGBUILD 后，才会以你的身份构建每个软件包，并通过 pkexec 安装。",
+        "macos": "搜索和安装需要联网以及 Homebrew（brew.sh）。Homebrew 以你自己的权限运行；应用的安装程序可能会自行要求输入密码。"
+      },
+      "reasons": {
+        "winget": {
+          "windows": "需要 winget"
+        },
+        "homebrew": {
+          "windows": "需要 Homebrew",
+          "linux": "需要 Homebrew",
+          "macos": "需要 Homebrew"
+        },
+        "flatpak": {
+          "windows": "需要 Flatpak",
+          "linux": "需要 Flatpak",
+          "macos": "需要 Flatpak"
+        }
+      }
+    }
+  },
+  "systemReport": {
+    "name": "系统报告",
+    "description": "一份面向技术支持的电脑纯文本报告：你可以选择要包含的部分以及需要移除的个人数据，查看确切文本后再保存或复制。",
+    "note": "无论应用使用何种语言，报告本身始终以英文撰写，以便技术支持人员阅读。",
+    "use": {
+      "disk": "保存时",
+      "when": "页面打开期间"
+    },
+    "page": {
+      "pickOne": "请至少选择一个部分",
+      "ready_one": "报告已就绪：{count} 个部分",
+      "ready_other": "报告已就绪：{count} 个部分",
+      "save": "保存报告……",
+      "copy": "复制",
+      "copied": "已复制",
+      "savedTo": "已保存到 {path}",
+      "saved": "已保存 {path}",
+      "saveFailed": "无法保存报告：{error}",
+      "whatGoesIn": "包含的内容",
+      "addonOff": "{name} 附加组件已关闭。",
+      "turnOn": "开启它",
+      "removePersonal": "移除个人数据",
+      "preview": "预览",
+      "previewSub": "保存和复制的确切内容",
+      "noneHere": "本报告中没有此类内容",
+      "valuesRemoved_one": "已移除 {count} 个值",
+      "valuesRemoved_other": "已移除 {count} 个值",
+      "valuesShown_one": "已显示 {count} 个值",
+      "valuesShown_other": "已显示 {count} 个值",
+      "noneRemoved": "未移除任何个人数据。分享前请先阅读预览。",
+      "removed_one": "已移除 {count} 个个人数据值。分享前请先阅读预览。",
+      "removed_other": "已移除 {count} 个个人数据值。分享前请先阅读预览。",
+      "facts_one": "{count} 条关于硬件和系统的信息",
+      "facts_other": "{count} 条关于硬件和系统的信息",
+      "sensorsAbout": "当前的使用率、温度、功耗和磁盘健康状况"
+    },
+    "sections": {
+      "systemInfo": "系统信息",
+      "sensors": "传感器",
+      "drivers": "存在问题的驱动程序",
+      "installedApps": "已安装的应用"
+    },
+    "personal": {
+      "userName": "用户名",
+      "computerName": "计算机名",
+      "serialNumbers": "序列号",
+      "macAddresses": "MAC 地址",
+      "ipAddresses": "IP 地址"
+    }
+  },
+  "shell": {
+    "pages": {
+      "summary": "摘要",
+      "performance": "性能",
+      "processes": "进程",
+      "systemInfo": "系统信息",
+      "appHistory": "应用历史记录",
+      "startup": "启动应用",
+      "users": "用户",
+      "services": "服务",
+      "settings": "设置",
+      "colors": "颜色"
+    },
+    "nav": {
+      "addons": "附加组件"
+    },
+    "menu": {
+      "file": "文件",
+      "exit": "退出",
+      "view": "视图",
+      "refreshNow": "立即刷新",
+      "updateSpeed": "更新速度",
+      "alwaysOnTop": "窗口置顶",
+      "darkMode": "深色模式",
+      "help": "帮助",
+      "tagline": "你自己的任务管理器，从零开始打造。"
+    },
+    "header": {
+      "refresh": "刷新",
+      "refreshTip": "立即刷新（F5）"
+    },
+    "status": {
+      "paused": "更新已暂停",
+      "healthy": "原生数据提供程序运行正常",
+      "degraded": "原生数据提供程序运行不正常",
+      "unavailable": "原生数据提供程序不可用",
+      "starting": "正在启动……",
+      "processes_one": "{count} 个进程",
+      "processes_other": "{count} 个进程",
+      "ip": "IP {ip}",
+      "generation": "代数 {generation}"
+    },
+    "run": {
+      "title": "运行新任务",
+      "prompt": "输入程序、文件夹、文档或互联网资源的名称，它将为你打开。",
+      "admin": "以管理员权限创建此任务",
+      "ok": "确定",
+      "cancel": "取消",
+      "asking": "正在请求管理员权限以启动“{name}”",
+      "started": "已启动“{name}”"
+    },
+    "close": {
+      "title": "关闭应用？",
+      "closing": "将在当前步骤结束后关闭……",
+      "close": "关闭",
+      "cancel": "取消"
+    },
+    "unsaved": {
+      "turnOff": "关闭 {name}？",
+      "title": "{name} 有未保存的工作",
+      "save": "保存",
+      "discard": "放弃",
+      "cancel": "取消"
+    },
+    "notify": {
+      "ended": "已结束 {name}",
+      "endedMany_one": "已结束 {count} 个进程",
+      "endedMany_other": "已结束 {count} 个进程",
+      "suspended": "已暂停 {name}",
+      "suspendedMany_one": "已暂停 {count} 个进程",
+      "suspendedMany_other": "已暂停 {count} 个进程",
+      "resumed": "已恢复 {name}",
+      "resumedMany_one": "已恢复 {count} 个进程",
+      "resumedMany_other": "已恢复 {count} 个进程",
+      "efficiency": "已为 {name} 开启效率模式",
+      "efficiencyMany_one": "已为 {count} 个进程开启效率模式",
+      "efficiencyMany_other": "已为 {count} 个进程开启效率模式",
+      "affinity": "已为 {name} 设置处理器亲和性",
+      "affinityMany_one": "已为 {count} 个进程设置处理器亲和性",
+      "affinityMany_other": "已为 {count} 个进程设置处理器亲和性",
+      "priority": "优先级已设置为 {priority}",
+      "saved": "已保存 {path}",
+      "notSaved": "无法保存：{error}",
+      "copied": "已复制“{text}”",
+      "serviceStarted": "已启动 {name}",
+      "serviceStopped": "已停止 {name}",
+      "serviceRestarted": "已重新启动 {name}",
+      "serviceAtBoot": "{name} 将在开机时启动",
+      "serviceNotAtBoot": "{name} 将不再在开机时启动",
+      "startupEnabled": "已启用 {name}",
+      "startupDisabled": "已禁用 {name}"
+    },
+    "errors": {
+      "fileDialog": "无法显示文件对话框：{reason}。",
+      "reveal": "文件资源管理器无法显示此项目。",
+      "notificationQueue": "无法将通知加入队列。",
+      "notificationThread": "无法启动通知线程：{error}",
+      "notificationExit": "无法显示通知（{tool} 退出代码 {code}）。{said}",
+      "notificationNotStarted": "无法显示通知：{tool} 未能启动。",
+      "noNotificationService": "此桌面环境没有通知服务。"
+    },
+    "switch": {
+      "on": "开",
+      "off": "关"
+    },
+    "confirm": {
+      "cancel": "取消"
+    }
+  },
+  "performance": {
+    "cpu": {
+      "handles": {
+        "windows": "句柄：",
+        "linux": "文件描述符：",
+        "macos": "句柄："
+      }
+    },
+    "title": "性能",
+    "menu": {
+      "changeGraph": "将图表更改为",
+      "overall": "总体使用率",
+      "logical": "逻辑处理器",
+      "kernel": "显示内核时间",
+      "copy": "复制",
+      "copied": "已复制"
+    },
+    "devices": {
+      "cpu": "CPU",
+      "memory": "内存",
+      "network": "网络",
+      "cpuPower": "CPU 功耗",
+      "disk": "磁盘 {number}",
+      "diskLetters": "磁盘 {number}（{letters}）",
+      "logicalProcessors_one": "{count} 个逻辑处理器",
+      "logicalProcessors_other": "{count} 个逻辑处理器",
+      "interfaces_one": "{count} 个网络接口",
+      "interfaces_other": "{count} 个网络接口",
+      "interfacesCombined_one": "{count} 个网络接口（已合并）",
+      "interfacesCombined_other": "{count} 个网络接口（已合并）",
+      "sentReceived": "发送：{sent}  接收：{received}",
+      "gpuAdapter": "GPU 适配器",
+      "cpuPackage": "CPU 封装"
+    },
+    "graphs": {
+      "utilization": "使用率 %",
+      "memory": "内存使用率",
+      "activeTime": "活动时间 %",
+      "throughput": "吞吐量",
+      "byEngine": "按引擎划分的使用率 %",
+      "packagePower": "CPU 封装功耗",
+      "byLogical": "按逻辑处理器划分的使用率 %",
+      "hardFaults": "硬性页面错误，从磁盘读取的页面（包括基于文件的分页）",
+      "diskTransfer": "磁盘传输速率",
+      "engines": "引擎",
+      "overall": "总体",
+      "core": "CPU {index}",
+      "dedicated": "专用 GPU 内存",
+      "shared": "共享 GPU 内存"
+    },
+    "groups": {
+      "now": "当前",
+      "chip": "芯片",
+      "power": "功耗",
+      "system": "系统",
+      "swap": "交换",
+      "modules": "内存条",
+      "sinceStart": "自启动以来",
+      "drive": "驱动器",
+      "interfaces": "接口",
+      "card": "显卡"
+    },
+    "stats": {
+      "utilization": "使用率",
+      "speed": "速度",
+      "processes": "进程",
+      "threads": "线程",
+      "upTime": "运行时间",
+      "fastStartup": "快速启动：",
+      "maxSpeed": "最高速度：",
+      "baseSpeed": "基准速度：",
+      "sockets": "插槽数：",
+      "physicalCores": "物理核心：",
+      "performanceCores": "性能核心：",
+      "efficiencyCores": "能效核心：",
+      "logicalProcessors": "逻辑处理器：",
+      "virtualization": "虚拟化：",
+      "virtualMachine": "虚拟机：",
+      "l1": "L1 缓存：",
+      "l2": "L2 缓存：",
+      "l3": "L3 缓存：",
+      "frequencyDriver": "频率驱动程序：",
+      "frequencyGovernor": "频率调控器：",
+      "powerPreference": "电源偏好：",
+      "pressure": "压力：",
+      "inUse": "已用",
+      "available": "可用",
+      "committed": "已提交",
+      "cached": "已缓存",
+      "swapUsed": "已用交换空间",
+      "swapAvailable": "可用交换空间",
+      "slotsUsed": "已用插槽",
+      "formFactor": "外形规格",
+      "type": "类型",
+      "compressed": "已压缩",
+      "pageIns": "页面换入",
+      "hardFaults": "硬性页面错误",
+      "wired": "固定内存：",
+      "readSpeed": "读取速度",
+      "writeSpeed": "写入速度",
+      "totalRead": "总读取量",
+      "totalWritten": "总写入量",
+      "activeTime": "活动时间",
+      "responseTime": "平均响应时间",
+      "capacity": "容量",
+      "formatted": "已格式化",
+      "systemDisk": "系统磁盘",
+      "receive": "接收",
+      "send": "发送",
+      "totalReceived": "总接收量",
+      "totalSent": "总发送量",
+      "interfaceName": "接口名称",
+      "connectionType": "连接类型",
+      "hardwareAddress": "硬件地址",
+      "ipv4": "IPv4 地址",
+      "ipv6": "IPv6 地址",
+      "receiveBits": "接收（比特率）：",
+      "sendBits": "发送（比特率）：",
+      "clockSpeed": "时钟频率",
+      "powerDraw": "功耗",
+      "sharedMemory": "共享 GPU 内存：",
+      "videoEncode": "视频编码：",
+      "videoDecode": "视频解码：",
+      "temperature": "温度：",
+      "graphicsApi": "图形 API：",
+      "pciExpress": "PCI Express：",
+      "driverVersion": "驱动程序版本：",
+      "physicalLocation": "物理位置：",
+      "average": "平均",
+      "peak": "峰值",
+      "source": "来源",
+      "machineFacts": "机器信息："
+    },
+    "values": {
+      "yes": "是",
+      "no": "否",
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "unavailable": "不可用",
+      "multiple": "多个",
+      "allInterfaces": "所有接口",
+      "combined": "已合并",
+      "notAvailable": "不适用",
+      "slotsOf": "已用 {used}/{total}",
+      "pagesPerSecond": "{count} 页/秒",
+      "milliseconds": "{value} 毫秒",
+      "energyMeter": "Windows 能耗计量器"
+    },
+    "pressure": {
+      "normal": "正常",
+      "warning": "警告",
+      "critical": "严重"
+    }
+  },
+  "elevation": {
+    "cancelled": {
+      "windows": "已取消：Windows 未获得管理员权限。",
+      "linux": "已取消：Linux 未获得管理员权限。",
+      "macos": "已取消：macOS 未获得管理员权限。"
+    }
+  },
+  "services": {
+    "title": "服务",
+    "filter": "筛选服务",
+    "readFailed": "无法读取服务",
+    "couldNotRead": "无法读取{notice}",
+    "protectedBySip": "受系统完整性保护：macOS 不允许更改此项任务。",
+    "sourceNote": {
+      "windows": "来自服务控制管理器；在页面打开时、点击刷新以及每次启动、停止或重新启动后读取。",
+      "linux": "来自本系统的服务管理器；在页面打开时以及点击刷新时读取。",
+      "macos": "来自 launchd；在页面打开时、点击刷新以及每次启动、停止或重新启动后读取。"
+    },
+    "headline": {
+      "count_one": "{count} 项服务",
+      "count_other": "{count} 项服务",
+      "running_one": "{count} 项正在运行",
+      "running_other": "{count} 项正在运行",
+      "stopped_one": "{count} 项已停止",
+      "stopped_other": "{count} 项已停止",
+      "failed_one": "{count} 项失败",
+      "failed_other": "{count} 项失败",
+      "withParts": "{services}（{parts}）"
+    },
+    "columns": {
+      "name": "名称",
+      "pid": "PID",
+      "description": "描述",
+      "status": "状态",
+      "startType": "启动类型",
+      "scope": "范围",
+      "source": "来源"
+    },
+    "actions": {
+      "start": "启动",
+      "stop": "停止",
+      "restart": "重新启动",
+      "disableAtBoot": "禁止开机时启动",
+      "disableAtLogin": "禁止登录时启动",
+      "enableAtBoot": "允许开机时启动",
+      "enableAtLogin": "允许登录时启动",
+      "goToProcess": "转到进程",
+      "copyName": "复制名称",
+      "searchOnline": "在线搜索"
+    },
+    "value": {
+      "running": "正在运行",
+      "stopped": "已停止",
+      "failed": "失败",
+      "starting": "正在启动",
+      "stopping": "正在停止",
+      "paused": "已暂停",
+      "pausing": "正在暂停",
+      "resuming": "正在恢复",
+      "activating": "正在激活",
+      "deactivating": "正在停用",
+      "reloading": "正在重新加载",
+      "exited": "已退出",
+      "unknown": "未知",
+      "automatic": "自动",
+      "manual": "手动",
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "static": "静态",
+      "masked": "已屏蔽",
+      "generated": "已生成",
+      "indirect": "间接",
+      "boot": "引导",
+      "system": "系统",
+      "user": "用户",
+      "atBoot": "开机时",
+      "atLogin": "登录时",
+      "disabledAtBoot": "已禁止开机时启动",
+      "disabledAtLogin": "已禁止登录时启动",
+      "onDemand": "按需",
+      "maintenance": "维护",
+      "refreshing": "正在刷新",
+      "reload": "重新加载",
+      "reloadSignal": "重新加载信号",
+      "reloadNotify": "重新加载通知",
+      "enabledRuntime": "运行时已启用",
+      "linked": "已链接",
+      "linkedRuntime": "运行时已链接",
+      "alias": "别名",
+      "maskedRuntime": "运行时已屏蔽",
+      "transient": "瞬时",
+      "bad": "异常",
+      "inactive": "未激活",
+      "hotplugged": "热插拔",
+      "scheduled": "已计划"
+    },
+    "errors": {
+      "openList": "无法打开服务列表。",
+      "readList": "无法读取服务列表。",
+      "accessDenied": "拒绝访问“{name}”。请以管理员身份运行应用以更改服务。",
+      "notAName": "“{name}”不是服务名称。",
+      "unknownManager": "“{name}”属于本应用无法识别的服务管理器。",
+      "cannotControl": "无法在此处启动或停止来自 {source} 的服务。",
+      "runitMissing": "未找到 runit 用于监管其服务的文件夹。",
+      "notAnAction": "“{action}”不是可以要求服务执行的操作。",
+      "noServiceFolder": "“{name}”没有可链接的服务文件夹。",
+      "sipRefused": "macOS 拒绝了此操作：此任务受系统完整性保护。",
+      "keptAlive": "launchd 会让此任务保持运行，并会立即再次启动它。请将其禁用，以使其不再在开机或登录时启动。",
+      "systemctlNotFound": "本系统上未找到 systemctl。",
+      "systemctlNotStarted": "无法启动 systemctl：{error}",
+      "programFailed": "{program} 失败（退出代码 {code}）。",
+      "programEnded": "{program} 以代码 {code} 结束",
+      "programNotStarted": "无法启动 {program}。"
+    }
+  },
+  "startup": {
+    "title": "启动应用",
+    "unavailable": "本系统上不列出启动应用",
+    "couldNotRead": "无法读取{notice}",
+    "band": {
+      "sub": "{sources}，在页面打开时以及点击刷新时读取。",
+      "subWithOff_one": "其中 {count} 项已关闭。{sources}，在页面打开时以及点击刷新时读取。",
+      "subWithOff_other": "其中 {count} 项已关闭。{sources}，在页面打开时以及点击刷新时读取。"
+    },
+    "headline": {
+      "none": "未找到任何启动应用",
+      "enabled_one": "{total} 个启动应用中有 {count} 个已启用",
+      "enabled_other": "{total} 个启动应用中有 {count} 个已启用"
+    },
+    "columns": {
+      "name": "名称",
+      "status": "状态",
+      "location": "位置",
+      "command": "命令"
+    },
+    "actions": {
+      "enable": "启用",
+      "disable": "禁用",
+      "remove": "移除",
+      "addBack": "重新添加",
+      "openLocation": "打开文件位置",
+      "searchOnline": "在线搜索"
+    },
+    "status": {
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "removed": "已移除"
+    },
+    "location": {
+      "loginItem": "登录项",
+      "userLaunchAgent": "用户 LaunchAgent",
+      "macLaunchAgent": "全机 LaunchAgent",
+      "launchDaemon": "LaunchDaemon",
+      "registryUser": "注册表（当前用户）",
+      "registryAll": "注册表（所有用户）",
+      "startupFolder": "启动文件夹",
+      "userService": "用户服务",
+      "userAutostart": "用户自动启动",
+      "systemAutostart": "系统自动启动"
+    },
+    "sources": {
+      "windows": "来自“运行”注册表项和启动文件夹",
+      "linux": "来自用户和系统的自动启动文件夹，以及用户的 systemd 服务",
+      "macos": "来自你的登录项、你的 LaunchAgent，以及全机的 LaunchAgent 和 LaunchDaemon"
+    },
+    "notice": {
+      "autostartFolders": "自动启动文件夹",
+      "systemdUserServices": "systemd 用户服务",
+      "loginItems": "登录项",
+      "yourLaunchAgents": "你的 LaunchAgent",
+      "macLaunchAgents": "全机 LaunchAgent",
+      "launchDaemons": "LaunchDaemon"
+    },
+    "errors": {
+      "gone": "该启动应用已不在列表中",
+      "accessDenied": "拒绝访问。请以管理员身份运行应用以更改此项。",
+      "rememberRemoved": "无法记住已移除的登录项：{error}",
+      "programEnded": "{program} 以代码 {code} 结束",
+      "programFailed": "{program} 失败（退出代码 {code}）。",
+      "launchctlNotStarted": "无法启动 launchctl。",
+      "osascriptNotStarted": "无法启动 osascript。",
+      "notAnEntry": "“{label}”不是启动项。",
+      "notALoginItem": "“{name}”不是登录项。",
+      "automationDenied": "请在“系统设置 › 隐私与安全性 › 自动化”中允许本应用控制“系统事件”，才能看到它们",
+      "systemctlUnavailable": "systemctl 不可用。",
+      "userManagerNotRunning": "用户服务管理器未在运行。",
+      "userAutostartUnknown": "无法确定用户的自动启动文件夹。",
+      "couldNotChange": "无法更改 {key}：{error}"
+    }
+  },
+  "summary": {
+    "title": "摘要",
+    "headings": {
+      "resources": "资源 · 最近一分钟",
+      "devices": "设备"
+    },
+    "metrics": {
+      "cpu": {
+        "title": "CPU",
+        "busy": "你的电脑正忙：CPU 占用 {value}",
+        "saturated": "你的电脑负载较高：CPU 已饱和",
+        "mostGoesTo": "CPU 占用主要来自 {name}（{figure}）",
+        "unused": "没有进程占用 CPU"
+      },
+      "memory": {
+        "title": "内存",
+        "busy": "你的电脑正忙：内存占用 {value}",
+        "saturated": "你的电脑负载较高：内存已饱和",
+        "mostGoesTo": "内存占用主要来自 {name}（{figure}）",
+        "unused": "没有进程占用内存"
+      },
+      "disk": {
+        "title": "磁盘",
+        "busy": "你的电脑正忙：磁盘占用 {value}",
+        "saturated": "你的电脑负载较高：磁盘已饱和",
+        "mostGoesTo": "磁盘占用主要来自 {name}（{figure}）",
+        "unused": "没有进程占用磁盘"
+      },
+      "network": {
+        "title": "网络",
+        "busy": "你的电脑正忙：网络占用 {value}",
+        "saturated": "你的电脑负载较高：网络已饱和",
+        "mostGoesTo": "网络占用主要来自 {name}（{figure}）",
+        "unused": "没有进程占用网络"
+      },
+      "gpu": {
+        "title": "GPU",
+        "busy": "你的电脑正忙：GPU 占用 {value}",
+        "saturated": "你的电脑负载较高：GPU 已饱和",
+        "mostGoesTo": "GPU 占用主要来自 {name}（{figure}）",
+        "unused": "没有进程占用 GPU"
+      }
+    },
+    "pressure": {
+      "calm": "平稳",
+      "busy": "繁忙",
+      "saturated": "饱和"
+    },
+    "chip": {
+      "calm": "一切正常",
+      "busy": "繁忙",
+      "saturated": "负载较高"
+    },
+    "verdict": {
+      "waiting": "正在等待第一个采样",
+      "nothing": "暂时无法据此判断",
+      "calm": "你的电脑运行流畅"
+    },
+    "network": {
+      "noAdapter": "无适配器",
+      "adapters_one": "{count} 个适配器",
+      "adapters_other": "{count} 个适配器（已合并）"
+    },
+    "disk": {
+      "readWrite": "读 {read}  写 {write}"
+    },
+    "cpu": {
+      "processors": "{count} 个逻辑处理器",
+      "processorsAndSpeed": "{count} 个逻辑处理器 · 速度 {speed}"
+    },
+    "memory": {
+      "footer": "可用 {available} · 已缓存 {cached} · 交换 {swap}"
+    },
+    "band": {
+      "line": "CPU {cpu} · 内存 {memory} · {processes}",
+      "lineWithSpeed": "CPU {cpu}（{speed}）· 内存 {memory} · {processes}",
+      "processes_one": "{count} 个进程",
+      "processes_other": "{count} 个进程"
+    },
+    "consumers": {
+      "title": "谁在使用",
+      "disk": "磁盘与 I/O",
+      "diskNote": "进程的读写",
+      "seeAll": "查看所有进程 →"
+    },
+    "tiles": {
+      "noReading": "无读数",
+      "noGpuReading": "温度和功耗：无读数",
+      "readWrite": "读取 {read}  写入 {write}",
+      "active": "活动 {active}",
+      "gpu": "GPU",
+      "gpus": "GPU",
+      "cpuPackage": "CPU 封装",
+      "cpuPower": "CPU 功耗"
+    }
+  },
+  "systemInfo": {
+    "title": "系统信息",
+    "header": {
+      "up": "{identity} · 已运行 {up}"
+    },
+    "copyAll": "全部复制",
+    "showText": "以文本显示",
+    "hideText": "隐藏文本",
+    "sections": {
+      "memory": "内存",
+      "storage": "存储",
+      "board": "主板与固件",
+      "network": "网络",
+      "security": "安全"
+    },
+    "fields": {
+      "computerName": "计算机名",
+      "operatingSystem": "操作系统",
+      "version": "版本",
+      "kernel": "内核",
+      "architecture": "架构",
+      "processor": "处理器",
+      "cores": "核心数",
+      "logicalProcessors": "逻辑处理器",
+      "maxSpeed": "最高速度",
+      "baseSpeed": "基准速度",
+      "speed": "速度",
+      "cache": "缓存",
+      "virtualization": "虚拟化",
+      "usableMemory": "可用内存",
+      "installedMemory": "已安装内存",
+      "memoryType": "内存类型",
+      "slots": "插槽",
+      "swap": "交换空间",
+      "pageFile": "页面文件",
+      "graphics": "显卡",
+      "disks": "磁盘",
+      "localIp": "本地 IP",
+      "networkAdapters": "网络适配器",
+      "upTime": "运行时间",
+      "session": "会话",
+      "desktop": "桌面",
+      "vendor": "供应商",
+      "board": "主板",
+      "biosMaker": "BIOS 厂商",
+      "bios": "BIOS",
+      "model": "型号",
+      "sip": "系统完整性保护",
+      "gatekeeper": "Gatekeeper"
+    },
+    "values": {
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "slotsUsed": "已用 {used}/{total}",
+      "driver": "驱动程序 {version}",
+      "systemDisk": "系统磁盘",
+      "graphics": "显卡",
+      "makerGraphics": "{maker} 显卡"
+    },
+    "bands": {
+      "upTo": "最高 {speed}",
+      "base": "基准 {speed}",
+      "cores": "{count} 个核心",
+      "threads": "{count} 个线程",
+      "slotsUsed": "已用 {used}/{total} 个插槽",
+      "usable": "系统可用",
+      "more": "另加 {count} 项",
+      "disks_one": "{count} 个磁盘",
+      "disks_other": "{count} 个磁盘",
+      "free": "可用 {size}",
+      "desktopOn": "{desktop}，位于 {session}"
+    }
+  },
+  "users": {
+    "title": "用户",
+    "columns": {
+      "user": "用户",
+      "cpu": "CPU",
+      "memory": "内存",
+      "processes": "进程"
+    },
+    "system": "系统",
+    "band": {
+      "sub": "{processes} · CPU {cpu} · 内存 {memory}"
+    },
+    "processes_one": "{count} 个进程",
+    "processes_other": "{count} 个进程",
+    "sessions_one": "{count} 个会话",
+    "sessions_other": "{count} 个会话",
+    "headline": {
+      "none": "未报告任何用户会话",
+      "loggedIn_one": "{count} 个账户已登录",
+      "loggedIn_other": "{count} 个账户已登录",
+      "onlyOne": "只有 {name} 在运行进程",
+      "running_one": "{count} 个账户正在运行进程",
+      "running_other": "{count} 个账户正在运行进程"
+    },
+    "pid": "PID {pid}",
+    "loggedIn": "已登录",
+    "session": {
+      "id": "会话 {id}",
+      "from": "来自 {host}",
+      "on": "位于 {seat}",
+      "local": "本地",
+      "since": "始于 {time}",
+      "states": {
+        "active": "活动",
+        "online": "在线",
+        "closing": "正在关闭",
+        "unknown": "未知"
+      }
+    }
+  },
+  "history": {
+    "title": "应用历史记录",
+    "delete": "删除使用历史记录",
+    "question": "确定删除使用历史记录吗？到目前为止统计的所有数据都将丢失。",
+    "confirm": "删除",
+    "cancel": "取消",
+    "sinceNow": "自刚刚起的资源使用情况",
+    "since_one": "自 {count} 分钟前起的资源使用情况",
+    "since_other": "自 {count} 分钟前起的资源使用情况",
+    "note": "仅在本应用打开期间统计。",
+    "columns": {
+      "name": "名称",
+      "cpuTime": "CPU 时间",
+      "disk": "磁盘读写量"
+    }
+  },
+  "processes": {
+    "title": "进程",
+    "filter": "按名称、用户或 PID 筛选",
+    "noMatch": "清空搜索框即可恢复显示所有进程行。",
+    "view": {
+      "button": "进程视图",
+      "tree": "进程树",
+      "smooth": "平滑 CPU 读数",
+      "showExited": "显示已退出的进程",
+      "expandAll": "全部展开",
+      "collapseAll": "全部折叠"
+    },
+    "toolbar": {
+      "columns": "列 {shown}/{total}",
+      "export": "导出为 CSV",
+      "updateSpeed": "更新速度",
+      "pause": "暂停",
+      "resume": "继续"
+    },
+    "columns": {
+      "name": "名称",
+      "pid": "PID",
+      "status": "状态",
+      "user": "用户名",
+      "cpu": "CPU",
+      "memory": "内存",
+      "diskRead": "磁盘读取",
+      "diskWrite": "磁盘写入",
+      "threads": "线程",
+      "gpu": "GPU",
+      "peakMemory": "峰值内存",
+      "cpuTime": "CPU 时间",
+      "pageFaults": "页面错误",
+      "handles": "句柄",
+      "priority": "优先级",
+      "architecture": "架构",
+      "command": "命令",
+      "publisher": "发布者",
+      "description": "描述"
+    },
+    "groups": {
+      "apps": "应用（{count}）",
+      "background": "后台进程（{count}）"
+    },
+    "serviceRow": "服务：{name}（{display}）",
+    "status": {
+      "running": "正在运行",
+      "suspended": "已暂停",
+      "notResponding": "无响应",
+      "exited": "已退出"
+    },
+    "priorities": {
+      "realtime": "实时",
+      "high": "高",
+      "aboveNormal": "高于正常",
+      "normal": "正常",
+      "belowNormal": "低于正常",
+      "low": "低"
+    },
+    "band": {
+      "running": "当前正在运行",
+      "noun_one": "进程",
+      "noun_other": "进程",
+      "shown_one": "为“{query}”显示 {count} 项",
+      "shown_other": "为“{query}”显示 {count} 项",
+      "processor": "处理器",
+      "memory": "内存",
+      "disk": "磁盘",
+      "ghz": "{value} GHz",
+      "logical_one": "{count} 个逻辑处理器",
+      "logical_other": "{count} 个逻辑处理器",
+      "memoryOf": "{used}/{total}",
+      "diskRates": "读取 {read} · 写入 {write}",
+      "busiest": "当前最繁忙",
+      "cpuFigure": "CPU {value}%",
+      "memoryFigure": "内存 {value}"
+    },
+    "questions": {
+      "showMicrosoft": "开启“隐藏 Microsoft 服务和进程”后，进程列表不会列出此进程。是否关闭该选项？",
+      "dump": "在文件资源管理器中显示它？",
+      "efficiency": "效率模式会降低此进程的优先级和功耗。是否继续？",
+      "realtime": "实时优先级可能导致系统无响应。是否继续？",
+      "dontAsk": "不再询问",
+      "yes": "是",
+      "no": "否",
+      "turnOff": "关闭",
+      "cancel": "取消",
+      "continue": "继续"
+    },
+    "end": {
+      "question_one": "结束选中的 {count} 个进程？",
+      "question_other": "结束选中的 {count} 个进程？",
+      "questionOne": "结束 {name}？",
+      "forceQuit": "强制退出所选任务？",
+      "tree": "结束所选的进程树？",
+      "noteMany": "这些进程中未保存的数据可能会丢失。",
+      "noteOne": "此进程中未保存的数据可能会丢失。",
+      "noteTree": "这将结束该进程及其启动的所有进程。未保存的工作可能会丢失。"
+    },
+    "said": {
+      "explorerRestarted": "已重新启动 Windows 资源管理器"
+    },
+    "details": {
+      "pick": "选择一个进程，以查看它是什么、占用了哪些资源以及由什么启动。",
+      "many": "已选中 {count} 个进程。请选择其中一个以查看其详细信息。",
+      "pid": "PID {pid}",
+      "exitedParent": "{pid}（已退出）",
+      "endTask": "结束任务",
+      "groups": {
+        "identity": "身份",
+        "processor": "处理器",
+        "memory": "内存",
+        "io": "I/O",
+        "service": "服务"
+      }
+    },
+    "fields": {
+      "process": "进程",
+      "pid": "PID",
+      "parent": "父进程",
+      "session": "会话",
+      "user": "用户",
+      "status": "状态",
+      "architecture": "架构",
+      "imagePath": "映像路径",
+      "group": "组",
+      "threads": "线程",
+      "cpuTime": "CPU 时间",
+      "kernelTime": "内核时间",
+      "userTime": "用户时间",
+      "gpu": "GPU",
+      "priority": "优先级",
+      "basePriority": "基本优先级",
+      "workingSet": "工作集",
+      "peakWorkingSet": "峰值工作集",
+      "privateMemory": "专用内存",
+      "commitSize": "提交大小",
+      "pageFaults": "页面错误",
+      "handles": "句柄",
+      "diskRead": "磁盘读取",
+      "diskWrite": "磁盘写入",
+      "ioRead": "I/O 读取",
+      "ioWrite": "I/O 写入",
+      "ioOther": "其他 I/O",
+      "ioReadOps": "I/O 读取操作",
+      "ioWriteOps": "I/O 写入操作",
+      "serviceName": "服务名称",
+      "displayName": "显示名称",
+      "description": "描述",
+      "hostProcess": "宿主进程",
+      "registration": "注册方式"
+    },
+    "menu": {
+      "inspect": "检查",
+      "endTask": "结束任务",
+      "forceQuit": "强制退出",
+      "endTree": "结束进程树",
+      "forceQuitTree": "强制退出进程树",
+      "endTaskMany": "结束所选任务",
+      "forceQuitMany": "强制退出所选任务",
+      "endTreeMany": "结束所选进程树",
+      "forceQuitTreeMany": "强制退出所选进程树",
+      "suspend": "暂停",
+      "suspendMany": "暂停所选任务",
+      "resume": "恢复",
+      "resumeMany": "恢复所选任务",
+      "efficiency": "效率模式",
+      "efficiencyMany": "对所选任务启用效率模式",
+      "restart": "重新启动",
+      "follow": "跟随进程",
+      "stopFollowing": "停止跟随",
+      "goToServices": "转到服务",
+      "view": "视图",
+      "resourceValues": "资源数值",
+      "values": "数值",
+      "percents": "百分比",
+      "setPriority": "设置优先级",
+      "setAffinity": "设置亲和性",
+      "affinityAll": "所有处理器",
+      "affinityGroups": "此处理器组拓扑下不可用",
+      "affinityLast": "至少须保留一个处理器被选中。",
+      "cpu": "CPU {n}",
+      "waitChain": "分析等待链",
+      "fileActivity": "文件活动",
+      "uac": "UAC 虚拟化",
+      "dump": "创建内存转储文件",
+      "bringToFront": "置于前台",
+      "openLocation": "打开文件位置",
+      "searchOnline": "在线搜索",
+      "copyName": "复制进程名称"
+    },
+    "errors": {
+      "affinity": "Windows 无法更改处理器亲和性。",
+      "dump": "Windows 无法写入内存转储文件。",
+      "uac": "Windows 无法更改 UAC 虚拟化。",
+      "toolFailed": "{program} 失败（退出代码 {code}）。",
+      "toolMissing": "本系统上未找到 {program}。",
+      "toolNotStarted": "无法启动 {program}：{error}",
+      "notAPriority": "“{class}”不是优先级。",
+      "lastProcessor": "进程必须被允许在至少一个处理器上运行。",
+      "alreadyEnded": "该进程已结束。",
+      "notEnded": "无法结束该进程。",
+      "denied": "拒绝访问：无法更改此进程。",
+      "noSuspendCall": "Windows 未提供暂停进程的调用。",
+      "notSuspended": "无法暂停该进程（{code}）。",
+      "notResumed": "无法恢复该进程（{code}）。",
+      "explorerNotRestarted": "任务管理器已结束 Windows 资源管理器，但它没有再次启动。请使用“运行新任务”来启动 explorer.exe。",
+      "explorerNotEnded": "任务管理器无法结束 Windows 资源管理器。"
+    },
+    "inspector": {
+      "title": "进程检查器",
+      "exited": "进程在其详细信息读取完成前已退出。",
+      "denied": "拒绝访问",
+      "unavailable": "不可用",
+      "untitled": "无标题窗口",
+      "noWindows": "没有窗口",
+      "titlesHidden": "窗口标题已被隐藏：请在“系统设置 › 隐私与安全性”中允许本应用使用“屏幕录制”，以便查看。",
+      "resourcesLoading": "打开的文件和键：正在加载",
+      "loading": "正在加载",
+      "openFile": "打开的文件",
+      "registryKey": "注册表项",
+      "socket": "套接字",
+      "property": "属性",
+      "value": "值",
+      "variable": "变量",
+      "type": "类型",
+      "name": "名称",
+      "commandLine": "命令行",
+      "workingFolder": "工作文件夹",
+      "windows": "窗口",
+      "environment": "环境变量",
+      "filter": "筛选",
+      "copy": "复制",
+      "copied_one": "已复制 {count} 个环境变量",
+      "copied_other": "已复制 {count} 个环境变量",
+      "openResources": "已打开的资源",
+      "resourcesWithKeys": "{files} 个文件，{keys} 个键，{sockets} 个管道/套接字",
+      "resources": "{files} 个文件，{sockets} 个管道/套接字",
+      "windowCount_one": "{count} 个窗口",
+      "windowCount_other": "{count} 个窗口"
+    },
+    "waitChain": {
+      "title": "分析等待链",
+      "loading": "正在加载",
+      "analyzed": "已分析的线程",
+      "refused": "被拒绝的线程",
+      "skipped": "已跳过的线程",
+      "blocked": "阻塞的等待链",
+      "deadlocks": "死锁循环",
+      "truncated": "已截断的等待链"
+    },
+    "fileActivity": {
+      "title": "文件活动",
+      "needsAdmin": "需要管理员权限",
+      "restart": "以管理员身份重新启动",
+      "starting": "正在启动跟踪",
+      "tracingSince": "自 {time} 起正在跟踪",
+      "stopped": "跟踪已停止。",
+      "failed": "无法启动跟踪（错误 {code}）。",
+      "noneYet": "尚未检测到文件活动。",
+      "noneMatch": "没有符合筛选条件的文件活动。",
+      "lost_one": "跟踪丢失了 1 个事件",
+      "lost_other": "跟踪丢失了 {count} 个事件",
+      "unnamed_one": "其中 1 个针对跟踪从未识别名称的文件",
+      "unnamed_other": "其中 {count} 个针对跟踪从未识别名称的文件",
+      "unlisted_one": "另有 1 个文件未列出",
+      "unlisted_other": "另有 {count} 个文件未列出",
+      "unlistedAtLeast_one": "另有至少 1 个文件未列出",
+      "unlistedAtLeast_other": "另有至少 {count} 个文件未列出",
+      "note": "这里显示的是跟踪开始后观察到的操作，而非进程当前打开的句柄；后者可在“检查”中查看。",
+      "copy": "复制",
+      "clear": "清除",
+      "copied_one": "已复制 1 个文件操作",
+      "copied_other": "已复制 {count} 个文件操作",
+      "recent": "最近活动",
+      "filter": "筛选",
+      "totals": "每个文件的合计",
+      "ops": {
+        "open": "打开",
+        "read": "读取",
+        "write": "写入",
+        "delete": "删除",
+        "rename": "重命名"
+      },
+      "columns": {
+        "time": "时间",
+        "operation": "操作",
+        "bytes": "字节数",
+        "path": "路径",
+        "read": "读取",
+        "written": "写入",
+        "operations": "操作",
+        "lastSeen": "最后出现"
+      }
+    }
+  },
+  "availability": {
+    "unavailable": "本系统上不可用：{reason}。",
+    "notRead": "本系统上不可用。",
+    "reasons": {
+      "cpuClocksRoot": {
+        "macos": "需要 root 权限"
+      }
+    }
+  },
+  "colors": {
+    "title": "颜色",
+    "band": {
+      "default": "你的图表颜色为默认配色",
+      "differ": "你的图表颜色与默认配色不同",
+      "sub": "每个设备都有一个固定的默认颜色。“使用默认值”会把某个图表恢复为默认颜色。",
+      "useDefaultEverywhere": "所有图表都使用默认配色"
+    },
+    "palette": {
+      "title": "默认配色",
+      "graph": "图表",
+      "default": "默认",
+      "savedNow": "此处当前已保存",
+      "pick": "选择自定义颜色",
+      "same": "同",
+      "useDefault": "使用默认值",
+      "note": "你可以在某个图表所在的行中为它选择自定义颜色。"
+    },
+    "panel": {
+      "title": "CPU 图表",
+      "sub": "使用此处保存的颜色",
+      "savedDefault": "此处保存的颜色：{saved}（默认）",
+      "savedOther": "此处保存的颜色：{saved} · 默认 {default}",
+      "useDefault": "使用默认 {color}"
+    },
+    "graphs": {
+      "cpu": "CPU",
+      "memory": "内存",
+      "disk": "磁盘",
+      "network": "网络",
+      "values": "数值和数据",
+      "cpuSub": "图表边框",
+      "diskSub": "读取 / 活动时间",
+      "valuesSub": "强调色"
+    }
   }
 }
