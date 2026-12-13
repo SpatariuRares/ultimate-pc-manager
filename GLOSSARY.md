@@ -27,7 +27,7 @@ One entry of the sidebar, either a core page or an add-on's page; a page is neve
 _Avoid_: view, tab, screen
 
 **Scheduled task**:
-Something the system runs on a schedule rather than at login, such as a user's systemd timer; Startup apps lists them on its Scheduled tab, each with the unit or program it starts and its last and next run, read from **Sources** shaped like the startup sources.
+Something the system runs on a schedule rather than at login, such as a user's systemd timer or a cron job; Startup apps lists them on its Scheduled tab, each with the unit or program it starts, its trigger and its last and next run, read from **Sources** shaped like the startup sources. A cron job is view-only: it has no switch and no Run now, and the app never changes a crontab.
 _Avoid_: job, cron entry (for every kind), timer (for one that is not a systemd timer)
 
 **Add-on**:

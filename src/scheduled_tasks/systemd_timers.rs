@@ -21,6 +21,8 @@ use std::sync::Arc;
 pub const ID: &str = "systemd-user-timers";
 /// Said by a change asked of this read-only source.
 const READ_ONLY: &str = "The systemd timers cannot be changed from here yet";
+/// Why no timer can be read without a systemd user manager.
+const NO_SYSTEMD: &str = "systemd is not running here";
 
 pub struct SystemdTimers {
     runner: Arc<dyn ProcessRunner>,
@@ -98,8 +100,9 @@ impl ScheduledSource for SystemdTimers {
             parse_text,
         ) {
             Ok(timers) => timers,
-            // No user manager (a container, another init): no timers, not a failure.
-            Err(SourceError::Absent) => return Ok(Vec::new()),
+            // No user manager (a container, another init): the tab names
+            // this source as unreadable while the others still show.
+            Err(SourceError::Absent) => return Err(NO_SYSTEMD.to_string()),
             Err(SourceError::Failed(why)) => return Err(why),
         };
         let states = self.states(&timers.iter().map(|t| t.unit.as_str()).collect::<Vec<_>>());
@@ -289,11 +292,14 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
     }
 
     #[test]
-    fn no_user_manager_lists_nothing_and_is_not_a_failure() {
-        let (runner, source) = source();
+    fn no_user_manager_or_no_systemctl_is_a_source_that_cannot_be_read() {
+        let (runner, no_bus) = source();
         runner.prepare(When::Nth(0), 1, "Failed to connect to bus: No medium found");
         runner.prepare(When::Nth(1), 1, "Failed to connect to bus: No medium found");
-        assert!(source.list().unwrap().is_empty());
+        assert_eq!(no_bus.list(), Err(NO_SYSTEMD.to_string()));
+        let (missing, no_systemctl) = source();
+        missing.answer("No such file or directory");
+        assert_eq!(no_systemctl.list(), Err(NO_SYSTEMD.to_string()));
     }
 
     #[test]

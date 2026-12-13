@@ -369,11 +369,22 @@ fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow) {
         Some(false) => "Off",
         None => "",
     };
-    let (labels, values): (Vec<&str>, Vec<&str>) = [("Status", status), ("Unit started", r.starts.as_str()), ("Last run", r.last_run.as_str()), ("Next run", r.next_run.as_str())]
-        .into_iter()
-        .filter(|(_, v)| !v.is_empty())
-        .unzip();
+    let (labels, values): (Vec<&str>, Vec<&str>) = [
+        ("Status", status),
+        ("Unit started", r.starts.as_str()),
+        ("Trigger", r.trigger.as_str()),
+        ("Last run", r.last_run.as_str()),
+        ("Next run", r.next_run.as_str()),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !v.is_empty())
+    .unzip();
     facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
+    // A view-only task (a cron job) says why it has no switch and no Run now.
+    if !r.view_only.is_empty() {
+        ui.add_space(GAP);
+        ui.label(&r.view_only);
+    }
 }
 
 /// "3 of 5 timers are on"; "No timers were found" for an empty list.
@@ -656,7 +667,7 @@ mod tests {
 
     fn timer(name: &str, last_run: &str, next_run: &str, enabled: Option<bool>) -> ScheduledRow {
         let starts = name.replace(".timer", ".service");
-        ScheduledRow { name: name.into(), starts, last_run: last_run.into(), next_run: next_run.into(), enabled }
+        ScheduledRow { name: name.into(), starts, last_run: last_run.into(), next_run: next_run.into(), enabled, ..Default::default() }
     }
 
     fn two_timers() -> Vec<ScheduledRow> {
@@ -759,6 +770,23 @@ mod tests {
         let back = texts(&ui, &mut page, &env.ctx());
         assert_eq!(back.iter().filter(|w| *w == "mail-sync.timer").count(), 2, "in the list and in the panel: {back:?}");
         assert!(!has(&back, "Enable"), "no Apps action on the Scheduled tab: {back:?}");
+    }
+
+    #[test]
+    fn a_cron_job_shows_its_schedule_and_command_and_its_panel_says_it_can_only_be_viewed_here() {
+        let env = Env::new();
+        let why = "Cron jobs can only be viewed here: the app never changes a crontab.";
+        let job = ScheduledRow { name: "crontab".into(), starts: "backup-notes --quiet".into(), trigger: "0 9 * * *".into(), view_only: why.into(), ..Default::default() };
+        env.system.script_scheduled(vec![job]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        click(&ui, &mut page, &env.ctx(), "crontab");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        for w in ["Trigger", "0 9 * * *", "backup-notes --quiet", why] {
+            assert!(has(&shown, w), "{w} in {shown:?}");
+        }
+        assert!(!["Run now", "Turn off", "Turn on", "Enable", "Disable"].iter().any(|w| has(&shown, w)), "no switch and no Run now: {shown:?}");
     }
 
     #[test]

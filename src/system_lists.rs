@@ -125,12 +125,17 @@ pub struct ScheduledList {
 #[derive(Clone, Debug, Default)]
 pub struct ScheduledRow {
     pub name: String,
-    /// What the task starts (a systemd timer: the unit it activates).
+    /// What the task starts (a systemd timer: the unit it activates; a
+    /// cron job: its command).
     pub starts: String,
+    /// When it runs, as the system gives it (a cron job: its schedule).
+    pub trigger: String,
     pub last_run: String,
     pub next_run: String,
     /// Whether it is on; `None` when the system did not say.
     pub enabled: Option<bool>,
+    /// Why the task can only be viewed here (a cron job); empty otherwise.
+    pub view_only: String,
 }
 
 /// One startup entry as the Startup apps page shows it.
