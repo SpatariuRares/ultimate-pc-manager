@@ -674,3 +674,64 @@ fn real_mac_the_band_is_healthy_and_the_gpu_is_shown_over_the_native_providers()
     assert_eq!(headline, "Native providers healthy", "every required counter answered: {unanswered:?}");
     assert!(app.snap.perf.gpus[0].shared > 0, "the memory the GPU uses");
 }
+
+/// A Sampler over `script`'s counters taking a sample every `interval_ms`
+/// (0: paused), with an empty fill; its first sample (taken at start) is
+/// already received.
+fn sampler_every(script: &Arc<Script>, interval_ms: u64) -> crate::sampler::Sampler {
+    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), || Box::new(|_: &mut Snapshot| {}));
+    let first = sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the sample taken at start");
+    assert_eq!(first.seq, 1);
+    sampler
+}
+
+/// Far longer than any test waits: a sample within [`PROMPTLY`] was not due.
+const LONG_INTERVAL_MS: u64 = 60_000;
+const PROMPTLY: Duration = Duration::from_secs(2);
+
+#[test]
+fn refresh_now_during_a_long_interval_takes_a_sample_promptly() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, LONG_INTERVAL_MS);
+    sampler.refresh();
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples well before the interval ends");
+    assert_eq!((snap.seq, snap.forced), (2, true));
+}
+
+#[test]
+fn a_speed_change_during_a_long_interval_takes_effect_promptly() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, LONG_INTERVAL_MS);
+    sampler.set_interval_ms(20);
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("the new speed applies well before the old interval ends");
+    assert_eq!((snap.seq, snap.forced), (2, false));
+    assert!(sampler.rx.recv_timeout(PROMPTLY).is_ok(), "and the samples keep coming at it");
+}
+
+#[test]
+fn a_speed_change_from_paused_takes_a_sample_promptly() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, 0);
+    sampler.set_interval_ms(LONG_INTERVAL_MS);
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("leaving pause samples at once");
+    assert_eq!((snap.seq, snap.forced), (2, false));
+}
+
+#[test]
+fn while_paused_no_sample_is_taken_until_refresh() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, 0);
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "paused: no sample");
+    sampler.refresh();
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
+    assert_eq!((snap.seq, snap.forced), (2, true));
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "and then it stays paused");
+}
+
+#[test]
+fn pausing_during_an_interval_takes_no_more_samples() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, 200);
+    sampler.set_interval_ms(0);
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(500)).is_err(), "paused before the next tick: no sample");
+}

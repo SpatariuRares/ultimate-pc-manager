@@ -194,11 +194,16 @@ const FRAME_WAIT: Duration = Duration::from_secs(15);
 
 pub struct Sampler {
     pub rx: Receiver<Snapshot>,
-    /// Milliseconds between samples; 0 means paused.
+    /// Milliseconds between samples; 0 means paused. Changed with
+    /// [`Sampler::set_interval_ms`], which wakes the sampler.
     pub interval_ms: Arc<AtomicU64>,
     /// Set to take a sample at once ("Refresh", also while paused); the
-    /// sampler clears it when it takes one.
+    /// sampler clears it when it takes one. Set with [`Sampler::refresh`],
+    /// which wakes the sampler.
     pub refresh_requested: Arc<AtomicBool>,
+    /// The sampler's thread, unparked when a setter changes what it waits
+    /// for (none for a detached sampler).
+    thread: Option<thread::Thread>,
 }
 
 impl Sampler {
@@ -218,23 +223,38 @@ impl Sampler {
         // held by the sampler's thread for as long as the app runs.
         let interest = service.interest_in(ProviderGroup::Counters);
         let (i2, r2) = (interval.clone(), refresh_requested.clone());
-        thread::Builder::new()
+        let handle = thread::Builder::new()
             .name("sampler".into())
             .spawn(move || run(tx, i2, r2, interest, make_fill()))
             .expect("start sampler thread");
-        Sampler { rx, interval_ms: interval, refresh_requested }
+        Sampler { rx, interval_ms: interval, refresh_requested, thread: Some(handle.thread().clone()) }
     }
 
     /// A sampler that never samples (tests feed `rx` themselves).
     #[cfg(test)]
     pub fn detached(rx: Receiver<Snapshot>) -> Self {
-        Sampler { rx, interval_ms: Default::default(), refresh_requested: Default::default() }
+        Sampler { rx, interval_ms: Default::default(), refresh_requested: Default::default(), thread: None }
     }
 
     /// "Refresh": takes a sample now (also while paused). Like every sample
     /// it is made from counters read after it began.
     pub fn refresh(&self) {
         self.refresh_requested.store(true, Ordering::Relaxed);
+        self.wake();
+    }
+
+    /// Sets the milliseconds between samples (0 pauses); a new speed acts at
+    /// once, from the last sample.
+    pub fn set_interval_ms(&self, ms: u64) {
+        self.interval_ms.store(ms, Ordering::Relaxed);
+        self.wake();
+    }
+
+    /// Wakes the sampler's thread to look again at what it waits for.
+    fn wake(&self) {
+        if let Some(thread) = &self.thread {
+            thread.unpark();
+        }
     }
 }
 
@@ -605,7 +625,8 @@ fn run(tx: Sender<Snapshot>, interval: Arc<AtomicU64>, refresh_requested: Arc<At
         let ms = interval.load(Ordering::Relaxed);
         let forced = refresh_requested.swap(false, Ordering::Relaxed);
         if ms == 0 && !forced {
-            thread::sleep(Duration::from_millis(100));
+            // Paused: nothing is due until a setter wakes the thread.
+            thread::park();
             continue;
         }
         // The counters are read once per tick, whatever any add-on asks of
@@ -628,18 +649,25 @@ fn run(tx: Sender<Snapshot>, interval: Arc<AtomicU64>, refresh_requested: Arc<At
         if tx.send(snap).is_err() {
             return;
         }
-        // Sleep in small steps so a speed change or "Refresh now" acts quickly.
-        let target = Duration::from_millis(if ms == 0 { 100 } else { ms });
-        let start = Instant::now();
-        while start.elapsed() < target {
-            if refresh_requested.load(Ordering::Relaxed) {
-                break;
-            }
-            let cur = interval.load(Ordering::Relaxed);
-            if cur != ms && cur != 0 && start.elapsed() >= Duration::from_millis(cur) {
-                break;
-            }
-            thread::sleep(Duration::from_millis(25));
+        wait_until_due(&interval, &refresh_requested, Instant::now());
+    }
+}
+
+/// Waits until the next sample is due: `interval` after `since`, or at once
+/// on Refresh. The setters unpark the thread, so a speed change or "Refresh
+/// now" acts at once; paused, it waits for one of them. An unpark that comes
+/// before the park is not lost (the park returns at once).
+fn wait_until_due(interval: &AtomicU64, refresh_requested: &AtomicBool, since: Instant) {
+    loop {
+        if refresh_requested.load(Ordering::Relaxed) {
+            return;
+        }
+        match interval.load(Ordering::Relaxed) {
+            0 => thread::park(),
+            ms => match Duration::from_millis(ms).checked_sub(since.elapsed()) {
+                Some(left) if !left.is_zero() => thread::park_timeout(left),
+                _ => return,
+            },
         }
     }
 }
