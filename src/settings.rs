@@ -62,6 +62,9 @@ pub struct Settings {
     /// "Ask before applying Efficiency mode": Efficiency mode asks first
     /// (on by default; "Don't ask again" turns it off).
     pub ask_efficiency: bool,
+    /// "Answer AI clients (MCP)": while the app is open, AI clients started
+    /// with `--mcp` read it through a local endpoint (off by default).
+    pub answer_ai_clients: bool,
     /// Startup apps: the column the list is sorted by.
     pub startup_sort: TableSort,
     /// Services: the column the list is sorted by.
@@ -180,6 +183,7 @@ impl Default for Settings {
             show_self_in_reports: false,
             hide_microsoft: false,
             ask_efficiency: true,
+            answer_ai_clients: false,
             startup_sort: TableSort::default(),
             services_sort: TableSort::default(),
             addons: serde_json::Value::Object(Default::default()),
@@ -512,6 +516,16 @@ mod tests {
         let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
         assert_eq!((saved["show_self_in_reports"].clone(), saved["hide_microsoft"].clone()), (json!(true), json!(true)));
         assert!(!Settings::from_json(r#"{ "hide_microsoft": 3 }"#).hide_microsoft, "a bad value falls back to off");
+    }
+
+    #[test]
+    fn answer_ai_clients_starts_off_and_is_saved() {
+        assert!(!Settings::default().answer_ai_clients, "nothing is exposed until the user turns it on");
+        let s = Settings::from_json(r#"{ "answer_ai_clients": true }"#);
+        assert!(s.answer_ai_clients);
+        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
+        assert_eq!(saved["answer_ai_clients"], json!(true));
+        assert!(!Settings::from_json(r#"{ "process_tree": false }"#).answer_ai_clients, "an older file gets it off");
     }
 
     #[test]

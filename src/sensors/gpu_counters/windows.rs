@@ -9,8 +9,8 @@ use crate::sensors::pdh::Query;
 use crate::availability::SystemFacility;
 
 /// The system facilities this reader implements here: the graphics usage of
-/// each process.
-pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessGpuUsage];
+/// each process and of each card as a whole.
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ProcessGpuUsage, SystemFacility::GpuUsage];
 
 /// The shortest span between two collects of the rate counters.
 const MIN_SPAN: Duration = Duration::from_millis(200);
