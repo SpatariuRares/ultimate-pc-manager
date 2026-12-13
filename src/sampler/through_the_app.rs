@@ -151,22 +151,30 @@ fn counters_over(script: &Arc<Script>) -> SensorService {
 }
 
 #[test]
-fn the_sampler_wakes_the_ui_on_every_sample_it_sends() {
+fn the_sampler_brings_a_frame_at_once_for_every_sample_it_sends() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let script = Script::new(counted(110.0));
-    let wakes = Arc::new(AtomicUsize::new(0));
-    let counter = wakes.clone();
-    let wake = Box::new(move || {
-        counter.fetch_add(1, Ordering::SeqCst);
+    let ctx = egui::Context::default();
+    let at_once = Arc::new(AtomicUsize::new(0));
+    let counter = at_once.clone();
+    ctx.set_request_repaint_callback(move |info| {
+        if info.delay.is_zero() {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
     });
-    let sampler = crate::sampler::Sampler::start_with(settings(FAST).interval_ms(), counters_over(&script), wake, || Box::new(|_: &mut Snapshot| {}));
-    for _ in 0..3 {
-        sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the Sampler sends a sample");
-    }
-    let end = Instant::now() + Duration::from_secs(5);
-    while wakes.load(Ordering::SeqCst) < 3 {
-        assert!(Instant::now() < end, "woken {} times for 3 samples", wakes.load(Ordering::SeqCst));
-        std::thread::sleep(Duration::from_millis(5));
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, settings(FAST).interval_ms(), crate::app::repaint_on_sample(ctx.clone()));
+    // The first sample was taken at start; each one asks for a frame at once.
+    for n in 1..=3 {
+        let end = Instant::now() + Duration::from_secs(5);
+        while at_once.load(Ordering::SeqCst) < n {
+            assert!(Instant::now() < end, "{} frames asked at once for {n} samples", at_once.load(Ordering::SeqCst));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The frame it asked for, so the next sample asks again.
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        if n < 3 {
+            sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the Sampler sends a sample");
+        }
     }
 }
 
@@ -696,10 +704,10 @@ fn real_mac_the_band_is_healthy_and_the_gpu_is_shown_over_the_native_providers()
 }
 
 /// A Sampler over `script`'s counters taking a sample every `interval_ms`
-/// (0: paused), with an empty fill; its first sample (taken at start) is
-/// already received.
-fn sampler_every(script: &Arc<Script>, interval_ms: u64) -> crate::sampler::Sampler {
-    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), Box::new(|| {}), || Box::new(|_: &mut Snapshot| {}));
+/// (0: paused), calling `on_sample` after each sample it sends, with an
+/// empty fill; its first sample (taken at start) is already received.
+fn sampler_every(script: &Arc<Script>, interval_ms: u64, on_sample: crate::sampler::OnSample) -> crate::sampler::Sampler {
+    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), on_sample, || Box::new(|_: &mut Snapshot| {}));
     let first = sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the sample taken at start");
     assert_eq!(first.seq, 1);
     sampler
@@ -712,7 +720,7 @@ const PROMPTLY: Duration = Duration::from_secs(2);
 #[test]
 fn refresh_now_during_a_long_interval_takes_a_sample_promptly() {
     let script = Script::new(counted(110.0));
-    let sampler = sampler_every(&script, LONG_INTERVAL_MS);
+    let sampler = sampler_every(&script, LONG_INTERVAL_MS, Box::new(|| {}));
     sampler.refresh();
     let snap = sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples well before the interval ends");
     assert_eq!((snap.seq, snap.forced), (2, true));
@@ -721,7 +729,7 @@ fn refresh_now_during_a_long_interval_takes_a_sample_promptly() {
 #[test]
 fn a_speed_change_during_a_long_interval_takes_effect_promptly() {
     let script = Script::new(counted(110.0));
-    let sampler = sampler_every(&script, LONG_INTERVAL_MS);
+    let sampler = sampler_every(&script, LONG_INTERVAL_MS, Box::new(|| {}));
     sampler.set_interval_ms(20);
     let snap = sampler.rx.recv_timeout(PROMPTLY).expect("the new speed applies well before the old interval ends");
     assert_eq!((snap.seq, snap.forced), (2, false));
@@ -731,7 +739,7 @@ fn a_speed_change_during_a_long_interval_takes_effect_promptly() {
 #[test]
 fn a_speed_change_from_paused_takes_a_sample_promptly() {
     let script = Script::new(counted(110.0));
-    let sampler = sampler_every(&script, 0);
+    let sampler = sampler_every(&script, 0, Box::new(|| {}));
     sampler.set_interval_ms(LONG_INTERVAL_MS);
     let snap = sampler.rx.recv_timeout(PROMPTLY).expect("leaving pause samples at once");
     assert_eq!((snap.seq, snap.forced), (2, false));
@@ -740,7 +748,7 @@ fn a_speed_change_from_paused_takes_a_sample_promptly() {
 #[test]
 fn while_paused_no_sample_is_taken_until_refresh() {
     let script = Script::new(counted(110.0));
-    let sampler = sampler_every(&script, 0);
+    let sampler = sampler_every(&script, 0, Box::new(|| {}));
     assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "paused: no sample");
     sampler.refresh();
     let snap = sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
@@ -751,7 +759,7 @@ fn while_paused_no_sample_is_taken_until_refresh() {
 #[test]
 fn pausing_during_an_interval_takes_no_more_samples() {
     let script = Script::new(counted(110.0));
-    let sampler = sampler_every(&script, 200);
+    let sampler = sampler_every(&script, 200, Box::new(|| {}));
     sampler.set_interval_ms(0);
     assert!(sampler.rx.recv_timeout(Duration::from_millis(500)).is_err(), "paused before the next tick: no sample");
 }
