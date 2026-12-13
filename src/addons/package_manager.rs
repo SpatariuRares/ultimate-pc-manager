@@ -1546,6 +1546,10 @@ mod tests {
         assert!(text.contains("snap \u{b7} classic confinement"), "a classic snap says so: {text}");
 
         let jq = found.iter().find(|f| f.catalog == "snap" && f.id == "jq").cloned().unwrap();
+        // The first catalog update (`flatpak update --appstream`) runs on its
+        // own thread once Flatpak is ready: let it end so its run is not
+        // taken for the install's.
+        until("the catalog update ends", || !matches!(lock_state(&view).catalogs, Catalogs::NotUpdated | Catalogs::Updating));
         let before = runner.launches().len();
         act(&mut host, &commands, Command::Install(jq));
         until("installed", || outcome_of(&view).is_some());

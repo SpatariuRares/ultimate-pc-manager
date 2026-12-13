@@ -775,7 +775,7 @@ mod words_tests {
         assert_eq!(tf(u.maker_first, &[("maker", &"NVIDIA")]), "Graphics drivers usually reach NVIDIA's site before Windows Update.");
         assert_eq!(tf(u.maker_may, &[("date", &"12 March 2020")]), "This driver is from 12 March 2020. Windows Update has nothing newer; the maker's site may.");
         assert_eq!(tf(u.older_confirm, &[("model", &"Alpha"), ("version", &"1.0")]), "Windows Update offers Alpha (1.0).");
-        assert_eq!(install_confirm(2), "Windows Update will download and install 2 driver updates.");
+        assert_eq!(crate::i18n::tn(WORDS.install_confirm, 2, &[]), "Windows Update will download and install 2 driver updates.");
         assert_eq!(tf(u.details_line, &[("title", &"Alpha 1.0"), ("version", &"1.0"), ("comparison", &"newer")]), "Windows Update offers: Alpha 1.0 (1.0, newer)");
         assert_eq!(tf(WORDS.unload_asked, &[("service", &"acme")]), "Windows will be asked to stop \"acme\".");
     }

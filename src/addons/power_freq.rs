@@ -1982,7 +1982,7 @@ mod tests {
     fn on_windows_the_requirements_and_the_power_settings_link_are_as_they_were() {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (true, false, None), "administrator for some sensors, no internet");
-        assert_eq!(r.programs, ["the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"]);
+        assert_eq!(r.programs.iter().map(|p| tr(*p)).collect::<Vec<_>>(), ["the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"]);
         assert!(side_and_band_words(Availability::this_system()).iter().any(|w| w == "Open Windows power options"));
     }
 
@@ -1992,7 +1992,7 @@ mod tests {
         let r = requirements_here();
         assert_eq!((r.admin, r.network, r.note), (false, false, None), "the app asks for no administrator rights on Linux");
         assert_eq!(
-            r.programs,
+            r.programs.iter().map(|p| tr(*p)).collect::<Vec<_>>(),
             ["NVIDIA's management library (NVML) if installed", "gdbus, to read and switch the power profile", "smartctl (smartmontools) for the disks' health, if installed"],
             "no Windows vendor library; gdbus for the power profile service; smartctl for the disks' health"
         );
@@ -2065,7 +2065,7 @@ mod tests {
         let d = crate::addons::overview::Overview::of(&host, Some("power-freq")).detail.unwrap();
         let here = requirements_here();
         assert_eq!(d.note, here.note);
-        assert!(d.requirements.ends_with(&here.programs.iter().map(|p| format!("Runs {p}")).collect::<Vec<_>>()), "{:?}", d.requirements);
+        assert!(d.requirements.ends_with(&here.programs.iter().map(|p| format!("Runs {}", tr(*p))).collect::<Vec<_>>()), "{:?}", d.requirements);
     }
 
     #[test]
