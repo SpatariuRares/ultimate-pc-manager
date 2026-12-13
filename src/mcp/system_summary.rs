@@ -122,6 +122,7 @@ mod tests {
                 ("Processor", "AMD Ryzen 5 7600X 6-Core Processor".into()),
                 ("Cores", "6".into()),
             ],
+            ..readers()
         }
     }
 
