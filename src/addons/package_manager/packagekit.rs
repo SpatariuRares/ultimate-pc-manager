@@ -15,6 +15,7 @@
 use std::io::Write;
 use std::sync::atomic::AtomicBool;
 
+use crate::i18n::{t as tr, tf};
 use crate::platform::{AddonContext, Ran};
 
 use super::catalog::{ExitClass, Found, InstalledPackage, PackageSource, Target};
@@ -116,7 +117,7 @@ pub fn valid_id(id: &str) -> bool {
 
 /// The refusal of something that is neither a package id nor a name.
 fn not_a_package(id: &str) -> Ran {
-    Ran::NotStarted(format!("\"{id}\" is not a package of your distribution."))
+    Ran::NotStarted(tf("packageManager.packageKit.notAName", &[("id", &id)]))
 }
 
 impl PackageKit {
@@ -134,21 +135,21 @@ impl PackageKit {
             Reply::Stopped => return None,
             Reply::Absent => Ok(Vec::new()),
             Reply::Finished(exit::SUCCESS) => Ok(packages),
-            Reply::Finished(code) if errors.is_empty() => Err(format!("{what}: PackageKit ended with exit code {code}.")),
-            Reply::Finished(_) => Err(format!("{what}: {}", errors.join(" "))),
-            Reply::Refused(why) | Reply::Failed(why) => Err(format!("{what}: {why}")),
+            Reply::Finished(code) if errors.is_empty() => Err(tf("packageManager.packageKit.ended", &[("what", &what), ("code", &code)])),
+            Reply::Finished(_) => Err(tf("packageManager.packageKit.why", &[("what", &what), ("why", &errors.join(" "))])),
+            Reply::Refused(why) | Reply::Failed(why) => Err(tf("packageManager.packageKit.why", &[("what", &what), ("why", &why)])),
         })
     }
 
     /// The installed applications.
     fn installed(ctx: &AddonContext, stop: &AtomicBool) -> Option<Result<Vec<Named>, String>> {
-        let found = Self::ask(ctx, Call::GetPackages { filter: filter::INSTALLED | filter::APPLICATION }, "PackageKit could not list the installed packages", stop)?;
+        let found = Self::ask(ctx, Call::GetPackages { filter: filter::INSTALLED | filter::APPLICATION }, tr("packageManager.packageKit.listFailed"), stop)?;
         Some(found.map(|all| all.into_iter().filter(|p| p.info == info::INSTALLED).collect()))
     }
 
     /// The available updates (blocked ones left out).
     fn updates(ctx: &AddonContext, stop: &AtomicBool) -> Option<Result<Vec<Named>, String>> {
-        let found = Self::ask(ctx, Call::GetUpdates { filter: filter::NONE }, "PackageKit could not list the updates", stop)?;
+        let found = Self::ask(ctx, Call::GetUpdates { filter: filter::NONE }, tr("packageManager.packageKit.updatesFailed"), stop)?;
         Some(found.map(|all| all.into_iter().filter(|p| p.info != info::BLOCKED).collect()))
     }
 
@@ -186,7 +187,7 @@ impl PackageKit {
         });
         let code = match reply {
             Reply::Stopped => return Ran::Stopped,
-            Reply::Absent => return Ran::NotStarted("PackageKit is not installed.".into()),
+            Reply::Absent => return Ran::NotStarted(tf("packageManager.source.notInstalled", &[("name", &"PackageKit")])),
             Reply::Refused(why) => {
                 say(&why);
                 exit::CANCELLED
@@ -213,9 +214,9 @@ impl PackageKit {
         if valid_id(id) {
             return Some(Ok(id.to_string()));
         }
-        let found = Self::ask(ctx, Call::Resolve { filter: filter::INSTALLED, names: vec![id.to_string()] }, "PackageKit could not find it", stop)?;
+        let found = Self::ask(ctx, Call::Resolve { filter: filter::INSTALLED, names: vec![id.to_string()] }, tr("packageManager.packageKit.notFound"), stop)?;
         Some(match found {
-            Ok(found) => found.into_iter().find(|p| p.info == info::INSTALLED && p.name == id).map(|p| p.id).ok_or_else(|| Ran::NotStarted(format!("{id} is not installed."))),
+            Ok(found) => found.into_iter().find(|p| p.info == info::INSTALLED && p.name == id).map(|p| p.id).ok_or_else(|| Ran::NotStarted(tf("packageManager.source.notInstalled", &[("name", &id)]))),
             Err(why) => Err(Ran::NotStarted(why)),
         })
     }
@@ -268,12 +269,12 @@ impl PackageSource for PackageKit {
     }
     fn describe(&self, code: i32) -> String {
         match u32::try_from(code) {
-            Ok(exit::SKIP) => format!("there was nothing to do (exit code {code})"),
-            Ok(exit::CANCELLED) => format!("permission was not given, nothing was changed (exit code {code})"),
-            Ok(exit::KEY_REQUIRED | exit::EULA_REQUIRED) => format!("needs your confirmation in the system's software tool, nothing was changed (exit code {code})"),
-            Ok(exit::NEED_UNTRUSTED) => format!("a package is not signed by a key this system trusts, nothing was changed (exit code {code})"),
-            Ok(exit::FAILED) => format!("PackageKit could not do it (exit code {code})"),
-            _ => format!("exit code {code}"),
+            Ok(exit::SKIP) => tf("packageManager.packageKit.nothingToDo", &[("code", &code)]),
+            Ok(exit::CANCELLED) => tf("packageManager.packageKit.cancelled", &[("code", &code)]),
+            Ok(exit::KEY_REQUIRED | exit::EULA_REQUIRED) => tf("packageManager.packageKit.needsConfirmation", &[("code", &code)]),
+            Ok(exit::NEED_UNTRUSTED) => tf("packageManager.packageKit.untrusted", &[("code", &code)]),
+            Ok(exit::FAILED) => tf("packageManager.packageKit.failed", &[("code", &code)]),
+            _ => super::exit_code(code),
         }
     }
     fn uninstall_needs_admin(&self, _code: i32) -> bool {
@@ -294,7 +295,7 @@ impl PackageSource for PackageKit {
     }
     fn search(&self, ctx: &AddonContext, query: &str, _accept: bool, stop: &AtomicBool) -> Option<Result<Vec<Found>, String>> {
         let call = Call::SearchNames { filter: filter::NEWEST | filter::ARCH, query: query.to_string() };
-        let found = Self::ask(ctx, call, "The search failed", stop)?;
+        let found = Self::ask(ctx, call, tr("packageManager.packageKit.searchFailed"), stop)?;
         Some(found.map(|found| {
             let mut kept: Vec<Found> = Vec::new();
             for p in found.into_iter().filter(|p| p.info == info::INSTALLED || p.info == info::AVAILABLE) {
@@ -333,7 +334,7 @@ impl PackageSource for PackageKit {
         if !valid_name(name) {
             return Some(None);
         }
-        match Self::ask(ctx, Call::Resolve { filter: filter::INSTALLED, names: vec![name.to_string()] }, "PackageKit could not find it", stop)? {
+        match Self::ask(ctx, Call::Resolve { filter: filter::INSTALLED, names: vec![name.to_string()] }, tr("packageManager.packageKit.notFound"), stop)? {
             Ok(found) => Some(found.into_iter().find(|p| p.info == info::INSTALLED && p.name == name).map(|p| p.version)),
             Err(_) => None,
         }
@@ -347,12 +348,12 @@ impl PackageSource for PackageKit {
         } else if valid_name(target.id) {
             // A bundle's entry names the package: its newest available one.
             let call = Call::Resolve { filter: filter::NOT_INSTALLED | filter::NEWEST | filter::ARCH, names: vec![target.id.to_string()] };
-            match Self::ask(ctx, call, "PackageKit could not find it", stop) {
+            match Self::ask(ctx, call, tr("packageManager.packageKit.notFound"), stop) {
                 None => return Ran::Stopped,
                 Some(Err(why)) => return Ran::NotStarted(why),
                 Some(Ok(found)) => match found.into_iter().find(|p| p.info == info::AVAILABLE && p.name == target.id) {
                     Some(p) => p.id,
-                    None => return Ran::NotStarted(format!("{} is not in your distribution's repositories.", target.id)),
+                    None => return Ran::NotStarted(tf("packageManager.packageKit.notInRepos", &[("id", &target.id)])),
                 },
             }
         } else {
@@ -390,13 +391,13 @@ impl PackageSource for PackageKit {
         // What the removal would take with it, changing nothing.
         let simulate = Call::RemovePackages { flags: flag::ONLY_TRUSTED | flag::SIMULATE, ids: vec![id.clone()], allow_deps: true, autoremove: false };
         let name = id.split(';').next().unwrap_or_default().to_string();
-        match Self::ask(ctx, simulate, "PackageKit could not work out the removal", stop) {
+        match Self::ask(ctx, simulate, tr("packageManager.packageKit.removalFailed"), stop) {
             None => return Ran::Stopped,
             Some(Ok(found)) => {
                 let mut others: Vec<String> = found.into_iter().filter(|p| p.info == info::REMOVING && p.name != name).map(|p| p.name).collect();
                 others.dedup();
                 if !others.is_empty() {
-                    return Ran::NotStarted(format!("other packages depend on it: {}. Nothing was changed.", crate::platform::winget::join_names(&others)));
+                    return Ran::NotStarted(tf("packageManager.source.dependents", &[("names", &crate::platform::winget::join_names(&others))]));
                 }
             }
             // The removal itself never takes other packages either.

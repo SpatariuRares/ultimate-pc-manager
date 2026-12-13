@@ -7,6 +7,7 @@
 
 use std::sync::atomic::AtomicBool;
 
+use crate::i18n::tf;
 use crate::platform::{AddonContext, Ran};
 
 use super::catalog::{ExitClass, Found, InstalledPackage, PackageSource, Scope, Target};
@@ -42,7 +43,7 @@ impl Flatpak {
     fn ask(&self, ctx: &AddonContext, args: &[&str], stop: &AtomicBool) -> Option<Result<(i32, String), String>> {
         match readiness::ask(ctx, "flatpak", args, stop, Locale::Fixed)? {
             Answer::Exited(code, text) => Some(Ok((code, text))),
-            Answer::NotStarted => Some(Err("Flatpak did not start.".into())),
+            Answer::NotStarted => Some(Err(tf("packageManager.source.didNotStart", &[("program", &"Flatpak")]))),
         }
     }
 }
@@ -73,7 +74,7 @@ impl Flatpak {
                 }
                 Ok(apps)
             }
-            Ok((code, text)) => Err(format!("Flatpak could not list the installed apps (exit code {code}). {}", text.trim())),
+            Ok((code, text)) => Err(tf("packageManager.flatpak.listFailed", &[("code", &code), ("output", &text.trim())])),
             Err(e) => Err(e),
         })
     }
@@ -137,7 +138,7 @@ impl Flatpak {
             Some(Ok(apps)) => apps,
         };
         let Some(app) = apps.into_iter().find(|a| a.id == target.id) else {
-            return Ran::NotStarted(format!("{} is not installed.", target.id));
+            return Ran::NotStarted(tf("packageManager.source.notInstalled", &[("name", &target.id)]));
         };
         self.run_package(ctx, verb, &installation_named(&app.installation), &[target.id], target, stop, on_line)
     }
@@ -206,7 +207,7 @@ pub fn valid_app_id(id: &str) -> bool {
 
 /// The refusal of an id that is not a Flatpak app id.
 fn not_an_app_id(id: &str) -> Ran {
-    Ran::NotStarted(format!("\"{id}\" is not a Flatpak app id."))
+    Ran::NotStarted(tf("packageManager.flatpak.notAnId", &[("id", &id)]))
 }
 
 impl Default for Flatpak {
@@ -267,9 +268,9 @@ impl PackageSource for Flatpak {
     }
     fn describe(&self, code: i32) -> String {
         match code {
-            PROMPT_CLOSED => format!("the permission prompt was closed, nothing was changed (exit code {code})"),
-            NOT_AUTHORISED => format!("permission was not granted (exit code {code})"),
-            _ => format!("exit code {code}"),
+            PROMPT_CLOSED => tf("packageManager.source.promptClosed", &[("code", &code)]),
+            NOT_AUTHORISED => tf("packageManager.source.notAuthorised", &[("code", &code)]),
+            _ => super::exit_code(code),
         }
     }
     fn uninstall_needs_admin(&self, _code: i32) -> bool {
@@ -285,7 +286,7 @@ impl PackageSource for Flatpak {
     fn refresh_catalogs(&self, ctx: &AddonContext, stop: &AtomicBool) -> Option<Result<(), String>> {
         Some(match self.ask(ctx, &["update", "--appstream", "--noninteractive"], stop)? {
             Ok((0, _)) => Ok(()),
-            Ok((code, text)) => Err(format!("Flatpak could not update its remotes' app lists (exit code {code}). {}", text.trim())),
+            Ok((code, text)) => Err(tf("packageManager.flatpak.refreshFailed", &[("code", &code), ("output", &text.trim())])),
             Err(e) => Err(e),
         })
     }
@@ -296,7 +297,7 @@ impl PackageSource for Flatpak {
         // "--" ends the options: a query starting with a dash is searched for.
         Some(match self.ask(ctx, &["search", "--columns=name,application,version,remotes", "--", query], stop)? {
             Ok((0, text)) => Ok(parse_search(&text)),
-            Ok((code, text)) => Err(format!("The search failed (exit code {code}). {}", text.trim())),
+            Ok((code, text)) => Err(tf("packageManager.source.searchFailed", &[("code", &code), ("output", &text.trim())])),
             Err(e) => Err(e),
         })
     }

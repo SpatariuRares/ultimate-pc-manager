@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use crate::platform::winget::{parse_local_id, parse_search_table, parse_source_list, parse_winget_table, SearchRow, ELLIPSIS, NO_PACKAGE_FOUND};
+use crate::i18n::{t as tr, tf};
 use crate::platform::{AddonContext, Ran};
 
 use super::aur::Aur;
@@ -232,7 +233,7 @@ pub fn gathered<T>(answers: Vec<(&'static str, Result<Vec<T>, String>)>) -> Resu
                 answered |= !items.is_empty();
                 found.extend(items);
             }
-            Err(e) if named => failed.push(format!("{name}: {e}")),
+            Err(e) if named => failed.push(tf("packageManager.source.named", &[("source", &name), ("error", &e)])),
             Err(e) => failed.push(e),
         }
     }
@@ -315,7 +316,7 @@ impl Winget {
     fn ask(ctx: &AddonContext, args: &[&str], stop: &AtomicBool) -> Option<Result<(i32, String), String>> {
         match readiness::ask(ctx, "winget", args, stop, readiness::Locale::User)? {
             readiness::Answer::Exited(code, text) => Some(Ok((code, text))),
-            readiness::Answer::NotStarted => Some(Err("winget did not start.".into())),
+            readiness::Answer::NotStarted => Some(Err(tf("packageManager.source.didNotStart", &[("program", &"winget")]))),
         }
     }
 
@@ -380,7 +381,7 @@ impl PackageSource for Winget {
     }
     fn register(&self, ctx: &AddonContext, stop: &AtomicBool) -> Option<Result<(), String>> {
         let args = readiness::powershell_args(readiness::REGISTER_APP_INSTALLER);
-        run_to_end(ctx, "powershell.exe", &args, stop, "PowerShell did not start.", |code, out| format!("Registering App Installer failed (exit code {code}). {}", out.trim()))
+        run_to_end(ctx, "powershell.exe", &args, stop, &tf("packageManager.source.didNotStart", &[("program", &"PowerShell")]), |code, out| tf("packageManager.catalog.registerFailed", &[("code", &code), ("output", &out.trim())]))
     }
     fn classify(&self, code: i32) -> ExitClass {
         use crate::platform::winget::ExitClass as W;
@@ -405,7 +406,7 @@ impl PackageSource for Winget {
         crate::platform::winget::last_lines(output, n)
     }
     fn refresh_catalogs(&self, ctx: &AddonContext, stop: &AtomicBool) -> Option<Result<(), String>> {
-        run_to_end(ctx, "winget", &["source", "update"], stop, "winget did not start.", |code, _| crate::platform::winget::describe(code))
+        run_to_end(ctx, "winget", &["source", "update"], stop, &tf("packageManager.source.didNotStart", &[("program", &"winget")]), |code, _| crate::platform::winget::describe(code))
     }
     fn inactive_catalogs(&self, ctx: &AddonContext, stop: &AtomicBool) -> Option<Vec<String>> {
         Some(match Self::ask(ctx, &["source", "list", "--disable-interactivity"], stop)? {
@@ -421,7 +422,7 @@ impl PackageSource for Winget {
         let text = match Self::ask(ctx, &args, stop)? {
             Ok((0, text)) => text,
             Ok((NO_PACKAGE_FOUND, _)) => return Some(Ok(Vec::new())),
-            Ok((code, _)) => return Some(Err(format!("The search failed: {}.", crate::platform::winget::describe(code)))),
+            Ok((code, _)) => return Some(Err(tf("packageManager.catalog.searchFailed", &[("why", &crate::platform::winget::describe(code))]))),
             Err(e) => return Some(Err(e)),
         };
         let mut found = Vec::new();
@@ -452,7 +453,7 @@ impl PackageSource for Winget {
         }
         // winget may exit with an error after writing the file (packages no
         // catalog knows): the file is what counts.
-        Some(json.map_err(|_| "winget did not list the installed packages.".to_string()).and_then(|j| parse_export(&j)))
+        Some(json.map_err(|_| tr("packageManager.catalog.notListed").to_string()).and_then(|j| parse_export(&j)))
     }
     fn list_packages(&self, ctx: &AddonContext, accept: bool, stop: &AtomicBool) -> Option<Result<(Vec<Package>, usize), String>> {
         let args = with_source_agreements(vec!["list", "--disable-interactivity"], accept);
@@ -461,7 +462,7 @@ impl PackageSource for Winget {
             Ok((code, text)) => {
                 let (packages, shortened) = parse_list(&text);
                 if packages.is_empty() && code != 0 {
-                    Err(format!("winget could not list the installed packages: {}.", crate::platform::winget::describe(code)))
+                    Err(tf("packageManager.catalog.listFailed", &[("why", &crate::platform::winget::describe(code))]))
                 } else {
                     Ok((packages, shortened))
                 }
@@ -540,7 +541,7 @@ pub fn parse_list(text: &str) -> (Vec<Package>, usize) {
 
 /// The packages of a `winget export` file, by catalog.
 pub fn parse_export(json: &str) -> Result<Vec<InstalledPackage>, String> {
-    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("winget's list of installed packages could not be read: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| tf("packageManager.catalog.listUnreadable", &[("error", &e)]))?;
     let mut out = Vec::new();
     for source in v["Sources"].as_array().into_iter().flatten() {
         let catalog = source["SourceDetails"]["Name"].as_str().unwrap_or_default();

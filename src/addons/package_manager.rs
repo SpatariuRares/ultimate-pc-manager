@@ -66,6 +66,8 @@ use std::time::Duration;
 
 use egui::{RichText, Ui};
 
+use crate::i18n::{t as tr, tf, tn};
+
 use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Requirements, CloseWait, Asked, Capability};
 use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
@@ -81,13 +83,12 @@ use readiness::{Readiness, Repair};
 pub const ID: &str = "package-manager";
 
 /// The status bar's link, from the start of the app, to a run that was
-/// interrupted; it opens the page, which offers to continue it.
-pub const INTERRUPTED_NOTICE: &str = "Package Manager: the last run was interrupted";
+/// interrupted (its key); it opens the page, which offers to continue it.
+pub const INTERRUPTED_NOTICE: &str = "packageManager.notice.interrupted";
 
 /// The note above the search until the first install, while agreements
-/// are accepted automatically.
-pub const AGREEMENTS_NOTE: &str = "License agreements are accepted automatically: installing accepts the package's and the \
-catalog's agreements without asking. You can turn this off in Settings.";
+/// are accepted automatically (its key).
+pub const AGREEMENTS_NOTE: &str = "packageManager.notice.agreements";
 
 /// Where the winget check is.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -175,8 +176,8 @@ pub enum Search {
 pub fn search_text(search: &Search) -> Option<String> {
     match search {
         Search::NotSearched => None,
-        Search::Searching(q) => Some(format!("Searching the catalogs for \u{201c}{q}\u{201d}\u{2026}")),
-        Search::Found { query, packages, .. } if packages.is_empty() => Some(format!("No package matches \u{201c}{query}\u{201d}.")),
+        Search::Searching(q) => Some(tf("packageManager.search.searching", &[("query", q)])),
+        Search::Found { query, packages, .. } if packages.is_empty() => Some(tf("packageManager.search.noMatch", &[("query", query)])),
         Search::Found { note, .. } => note.clone(),
         Search::Failed(why) => Some(why.clone()),
     }
@@ -217,20 +218,20 @@ impl Outcome {
     /// The outcome in words, with the raw code.
     pub fn text(&self, source: &dyn PackageSource, name: &str) -> String {
         let (code, found) = match self {
-            Outcome::NotStarted(why) => return format!("{name} was not started: {}", why.trim()),
+            Outcome::NotStarted(why) => return tf("packageManager.outcome.notStarted", &[("name", &name), ("why", &why.trim())]),
             Outcome::Exited { code, found } => (*code, *found),
         };
         let words = source.describe(code);
         let class = source.classify(code);
         match class {
             _ if class.is_success() && found == Some(false) => {
-                format!("{name} was installed according to winget ({}), but it is not found among the installed packages.", code_text(source, code))
+                tf("packageManager.outcome.installedNotFound", &[("name", &name), ("code", &code_text(source, code))])
             }
-            ExitClass::Installed => format!("{name} was installed ({}).", code_text(source, code)),
-            ExitClass::InstalledRestart => format!("{name} was installed; {words}."),
-            ExitClass::Skipped => format!("{name} was skipped: {words}."),
-            ExitClass::Cancelled => format!("{name} was cancelled: {words}."),
-            ExitClass::Failed => format!("{name} started installing but failed: {words}."),
+            ExitClass::Installed => tf("packageManager.outcome.installed", &[("name", &name), ("code", &code_text(source, code))]),
+            ExitClass::InstalledRestart => tf("packageManager.outcome.installedRestart", &[("name", &name), ("words", &words)]),
+            ExitClass::Skipped => tf("packageManager.outcome.skipped", &[("name", &name), ("words", &words)]),
+            ExitClass::Cancelled => tf("packageManager.outcome.cancelled", &[("name", &name), ("words", &words)]),
+            ExitClass::Failed => tf("packageManager.outcome.failed", &[("name", &name), ("words", &words)]),
         }
     }
 
@@ -243,7 +244,7 @@ impl Outcome {
         let class = source.classify(code);
         match class {
             _ if class.is_success() && found == Some(false) => {
-                Status::Failed(format!("installed according to winget ({}), but not found among the installed packages", code_text(source, code)))
+                Status::Failed(tf("packageManager.outcome.installedNotFoundReason", &[("code", &code_text(source, code))]))
             }
             ExitClass::Installed => Status::Ok,
             ExitClass::InstalledRestart => Status::OkRestart,
@@ -254,11 +255,21 @@ impl Outcome {
     }
 }
 
+/// A raw exit code in words: "exit code 0".
+pub fn exit_code(code: i32) -> String {
+    tf("packageManager.exitCode", &[("code", &code)])
+}
+
+/// Why nothing started: the log folder `logs` could not be made.
+pub fn log_folder_failed(logs: &Path, e: &std::io::Error) -> String {
+    tf("packageManager.errors.logFolder", &[("folder", &logs.display()), ("error", e)])
+}
+
 /// An exit code as a raw code ("exit code 0"), or in words with the raw
 /// code when it has some.
 fn code_text(source: &dyn PackageSource, code: i32) -> String {
     if code == 0 {
-        "exit code 0".into()
+        exit_code(0)
     } else {
         source.describe(code)
     }
@@ -360,10 +371,10 @@ impl Column {
     /// The heading's text.
     fn heading(self) -> &'static str {
         match self {
-            Column::Name => "Name",
-            Column::Id => "Id",
-            Column::Version => "Version",
-            Column::Catalog => "Catalog",
+            Column::Name => tr("packageManager.columns.name"),
+            Column::Id => tr("packageManager.columns.id"),
+            Column::Version => tr("packageManager.columns.version"),
+            Column::Catalog => tr("packageManager.columns.catalog"),
         }
     }
 }
@@ -502,12 +513,12 @@ fn install_package(context: &AddonContext, source: &dyn PackageSource, package: 
     let never = AtomicBool::new(false);
     let target = Target { catalog: &package.catalog, id: &package.id, log, accept_agreements: accept, pin };
     let ran = match std::fs::create_dir_all(logs) {
-        Err(e) => Ran::NotStarted(format!("the log folder {} could not be made ({e}).", logs.display())),
+        Err(e) => Ran::NotStarted(log_folder_failed(logs, &e)),
         Ok(()) => source.install(context, &target, &never, on_line),
     };
     match ran {
         Ran::NotStarted(why) => Outcome::NotStarted(why),
-        Ran::Stopped => Outcome::NotStarted("it was stopped.".into()),
+        Ran::Stopped => Outcome::NotStarted(tr("packageManager.errors.stopped").into()),
         Ran::Exited(code) => {
             let installed = source.classify(code).is_success();
             let found = if installed { source.is_installed(context, &package.catalog, &package.id, accept, &never) } else { None };
@@ -544,7 +555,7 @@ impl Drop for EndBatch<'_> {
         if !std::thread::panicking() {
             return;
         }
-        let why = "Package Manager stopped unexpectedly";
+        let why = tr("packageManager.errors.unexpected");
         let mut st = self.0.follow();
         if let Some(b) = st.batch.as_mut() {
             for item in &mut b.items {
@@ -749,7 +760,7 @@ impl PackageManager {
                     None => return,
                     Some(Ok(installed)) => catalog::mark_installed(&mut packages, &installed),
                     Some(Err(e)) => {
-                        let unknown = format!("Which packages are installed is not known: {e}");
+                        let unknown = tf("packageManager.search.installedUnknown", &[("error", &e)]);
                         note = Some(note.map_or(unknown.clone(), |n| format!("{n}\n{unknown}")));
                     }
                 }
@@ -766,10 +777,10 @@ impl PackageManager {
         let (Some(context), Some(series)) = (self.context.clone(), self.series.clone()) else { return };
         let Some(source) = self.sources().of(&package.catalog) else { return };
         let (logs, accept) = (self.logs.clone(), self.prefs.accept_agreements);
-        let busy = format!("Installing {}\u{2026}", package.name);
+        let busy = tf("packageManager.busy.installing", &[("name", &package.name)]);
         self.prefs.agreements_noted = true;
         series.start(Some(busy), true, move |run| {
-            let request = Request { addon: ID, name: "Package Manager", work: Work::Install, items: vec![(package.catalog.clone(), package.id.clone())] };
+            let request = Request { addon: ID, name: crate::addons::shown_name(ID), work: Work::Install, items: vec![(package.catalog.clone(), package.id.clone())] };
             let Some(turn) = run.queue(context.install_queue(), request) else { return };
             let log = log_path(&logs, "install", &package.catalog, &package.id);
             run.follow().install = Some(Install { package: package.clone(), lines: Vec::new(), log: log.clone(), outcome: None });
@@ -798,9 +809,9 @@ impl PackageManager {
         }
         let (Some(context), Some(series)) = (self.context.clone(), self.series.clone()) else { return };
         let (logs, accept) = (self.logs.clone(), self.prefs.accept_agreements);
-        let busy = format!("Building {}\u{2026}", package.name);
+        let busy = tf("packageManager.busy.building", &[("name", &package.name)]);
         series.start(Some(busy), true, move |run| {
-            let request = Request { addon: ID, name: "Package Manager", work: Work::Install, items: vec![(package.catalog.clone(), package.id.clone())] };
+            let request = Request { addon: ID, name: crate::addons::shown_name(ID), work: Work::Install, items: vec![(package.catalog.clone(), package.id.clone())] };
             let Some(turn) = run.queue(context.install_queue(), request) else { return };
             let log = log_path(&logs, "install", &package.catalog, &package.id);
             run.follow().install = Some(Install { package: package.clone(), lines: Vec::new(), log: log.clone(), outcome: None });
@@ -856,8 +867,8 @@ impl PackageManager {
         let (logs, accept, journals) = (self.logs.clone(), self.prefs.accept_agreements, self.journals.clone());
         self.prefs.agreements_noted = true;
         let busy = match pending.len() {
-            1 => format!("{} {}\u{2026}", kind.doing(), items[pending[0]].package.name),
-            n => format!("{} {n} packages\u{2026}", kind.doing()),
+            1 => tf("packageManager.busy.doingOne", &[("doing", &kind.doing()), ("name", &items[pending[0]].package.name)]),
+            n => tn("packageManager.busy.doingMany", n as u64, &[("doing", &kind.doing())]),
         };
         // The batch exists from the moment the series is accepted (under
         // the lock `close_reason` reads), so closing the app right after
@@ -876,17 +887,17 @@ impl PackageManager {
                 }
             };
             let set = |i: usize, status: Status| set_with(i, status, None);
-            let request = Request { addon: ID, name: "Package Manager", work: kind.work(), items: pending.iter().map(|&i| (items[i].package.catalog.clone(), items[i].package.id.clone())).collect() };
+            let request = Request { addon: ID, name: crate::addons::shown_name(ID), work: kind.work(), items: pending.iter().map(|&i| (items[i].package.catalog.clone(), items[i].package.id.clone())).collect() };
             let turn = run.queue(context.install_queue(), request);
             if turn.is_some() {
                 let total = items.len();
-                run.each(&pending, |&i, _| format!("{} {} ({} of {total})\u{2026}", kind.doing(), items[i].package.name, i + 1), |&i| {
+                run.each(&pending, |&i, _| tf("packageManager.busy.doingNth", &[("doing", &kind.doing()), ("name", &items[i].package.name), ("index", &(i + 1)), ("total", &total)]), |&i| {
                     let package = &items[i].package;
                     set(i, Status::Running);
                     let mut code = None;
                     let status = match sources.of(&package.catalog) {
-                        _ if kind == Kind::Install && package.installed => Status::Skipped("already installed".into()),
-                        None => Status::NotStarted(format!("its catalog \u{201c}{}\u{201d} is not available", package.catalog)),
+                        _ if kind == Kind::Install && package.installed => Status::Skipped(tr("packageManager.errors.alreadyInstalled").into()),
+                        None => Status::NotStarted(tf("packageManager.errors.catalogUnavailable", &[("catalog", &package.catalog)])),
                         Some(source) => {
                             let log = log_path(&logs, kind.log_word(), &package.catalog, &package.id);
                             if let Some(b) = run.follow().batch.as_mut() {
@@ -921,7 +932,7 @@ impl PackageManager {
                 });
             }
             drop(turn);
-            let why = if run.stopped() { "Package Manager was turned off" } else { "the series was stopped" };
+            let why = if run.stopped() { tr("packageManager.errors.turnedOff") } else { tr("packageManager.errors.seriesStopped") };
             // A package left unstarted means the series was cut short.
             let ended = run.follow().batch.as_mut().map(|b| (b.items.iter_mut().fold(false, |cut, item| item.set(Status::NotStarted(why.into())) || cut), b.items.clone()));
             if let Some((cut, items)) = ended {
@@ -957,7 +968,7 @@ impl PackageManager {
     /// Opens the folder of the install logs (made when missing).
     fn open_logs(&mut self) {
         let Some(context) = self.context.clone() else { return };
-        let error = std::fs::create_dir_all(&self.logs).err().map(|e| format!("The log folder {} could not be made ({e}).", self.logs.display()));
+        let error = std::fs::create_dir_all(&self.logs).err().map(|e| tf("packageManager.errors.logFolderTitle", &[("folder", &self.logs.display()), ("error", &e)]));
         let error = error.or_else(|| context.open(&self.logs.to_string_lossy()).err());
         lock_state(&self.state).repair_error = error;
     }
@@ -1106,8 +1117,8 @@ impl PackageManager {
         let queue = context.install_queue();
         let Some(holder) = queue.holder().filter(|h| h.addon != ID) else { return };
         let text = match queue.waiting() {
-            0 => format!("Install queue: {}.", holder.doing()),
-            n => format!("Install queue: {}; {} wait.", holder.doing(), crate::addons::plural(n, "item")),
+            0 => tf("packageManager.queue.holder", &[("doing", &holder.doing())]),
+            n => tn("packageManager.queue.holderWaiting", n as u64, &[("doing", &holder.doing())]),
         };
         let amber = crate::theme::of_ui(ui).amber;
         crate::widgets::note(ui, crate::widgets::Tone::Neutral, |ui| {
@@ -1132,9 +1143,9 @@ fn busy_line(ui: &mut Ui, text: &str) {
 pub fn catalogs_text(catalogs: &Catalogs) -> Option<String> {
     match catalogs {
         Catalogs::NotUpdated => None,
-        Catalogs::Updating => Some("Updating the catalogs\u{2026} The first update can take a minute.".into()),
-        Catalogs::Updated => Some("The catalogs are up to date.".into()),
-        Catalogs::Failed(why) => Some(format!("Could not update the catalogs: {why}")),
+        Catalogs::Updating => Some(tr("packageManager.catalogs.updating").into()),
+        Catalogs::Updated => Some(tr("packageManager.catalogs.updated").into()),
+        Catalogs::Failed(why) => Some(tf("packageManager.catalogs.failed", &[("why", why)])),
     }
 }
 
@@ -1144,11 +1155,11 @@ impl CloseWait for PackageManager {
     fn close_reason(&self) -> Option<String> {
         let b = self.state().batch.filter(|b| !b.done)?;
         let done = b.items.iter().filter(|i| i.status.finished()).count();
-        Some(format!(
-            "A series of {} is running ({done} of {} done). Closing lets the current package finish and starts no other; the rest can be continued at the next start.",
-            b.kind.works(),
-            b.items.len()
-        ))
+        let total = b.items.len();
+        Some(match b.kind {
+            Kind::Install => tf("packageManager.close.installs", &[("done", &done), ("total", &total)]),
+            Kind::Update => tf("packageManager.close.updates", &[("done", &done), ("total", &total)]),
+        })
     }
 }
 
@@ -1188,16 +1199,16 @@ impl Addon for PackageManager {
         let mut chosen = Vec::new();
         use crate::widgets::parts::{group_heading, setting_folder, setting_switch, FolderAct};
         page.actions.append(&mut self.said);
-        group_heading(ui, "Installs");
+        group_heading(ui, tr("packageManager.settings.installs"));
         let mut accept = self.prefs.accept_agreements;
-        let why = "Installs accept the package's and the catalog's agreements without asking, so a series does not stop on a question";
-        if setting_switch(ui, "Accept license agreements automatically", Some(why), &mut accept) {
+        let why = tr("packageManager.settings.acceptWhy");
+        if setting_switch(ui, tr("packageManager.settings.accept"), Some(why), &mut accept) {
             chosen.push(Command::AcceptAgreements(accept));
         }
         let folder = self.bundle_folder().display().to_string();
-        match setting_folder(ui, "Bundle folder", None, &folder, Some(("Reset to default", self.prefs.bundle_folder.is_some())), true) {
+        match setting_folder(ui, tr("packageManager.settings.bundleFolder"), None, &folder, Some((tr("packageManager.settings.reset"), self.prefs.bundle_folder.is_some())), true) {
             FolderAct::Choose => {
-                chosen.extend(self.context.as_ref().and_then(|c| on_picked(c.pick_folder("Choose the folder for bundles", "Choose"), |dir| Command::BundleFolder(Some(dir)))));
+                chosen.extend(self.context.as_ref().and_then(|c| on_picked(c.pick_folder(tr("packageManager.settings.chooseFolder"), tr("packageManager.settings.choose")), |dir| Command::BundleFolder(Some(dir)))));
             }
             FolderAct::Reset => chosen.push(Command::BundleFolder(None)),
             FolderAct::None => {}
@@ -1259,8 +1270,8 @@ impl Addon for PackageManager {
             return;
         }
         let Some(i) = self.state().interrupted else { return };
-        let text = format!("{INTERRUPTED_NOTICE} ({} of {} done)", i.total - i.missing.len(), i.total);
-        if ui.link(text).on_hover_text("Open Package Manager to continue or ignore it").clicked() {
+        let text = tf("packageManager.notice.interruptedDone", &[("notice", &tr(INTERRUPTED_NOTICE)), ("done", &(i.total - i.missing.len())), ("total", &i.total)]);
+        if ui.link(text).on_hover_text(tr("packageManager.notice.interruptedHover")).clicked() {
             page.actions.push(crate::platform::Action::OpenPage(ID));
         }
     }
@@ -1485,6 +1496,24 @@ mod tests {
         }
         assert!(!text.contains("Not available on this system"), "an absent Snap is not an error: {text}");
         assert!(!text.contains(&page::waiting_note("Flatpak")), "the page is usable: {text}");
+    }
+
+    /// With Italian active the band, the scopes and the notes are drawn in
+    /// Italian.
+    #[test]
+    fn with_italian_active_the_page_draws_its_words_in_italian() {
+        let logs = scratch("italian");
+        let (mut host, runner, view, _) = host_with_logs_for(&logs, System::Linux, Availability::everything());
+        runner.prepare(When::Arg("--version".into()), 0, "Flatpak 1.14.4\n");
+        open_page(&mut host);
+        until("checked", || matches!(check_of(&view), Check::Known(_)));
+        crate::i18n::apply_choice("it");
+        let text = page_text(|ui, pc| host.ui(ID, ui, pc));
+        crate::i18n::apply_choice("");
+        for words in ["Flatpak 1.14.4 è pronto", "Snap non è installato", "Risultati della ricerca", "Pacchetti installati", "Controlla aggiornamenti", "Scrivi un nome e premi Invio"] {
+            assert!(text.contains(words), "the page says {words:?}: {text}");
+        }
+        assert!(!text.contains("Search results"), "no English left: {text}");
     }
 
     /// On Linux a search shows Snap's results beside Flatpak's, each marked
@@ -2689,17 +2718,17 @@ VLC media player  VideoLAN.VLC  3.0.21   winget\n";
     fn an_interrupted_run_is_offered_at_start_in_the_status_bar_without_opening_the_page() {
         let (mut host, _runner, view, commands, _logs) = host_after_an_interrupted_run("startnotice");
         let text = status_bar_text(&mut host);
-        assert!(text.contains(INTERRUPTED_NOTICE), "{text}");
+        assert!(text.contains(tr(INTERRUPTED_NOTICE)), "{text}");
         assert!(lock_state(&view).interrupted.is_some());
         act(&mut host, &commands, Command::IgnoreInterrupted);
-        assert!(!status_bar_text(&mut host).contains(INTERRUPTED_NOTICE), "gone once answered");
+        assert!(!status_bar_text(&mut host).contains(tr(INTERRUPTED_NOTICE)), "gone once answered");
     }
 
     #[test]
     fn without_its_source_an_interrupted_run_is_neither_read_nor_offered() {
         let (mut host, runner, view, _commands, _logs) = host_after_an_interrupted_run_on("nosource", Availability::everything_without(&[words::SOURCE]));
         assert!(lock_state(&view).interrupted.is_none(), "the journal is not read");
-        assert!(!status_bar_text(&mut host).contains(INTERRUPTED_NOTICE));
+        assert!(!status_bar_text(&mut host).contains(tr(INTERRUPTED_NOTICE)));
         assert!(runner.launches().is_empty());
     }
 
