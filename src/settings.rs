@@ -64,7 +64,7 @@ pub struct Settings {
     pub ask_efficiency: bool,
     /// "Answer AI clients (MCP)": while the app is open, AI clients started
     /// with `--mcp` read it through a local endpoint (off by default).
-    pub mcp: bool,
+    pub answer_ai_clients: bool,
     /// Startup apps: the column the list is sorted by.
     pub startup_sort: TableSort,
     /// Services: the column the list is sorted by.
@@ -183,7 +183,7 @@ impl Default for Settings {
             show_self_in_reports: false,
             hide_microsoft: false,
             ask_efficiency: true,
-            mcp: false,
+            answer_ai_clients: false,
             startup_sort: TableSort::default(),
             services_sort: TableSort::default(),
             addons: serde_json::Value::Object(Default::default()),
@@ -520,12 +520,12 @@ mod tests {
 
     #[test]
     fn answer_ai_clients_starts_off_and_is_saved() {
-        assert!(!Settings::default().mcp, "nothing is exposed until the user turns it on");
-        let s = Settings::from_json(r#"{ "mcp": true }"#);
-        assert!(s.mcp);
+        assert!(!Settings::default().answer_ai_clients, "nothing is exposed until the user turns it on");
+        let s = Settings::from_json(r#"{ "answer_ai_clients": true }"#);
+        assert!(s.answer_ai_clients);
         let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["mcp"], json!(true));
-        assert!(!Settings::from_json(r#"{ "process_tree": false }"#).mcp, "an older file gets it off");
+        assert_eq!(saved["answer_ai_clients"], json!(true));
+        assert!(!Settings::from_json(r#"{ "process_tree": false }"#).answer_ai_clients, "an older file gets it off");
     }
 
     #[test]

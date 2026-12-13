@@ -167,8 +167,6 @@ pub struct LatestSnapshot {
 
 impl LatestSnapshot {
     /// The latest snapshot published (an empty one before the first).
-    // Read by the MCP endpoint inside the running app (#358, #360).
-    #[allow(dead_code)]
     pub fn get(&self) -> Arc<Snapshot> {
         self.lock().clone()
     }

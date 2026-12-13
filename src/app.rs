@@ -454,7 +454,7 @@ impl TaskApp {
     fn draw_core_page(&mut self, core: Core, ui: &mut Ui, actions: &mut Vec<Action>) {
         let Some(title) = self.pages.page_mut(core).map(|p| p.title()) else { return };
         if core == Core::Settings {
-            self.pages.settings.ai_clients = self.ai_clients();
+            self.pages.settings.ai_clients.shown = self.ai_clients();
         }
         if let Some(title) = title {
             self.header(ui, title);
@@ -549,9 +549,8 @@ impl TaskApp {
         self.ask_signatures();
     }
 
-    /// The snapshot the pages show, readable from another thread.
-    // Read by the MCP endpoint inside the running app (#358, #360).
-    #[allow(dead_code)]
+    /// The snapshot the pages show, readable from another thread (the MCP
+    /// endpoint's).
     pub fn latest_snapshot(&self) -> crate::sampler::LatestSnapshot {
         self.latest.clone()
     }
@@ -594,9 +593,10 @@ impl TaskApp {
     /// while taking a screenshot) and closes it while it is off; tells in
     /// the status line why it could not open.
     fn follow_mcp_switch(&mut self) {
-        let on = self.settings.mcp && self.screenshot.is_none();
-        let (latest, availability, history) = (self.latest.clone(), self.availability, self.app_history());
-        let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> {             // The machine's own lists, as the app's pages read them (the
+        let on = self.settings.answer_ai_clients && self.screenshot.is_none();
+        let (latest, availability, history) = (self.latest_snapshot(), self.availability, self.app_history());
+        let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> {
+            // The machine's own lists, as the app's pages read them (the
             // page's handle is not shared across threads).
             std::sync::Arc::new(crate::mcp::live::Live { latest, availability, system: std::sync::Arc::new(crate::system_lists::native::NativeSystem), history })
         };
@@ -2776,7 +2776,7 @@ mod tests {
         app.adopt_settings(app.settings.clone());
         assert!(connect(&address).is_err(), "off by default: nothing listens");
         let mut on = app.settings.clone();
-        on.mcp = true;
+        on.answer_ai_clients = true;
         app.adopt_settings(on);
         feed.send(Snapshot { seq: 1, mem_total: 8 << 30, mem_used: 2 << 30, ..Default::default() }).expect("sent");
         app.pull_samples();
@@ -2788,7 +2788,7 @@ mod tests {
         let reply: serde_json::Value = serde_json::from_str(&line).expect("JSON");
         assert_eq!(reply["result"]["structuredContent"]["memory"]["total_bytes"], 8u64 << 30, "{reply}");
         let mut off = app.settings.clone();
-        off.mcp = false;
+        off.answer_ai_clients = false;
         app.adopt_settings(off);
         assert!(connect(&address).is_err(), "off again: nothing listens");
         crate::mcp::endpoint::forget_test_address(&address);
@@ -2807,7 +2807,7 @@ mod tests {
         app.page = Page::Core(Core::AppHistory);
         app.mcp = Switch::new(Some(address.clone()));
         let mut on = app.settings.clone();
-        on.mcp = true;
+        on.answer_ai_clients = true;
         app.adopt_settings(on);
         feed.send(busy()).expect("sent");
         app.pull_samples();
@@ -2847,7 +2847,7 @@ mod tests {
             let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
             app.mcp = Switch::new(Some(at));
             let mut on = app.settings.clone();
-            on.mcp = true;
+            on.answer_ai_clients = true;
             app.adopt_settings(on);
             feed.send(Snapshot::default()).expect("sent");
             app.pull_samples();
@@ -2889,7 +2889,7 @@ mod tests {
         assert!(shown.iter().any(|w| *w == command_line(&exe)), "{shown:?}");
         assert!(shown.iter().any(|w| w == "Not answering"), "{shown:?}");
         let mut on = app.settings.clone();
-        on.mcp = true;
+        on.answer_ai_clients = true;
         app.adopt_settings(on);
         let shown = words(&mut app);
         assert!(shown.iter().any(|w| w == "Waiting for an AI client"), "{shown:?}");
@@ -2902,7 +2902,7 @@ mod tests {
         }
         assert!(shown.iter().any(|w| w == "1 AI client connected"), "{shown:?}");
         let mut off = app.settings.clone();
-        off.mcp = false;
+        off.answer_ai_clients = false;
         app.adopt_settings(off);
         crate::mcp::endpoint::forget_test_address(&address);
     }

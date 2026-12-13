@@ -106,8 +106,15 @@ pub struct SettingsPage {
     counts: HashMap<&'static str, usize>,
     show_addons: bool,
     addon_selected: Option<&'static str>,
-    /// What General's AI clients rows show; the app sets it each frame.
-    pub ai_clients: AiClients,
+    /// General's AI clients rows.
+    pub ai_clients: AiClientRows,
+}
+
+/// What General's AI clients rows show, which the app sets each frame, and
+/// what they remember between frames.
+#[derive(Default)]
+pub struct AiClientRows {
+    pub shown: AiClients,
     /// When Copy was last clicked (the app's input time).
     copied_at: Option<f64>,
 }
@@ -524,7 +531,7 @@ impl SettingsPage {
         let mut counts = HashMap::new();
         for cat in cats {
             let shown = match cat {
-                SettingsCat::General => settings_card(ui, "General", "How the app starts and refreshes.", None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability, (&self.ai_clients, &mut self.copied_at), actions)),
+                SettingsCat::General => settings_card(ui, "General", "How the app starts and refreshes.", None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability, &mut self.ai_clients, actions)),
                 SettingsCat::Appearance => settings_card(ui, "Appearance", "The theme and the units figures are shown in.", None, |ui| appearance_rows(ui, s)),
                 SettingsCat::Addon(id) => {
                     let (_, name, blurb) = addons.iter().copied().find(|a| a.0 == id).unwrap_or((id, id, ""));
@@ -581,7 +588,7 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
 
 /// General: update speed and start page, the Processes switches, then
 /// the window. The start page needs the add-on host for the page names.
-fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability, (ai, copied_at): (&AiClients, &mut Option<f64>), actions: &mut Vec<Action>) {
+fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability, ai: &mut AiClientRows, actions: &mut Vec<Action>) {
     group_heading(ui, "Start and refresh");
     let current = SPEEDS.get(s.speed).map(|s| s.0).unwrap_or("");
     setting_combo(ui, "speed", "Real-time update speed", Some("How often graphs and lists read the PC"), current, |ui| {
@@ -615,7 +622,7 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availab
     if availability.is_available(SystemFacility::ProcessEfficiency) {
         setting_switch(ui, "Ask before applying Efficiency mode", None, &mut s.ask_efficiency);
     }
-    ai_client_rows(ui, s, ai, copied_at, actions);
+    ai_client_rows(ui, s, ai, actions);
     group_heading(ui, "Window");
     setting_switch(ui, "Always on top", Some("Keep the app above other windows"), &mut s.always_on_top);
 }
@@ -623,13 +630,14 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availab
 /// AI clients: the switch, what the endpoint is doing and the command
 /// line to give an AI client, with its copy button. Hidden when the system
 /// gives no place for the endpoint.
-fn ai_client_rows(ui: &mut Ui, s: &mut Settings, ai: &AiClients, copied_at: &mut Option<f64>, actions: &mut Vec<Action>) {
+fn ai_client_rows(ui: &mut Ui, s: &mut Settings, rows: &mut AiClientRows, actions: &mut Vec<Action>) {
+    let AiClientRows { shown: ai, copied_at } = rows;
     if ai.status == Status::Unavailable {
         return;
     }
     let t = theme::of_ui(ui);
     group_heading(ui, "AI clients");
-    setting_switch(ui, "Answer AI clients (MCP)", Some(MCP_NOTE), &mut s.mcp);
+    setting_switch(ui, "Answer AI clients (MCP)", Some(MCP_NOTE), &mut s.answer_ai_clients);
     let (word, dot, ink) = status_look(&ai.status, &t);
     if setting_row(ui, "Status", None, |ui| status_word(ui, &word, dot, ink)).is_some() {
         if let Status::Failed(why) = &ai.status {
@@ -841,7 +849,7 @@ mod tests {
 
     fn ai_bench(status: Status) -> Bench {
         let mut b = Bench::new();
-        b.page.ai_clients = AiClients { status, command: Some(COMMAND.into()) };
+        b.page.ai_clients.shown = AiClients { status, command: Some(COMMAND.into()) };
         b
     }
 
@@ -918,7 +926,7 @@ mod tests {
     #[test]
     fn without_the_apps_path_the_command_line_is_not_shown() {
         let mut b = ai_bench(Status::Off);
-        b.page.ai_clients.command = None;
+        b.page.ai_clients.shown.command = None;
         let words = b.words();
         assert!(words.iter().any(|x| x == "Answer AI clients (MCP)"), "{words:?}");
         assert!(!words.iter().any(|x| x == "Copy"), "{words:?}");
