@@ -1,7 +1,6 @@
 //! The window: a sidebar of pages and one panel per page (see core_page.rs).
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use egui::{vec2, Align, Color32, Layout, Pos2, RichText, Sense, Stroke, Ui};
@@ -630,7 +629,7 @@ impl TaskApp {
         self.settings = new;
         // The next frame is drawn in the language chosen.
         crate::i18n::apply_choice(&self.settings.language);
-        self.sampler.interval_ms.store(self.settings.interval_ms(), Ordering::Relaxed);
+        self.sampler.set_interval_ms(self.settings.interval_ms());
         if self.settings.hide_microsoft && !hide_was_on {
             self.ask_signatures();
         }
@@ -662,7 +661,7 @@ impl TaskApp {
 
     pub fn set_speed(&mut self, idx: usize) {
         self.settings.speed = idx;
-        self.sampler.interval_ms.store(self.settings.interval_ms(), Ordering::Relaxed);
+        self.sampler.set_interval_ms(self.settings.interval_ms());
         self.settings.save();
     }
 
@@ -1359,7 +1358,7 @@ impl TaskApp {
                 _ => self.say(done.many(pids.len() as u64)),
             },
         }
-        self.sampler.refresh_requested.store(true, Ordering::Relaxed);
+        self.sampler.refresh();
     }
 
     /// "Turn it off": Hide Microsoft Services and Processes goes off and
@@ -1446,7 +1445,7 @@ impl TaskApp {
             Action::End { pid, force, tree, name } => match self.actions.end_process(pid, force, tree) {
                 Ok(()) => {
                     self.say(tf("shell.notify.ended", &[("name", &name)]));
-                    self.sampler.refresh_requested.store(true, Ordering::Relaxed);
+                    self.sampler.refresh();
                 }
                 Err(e) => self.say(e),
             },
@@ -1458,7 +1457,7 @@ impl TaskApp {
                     None => self.say(tn("shell.notify.endedMany", pids.len() as u64, &[])),
                     Some(e) => self.say(e),
                 }
-                self.sampler.refresh_requested.store(true, Ordering::Relaxed);
+                self.sampler.refresh();
             }
             Action::Priority(pid, p) => match self.actions.set_priority(pid, p) {
                 Ok(()) => self.say(tf("shell.notify.priority", &[("priority", &p)])),
@@ -1688,6 +1687,7 @@ mod system_words;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
     use crate::addons::AddonHost;
     use crate::page_processes::{DUMP_QUESTION, SHOW_MICROSOFT_QUESTION};
 
