@@ -305,7 +305,7 @@ mod tests {
     #[test]
     fn the_size_cap_is_four_times_a_full_trace_and_the_disk_note_says_a_full_one_is_about_64_mb() {
         assert_eq!(MAX_FILE_BYTES, 4 * 64 * 1024 * 1024);
-        assert!(super::super::DISK_NOTE.contains("about 64 MB"));
+        assert!(crate::i18n::t(super::super::DISK_NOTE).contains("about 64 MB"));
     }
 
     #[test]

@@ -90,9 +90,8 @@ use std::sync::Arc;
 use engine::{DeviceDriver, Hub, KernelDriver, KernelScope};
 use page::{DriversPage, Scope, DEFAULT_OLD_YEARS};
 
-/// Its id and shown name (also in its install-queue requests).
+/// Its id (also in its install-queue requests).
 const ID: &str = "drivers";
-const NAME: &str = "Drivers";
 
 /// The Drivers adapter: how this system reads its devices, kernel drivers,
 /// security settings, driver store, filter drivers and signatures, and how
@@ -378,9 +377,6 @@ impl Addon for Drivers {
     fn id(&self) -> &'static str {
         ID
     }
-    fn name(&self) -> &'static str {
-        NAME
-    }
     /// This system's, from its submodule.
     fn description(&self) -> &'static str {
         DESCRIPTION
@@ -390,7 +386,7 @@ impl Addon for Drivers {
         requirements()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Medium", network: "On update checks", disk: "On install", when: "On open and on your actions" }
+        Consumption { cpu: "addons.use.medium", network: "drivers.use.network", disk: "drivers.use.disk", when: "addons.use.onOpenAndActions" }
     }
 
     /// Cheap: the list is read when the page first opens. A page left

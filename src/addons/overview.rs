@@ -2,7 +2,8 @@
 //! selected add-on's details, the status line), read from the host only.
 //! Windowless, so the page's logic is tested without egui.
 
-use super::{Addon, AddonHost, Entry};
+use super::{Addon, AddonHost, Entry, Tier};
+use crate::i18n::{t as tr, tf, tn};
 
 /// An add-on's switch.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,16 +19,16 @@ impl Switch {
     /// The switch's words.
     pub fn label(self) -> &'static str {
         match self {
-            Switch::On => "On",
-            Switch::Off => "Off",
-            Switch::Stopping => "Turns off when the current operation ends",
+            Switch::On => tr("addons.switch.on"),
+            Switch::Off => tr("addons.switch.off"),
+            Switch::Stopping => tr("addons.switch.stopping"),
         }
     }
 
     /// Why the switch cannot be used now, if it cannot.
     pub fn hint(self) -> Option<&'static str> {
         match self {
-            Switch::Stopping => Some("An install, uninstall or update is running and is not cut short."),
+            Switch::Stopping => Some(tr("addons.switch.stoppingHint")),
             Switch::On | Switch::Off => None,
         }
     }
@@ -35,7 +36,7 @@ impl Switch {
     /// The short tag shown next to a locked switch in the list.
     pub fn badge(self) -> Option<&'static str> {
         match self {
-            Switch::Stopping => Some("Turns off when done"),
+            Switch::Stopping => Some(tr("addons.switch.stoppingBadge")),
             Switch::On | Switch::Off => None,
         }
     }
@@ -71,8 +72,8 @@ pub enum Intensity {
 }
 
 /// The intensity of a declared use ("None", "Low", "Medium", "High while
-/// running", "On update checks", ...): anything but none, medium or high
-/// counts as low.
+/// running", "On update checks", ...), read from its English words (see
+/// [`intensity_of`]): anything but none, medium or high counts as low.
 pub fn intensity(value: &str) -> Intensity {
     let v = value.to_ascii_lowercase();
     if v == "none" {
@@ -86,6 +87,21 @@ pub fn intensity(value: &str) -> Intensity {
     }
 }
 
+/// The intensity of the declared use whose catalog key is `key`, whatever
+/// the language.
+pub fn intensity_of(key: &str) -> Intensity {
+    intensity(crate::i18n::catalogs().t(crate::i18n::ENGLISH, key))
+}
+
+/// One declared use in the side panel: what, how much, and its dot (none
+/// for "When").
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Use {
+    pub what: &'static str,
+    pub value: &'static str,
+    pub intensity: Option<Intensity>,
+}
+
 /// One add-on in the list.
 pub struct Row {
     pub id: &'static str,
@@ -93,8 +109,7 @@ pub struct Row {
     /// What it does, in one sentence (the line under its name).
     pub description: &'static str,
     pub switch: Switch,
-    /// "Free" or "Paid".
-    pub tier: &'static str,
+    pub tier: Tier,
     /// Short requirement labels: "Admin", "Internet", then each program.
     pub needs: Vec<&'static str>,
     /// Shown in the side panel.
@@ -109,7 +124,7 @@ impl Row {
             self.needs.iter().filter(|n| Need::of(n) != Need::Program).map(|n| (Need::of(n), need_hint(n))).collect();
         let programs: Vec<&str> = self.needs.iter().copied().filter(|n| Need::of(n) == Need::Program).collect();
         if !programs.is_empty() {
-            marks.push((Need::Program, format!("Runs {}", programs.join(" and "))));
+            marks.push((Need::Program, programs_hint(&programs)));
         }
         marks
     }
@@ -128,9 +143,9 @@ impl Act {
     /// The button's words.
     pub fn label(self) -> &'static str {
         match self {
-            Act::TurnOn => "Turn on",
-            Act::TurnOff => "Turn off",
-            Act::OpenPage => "Open page",
+            Act::TurnOn => tr("addons.act.turnOn"),
+            Act::TurnOff => tr("addons.act.turnOff"),
+            Act::OpenPage => tr("addons.act.openPage"),
         }
     }
 }
@@ -139,7 +154,7 @@ impl Act {
 pub struct Detail {
     pub id: &'static str,
     pub name: &'static str,
-    pub tier: &'static str,
+    pub tier: Tier,
     pub switch: Switch,
     pub description: &'static str,
     /// One sentence per requirement, or "Needs nothing extra".
@@ -150,7 +165,7 @@ pub struct Detail {
     /// A warning under the requirements, if the add-on gives one.
     pub note: Option<&'static str>,
     /// CPU, Network, Disk and When, as declared by the add-on.
-    pub consumption: [(&'static str, &'static str); 4],
+    pub consumption: [Use; 4],
     pub actions: Vec<Act>,
 }
 
@@ -174,7 +189,7 @@ fn detail(host: &AddonHost, addon: &dyn Addon) -> Detail {
     let kinds = short.iter().map(|n| Need::of(n)).collect();
     let mut requirements: Vec<String> = short.into_iter().map(need_hint).collect();
     if requirements.is_empty() {
-        requirements.push("Needs nothing extra".to_string());
+        requirements.push(tr("addons.needs.nothing").to_string());
     }
     let c = addon.consumption();
     let switch = switch(host, addon.id());
@@ -186,13 +201,18 @@ fn detail(host: &AddonHost, addon: &dyn Addon) -> Detail {
     Detail {
         id: addon.id(),
         name: addon.name(),
-        tier: addon.tier().label(),
+        tier: addon.tier(),
         switch,
         description: addon.description(),
         requirements,
         needs: kinds,
         note: addon.requirements().note,
-        consumption: [("CPU", c.cpu), ("Network", c.network), ("Disk", c.disk), ("When", c.when)],
+        consumption: [
+            Use { what: tr("addons.use.cpu"), value: tr(c.cpu), intensity: Some(intensity_of(c.cpu)) },
+            Use { what: tr("addons.use.network"), value: tr(c.network), intensity: Some(intensity_of(c.network)) },
+            Use { what: tr("addons.use.disk"), value: tr(c.disk), intensity: Some(intensity_of(c.disk)) },
+            Use { what: tr("addons.use.when"), value: tr(c.when), intensity: None },
+        ],
         actions,
     }
 }
@@ -211,10 +231,15 @@ fn switch(host: &AddonHost, id: &str) -> Switch {
 /// A requirement label ("Admin", "Internet", a program) in words.
 pub fn need_hint(need: &str) -> String {
     match need {
-        "Admin" => "Asks for administrator rights for some actions".to_string(),
-        "Internet" => "Uses the internet".to_string(),
-        program => format!("Runs {program}"),
+        "Admin" => tr("addons.needs.admin").to_string(),
+        "Internet" => tr("addons.needs.internet").to_string(),
+        program => programs_hint(&[program]),
     }
+}
+
+/// "Runs winget and PowerShell", in the active language.
+fn programs_hint(programs: &[&str]) -> String {
+    tf("addons.needs.programs", &[("programs", &programs.join(tr("addons.needs.and")))])
 }
 
 /// The short requirement labels of `addon`.
@@ -244,7 +269,7 @@ impl Overview {
                 name: a.name(),
                 description: a.description(),
                 switch: switch(host, a.id()),
-                tier: a.tier().label(),
+                tier: a.tier(),
                 needs: needs(a),
                 selected: Some(a.id()) == chosen_id,
             })
@@ -261,7 +286,7 @@ impl Overview {
 
     /// The text of the band at the top.
     pub fn banner(&self) -> String {
-        format!("{} of {} add-ons on", self.on, self.total)
+        tn("addons.overview.banner", self.total as u64, &[("on", &self.on)])
     }
 
     /// The note in the band: who is waiting to turn off, else a reminder
@@ -270,7 +295,7 @@ impl Overview {
         if self.rows.iter().any(|r| r.switch == Switch::Stopping) {
             self.status()
         } else {
-            "Core pages are always on.".to_string()
+            tr("addons.overview.coreNote").to_string()
         }
     }
 
@@ -278,9 +303,9 @@ impl Overview {
     pub fn status(&self) -> String {
         let waiting: Vec<_> = self.rows.iter().filter(|r| r.switch == Switch::Stopping).map(|r| r.name).collect();
         match waiting.as_slice() {
-            [] => "Changes apply at once and are saved.".to_string(),
-            [one] => format!("{one} turns off when the current operation ends."),
-            many => format!("{} turn off when their current operations end.", many.join(", ")),
+            [] => tr("addons.overview.saved").to_string(),
+            [one] => tf("addons.overview.oneStopping", &[("name", one)]),
+            many => tf("addons.overview.manyStopping", &[("names", &many.join(", "))]),
         }
     }
 }
@@ -311,7 +336,7 @@ mod tests {
         assert_eq!(names, ["Power & Freq", "Flight Recorder", "Connections", "Installed Apps", "Drivers", "Disk Space", "Benchmarks", "Package Manager", "System report"]);
         let drivers = view.rows.iter().find(|r| r.id == "drivers").unwrap();
         assert_eq!(drivers.switch, Switch::Off);
-        assert_eq!(drivers.tier, "Free");
+        assert_eq!(drivers.tier, Tier::Free);
         // The tools of the system it runs on (#159; each system's are
         // pinned by the Drivers tests).
         assert!(drivers.needs.ends_with(crate::addons::drivers::requirements().programs), "{:?}", drivers.needs);
@@ -329,13 +354,19 @@ mod tests {
         let selected: Vec<_> = view.rows.iter().filter(|r| r.selected).map(|r| r.id).collect();
         assert_eq!(selected, ["drivers"]);
         let d = view.detail.unwrap();
-        assert_eq!((d.id, d.name, d.tier, d.switch), ("drivers", "Drivers", "Free", Switch::Off));
+        assert_eq!((d.id, d.name, d.tier, d.switch), ("drivers", "Drivers", Tier::Free, Switch::Off));
         assert_eq!(d.description, crate::addons::drivers::DESCRIPTION);
         let shown: Vec<String> = crate::addons::drivers::requirements().programs.iter().map(|p| format!("Runs {p}")).collect();
         assert!(d.requirements.ends_with(&shown), "{:?}", d.requirements);
+        let shown: Vec<_> = d.consumption.iter().map(|u| (u.what, u.value, u.intensity)).collect();
         assert_eq!(
-            d.consumption,
-            [("CPU", "Medium"), ("Network", "On update checks"), ("Disk", "On install"), ("When", "On open and on your actions")]
+            shown,
+            [
+                ("CPU", "Medium", Some(Intensity::Medium)),
+                ("Network", "On update checks", Some(Intensity::Low)),
+                ("Disk", "On install", Some(Intensity::Low)),
+                ("When", "On open and on your actions", None)
+            ]
         );
     }
 
@@ -419,7 +450,7 @@ mod tests {
         host.set_enabled("busy", false);
         let view = Overview::of(&host, None);
         assert_eq!(view.rows[0].switch, Switch::Stopping);
-        assert_eq!(view.banner(), "0 of 1 add-ons on");
+        assert_eq!(view.banner(), "0 of 1 add-on on");
         assert!(view.detail.as_ref().unwrap().actions.is_empty());
         assert_eq!(view.status(), "Busy turns off when the current operation ends.");
 
@@ -505,6 +536,33 @@ mod tests {
         assert_eq!(view.note(), "Busy turns off when the current operation ends.");
         assert_eq!(view.rows[0].switch.badge(), Some("Turns off when done"));
         assert_eq!(Switch::On.badge(), None);
+    }
+
+    #[test]
+    fn with_italian_active_the_page_is_italian_and_the_system_report_says_its_text_stays_english() {
+        crate::i18n::apply_choice("it");
+        let (host, _) = AddonHost::for_tests(&json!({}));
+        let view = Overview::of(&host, Some("system-report"));
+        let banner = view.banner();
+        let marks = view.rows.iter().find(|r| r.id == "benchmarks").unwrap().marks();
+        let (switch, tier) = (Switch::Stopping.label(), Tier::Free.label());
+        crate::i18n::apply_choice("");
+        let d = view.detail.unwrap();
+        assert_eq!((d.name, tier), ("Rapporto di sistema", "Gratis"));
+        assert_eq!(d.note, Some("Il rapporto è sempre scritto in inglese, qualunque sia la lingua dell'app, così l'assistenza può leggerlo."));
+        assert_eq!(d.requirements, ["Non richiede altro"]);
+        assert_eq!(d.consumption[2], Use { what: "Disco", value: "Al salvataggio", intensity: Some(Intensity::Low) });
+        assert_eq!(d.consumption[0].intensity, Some(Intensity::Low), "the dot reads the English words");
+        assert_eq!(banner, "9 di 9 componenti aggiuntivi attivi");
+        assert_eq!(marks[0].1, "Usa internet");
+        assert_eq!(switch, "Si disattiva al termine dell'operazione in corso");
+    }
+
+    #[test]
+    fn the_system_report_says_in_settings_that_its_text_stays_english() {
+        let (host, _) = AddonHost::for_tests(&json!({}));
+        let d = Overview::of(&host, Some("system-report")).detail.unwrap();
+        assert_eq!(d.note, Some("The report itself is always written in English, whatever the app's language, so support can read it."));
     }
 
     #[test]

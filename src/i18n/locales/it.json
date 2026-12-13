@@ -80,5 +80,164 @@
       "state": "Componente aggiuntivo · {state}",
       "needs": "Richiede"
     }
+  },
+  "addons": {
+    "tier": {
+      "free": "Gratis",
+      "paid": "A pagamento"
+    },
+    "recordingOff": "Nessun componente aggiuntivo che registra i sensori è attivo: attivane uno in Impostazioni › Componenti aggiuntivi per registrare.",
+    "lastChecked": "Ultimo controllo alle {time}",
+    "switch": {
+      "on": "Attivo",
+      "off": "Disattivo",
+      "stopping": "Si disattiva al termine dell'operazione in corso",
+      "stoppingHint": "È in corso un'installazione, una disinstallazione o un aggiornamento che non viene interrotto.",
+      "stoppingBadge": "Si disattiva al termine"
+    },
+    "act": {
+      "turnOn": "Attiva",
+      "turnOff": "Disattiva",
+      "openPage": "Apri pagina"
+    },
+    "needs": {
+      "admin": "Chiede i diritti di amministratore per alcune azioni",
+      "internet": "Usa internet",
+      "programs": "Esegue {programs}",
+      "and": " e ",
+      "nothing": "Non richiede altro"
+    },
+    "use": {
+      "cpu": "CPU",
+      "network": "Rete",
+      "disk": "Disco",
+      "when": "Quando",
+      "none": "Nessuno",
+      "low": "Basso",
+      "medium": "Medio",
+      "highWhileRunning": "Alto durante l'esecuzione",
+      "onOpenAndActions": "All'apertura e alle tue azioni"
+    },
+    "overview": {
+      "banner_one": "{on} di {count} componente aggiuntivo attivo",
+      "banner_other": "{on} di {count} componenti aggiuntivi attivi",
+      "coreNote": "Le pagine di base sono sempre attive.",
+      "saved": "Le modifiche si applicano subito e vengono salvate.",
+      "oneStopping": "{name} si disattiva al termine dell'operazione in corso.",
+      "manyStopping": "{names} si disattivano al termine delle operazioni in corso."
+    }
+  },
+  "powerFreq": {
+    "name": "Power & Freq",
+    "description": "Sensori hardware di CPU, GPU, NPU, dischi, alimentazione e batteria: frequenze, carico, temperature, potenza e S.M.A.R.T.",
+    "use": {
+      "when": "Mentre è visibile la sua pagina o il suo riquadro in Riepilogo, o mentre è impostato un avviso"
+    }
+  },
+  "flightRecorder": {
+    "name": "Flight Recorder",
+    "description": "Registra i campioni delle prestazioni per poter rivedere un rallentamento.",
+    "note": "Richiede spazio su disco per le tracce che salvi (fino a circa 64 MB ciascuna).",
+    "use": {
+      "disk": "Solo al salvataggio",
+      "when": "A ogni campione durante la registrazione"
+    }
+  },
+  "connections": {
+    "name": "Connessioni",
+    "description": "Scopri quali porte il tuo computer espone a Internet",
+    "use": {
+      "when": "Solo mentre è visibile la pagina, il suo riquadro in Riepilogo o la sua colonna in Processi"
+    }
+  },
+  "installedApps": {
+    "name": "App installate",
+    "use": {
+      "network": "Durante controlli e aggiornamenti",
+      "disk": "Durante installazione e disinstallazione"
+    }
+  },
+  "drivers": {
+    "name": "Driver",
+    "use": {
+      "network": "Durante il controllo degli aggiornamenti",
+      "disk": "Durante l'installazione"
+    }
+  },
+  "diskSpace": {
+    "name": "Spazio su disco",
+    "description": "Spazio libero e occupato su ogni unità, e le cartelle e i file che lo occupano.",
+    "note": "Legge ogni cartella dell'unità che analizzi e salva ogni analisi completata nella sua Cronologia.",
+    "use": {
+      "disk": "Alto durante l'analisi",
+      "when": "Solo quando avvii un'analisi"
+    }
+  },
+  "benchmarks": {
+    "name": "Benchmark",
+    "description": "Test rapidi di velocità di CPU, GPU, memoria, disco e Internet.",
+    "note": "Usa internet solo per il test Internet, quando lo avvii. Il test del disco richiede spazio libero nella sua cartella di prova. Non chiede mai i diritti di amministratore.",
+    "use": {
+      "network": "Solo durante il test Internet",
+      "when": "Solo quando avvii un test"
+    }
+  },
+  "packageManager": {
+    "name": "Gestore pacchetti",
+    "use": {
+      "network": "Durante controllo, ricerca o installazione",
+      "disk": "Durante l'installazione",
+      "when": "Solo mentre la sua pagina è aperta o è in corso un'operazione"
+    }
+  },
+  "systemReport": {
+    "name": "Rapporto di sistema",
+    "description": "Un rapporto in testo semplice di questo PC per l'assistenza: scegli le sezioni e i dati personali da rimuovere, vedi il testo esatto, poi salvalo o copialo.",
+    "note": "Il rapporto è sempre scritto in inglese, qualunque sia la lingua dell'app, così l'assistenza può leggerlo.",
+    "use": {
+      "disk": "Al salvataggio",
+      "when": "Mentre la sua pagina è aperta"
+    },
+    "page": {
+      "pickOne": "Scegli almeno una sezione",
+      "ready_one": "Rapporto pronto: {count} sezione",
+      "ready_other": "Rapporto pronto: {count} sezioni",
+      "save": "Salva rapporto…",
+      "copy": "Copia",
+      "copied": "Copiato",
+      "savedTo": "Salvato in {path}",
+      "saved": "Salvato {path}",
+      "saveFailed": "Impossibile salvare il rapporto: {error}",
+      "whatGoesIn": "Cosa include",
+      "addonOff": "Il componente aggiuntivo {name} è disattivato.",
+      "turnOn": "Attivalo",
+      "removePersonal": "Rimuovi i dati personali",
+      "preview": "Anteprima",
+      "previewSub": "Esattamente ciò che viene salvato e copiato",
+      "noneHere": "Nessuno in questo rapporto",
+      "valuesRemoved_one": "{count} valore rimosso",
+      "valuesRemoved_other": "{count} valori rimossi",
+      "valuesShown_one": "{count} valore visibile",
+      "valuesShown_other": "{count} valori visibili",
+      "noneRemoved": "Nessun dato personale viene rimosso. Leggi l'anteprima prima di condividerlo.",
+      "removed_one": "{count} valore personale viene rimosso. Leggi l'anteprima prima di condividerlo.",
+      "removed_other": "{count} valori personali vengono rimossi. Leggi l'anteprima prima di condividerlo.",
+      "facts_one": "{count} informazione su hardware e sistema",
+      "facts_other": "{count} informazioni su hardware e sistema",
+      "sensorsAbout": "Utilizzo, temperature, potenza e salute dei dischi ora"
+    },
+    "sections": {
+      "systemInfo": "Informazioni di sistema",
+      "sensors": "Sensori",
+      "drivers": "Driver con problemi",
+      "installedApps": "App installate"
+    },
+    "personal": {
+      "userName": "Nome utente",
+      "computerName": "Nome del computer",
+      "serialNumbers": "Numeri di serie",
+      "macAddresses": "Indirizzi MAC",
+      "ipAddresses": "Indirizzi IP"
+    }
   }
 }

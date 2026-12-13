@@ -16,9 +16,8 @@ use crate::platform::{Action, AddonContext, PageContext};
 
 use apps::Hub;
 
-/// Its id and shown name (also in its install-queue requests).
+/// Its id (also in its install-queue requests).
 const ID: &str = "installed-apps";
-const NAME: &str = "Installed Apps";
 use page::AppsPage;
 
 /// The add-on: its page while it is on, and while it waits to turn off.
@@ -109,9 +108,6 @@ impl Addon for InstalledApps {
     fn id(&self) -> &'static str {
         ID
     }
-    fn name(&self) -> &'static str {
-        NAME
-    }
     fn description(&self) -> &'static str {
         words::WORDS.description
     }
@@ -119,7 +115,7 @@ impl Addon for InstalledApps {
         words::WORDS.requirements
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Medium", network: "On checks and updates", disk: "On install and uninstall", when: "On open and on your actions" }
+        Consumption { cpu: "addons.use.medium", network: "installedApps.use.network", disk: "installedApps.use.disk", when: "addons.use.onOpenAndActions" }
     }
 
     /// Cheap: the list is read when the page first opens. A page left

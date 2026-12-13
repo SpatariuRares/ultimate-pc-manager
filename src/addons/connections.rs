@@ -432,12 +432,9 @@ impl Addon for Connections {
     fn id(&self) -> &'static str {
         ID
     }
-    fn name(&self) -> &'static str {
-        "Connections"
-    }
     /// The add-on's one-line pitch.
     fn description(&self) -> &'static str {
-        "Find out what ports your computer is exposing to the Internet"
+        crate::i18n::t("connections.description")
     }
     fn requirements(&self) -> Requirements {
         Requirements::default()
@@ -447,7 +444,7 @@ impl Addon for Connections {
         self.context = Some(context.clone());
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "None", disk: "None", when: "Only while the page, its Summary tile or its Processes column is shown" }
+        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "addons.use.none", when: "connections.use.when" }
     }
     /// The page's alternative id.
     fn aliases(&self) -> &'static [&'static str] {

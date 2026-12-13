@@ -80,5 +80,164 @@
       "state": "Add-on · {state}",
       "needs": "Needs"
     }
+  },
+  "addons": {
+    "tier": {
+      "free": "Free",
+      "paid": "Paid"
+    },
+    "recordingOff": "No add-on that records sensors is on: turn one on in Settings › Add-ons to record.",
+    "lastChecked": "Last checked at {time}",
+    "switch": {
+      "on": "On",
+      "off": "Off",
+      "stopping": "Turns off when the current operation ends",
+      "stoppingHint": "An install, uninstall or update is running and is not cut short.",
+      "stoppingBadge": "Turns off when done"
+    },
+    "act": {
+      "turnOn": "Turn on",
+      "turnOff": "Turn off",
+      "openPage": "Open page"
+    },
+    "needs": {
+      "admin": "Asks for administrator rights for some actions",
+      "internet": "Uses the internet",
+      "programs": "Runs {programs}",
+      "and": " and ",
+      "nothing": "Needs nothing extra"
+    },
+    "use": {
+      "cpu": "CPU",
+      "network": "Network",
+      "disk": "Disk",
+      "when": "When",
+      "none": "None",
+      "low": "Low",
+      "medium": "Medium",
+      "highWhileRunning": "High while running",
+      "onOpenAndActions": "On open and on your actions"
+    },
+    "overview": {
+      "banner_one": "{on} of {count} add-on on",
+      "banner_other": "{on} of {count} add-ons on",
+      "coreNote": "Core pages are always on.",
+      "saved": "Changes apply at once and are saved.",
+      "oneStopping": "{name} turns off when the current operation ends.",
+      "manyStopping": "{names} turn off when their current operations end."
+    }
+  },
+  "powerFreq": {
+    "name": "Power & Freq",
+    "description": "Hardware sensors of the CPU, GPUs, NPU, disks, power and battery: clocks, load, temperatures, power and S.M.A.R.T.",
+    "use": {
+      "when": "While its page or its Summary tile is shown, or while an alert is set"
+    }
+  },
+  "flightRecorder": {
+    "name": "Flight Recorder",
+    "description": "Records performance samples so you can look back at a slowdown.",
+    "note": "Needs disk space for the traces you save (up to about 64 MB each).",
+    "use": {
+      "disk": "Only when saving",
+      "when": "Every sample while recording"
+    }
+  },
+  "connections": {
+    "name": "Connections",
+    "description": "Find out what ports your computer is exposing to the Internet",
+    "use": {
+      "when": "Only while the page, its Summary tile or its Processes column is shown"
+    }
+  },
+  "installedApps": {
+    "name": "Installed Apps",
+    "use": {
+      "network": "On checks and updates",
+      "disk": "On install and uninstall"
+    }
+  },
+  "drivers": {
+    "name": "Drivers",
+    "use": {
+      "network": "On update checks",
+      "disk": "On install"
+    }
+  },
+  "diskSpace": {
+    "name": "Disk Space",
+    "description": "Free and used space on every drive, and the folders and files that take it.",
+    "note": "Reads every folder of the drive you scan, and saves each finished scan to its History.",
+    "use": {
+      "disk": "High while scanning",
+      "when": "Only when you start a scan"
+    }
+  },
+  "benchmarks": {
+    "name": "Benchmarks",
+    "description": "Quick CPU, GPU, memory, disk and Internet speed tests.",
+    "note": "Uses the internet only for the Internet test, when you start it. The disk test needs free space in its test folder. Never asks for administrator rights.",
+    "use": {
+      "network": "Only during the Internet test",
+      "when": "Only when you start a test"
+    }
+  },
+  "packageManager": {
+    "name": "Package Manager",
+    "use": {
+      "network": "While checking, searching or installing",
+      "disk": "While installing",
+      "when": "Only while its page is open or a job runs"
+    }
+  },
+  "systemReport": {
+    "name": "System report",
+    "description": "A plain-text report of this PC for support: you pick the sections and the personal data to remove, see the exact text, then save or copy it.",
+    "note": "The report itself is always written in English, whatever the app's language, so support can read it.",
+    "use": {
+      "disk": "On save",
+      "when": "While its page is open"
+    },
+    "page": {
+      "pickOne": "Pick at least one section",
+      "ready_one": "Report ready: {count} section",
+      "ready_other": "Report ready: {count} sections",
+      "save": "Save report…",
+      "copy": "Copy",
+      "copied": "Copied",
+      "savedTo": "Saved to {path}",
+      "saved": "Saved {path}",
+      "saveFailed": "Could not save the report: {error}",
+      "whatGoesIn": "What goes in",
+      "addonOff": "The {name} add-on is off.",
+      "turnOn": "Turn it on",
+      "removePersonal": "Remove personal data",
+      "preview": "Preview",
+      "previewSub": "Exactly what is saved and copied",
+      "noneHere": "None in this report",
+      "valuesRemoved_one": "{count} value removed",
+      "valuesRemoved_other": "{count} values removed",
+      "valuesShown_one": "{count} value shown",
+      "valuesShown_other": "{count} values shown",
+      "noneRemoved": "No personal data is removed. Read the preview before you share it.",
+      "removed_one": "{count} personal value is removed. Read the preview before you share it.",
+      "removed_other": "{count} personal values are removed. Read the preview before you share it.",
+      "facts_one": "{count} fact about the hardware and the system",
+      "facts_other": "{count} facts about the hardware and the system",
+      "sensorsAbout": "Usage, temperatures, power and disk health now"
+    },
+    "sections": {
+      "systemInfo": "System Info",
+      "sensors": "Sensors",
+      "drivers": "Drivers with problems",
+      "installedApps": "Installed apps"
+    },
+    "personal": {
+      "userName": "User name",
+      "computerName": "Computer name",
+      "serialNumbers": "Serial numbers",
+      "macAddresses": "MAC addresses",
+      "ipAddresses": "IP addresses"
+    }
   }
 }

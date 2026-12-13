@@ -1164,9 +1164,6 @@ impl Addon for PackageManager {
     fn id(&self) -> &'static str {
         ID
     }
-    fn name(&self) -> &'static str {
-        "Package Manager"
-    }
     fn description(&self) -> &'static str {
         words::DESCRIPTION
     }
@@ -1174,7 +1171,7 @@ impl Addon for PackageManager {
         words::requirements()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "While checking, searching or installing", disk: "While installing", when: "Only while its page is open or a job runs" }
+        Consumption { cpu: "addons.use.low", network: "packageManager.use.network", disk: "packageManager.use.disk", when: "packageManager.use.when" }
     }
     /// Its settings ([`Prefs`]); `Null` while nothing differs from the
     /// defaults.

@@ -74,7 +74,8 @@ pub const ESTIMATE_AFTER_SECS: u64 = 5;
 pub const KEEP_SCANS: usize = 50;
 
 /// The warning under its requirements in Settings › Add-ons.
-pub const READS_EVERYTHING: &str = "Reads every folder of the drive you scan, and saves each finished scan to its History.";
+/// A catalog key: translate it where it is shown.
+pub const READS_EVERYTHING: &str = "diskSpace.note";
 
 /// The scan as the thread and the page share it.
 #[derive(Default)]
@@ -1272,23 +1273,20 @@ impl Addon for DiskSpace {
     fn id(&self) -> &'static str {
         "disk-space"
     }
-    fn name(&self) -> &'static str {
-        "Disk Space"
-    }
     fn aliases(&self) -> &'static [&'static str] {
         // The page's alternative id.
         &["diskspace"]
     }
     fn description(&self) -> &'static str {
-        "Free and used space on every drive, and the folders and files that take it."
+        crate::i18n::t("diskSpace.description")
     }
     /// No administrator (protected folders are counted as unreadable), no
     /// internet, no other program; it warns that it reads the whole disk.
     fn requirements(&self) -> Requirements {
-        Requirements { note: Some(READS_EVERYTHING), ..Requirements::default() }
+        Requirements { note: Some(crate::i18n::t(READS_EVERYTHING)), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "None", disk: "High while scanning", when: "Only when you start a scan" }
+        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "diskSpace.use.disk", when: "diskSpace.use.when" }
     }
 
     /// Lists the scan history (small summaries only); never scans.
@@ -1347,7 +1345,7 @@ impl Addon for DiskSpace {
     }
 
     fn menu_title(&self) -> Option<&'static str> {
-        Some("Disk Space")
+        Some(self.name())
     }
 
     /// Start, Pause/Resume, Stop, target, group, view, Clear History…

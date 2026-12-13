@@ -63,7 +63,7 @@ pub const FEATURE_TIERS: &[(&str, Tier)] = &[
 pub fn tier_of(id: &str) -> Tier {
     ADDONS
         .iter()
-        .map(|(i, tier, _)| (*i, *tier))
+        .map(|(i, tier, ..)| (*i, *tier))
         .chain(FEATURE_TIERS.iter().copied())
         .find(|(i, _)| *i == id)
         .map_or(Tier::Free, |(_, t)| t)
@@ -73,8 +73,8 @@ impl Tier {
     /// The tier's shown word.
     pub fn label(self) -> &'static str {
         match self {
-            Tier::Free => "Free",
-            Tier::Paid => "Paid",
+            Tier::Free => crate::i18n::t("addons.tier.free"),
+            Tier::Paid => crate::i18n::t("addons.tier.paid"),
         }
     }
 }
@@ -101,7 +101,8 @@ impl Default for Requirements {
     }
 }
 
-/// The resource use an add-on declares, in words.
+/// The resource use an add-on declares, in words: each field is a catalog
+/// key (`addons.use.low`, ...), translated where it is shown.
 #[derive(Clone, Copy, Debug)]
 pub struct Consumption {
     pub cpu: &'static str,
@@ -115,8 +116,11 @@ pub struct Consumption {
 pub trait Addon {
     /// Stable, lowercase identifier (saved in settings); never the shown name.
     fn id(&self) -> &'static str;
-    /// The name shown in the menu, the page title and Settings › Add-ons.
-    fn name(&self) -> &'static str;
+    /// The name shown in the menu, the page title and Settings › Add-ons,
+    /// in the active language: its row in [`ADDONS`] by default.
+    fn name(&self) -> &'static str {
+        shown_name(self.id())
+    }
     /// One line telling what it is for.
     fn description(&self) -> &'static str;
     /// What it needs from the PC (shown before turning it on).
@@ -367,7 +371,8 @@ pub enum Recording {
 /// Said when [`AddonHost::record_sensors`] finds no add-on that records
 /// sensors on. Generic: the host does not know which add-on records (a page
 /// that names it says so in its own words).
-pub const RECORDING_OFF: &str = "No add-on that records sensors is on: turn one on in Settings \u{203a} Add-ons to record.";
+/// A catalog key: translate it where it is shown.
+pub const RECORDING_OFF: &str = "addons.recordingOff";
 
 /// An add-on's settings read as its type `T`: settings it cannot read (or
 /// none saved) give `T::default()`, for this add-on only.
@@ -410,7 +415,7 @@ pub fn plural(n: usize, word: &str) -> String {
 /// The lines of a Summary tile that tells the outcome of a check the user
 /// made: what was found, then when ("Last checked at 14:03").
 pub fn checked_tile_lines(found: String, checked_at: &str) -> Vec<String> {
-    vec![found, format!("Last checked at {checked_at}")]
+    vec![found, crate::i18n::tf("addons.lastChecked", &[("time", &checked_at)])]
 }
 
 /// Draws an add-on's Summary tile: its `title`, then `lines` in the
@@ -554,6 +559,14 @@ impl Entry {
         }
     }
 
+    /// The page's English name (see [`english_name`]).
+    pub fn english_name(&self) -> &'static str {
+        match self {
+            Entry::Core(core) => core.name(),
+            Entry::Addon(a) => english_name(a.as_ref()),
+        }
+    }
+
     /// Other names a page request may use.
     pub fn aliases(&self) -> &'static [&'static str] {
         match self {
@@ -563,25 +576,42 @@ impl Entry {
     }
 }
 
-/// Every add-on, in menu order: its id (the one [`Addon::id`] gives), its tier
-/// and how to make it. Adding an add-on is one line here. Every add-on is free
-/// for now.
-const ADDONS: &[(&str, Tier, fn() -> Box<dyn Addon>)] = &[
-    ("power-freq", Tier::Free, || Box::<power_freq::PowerFreq>::default()),
-    ("flight-recorder", Tier::Free, || Box::<flight_recorder::FlightRecorder>::default()),
-    ("connections", Tier::Free, || Box::<connections::Connections>::default()),
-    ("installed-apps", Tier::Free, || Box::<installed_apps::InstalledApps>::default()),
-    ("drivers", Tier::Free, || Box::<drivers::Drivers>::default()),
-    ("disk-space", Tier::Free, || Box::<disk_space::DiskSpace>::default()),
-    ("benchmarks", Tier::Free, || Box::<benchmarks::Benchmarks>::default()),
-    ("package-manager", Tier::Free, || Box::<package_manager::PackageManager>::default()),
-    ("system-report", Tier::Free, || Box::<system_report::SystemReport>::default()),
+/// Every add-on, in menu order: its id (the one [`Addon::id`] gives), its tier,
+/// the catalog key of its name and how to make it. Adding an add-on is one
+/// line here. Every add-on is free for now.
+const ADDONS: &[(&str, Tier, &str, fn() -> Box<dyn Addon>)] = &[
+    ("power-freq", Tier::Free, "powerFreq.name", || Box::<power_freq::PowerFreq>::default()),
+    ("flight-recorder", Tier::Free, "flightRecorder.name", || Box::<flight_recorder::FlightRecorder>::default()),
+    ("connections", Tier::Free, "connections.name", || Box::<connections::Connections>::default()),
+    ("installed-apps", Tier::Free, "installedApps.name", || Box::<installed_apps::InstalledApps>::default()),
+    ("drivers", Tier::Free, "drivers.name", || Box::<drivers::Drivers>::default()),
+    ("disk-space", Tier::Free, "diskSpace.name", || Box::<disk_space::DiskSpace>::default()),
+    ("benchmarks", Tier::Free, "benchmarks.name", || Box::<benchmarks::Benchmarks>::default()),
+    ("package-manager", Tier::Free, "packageManager.name", || Box::<package_manager::PackageManager>::default()),
+    ("system-report", Tier::Free, "systemReport.name", || Box::<system_report::SystemReport>::default()),
 ];
+
+/// The catalog key of the name of the add-on `id` (its row in [`ADDONS`]).
+fn name_key(id: &str) -> Option<&'static str> {
+    ADDONS.iter().find(|(i, ..)| *i == id).map(|(_, _, key, _)| *key)
+}
+
+/// The name of the add-on `id` in the active language; the id itself when
+/// it has no row in [`ADDONS`].
+pub fn shown_name(id: &'static str) -> &'static str {
+    name_key(id).map_or(id, crate::i18n::t)
+}
+
+/// The English name of `addon`, for what stays English whatever the
+/// language: the system report, and page names saved by older versions.
+pub fn english_name(addon: &dyn Addon) -> &'static str {
+    name_key(addon.id()).map_or_else(|| addon.name(), |key| crate::i18n::catalogs().t(crate::i18n::ENGLISH, key))
+}
 
 /// The ordered registry of every page: the core, then the add-ons.
 pub fn registry() -> Vec<Entry> {
     let mut entries: Vec<Entry> = Core::ALL.into_iter().map(Entry::Core).collect();
-    entries.extend(ADDONS.iter().map(|(_, _, make)| Entry::Addon(make())));
+    entries.extend(ADDONS.iter().map(|(.., make)| Entry::Addon(make())));
     entries
 }
 
@@ -654,7 +684,7 @@ fn report_parts<'s>(slots: impl Iterator<Item = &'s mut Slot>) -> crate::platfor
         .iter()
         .filter(|s| !s.enabled || s.stopping)
         .filter_map(|s| match &s.entry {
-            Entry::Addon(a) => a.report_section_title().map(|title| report::Unavailable { addon: a.id(), title: title.into(), reason: format!("The {} add-on is off.", a.name()) }),
+            Entry::Addon(a) => a.report_section_title().map(|title| report::Unavailable { addon: a.id(), title: title.into(), reason: format!("The {} add-on is off.", english_name(a.as_ref())) }),
             Entry::Core(_) => None,
         })
         .collect();
@@ -1226,7 +1256,7 @@ impl AddonHost {
     /// The id of the page named by `s`: its id, or the shown name older
     /// versions saved.
     fn find(&self, s: &str) -> Option<&'static str> {
-        self.slots.iter().map(|s| &s.entry).find(|e| e.id().eq_ignore_ascii_case(s) || e.name().eq_ignore_ascii_case(s) || e.aliases().iter().any(|a| a.eq_ignore_ascii_case(s))).map(|e| e.id())
+        self.slots.iter().map(|s| &s.entry).find(|e| e.id().eq_ignore_ascii_case(s) || e.name().eq_ignore_ascii_case(s) || e.english_name().eq_ignore_ascii_case(s) || e.aliases().iter().any(|a| a.eq_ignore_ascii_case(s))).map(|e| e.id())
     }
 
     /// A saved page (start page, last page, or the page open now) as a page
@@ -1414,7 +1444,7 @@ impl AddonHost {
     pub fn record_sensors(&mut self, on: bool, page: &mut PageContext) -> Result<(), &'static str> {
         match provider(&mut self.slots, Asked::SensorRecorder) {
             Some(Provider { capability: Capability::SensorRecorder(recorder), .. }) => recorder.set_sensor_recording(on, page),
-            _ => Err(RECORDING_OFF),
+            _ => Err(crate::i18n::t(RECORDING_OFF)),
         }
     }
 
@@ -1600,7 +1630,7 @@ mod tests {
 
     #[test]
     fn every_registry_row_names_the_id_of_the_add_on_it_makes() {
-        for (id, tier, make) in ADDONS {
+        for (id, tier, _, make) in ADDONS {
             let addon = make();
             assert_eq!(*id, addon.id(), "the row's id is the add-on's");
             assert_eq!(tier_of(id), *tier, "its tier is read from the row");
@@ -2221,7 +2251,7 @@ mod tests {
         let (mut host, _) = AddonHost::for_tests_with(entries, &json!({}));
         host.set_enabled("records", false);
         assert_eq!(recording_shown_by(&mut host, &told), Some(Recording::Off), "off is told too");
-        assert_eq!(record(&mut host, true), Err(RECORDING_OFF), "nothing starts while it is off");
+        assert_eq!(record(&mut host, true), Err(crate::i18n::t(RECORDING_OFF)), "nothing starts while it is off");
     }
 
     #[test]
@@ -2229,7 +2259,7 @@ mod tests {
         let told = std::sync::Arc::default();
         let (mut host, _) = AddonHost::for_tests_with(vec![Entry::Addon(Box::new(Shows(std::sync::Arc::clone(&told))))], &json!({}));
         assert_eq!(recording_shown_by(&mut host, &told), Some(Recording::Off));
-        assert_eq!(record(&mut host, true), Err(RECORDING_OFF));
+        assert_eq!(record(&mut host, true), Err(crate::i18n::t(RECORDING_OFF)));
     }
 
     #[test]
@@ -2240,7 +2270,7 @@ mod tests {
         assert_eq!(recording_shown_by(&mut host, &told), Some(Recording::Ready), "on: it counts");
         host.set_enabled("keeping-recorder", false);
         assert_eq!(recording_shown_by(&mut host, &told), Some(Recording::Off), "stopping: it does not count");
-        assert_eq!(record(&mut host, true), Err(RECORDING_OFF));
+        assert_eq!(record(&mut host, true), Err(crate::i18n::t(RECORDING_OFF)));
     }
 
     #[test]
@@ -2735,6 +2765,20 @@ mod tests {
         assert_eq!(host.resolve_page("Installed Apps"), "installed-apps");
         assert_eq!(host.resolve_page("System Info"), "system-info");
         assert_eq!(host.resolve_page("Colors"), "colors");
+    }
+
+    #[test]
+    fn with_italian_active_add_ons_show_italian_names_and_english_names_still_find_their_page() {
+        crate::i18n::apply_choice("it");
+        let (mut host, _) = AddonHost::for_tests(&json!({ "drivers": { "enabled": false } }));
+        let shown: Vec<_> = host.addons().map(|(a, _)| (a.id(), a.name())).filter(|(id, _)| ["disk-space", "installed-apps"].contains(id)).collect();
+        let found = ["Disk Space", "Installed Apps", "Spazio su disco"].map(|name| host.resolve_page(name));
+        let off = report_parts(host.slots.iter_mut().filter(|s| s.entry.id() == "drivers")).unavailable;
+        crate::i18n::apply_choice("");
+        assert_eq!(shown, [("installed-apps", "App installate"), ("disk-space", "Spazio su disco")]);
+        assert_eq!(found, ["disk-space", "installed-apps", "disk-space"]);
+        let reasons: Vec<_> = off.iter().map(|u| u.reason.as_str()).collect();
+        assert_eq!(reasons, ["The Drivers add-on is off."], "the system report stays English");
     }
 
     #[test]

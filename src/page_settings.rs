@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use egui::{vec2, Align, Color32, Layout, RichText, Sense, Ui};
 
-use crate::addons::overview::{intensity, Act, Detail, Intensity, Overview, Row, Switch};
-use crate::addons::{AddonHost, Core};
+use crate::addons::overview::{Act, Detail, Intensity, Overview, Row, Switch};
+use crate::addons::{AddonHost, Core, Tier};
 use crate::app::{nav_items, page_name, Page};
 use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::i18n::{t as tr, tf};
@@ -240,12 +240,11 @@ struct AddonInput {
 }
 
 /// The tag of a tier: "Free" in green, "Paid" on the warm note.
-fn tier_tag(ui: &mut Ui, tier: &str) -> egui::Response {
+fn tier_tag(ui: &mut Ui, tier: Tier) -> egui::Response {
     let t = theme::of_ui(ui);
-    if tier == "Free" {
-        tag(ui, tier, t.green.gamma_multiply(0.16), t.green)
-    } else {
-        tag(ui, tier, t.warm_note, t.warm_note_text)
+    match tier {
+        Tier::Free => tag(ui, tier.label(), t.green.gamma_multiply(0.16), t.green),
+        Tier::Paid => tag(ui, tier.label(), t.warm_note, t.warm_note_text),
     }
 }
 
@@ -333,7 +332,7 @@ fn addon_panel(ui: &mut Ui, d: &Detail, input: &mut AddonInput) {
         warm_note(ui, note);
     }
     let mut names = vec![tr("settings.addons.needs")];
-    names.extend(d.consumption.iter().map(|(what, _)| *what));
+    names.extend(d.consumption.iter().map(|u| u.what));
     facts(ui, &names, |ui, i| {
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
         if i == 0 {
@@ -351,12 +350,12 @@ fn addon_panel(ui: &mut Ui, d: &Detail, input: &mut AddonInput) {
             });
             return;
         }
-        let (what, value) = d.consumption[i - 1];
-        if what != "When" {
+        let used = d.consumption[i - 1];
+        if let Some(level) = used.intensity {
             let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 4.0, intensity_colour(&t, intensity(value)));
+            ui.painter().circle_filled(r.center(), 4.0, intensity_colour(&t, level));
         }
-        ui.add(egui::Label::new(RichText::new(value).color(t.text)).wrap());
+        ui.add(egui::Label::new(RichText::new(used.value).color(t.text)).wrap());
     });
     ui.add_space(6.0);
     match d.switch.hint() {

@@ -4,10 +4,13 @@
 //! sections (System Info, the main sensors) come from the sources the
 //! pages use; the other add-ons' sections come through the report-section
 //! capability, only from the add-ons that are on. It reads nothing until
-//! its page is drawn.
+//! its page is drawn. The page follows the app's language; the report's
+//! text stays English whatever it is (it is meant for support), and its
+//! note in Settings › Add-ons says so.
 
 use crate::addons::report::{self, Personal, Redaction, Row, Section};
 use crate::addons::{read_settings, write_settings, Addon, Consumption, Requirements, Tier};
+use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{Action, AddonContext, PageContext, TEXT_FILE};
 use egui::RichText;
 use serde::{Deserialize, Serialize};
@@ -16,7 +19,7 @@ use std::collections::BTreeSet;
 /// Its id, page and settings key.
 pub const ID: &str = "system-report";
 
-/// The title of the System Info section.
+/// The title of the System Info section (in the report: English).
 pub const SYSTEM_INFO: &str = "System Info";
 /// The title of the main sensors' section.
 pub const SENSORS: &str = "Sensors";
@@ -63,17 +66,15 @@ impl Addon for SystemReport {
     fn id(&self) -> &'static str {
         ID
     }
-    fn name(&self) -> &'static str {
-        "System report"
-    }
     fn description(&self) -> &'static str {
-        "A plain-text report of this PC for support: you pick the sections and the personal data to remove, see the exact text, then save or copy it."
+        crate::i18n::t("systemReport.description")
     }
+    /// Its note says the report stays English whatever the language.
     fn requirements(&self) -> Requirements {
-        Requirements::default()
+        Requirements { note: Some(crate::i18n::t("systemReport.note")), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "None", disk: "On save", when: "While its page is open" }
+        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "systemReport.use.disk", when: "systemReport.use.when" }
     }
     fn tier(&self) -> Tier {
         Tier::Free
@@ -113,9 +114,8 @@ impl Addon for SystemReport {
         let chosen: Vec<&Section> = sections.iter().filter(|s| !self.prefs.left_out.contains(&s.title)).collect();
         let any = !chosen.is_empty();
         let (mark, headline) = match chosen.len() {
-            0 => (Mark::Dot(t.amber), "Pick at least one section".to_string()),
-            1 => (Mark::Dot(t.primary), "Report ready: 1 section".to_string()),
-            n => (Mark::Dot(t.primary), format!("Report ready: {n} sections")),
+            0 => (Mark::Dot(t.amber), tr("systemReport.page.pickOne").to_string()),
+            n => (Mark::Dot(t.primary), tn("systemReport.page.ready", n as u64, &[])),
         };
         let sub = band_sub(removed(&chosen, self.prefs.redaction));
         let copied = self.copied.as_deref() == Some(text.as_str());
@@ -123,10 +123,10 @@ impl Addon for SystemReport {
             BandArea::Body | BandArea::Below => {}
             BandArea::Actions => {
                 ui.horizontal(|ui| {
-                    if primary_button(ui, "Save report…", any).clicked() {
+                    if primary_button(ui, tr("systemReport.page.save"), any).clicked() {
                         self.save(&text, made_at, &mut page.actions);
                     }
-                    if secondary_button(ui, if copied { "Copied" } else { "Copy" }, any).clicked() {
+                    if secondary_button(ui, if copied { tr("systemReport.page.copied") } else { tr("systemReport.page.copy") }, any).clicked() {
                         page.actions.push(Action::Copy(text.clone()));
                         self.copied = Some(text.clone());
                     }
@@ -138,33 +138,34 @@ impl Addon for SystemReport {
             ui.label(RichText::new(why).color(t.red));
         } else if let Some(path) = &self.saved {
             ui.add_space(8.0);
-            neutral_note(ui, &format!("Saved to {path}"));
+            neutral_note(ui, &tf("systemReport.page.savedTo", &[("path", path)]));
         }
         ui.add_space(16.0);
         ui.horizontal_top(|ui| {
             let left = (ui.available_width() * 0.4).clamp(280.0, 420.0);
             ui.vertical(|ui| {
                 ui.set_width(left);
-                titled_card(ui, "What goes in", |ui| {
+                titled_card(ui, tr("systemReport.page.whatGoesIn"), |ui| {
                     for section in &sections {
                         let mut on = !self.prefs.left_out.contains(&section.title);
                         let ink = if section.failure.is_some() { t.amber } else { t.label };
-                        if check_row(ui, &mut on, &section.title, section.summary(), ink, true).changed() {
+                        if check_row(ui, &mut on, shown_title(&section.title), section.summary(), ink, true).changed() {
                             self.choose(&section.title, on);
                         }
                     }
                     for u in &parts.unavailable {
-                        check_row(ui, &mut false, &u.title, &u.reason, t.faint, false);
+                        let reason = tf("systemReport.page.addonOff", &[("name", &crate::addons::shown_name(u.addon))]);
+                        check_row(ui, &mut false, shown_title(&u.title), &reason, t.faint, false);
                         ui.horizontal(|ui| {
                             ui.add_space(26.0);
-                            if link_button(ui, "Turn it on").clicked() {
+                            if link_button(ui, tr("systemReport.page.turnOn")).clicked() {
                                 page.actions.push(Action::ManageAddon(u.addon));
                             }
                         });
                     }
                 });
                 ui.add_space(16.0);
-                titled_card(ui, "Remove personal data", |ui| {
+                titled_card(ui, tr("systemReport.page.removePersonal"), |ui| {
                     for kind in Personal::ALL {
                         let n: usize = chosen.iter().map(|s| s.count(kind)).sum();
                         let on = self.prefs.redaction.flag_mut(kind);
@@ -180,12 +181,25 @@ impl Addon for SystemReport {
             });
             ui.add_space(24.0);
             ui.vertical(|ui| {
-                ui.label(RichText::new("Preview").font(egui::FontId::new(17.0, crate::theme::display())).color(t.text));
-                ui.label(RichText::new("Exactly what is saved and copied").font(t.fonts.label.clone()).color(t.label));
+                ui.label(RichText::new(tr("systemReport.page.preview")).font(egui::FontId::new(17.0, crate::theme::display())).color(t.text));
+                ui.label(RichText::new(tr("systemReport.page.previewSub")).font(t.fonts.label.clone()).color(t.label));
                 ui.add_space(8.0);
                 text_well(ui, "system-report-preview", &text, 760.0);
             });
         });
+    }
+}
+
+/// The title of a report section as the page shows it, in the active
+/// language (the report keeps its English title): the sections this page
+/// and the add-ons give, else the title itself.
+fn shown_title(title: &str) -> &str {
+    match title {
+        SYSTEM_INFO => tr("systemReport.sections.systemInfo"),
+        SENSORS => tr("systemReport.sections.sensors"),
+        "Drivers with problems" => tr("systemReport.sections.drivers"),
+        "Installed apps" => tr("systemReport.sections.installedApps"),
+        other => other,
     }
 }
 
@@ -200,11 +214,10 @@ enum Ink {
 /// The line under a personal data kind: how many of its values the chosen
 /// sections hold and whether they are removed (`on`) or shown.
 fn kind_line(n: usize, on: bool) -> (String, Ink) {
-    let values = if n == 1 { "1 value".to_string() } else { format!("{n} values") };
     match (n, on) {
-        (0, _) => ("None in this report".into(), Ink::Faint),
-        (_, true) => (format!("{values} removed"), Ink::Label),
-        (_, false) => (format!("{values} shown"), Ink::Amber),
+        (0, _) => (tr("systemReport.page.noneHere").into(), Ink::Faint),
+        (_, true) => (tn("systemReport.page.valuesRemoved", n as u64, &[]), Ink::Label),
+        (_, false) => (tn("systemReport.page.valuesShown", n as u64, &[]), Ink::Amber),
     }
 }
 
@@ -216,9 +229,8 @@ fn removed(chosen: &[&Section], redaction: Redaction) -> usize {
 /// The status band's sub-line: how many personal values are removed.
 fn band_sub(removed: usize) -> String {
     match removed {
-        0 => "No personal data is removed. Read the preview before you share it.".into(),
-        1 => "1 personal value is removed. Read the preview before you share it.".into(),
-        n => format!("{n} personal values are removed. Read the preview before you share it."),
+        0 => tr("systemReport.page.noneRemoved").into(),
+        n => tn("systemReport.page.removed", n as u64, &[]),
     }
 }
 
@@ -256,11 +268,11 @@ impl SystemReport {
             Ok(()) => {
                 self.failure = None;
                 self.saved = Some(path.to_string());
-                actions.push(Action::Say(format!("Saved {path}")));
+                actions.push(Action::Say(tf("systemReport.page.saved", &[("path", &path)])));
             }
             Err(e) => {
                 self.saved = None;
-                self.failure = Some(format!("Could not save the report: {e}"));
+                self.failure = Some(tf("systemReport.page.saveFailed", &[("error", &e)]));
             }
         }
     }
@@ -272,7 +284,7 @@ impl SystemReport {
             return Section::failed(SYSTEM_INFO, "The add-on has not started.");
         };
         let rows = system_info_rows(crate::page_system::facts(page.sample, context.availability(), self.extra.clone()));
-        let about = format!("{} facts about the hardware and the system", rows.len());
+        let about = tn("systemReport.page.facts", rows.len() as u64, &[]);
         Section::new(SYSTEM_INFO, rows).about(about)
     }
 }
@@ -308,7 +320,7 @@ fn sensors(page: &PageContext) -> Section {
     if let Some(frame) = page.sensors().and_then(|sensors| sensors.latest()) {
         rows.extend(sensor_rows(&frame, page.settings.fahrenheit));
     }
-    Section::new(SENSORS, rows).about("Usage, temperatures, power and disk health now")
+    Section::new(SENSORS, rows).about(tr("systemReport.page.sensorsAbout"))
 }
 
 /// The main readings of `frame` that have a value, as "Device Reading" rows.
@@ -404,6 +416,22 @@ mod tests {
         *redaction.flag_mut(Personal::IpAddress) = false;
         assert_eq!(band_sub(removed(&[&info], redaction)), "1 personal value is removed. Read the preview before you share it.");
         assert_eq!(band_sub(removed(&[], redaction)), "No personal data is removed. Read the preview before you share it.");
+    }
+
+    #[test]
+    fn with_italian_active_the_page_is_italian_and_the_report_stays_english() {
+        let (mut r, _, _) = started();
+        let (settings, snap) = (Settings::default(), Snapshot::default());
+        let mut page = PageContext::new(&settings, &snap);
+        crate::i18n::apply_choice("it");
+        let shown = words(&mut r, &mut page);
+        let text = r.text(&[r.system_info(&page), sensors(&page)], &[], 1_796_740_325);
+        crate::i18n::apply_choice("");
+        for italian in ["Salva rapporto…", "Cosa include", "Rimuovi i dati personali", "Anteprima", "Informazioni di sistema", "Sensori"] {
+            assert!(shown.iter().any(|w| w == italian), "{italian} in {shown:?}");
+        }
+        assert!(text.starts_with("System report\nMade "), "{text}");
+        assert!(text.contains("== System Info ==") && text.contains("== Sensors ==\nCould not be read: The sensors have not reported yet."), "{text}");
     }
 
     #[test]

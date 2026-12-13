@@ -911,10 +911,6 @@ impl Benchmarks {
     }
 }
 
-/// The note under its requirements in Settings › Add-ons.
-const NEEDS: &str =
-    "Uses the internet only for the Internet test, when you start it. The disk test needs free space in its test folder. Never asks for administrator rights.";
-
 /// The title of the disk test's folder picker.
 const CHOOSE_FOLDER: &str = "Choose a folder on the drive to benchmark";
 
@@ -1061,23 +1057,20 @@ impl Addon for Benchmarks {
     fn id(&self) -> &'static str {
         "benchmarks"
     }
-    fn name(&self) -> &'static str {
-        "Benchmarks"
-    }
     fn description(&self) -> &'static str {
-        "Quick CPU, GPU, memory, disk and Internet speed tests."
+        crate::i18n::t("benchmarks.description")
     }
     /// The internet for the Internet test only; free space for the disk
     /// test; no administrator rights and no external program.
     fn requirements(&self) -> Requirements {
-        Requirements { admin: false, network: true, programs: &[], note: Some(NEEDS), ..Requirements::default() }
+        Requirements { admin: false, network: true, programs: &[], note: Some(crate::i18n::t("benchmarks.note")), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "High while running", network: "Only during the Internet test", disk: "High while running", when: "Only when you start a test" }
+        Consumption { cpu: "addons.use.highWhileRunning", network: "benchmarks.use.network", disk: "addons.use.highWhileRunning", when: "benchmarks.use.when" }
     }
 
     fn menu_title(&self) -> Option<&'static str> {
-        Some("Benchmarks")
+        Some(self.name())
     }
 
     fn menu_in_menu_bar(&self) -> bool {

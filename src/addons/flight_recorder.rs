@@ -89,7 +89,8 @@ pub const UNSAVED: &str = "Unsaved Flight Recorder trace";
 pub const NOTHING_TO_EXPORT: &str = "Record or open a trace to export it.";
 
 /// Its requirement in Settings › Add-ons: the traces it saves.
-pub const DISK_NOTE: &str = "Needs disk space for the traces you save (up to about 64 MB each).";
+/// A catalog key: translate it where it is shown.
+pub const DISK_NOTE: &str = "flightRecorder.note";
 
 /// Asked before turning it off or closing the app during a recording
 /// (Save / Discard / Cancel).
@@ -535,17 +536,14 @@ impl Addon for FlightRecorder {
     fn id(&self) -> &'static str {
         "flight-recorder"
     }
-    fn name(&self) -> &'static str {
-        "Flight Recorder"
-    }
     fn description(&self) -> &'static str {
-        "Records performance samples so you can look back at a slowdown."
+        crate::i18n::t("flightRecorder.description")
     }
     fn requirements(&self) -> Requirements {
-        Requirements { note: Some(DISK_NOTE), ..Requirements::default() }
+        Requirements { note: Some(crate::i18n::t(DISK_NOTE)), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "None", disk: "Only when saving", when: "Every sample while recording" }
+        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "flightRecorder.use.disk", when: "flightRecorder.use.when" }
     }
 
     fn start(&mut self, context: &AddonContext) {
@@ -1629,7 +1627,7 @@ mod tests {
     fn it_needs_no_admin_internet_or_program_and_says_traces_take_disk_space() {
         let r = FlightRecorder::default().requirements();
         assert!(!r.admin && !r.network && r.programs.is_empty());
-        assert_eq!(r.note, Some(DISK_NOTE));
+        assert_eq!(r.note, Some(crate::i18n::t(DISK_NOTE)));
     }
 
     #[test]
@@ -1867,7 +1865,7 @@ mod tests {
         host.set_enabled("flight-recorder", false);
         host.answer_off(crate::addons::OffAnswer::Discard);
         assert_eq!(recording_told(&mut host, &told), Some(Recording::Off), "another page is told it is off");
-        assert_eq!(record(&mut host), Err(crate::addons::RECORDING_OFF), "the host says off");
+        assert_eq!(record(&mut host), Err(crate::i18n::t(crate::addons::RECORDING_OFF)), "the host says off");
     }
 
     #[test]

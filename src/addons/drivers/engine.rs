@@ -1266,7 +1266,7 @@ pub(super) fn update_queue_items(ids: &[String]) -> Vec<(String, String)> {
 
 /// This add-on's install request for the app's install queue.
 fn queue_request(items: Vec<(String, String)>) -> Request {
-    Request { addon: super::ID, name: super::NAME, work: Work::Install, items }
+    Request { addon: super::ID, name: crate::addons::shown_name(super::ID), work: Work::Install, items }
 }
 
 /// Said when this system's adapter has no such action.

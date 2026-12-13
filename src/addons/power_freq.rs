@@ -690,21 +690,18 @@ impl Addon for PowerFreq {
     fn id(&self) -> &'static str {
         "power-freq"
     }
-    fn name(&self) -> &'static str {
-        "Power & Freq"
-    }
     fn aliases(&self) -> &'static [&'static str] {
         // A longer page id.
         &["power-and-freq"]
     }
     fn description(&self) -> &'static str {
-        "Hardware sensors of the CPU, GPUs, NPU, disks, power and battery: clocks, load, temperatures, power and S.M.A.R.T."
+        crate::i18n::t("powerFreq.description")
     }
     fn requirements(&self) -> Requirements {
         words::requirements()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "None", disk: "None", when: "While its page or its Summary tile is shown, or while an alert is set" }
+        Consumption { cpu: "addons.use.low", network: "addons.use.none", disk: "addons.use.none", when: "powerFreq.use.when" }
     }
 
     fn start(&mut self, context: &AddonContext) {

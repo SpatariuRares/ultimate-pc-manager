@@ -945,7 +945,7 @@ impl Hub {
 
 /// This add-on's request for the app's install queue.
 fn queue_request(work: Work, items: Vec<(String, String)>) -> Request {
-    Request { addon: super::ID, name: super::NAME, work, items }
+    Request { addon: super::ID, name: crate::addons::shown_name(super::ID), work, items }
 }
 
 /// The apps to work on in turn: the rows of one Linux source and
