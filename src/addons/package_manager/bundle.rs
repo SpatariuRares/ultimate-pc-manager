@@ -37,6 +37,7 @@ use std::path::Path;
 use egui::{RichText, Ui};
 use serde_json::Value;
 
+use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{lock_state, FileType, Job, JSON_FILE};
 
 use super::batch::{Item, Status};
@@ -112,11 +113,10 @@ pub enum BundleView {
 /// Reads a bundle from its text. Fails only when the text is not a bundle
 /// at all; a bad entry is skipped and said why.
 pub fn read(text: &str) -> Result<Opened, String> {
-    const NOT_A_BUNDLE: &str = "This file is not a bundle";
-    let value: Value = serde_json::from_str(text).map_err(|e| format!("{NOT_A_BUNDLE}: {e}."))?;
-    let Value::Object(mut rest) = value else { return Err(format!("{NOT_A_BUNDLE}.")) };
-    let schema_version = rest.remove("schema_version").and_then(|v| v.as_u64()).filter(|v| *v >= 1).ok_or_else(|| format!("{NOT_A_BUNDLE}: it has no schema_version."))?;
-    let Some(Value::Array(raw)) = rest.remove("entries") else { return Err(format!("{NOT_A_BUNDLE}: it has no list of entries.")) };
+    let value: Value = serde_json::from_str(text).map_err(|e| tf("packageManager.bundle.notABundleWhy", &[("why", &e)]))?;
+    let Value::Object(mut rest) = value else { return Err(tr("packageManager.bundle.notABundle").into()) };
+    let schema_version = rest.remove("schema_version").and_then(|v| v.as_u64()).filter(|v| *v >= 1).ok_or_else(|| tr("packageManager.bundle.noSchema").to_string())?;
+    let Some(Value::Array(raw)) = rest.remove("entries") else { return Err(tr("packageManager.bundle.noEntries").into()) };
     let created = match rest.remove("created") {
         Some(Value::String(s)) => s,
         Some(other) => {
@@ -130,7 +130,7 @@ pub fn read(text: &str) -> Result<Opened, String> {
     for (i, value) in raw.into_iter().enumerate() {
         match entry(value) {
             Ok(e) => entries.push(e),
-            Err(why) => skipped.push(format!("Entry {} was skipped: {why}.", i + 1)),
+            Err(why) => skipped.push(tf("packageManager.bundle.entrySkipped", &[("index", &(i + 1)), ("why", &why)])),
         }
     }
     let newer = schema_version > SCHEMA_VERSION;
@@ -139,27 +139,27 @@ pub fn read(text: &str) -> Result<Opened, String> {
 
 /// One entry from its JSON, validated.
 fn entry(value: Value) -> Result<Entry, String> {
-    let Value::Object(mut rest) = value else { return Err("it is not an entry".into()) };
+    let Value::Object(mut rest) = value else { return Err(tr("packageManager.bundle.notAnEntry").into()) };
     let manual = match rest.remove("manual") {
         None => false,
         Some(Value::Bool(b)) => b,
-        Some(_) => return Err("its manual field is neither true nor false".into()),
+        Some(_) => return Err(tr("packageManager.bundle.badManual").into()),
     };
     let mut text = |key: &str| -> Result<Option<String>, String> {
         match rest.remove(key) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(s)) => Ok(Some(s)),
-            Some(_) => Err(format!("its {key} is not text")),
+            Some(_) => Err(tf("packageManager.bundle.notText", &[("field", &key)])),
         }
     };
     if manual {
-        let name = text("name")?.ok_or("a manual entry needs a name")?;
-        let url = text("url")?.ok_or("a manual entry needs a link")?;
+        let name = text("name")?.ok_or_else(|| tr("packageManager.bundle.manualNeedsName").to_string())?;
+        let url = text("url")?.ok_or_else(|| tr("packageManager.bundle.manualNeedsLink").to_string())?;
         let Entry::Manual { name, url, .. } = self::manual(&name, &url)? else { unreachable!("manual() makes manual entries") };
         return Ok(Entry::Manual { name, url, rest });
     }
-    let catalog = text("catalog")?.filter(|c| !c.trim().is_empty()).ok_or("it names no catalog")?;
-    let id = text("id")?.ok_or("it has no id")?;
+    let catalog = text("catalog")?.filter(|c| !c.trim().is_empty()).ok_or_else(|| tr("packageManager.bundle.noCatalog").to_string())?;
+    let id = text("id")?.ok_or_else(|| tr("packageManager.bundle.noId").to_string())?;
     check_token("id", &id)?;
     let version = text("version")?;
     if let Some(v) = &version {
@@ -167,7 +167,7 @@ fn entry(value: Value) -> Result<Entry, String> {
     }
     let scope = match text("scope")? {
         None => None,
-        Some(word) => Some(Scope::from_word(&word).ok_or_else(|| format!("its scope \u{201c}{word}\u{201d} is neither user nor machine"))?),
+        Some(word) => Some(Scope::from_word(&word).ok_or_else(|| tf("packageManager.bundle.badScope", &[("scope", &word)]))?),
     };
     let name = text("name")?;
     Ok(Entry::Package { catalog, id, pin: Pin { version, scope }, name, rest })
@@ -219,13 +219,13 @@ pub fn write(bundle: &Bundle) -> String {
 /// [`MAX_TOKEN_LEN`] characters.
 pub fn check_token(what: &str, value: &str) -> Result<(), String> {
     if value.is_empty() {
-        return Err(format!("its {what} is empty"));
+        return Err(tf("packageManager.bundle.emptyField", &[("field", &what)]));
     }
     if value.chars().count() > MAX_TOKEN_LEN {
-        return Err(format!("its {what} is too long (more than {MAX_TOKEN_LEN} characters)"));
+        return Err(tf("packageManager.bundle.longField", &[("field", &what), ("max", &MAX_TOKEN_LEN)]));
     }
     if value.starts_with('-') || !value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-')) {
-        return Err(format!("its {what} \u{201c}{value}\u{201d} is not allowed"));
+        return Err(tf("packageManager.bundle.badField", &[("field", &what), ("value", &value)]));
     }
     Ok(())
 }
@@ -234,11 +234,11 @@ pub fn check_token(what: &str, value: &str) -> Result<(), String> {
 pub fn manual(name: &str, url: &str) -> Result<Entry, String> {
     let (name, url) = (name.trim(), url.trim());
     if name.is_empty() {
-        return Err("a manual entry needs a name".into());
+        return Err(tr("packageManager.bundle.manualNeedsName").into());
     }
     let web = ["https://", "http://"].iter().any(|p| url.len() > p.len() && url.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)));
     if !web || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(format!("the link \u{201c}{url}\u{201d} is not a web address (http or https)"));
+        return Err(tf("packageManager.bundle.notWeb", &[("url", &url)]));
     }
     Ok(Entry::Manual { name: name.into(), url: url.into(), rest: Rest::new() })
 }
@@ -285,10 +285,10 @@ impl Entry {
     pub fn problem(&self, sources: Sources, inactive: &[String]) -> Option<String> {
         match self {
             Entry::Package { catalog, id, .. } if sources.of(catalog).is_none() && equivalents::of_a_system(catalog) => {
-                equivalents::equivalent(catalog, id, sources, inactive).is_none().then(|| "no equivalent on this system".into())
+                equivalents::equivalent(catalog, id, sources, inactive).is_none().then(|| tr("packageManager.bundle.noEquivalent").into())
             }
             Entry::Package { catalog, .. } if sources.of(catalog).is_none() || inactive.iter().any(|c| c.eq_ignore_ascii_case(catalog)) => {
-                Some("catalog not available".into())
+                Some(tr("packageManager.bundle.catalogUnavailable").into())
             }
             _ => None,
         }
@@ -360,7 +360,7 @@ impl PackageManager {
                 };
                 return job.publish(|s| s.bundle = Some(BundleView::Failed(why)));
             }
-            let note = (!failed.is_empty()).then(|| failed.iter().map(|(name, e)| format!("{name}'s apps are not in the bundle: {e}")).collect::<Vec<_>>().join("\n"));
+            let note = (!failed.is_empty()).then(|| failed.iter().map(|(name, e)| tf("packageManager.bundle.sourceLeftOut", &[("source", &name), ("error", &e)])).collect::<Vec<_>>().join("\n"));
             super::catalog::one_row_per_aur_package(&mut installed, |p| (p.catalog.as_str(), p.id.as_str()));
             let rows = from_installed(&installed).into_iter().map(|entry| Row { entry, ticked: true }).collect();
             job.publish(|s| s.bundle = Some(BundleView::Draft { rows, note }));
@@ -376,7 +376,7 @@ impl PackageManager {
                     rows.push(Row { entry, ticked: true });
                     *note = None;
                 }
-                Err(why) => *note = Some(format!("The entry was not added: {why}.")),
+                Err(why) => *note = Some(tf("packageManager.bundle.notAdded", &[("why", &why)])),
             }
         }
     }
@@ -406,7 +406,7 @@ impl PackageManager {
                     pin.version = v;
                 }
             }
-            Err(why) => say(view, format!("The version was not changed: {why}.")),
+            Err(why) => say(view, tf("packageManager.bundle.versionNotChanged", &[("why", &why)])),
         }
     }
 
@@ -424,15 +424,15 @@ impl PackageManager {
         let entries = rows.iter().filter(|r| r.ticked).map(|r| r.entry.clone()).collect();
         let bundle = Bundle { schema_version: SCHEMA_VERSION, created: now(), entries, rest: Rest::new() };
         *note = Some(match std::fs::write(path, write(&bundle)) {
-            Ok(()) => format!("Saved to {}.", path.display()),
-            Err(e) => format!("Could not save {}: {e}", path.display()),
+            Ok(()) => tf("packageManager.bundle.saved", &[("path", &path.display())]),
+            Err(e) => tf("packageManager.bundle.notSaved", &[("path", &path.display()), ("error", &e)]),
         });
     }
 
     /// Opens the bundle in `path`, or a `winget export` file as one: every
     /// entry its catalog can install is ticked; skipped entries are said.
     pub(super) fn open_bundle(&mut self, path: &Path) {
-        let opened = std::fs::read(path).map_err(|e| format!("{} could not be read: {e}", path.display())).and_then(|b| {
+        let opened = std::fs::read(path).map_err(|e| tf("packageManager.bundle.notRead", &[("path", &path.display()), ("error", &e)])).and_then(|b| {
             let text = String::from_utf8_lossy(&b);
             // A file saved by an editor may start with a byte order mark.
             let text = text.trim_start_matches('\u{feff}');
@@ -447,7 +447,7 @@ impl PackageManager {
             Ok(opened) => {
                 let mut notes = Vec::new();
                 if opened.newer {
-                    notes.push("A newer version of the app made this bundle: only the entries this version knows are shown.".to_string());
+                    notes.push(tr("packageManager.bundle.newer").to_string());
                 }
                 notes.extend(opened.skipped);
                 let (inactive, sources) = (self.state().inactive_catalogs, self.sources());
@@ -497,10 +497,10 @@ impl PackageManager {
         let start = |me: &mut Self, ui: &mut Ui, asked: &mut Vec<Command>| {
             ui.horizontal_wrapped(|ui| {
                 let size = egui::vec2(0.0, 30.0);
-                if ui.add_enabled(st.bundle != Some(BundleView::Listing), egui::Button::new(RichText::new("Create a bundle from the installed apps").size(13.0)).min_size(size)).clicked() {
+                if ui.add_enabled(st.bundle != Some(BundleView::Listing), egui::Button::new(RichText::new(tr("packageManager.bundle.create")).size(13.0)).min_size(size)).clicked() {
                     asked.push(Command::CreateBundle);
                 }
-                if ui.add(egui::Button::new(RichText::new("Open a bundle\u{2026}").size(13.0)).min_size(size)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr("packageManager.bundle.open")).size(13.0)).min_size(size)).clicked() {
                     let folder = me.bundle_folder();
                     asked.extend(me.context.as_ref().and_then(|c| on_picked(c.pick_open_file(&[BUNDLE_FILE, JSON_FILE], Some(&folder)), |path| Command::OpenBundle(path.into()))));
                 }
@@ -509,11 +509,11 @@ impl PackageManager {
         match &st.bundle {
             None => {
                 start(self, ui, &mut asked);
-                note_text(ui, Tone::Neutral, "A bundle is a list of packages, with version and scope, saved as a file you can open on another PC to install them all.");
+                note_text(ui, Tone::Neutral, tr("packageManager.bundle.about"));
             }
             Some(BundleView::Listing) => {
                 start(self, ui, &mut asked);
-                busy_line(ui, "Reading the installed packages\u{2026}");
+                busy_line(ui, tr("packageManager.bundle.reading"));
             }
             Some(BundleView::Failed(why)) => {
                 start(self, ui, &mut asked);
@@ -521,8 +521,8 @@ impl PackageManager {
             }
             Some(BundleView::Draft { rows, note: said }) => {
                 let ticked = rows.iter().filter(|r| r.ticked).count();
-                self.bundle_title(ui, &pal, "New bundle from this PC", rows.len(), ticked, &mut asked, |me, ui, asked| {
-                    if crate::widgets::parts::primary_button(ui, "Save the bundle\u{2026}", ticked > 0).clicked() {
+                self.bundle_title(ui, &pal, tr("packageManager.bundle.newTitle"), rows.len(), ticked, &mut asked, |me, ui, asked| {
+                    if crate::widgets::parts::primary_button(ui, tr("packageManager.bundle.save"), ticked > 0).clicked() {
                         let default = me.bundle_folder().join(format!("bundle.{}", BUNDLE_FILE.extension));
                         asked.extend(me.context.as_ref().and_then(|c| on_picked(c.pick_save_as(&BUNDLE_FILE, &default.to_string_lossy()), |path| Command::SaveBundle(path.into()))));
                     }
@@ -533,13 +533,13 @@ impl PackageManager {
                 draw_rows(ui, &pal, rows, st.sources, &st.inactive_catalogs, &mut asked);
                 egui::Frame::new().fill(pal.panel).stroke(egui::Stroke::new(1.0, pal.line)).corner_radius(egui::CornerRadius::same(5)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new("Add a program winget does not have; it is listed to install by hand, with its link.").size(12.0).color(pal.label));
+                    ui.label(RichText::new(tr("packageManager.bundle.manualNote")).size(12.0).color(pal.label));
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Name").size(12.0).color(pal.label));
-                        ui.add(egui::TextEdit::singleline(&mut self.manual_entry.0).hint_text("Name").desired_width(200.0));
-                        ui.label(RichText::new("Link").size(12.0).color(pal.label));
+                        ui.label(RichText::new(tr("packageManager.columns.name")).size(12.0).color(pal.label));
+                        ui.add(egui::TextEdit::singleline(&mut self.manual_entry.0).hint_text(tr("packageManager.columns.name")).desired_width(200.0));
+                        ui.label(RichText::new(tr("packageManager.bundle.link")).size(12.0).color(pal.label));
                         ui.add(egui::TextEdit::singleline(&mut self.manual_entry.1).hint_text("https://\u{2026}").desired_width(260.0));
-                        if row_button(ui, "Add", true).clicked() {
+                        if row_button(ui, tr("packageManager.bundle.add"), true).clicked() {
                             let (name, url) = std::mem::take(&mut self.manual_entry);
                             asked.push(Command::AddManualEntry { name, url });
                         }
@@ -549,14 +549,14 @@ impl PackageManager {
             Some(BundleView::Opened { path, rows, notes }) => {
                 let ticked = rows.iter().filter(|r| r.ticked).count();
                 let idle = st.busy.is_none();
-                self.bundle_title(ui, &pal, "Opened bundle", rows.len(), ticked, &mut asked, |_, ui, asked| {
-                    if crate::widgets::parts::primary_button(ui, &format!("Install selected ({ticked})"), idle && ticked > 0).clicked() {
+                self.bundle_title(ui, &pal, tr("packageManager.bundle.openedTitle"), rows.len(), ticked, &mut asked, |_, ui, asked| {
+                    if crate::widgets::parts::primary_button(ui, &tf("packageManager.installSelected", &[("count", &ticked)]), idle && ticked > 0).clicked() {
                         asked.push(Command::InstallBundle);
                     }
                 });
                 note(ui, Tone::Neutral, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Opened").size(13.0));
+                        ui.label(RichText::new(tr("packageManager.bundle.opened")).size(13.0));
                         ui.label(RichText::new(path.display().to_string()).monospace().size(12.0));
                     });
                     for said in notes {
@@ -575,9 +575,9 @@ impl PackageManager {
     fn bundle_title(&mut self, ui: &mut Ui, pal: &Theme, title: &str, entries: usize, ticked: usize, asked: &mut Vec<Command>, main: impl FnOnce(&mut Self, &mut Ui, &mut Vec<Command>)) {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(title).size(14.0).strong().color(pal.text));
-            ui.label(RichText::new(crate::addons::plural(entries, "entry")).size(13.0).color(pal.label));
+            ui.label(RichText::new(tn("packageManager.bundle.entries", entries as u64, &[])).size(13.0).color(pal.label));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(RichText::new("Close").size(12.5)).fill(egui::Color32::TRANSPARENT).min_size(egui::vec2(0.0, 26.0))).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr("packageManager.bundle.close")).size(12.5)).fill(egui::Color32::TRANSPARENT).min_size(egui::vec2(0.0, 26.0))).clicked() {
                     asked.push(Command::CloseBundle);
                 }
                 self.export_button(ui, ticked, asked);
@@ -589,7 +589,7 @@ impl PackageManager {
     /// "Export for winget…": the ticked entries as a `winget export` file,
     /// which `winget import` installs without the app.
     fn export_button(&self, ui: &mut Ui, ticked: usize, asked: &mut Vec<Command>) {
-        if ui.add_enabled(ticked > 0, egui::Button::new(RichText::new("Export for winget\u{2026}").size(12.5)).min_size(egui::vec2(0.0, 26.0))).clicked() {
+        if ui.add_enabled(ticked > 0, egui::Button::new(RichText::new(tr("packageManager.bundle.export")).size(12.5)).min_size(egui::vec2(0.0, 26.0))).clicked() {
             let default = self.bundle_folder().join(format!("winget-packages.{}", JSON_FILE.extension));
             asked.extend(self.context.as_ref().and_then(|c| on_picked(c.pick_save_as(&JSON_FILE, &default.to_string_lossy()), |path| Command::ExportWinget(path.into()))));
         }
@@ -624,18 +624,27 @@ pub(super) fn say(view: &mut BundleView, text: String) {
     }
 }
 
+/// A scope as the bundle's scope choice shows it (None: the default).
+fn scope_label(scope: Option<Scope>) -> &'static str {
+    match scope {
+        None => tr("packageManager.bundle.defaultScope"),
+        Some(Scope::User) => tr("packageManager.bundle.scopeUser"),
+        Some(Scope::Machine) => tr("packageManager.bundle.scopeMachine"),
+    }
+}
+
 /// The entries of a bundle, a row each: the tick, the name (and why its
 /// catalog cannot install it, or the equivalent it installs as), then the
 /// catalog, id, version and scope, or the link of a manual entry.
 fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], sources: Sources, inactive: &[String], asked: &mut Vec<Command>) {
     table_line(ui, &BUNDLE_COLS, 26.0, true, false, |i, ui| {
-        if let Some(heading) = ["", "Name", "Catalog", "Id or link", "Version", "Scope"].get(i) {
+        if let Some(heading) = ["", tr("packageManager.columns.name"), tr("packageManager.columns.catalog"), tr("packageManager.bundle.idOrLink"), tr("packageManager.columns.version"), tr("packageManager.bundle.scope")].get(i) {
             ui.label(RichText::new(*heading).size(12.0).color(pal.label));
         }
     });
     for (i, row) in rows.iter().enumerate() {
         let problem = row.entry.problem(sources, inactive);
-        let matched = row.entry.equivalent(sources, inactive).map(|(catalog, id)| format!("installs as {catalog} {id}"));
+        let matched = row.entry.equivalent(sources, inactive).map(|(catalog, id)| tf("packageManager.bundle.installsAs", &[("catalog", &catalog), ("id", &id)]));
         let height = if problem.is_some() || matched.is_some() { 42.0 } else { 34.0 };
         table_line(ui, &BUNDLE_COLS, height, false, false, |col, ui| match (col, &row.entry) {
             (0, _) => {
@@ -656,23 +665,23 @@ fn draw_rows(ui: &mut Ui, pal: &Theme, rows: &[Row], sources: Sources, inactive:
                 });
             }
             (2, Entry::Package { catalog, .. }) => cell_text(ui, catalog, pal.label, false),
-            (2, Entry::Manual { .. }) => cell_text(ui, "manual", pal.label, false),
+            (2, Entry::Manual { .. }) => cell_text(ui, tr("packageManager.bundle.manual"), pal.label, false),
             (3, Entry::Package { id, .. }) => cell_text(ui, id, pal.label, true),
             (3, Entry::Manual { url, .. }) => cell_text(ui, url, pal.link, false),
             (4, Entry::Package { pin, .. }) => {
                 // Empty: the latest version; a refused one is said in a note.
                 let mut version = pin.version.clone().unwrap_or_default();
                 let width = ui.available_width();
-                if ui.add(egui::TextEdit::singleline(&mut version).hint_text("latest").desired_width(width)).changed() {
+                if ui.add(egui::TextEdit::singleline(&mut version).hint_text(tr("packageManager.bundle.latest")).desired_width(width)).changed() {
                     asked.push(Command::SetBundleVersion(i, version));
                 }
             }
-            (4, Entry::Manual { .. }) => cell_text(ui, "install by hand", pal.label, false),
+            (4, Entry::Manual { .. }) => cell_text(ui, tr("packageManager.bundle.byHand"), pal.label, false),
             (5, Entry::Package { pin, .. }) => {
-                let shown = pin.scope.map(Scope::word).unwrap_or("default scope");
+                let shown = scope_label(pin.scope);
                 let width = ui.available_width();
                 egui::ComboBox::from_id_salt(("package-manager-bundle-scope", i)).width(width).selected_text(shown).show_ui(ui, |ui| {
-                    for (scope, text) in [(None, "default scope"), (Some(Scope::User), "user"), (Some(Scope::Machine), "machine")] {
+                    for (scope, text) in [None, Some(Scope::User), Some(Scope::Machine)].map(|s| (s, scope_label(s))) {
                         if ui.selectable_label(pin.scope == scope, text).clicked() && pin.scope != scope {
                             asked.push(Command::SetBundleScope(i, scope));
                         }

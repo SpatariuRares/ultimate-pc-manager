@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use egui::{RichText, Ui};
 
+use crate::i18n::{t as tr, tf};
 use crate::platform::lock_state;
 
 use super::batch::{Item, Kind, Status};
@@ -268,12 +269,12 @@ impl PackageManager {
         let mut asked = None;
         crate::widgets::note(ui, crate::widgets::Tone::Warm, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("The last run was interrupted: {} of {} done.", i.total - i.missing.len(), i.total)).size(13.0));
+                ui.label(RichText::new(tf("packageManager.journal.interrupted", &[("done", &(i.total - i.missing.len())), ("total", &i.total)])).size(13.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("Ignore").size(12.5)).fill(egui::Color32::TRANSPARENT).min_size(egui::vec2(0.0, 26.0))).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(tr("packageManager.journal.ignore")).size(12.5)).fill(egui::Color32::TRANSPARENT).min_size(egui::vec2(0.0, 26.0))).clicked() {
                         asked = Some(Command::IgnoreInterrupted);
                     }
-                    if crate::widgets::parts::primary_button(ui, "Continue", st.busy.is_none()).clicked() {
+                    if crate::widgets::parts::primary_button(ui, tr("packageManager.journal.continue"), st.busy.is_none()).clicked() {
                         asked = Some(Command::ContinueInterrupted);
                     }
                 });
