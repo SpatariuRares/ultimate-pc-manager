@@ -1,7 +1,6 @@
 4546 src/addons/drivers/page.rs
 3829 src/addons.rs
 3823 src/app.rs
-3784 src/page_processes.rs
 3365 src/addons/drivers/engine.rs
 3238 src/addons/package_manager.rs
 3067 src/widgets/parts.rs
@@ -13,7 +12,6 @@
 1498 src/addons/disk_space.rs
 1491 src/sensors/service.rs
 1453 src/addons/drivers/linux.rs
-1393 src/process_view.rs
 1303 src/widgets.rs
 1242 src/sampler.rs
 1208 src/addons/flight_recorder/layout.rs
