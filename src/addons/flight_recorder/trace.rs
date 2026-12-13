@@ -307,17 +307,11 @@ pub fn format_elapsed(ms: u64) -> String {
     format!("{:02}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
 }
 
-/// "%1 samples", its thousands grouped ("14,400 samples"),
-/// the same everywhere a count of samples shows (in the active language).
+/// "{samples} samples", its thousands grouped ("14,400 samples", it:
+/// "14.400 campioni"), the same everywhere a count of samples shows (in
+/// the active language).
 pub fn samples_label(n: usize) -> String {
-    let digits = n.to_string();
-    let mut grouped = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
+    let grouped = crate::locale_format::Format::active().number(n as f64, 0);
     crate::i18n::tn("flightRecorder.page.samples", n as u64, &[("samples", &grouped)])
 }
 
@@ -443,5 +437,13 @@ mod tests {
         assert_eq!(samples_label(999), "999 samples");
         assert_eq!(samples_label(14_400), "14,400 samples");
         assert_eq!(samples_label(1_234_567), "1,234,567 samples");
+    }
+
+    #[test]
+    fn in_italian_the_sample_count_groups_its_thousands_with_dots() {
+        crate::i18n::apply_choice("it");
+        let label = samples_label(14_400);
+        crate::i18n::apply_choice("");
+        assert_eq!(label, "14.400 campioni");
     }
 }

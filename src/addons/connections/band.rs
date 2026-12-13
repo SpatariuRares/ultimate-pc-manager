@@ -103,16 +103,21 @@ const PUBLIC_TILE: &str = "connections.band.tiles.public";
 /// A band tile: its title, its value and an optional note under the value.
 pub type Tile = (&'static str, String, Option<String>);
 
+/// A tile's count in the active language ("1,204", it: "1.204").
+fn count(n: usize) -> String {
+    crate::locale_format::Format::active().number(n as f64, 0)
+}
+
 /// The tiles: Connections (the rows kept, as the All scope and the
 /// screen-reader summary count them; past the row limit the inventory line
 /// says it is partial), Listening, Public, Processes and, when `traffic` is
 /// given (its value and note), System traffic.
 pub fn tiles(inv: &Inventory, traffic: Option<(String, String)>) -> Vec<Tile> {
     let mut t = vec![
-        (tr("connections.band.tiles.connections"), inv.rows.len().to_string(), None),
-        (tr("connections.band.tiles.listening"), scope::count(Scope::Listening, &inv.rows).to_string(), None),
-        (tr(PUBLIC_TILE), scope::count(Scope::Public, &inv.rows).to_string(), None),
-        (tr("connections.band.tiles.processes"), processes(&inv.rows).to_string(), None),
+        (tr("connections.band.tiles.connections"), count(inv.rows.len()), None),
+        (tr("connections.band.tiles.listening"), count(scope::count(Scope::Listening, &inv.rows)), None),
+        (tr(PUBLIC_TILE), count(scope::count(Scope::Public, &inv.rows)), None),
+        (tr("connections.band.tiles.processes"), count(processes(&inv.rows)), None),
     ];
     if let Some((down, up)) = traffic {
         t.push((tr(SYSTEM_TRAFFIC), down, Some(up)));

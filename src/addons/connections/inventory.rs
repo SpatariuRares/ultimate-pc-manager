@@ -484,7 +484,7 @@ pub fn status_line(inventory: Option<&Inventory>) -> String {
             Status::Partial if inv.total > ROW_LIMIT => tr("connections.status.partialLimit").into(),
             Status::Partial => tr("connections.status.partial").into(),
             Status::Full => {
-                tf("connections.status.full", &[("rows", &crate::sensors::model::thousands(inv.rows.len() as f64))])
+                tf("connections.status.full", &[("rows", &crate::locale_format::Format::active().number(inv.rows.len() as f64, 0))])
             }
         },
     }
@@ -838,6 +838,16 @@ mod tests {
         assert_eq!(inv.status, Status::Partial);
         assert_eq!(inv.rows.len(), 20_000);
         assert_eq!(inv.total, 20_003);
+    }
+
+    #[test]
+    fn in_italian_the_row_counts_use_italian_separators() {
+        let big = assemble([Ok(vec![tcp4(); 12_345]), Ok(vec![]), Ok(vec![]), Ok(vec![])]);
+        crate::i18n::apply_choice("it");
+        let (line, tiles) = (status_line(Some(&big)), super::super::band::tiles(&big, None));
+        crate::i18n::apply_choice("");
+        assert_eq!(line, "Inventario completo: 12.345 su un massimo di 20.000 righe");
+        assert_eq!(tiles[0].1, "12.345", "the Connections tile");
     }
 
     #[test]

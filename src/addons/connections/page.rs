@@ -359,7 +359,7 @@ pub fn draw(
                         let fmt = |font_id, color| egui::TextFormat { font_id, color, ..Default::default() };
                         let mut job = egui::text::LayoutJob::default();
                         job.append(exp.label(), 0.0, fmt(egui::FontId::new(13.0, theme::semibold()), t.text));
-                        job.append(&group.rows.len().to_string(), 8.0, fmt(font(egui::TextStyle::Body), sub));
+                        job.append(&crate::locale_format::Format::active().number(group.rows.len() as f64, 0), 8.0, fmt(font(egui::TextStyle::Body), sub));
                         job.append(&groups::hint(exp, &inv.rows, &group.rows), 8.0, fmt(font(egui::TextStyle::Small), sub));
                         let galley = ui.fonts_mut(|f| f.layout_job(job));
                         let pos = egui::pos2(cell.left(), cell.center().y - galley.size().y / 2.0);

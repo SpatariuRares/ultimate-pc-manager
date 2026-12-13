@@ -271,7 +271,8 @@ fn fmt_size(b: u64) -> String {
         v /= 1024.0;
         unit = u;
     }
-    if unit == "B" { format!("{v:.0} B") } else { format!("{v:.1} {unit}") }
+    let f = crate::locale_format::Format::active();
+    if unit == "B" { format!("{} B", f.number(v, 0)) } else { format!("{} {unit}", f.number(v, 1)) }
 }
 
 /// Days since 1970-01-01 → (year, month, day).
@@ -2643,6 +2644,18 @@ fn kernel_details(d: &KernelDriver, admin: bool, signature: Option<&Signature>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_follow_the_active_language() {
+        let sizes = |code: &str| {
+            crate::i18n::apply_choice(code);
+            [fmt_size(512), fmt_size(5 * 1024 * 1024 + 512 * 1024)]
+        };
+        let (english, italian) = (sizes("en"), sizes("it"));
+        crate::i18n::apply_choice("");
+        assert_eq!(english, ["512 B", "5.5 MB"]);
+        assert_eq!(italian, ["512 B", "5,5 MB"]);
+    }
 
     #[test]
     fn identical_entries_fold() {

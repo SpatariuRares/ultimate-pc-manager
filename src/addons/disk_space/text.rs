@@ -2,7 +2,12 @@
 //! progress line and the status band's sentences.
 
 use crate::i18n::{t as tr, tf, tn};
-use crate::sensors::model::thousands;
+use crate::locale_format::Format;
+
+/// A whole count in the active language ("4,032,654", it: "4.032.654").
+fn thousands(v: f64) -> String {
+    Format::active().number(v, 0)
+}
 
 pub const KIB: u64 = 1024;
 pub const MIB: u64 = 1024 * KIB;
@@ -18,7 +23,7 @@ pub fn size(bytes: u64) -> String {
         if v >= 100.0 {
             format!("{} {name}", thousands(v.floor()))
         } else {
-            format!("{v:.1} {name}")
+            format!("{} {name}", Format::active().number(v, 1))
         }
     };
     if bytes >= GIB {
@@ -178,6 +183,17 @@ mod tests {
         assert_eq!(size(12 * GIB + GIB * 3 / 10), "12.3 GB");
         assert_eq!(size(958 * GIB + GIB / 3), "958 GB");
         assert_eq!(size(1517 * GIB), "1,517 GB");
+    }
+
+    #[test]
+    fn in_italian_counts_and_sizes_use_italian_separators() {
+        crate::i18n::apply_choice("it");
+        let got = (files(4_032_654), size(1517 * GIB), size(5 * 1024 * 1024 + 512 * 1024), skipped(1200, true).and_then(|s| s.count));
+        crate::i18n::apply_choice("");
+        assert_eq!(got.0, "4.032.654 file");
+        assert_eq!(got.1, "1.517 GB");
+        assert_eq!(got.2, "5,5 MB");
+        assert_eq!(got.3.as_deref(), Some("1.200 elementi non sono stati misurati"));
     }
 
     #[test]
