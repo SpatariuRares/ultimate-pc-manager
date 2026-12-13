@@ -865,7 +865,7 @@ mod tests {
         let ui = ui_ctx();
         click(&ui, &mut page, &env.ctx(), "Scheduled");
         let shown = texts(&ui, &mut page, &env.ctx());
-        for w in ["Name", "Unit started", "Last run", "Next run", "backup.timer", "backup.service", "2026-12-13 00:00", "2026-12-14 00:00", "mail-sync.timer", "2026-12-14 08:00"] {
+        for w in ["Name", crate::scheduled_tasks::PROGRAM_LABEL, "Last run", "Next run", "backup.timer", "backup.service", "2026-12-13 00:00", "2026-12-14 00:00", "mail-sync.timer", "2026-12-14 08:00"] {
             assert!(has(&shown, w), "{w} in {shown:?}");
         }
         assert!(!["n/a", "-", "Never"].iter().any(|w| has(&shown, w)), "a missing time stays empty: {shown:?}");

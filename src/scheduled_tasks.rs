@@ -355,7 +355,7 @@ mod tests {
             let jobs = LaunchJobs { kind, root: root.clone(), home: "/Users/me".into(), uid: 501, runner: runner.clone() };
             Box::new(launchd_jobs::LaunchdJobs(jobs)) as Box<dyn ScheduledSource>
         };
-        let (tasks, notices) = noticed(&[source(Kind::UserAgents), source(Kind::Daemons)]);
+        let Read { tasks, notices, .. } = noticed(&[source(Kind::UserAgents), source(Kind::Daemons)]);
         assert_eq!(tasks.iter().map(task_id).collect::<Vec<_>>(), ["launch-daemons|com.vendor.cleanup"]);
         assert_eq!(notices, ["your LaunchAgents: Could not find domain for port identifier: gui/501"]);
         assert_eq!(view_only(&tasks[0]), "", "a launchd job has its switch and Run now");
