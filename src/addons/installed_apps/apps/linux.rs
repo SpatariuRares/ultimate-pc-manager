@@ -114,7 +114,7 @@ fn read_listing(reading: &Reading) -> Listing {
     // entries live outside it.
     if system_image(reading.root) {
         for a in listing.apps.iter_mut().filter(|a| matches!(a.source, Source::Pacman | Source::Dpkg | Source::Rpm)) {
-            a.blocked = Some(format!("{} is part of the system image: it can't be uninstalled or updated here.", a.name));
+            a.blocked = Some(crate::i18n::tf("installedApps.linux.systemImage", &[("name", &a.name)]));
         }
     }
     // Last: the package rows tell which entries are theirs.
@@ -162,10 +162,10 @@ fn query(runner: &dyn ProcessRunner, program: &str, args: &[&str]) -> Result<Str
     match ask_through(runner, program, args, &std::sync::atomic::AtomicBool::new(false), Locale::Fixed) {
         Some(Answer::Exited(0, text)) => Ok(text),
         Some(Answer::Exited(code, text)) => Err(match last_line(&text) {
-            "" => format!("{program} ended with exit code {code}"),
-            why => format!("{program} could not read its records ({why})"),
+            "" => crate::i18n::tf("installedApps.linux.exitCode", &[("program", &program), ("code", &code)]),
+            why => crate::i18n::tf("installedApps.linux.notRead", &[("program", &program), ("why", &why)]),
         }),
-        Some(Answer::NotStarted) | None => Err(format!("{program} did not start")),
+        Some(Answer::NotStarted) | None => Err(crate::i18n::tf("installedApps.linux.notStarted", &[("program", &program)])),
     }
 }
 

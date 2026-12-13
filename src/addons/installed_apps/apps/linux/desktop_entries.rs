@@ -134,9 +134,9 @@ impl Removal {
     fn blocker(self, name: &str) -> Option<String> {
         match self {
             Removal::User | Removal::System => None,
-            Removal::OtherUser => Some(format!("{name} belongs to another user: only they can uninstall it.")),
-            Removal::Store => Some(format!("{name} is in a read-only store, such as Nix's: the tool that installed it removes it.")),
-            Removal::Unsafe => Some(format!("Only root can remove {name}, but from a folder you can change: it is not removed as root from there.")),
+            Removal::OtherUser => Some(crate::i18n::tf("installedApps.linux.otherUser", &[("name", &name)])),
+            Removal::Store => Some(crate::i18n::tf("installedApps.linux.readOnlyStore", &[("name", &name)])),
+            Removal::Unsafe => Some(crate::i18n::tf("installedApps.linux.unsafeFolder", &[("name", &name)])),
         }
     }
 }

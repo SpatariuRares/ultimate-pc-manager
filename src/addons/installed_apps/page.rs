@@ -13,6 +13,7 @@ use egui::{vec2, Align, Align2, Color32, CornerRadius, FontId, Layout, Pos2, Rec
 use super::apps::{self, App, Hub, Source};
 use super::words::WORDS;
 use crate::availability::SystemFacility;
+use crate::i18n::{t as tr, tf, tn};
 use crate::page_perf::{display, fit};
 use crate::platform::{csv_field, AddonContext};
 use crate::theme::{self, Theme};
@@ -223,13 +224,20 @@ pub fn size_shade(size: u64, largest: u64) -> f32 {
 
 /// "Today", "Yesterday", "12 days ago", "5 months ago", "2 years ago".
 pub fn ago(secs: i64, now: i64) -> String {
+    match (now - secs).max(0) / 86_400 {
+        0 => tr("installedApps.page.ago.today").into(),
+        1 => tr("installedApps.page.ago.yesterday").into(),
+        _ => tf("installedApps.page.ago.ago", &[("span", &span(secs, now))]),
+    }
+}
+
+/// How long ago, from two days on: "12 days", "5 months", "2 years".
+fn span(secs: i64, now: i64) -> String {
     let days = (now - secs).max(0) / 86_400;
     match days {
-        0 => "Today".into(),
-        1 => "Yesterday".into(),
-        2..=44 => format!("{days} days ago"),
-        45..=729 => format!("{} months ago", (days + 15) / 30),
-        _ => format!("{} years ago", days / 365),
+        d if d <= 44 => tn("installedApps.page.ago.days", days as u64, &[]),
+        45..=729 => tn("installedApps.page.ago.months", ((days + 15) / 30) as u64, &[]),
+        _ => tn("installedApps.page.ago.years", (days / 365) as u64, &[]),
     }
 }
 
@@ -287,9 +295,9 @@ fn name_list(names: &[String], show: usize) -> String {
         0 => String::new(),
         n if n <= show => match n {
             1 => names[0].clone(),
-            _ => format!("{} and {}", names[..n - 1].join(", "), names[n - 1]),
+            _ => tf("installedApps.page.names.last", &[("names", &names[..n - 1].join(", ")), ("last", &names[n - 1])]),
         },
-        n => format!("{} and {} more", names[..show].join(", "), n - show),
+        n => tf("installedApps.page.names.more", &[("names", &names[..show].join(", ")), ("count", &(n - show))]),
     }
 }
 
@@ -302,28 +310,27 @@ enum ListNote {
     Instead(&'static str, Option<&'static str>),
 }
 
-const SCANNING: (&str, &str) = ("Scanning", "Reading the machine and current-user application inventory.");
-
 /// What the list says while `shown` apps are listed. `total` counts every
 /// app the system reported, before the group and the search; `no_source`:
 /// the system found no source of software to read.
 fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: ListGroup, no_source: bool) -> Option<ListNote> {
+    let (scanning, reading) = (tr("installedApps.page.list.scanning"), tr("installedApps.page.list.reading"));
     let note = if listing {
         if shown > 0 {
-            ListNote::Above(SCANNING.0, SCANNING.1)
+            ListNote::Above(scanning, reading)
         } else {
-            ListNote::Instead(SCANNING.0, Some(SCANNING.1))
+            ListNote::Instead(scanning, Some(reading))
         }
     } else if shown > 0 {
         return None;
     } else if total == 0 {
-        ListNote::Instead("No installed applications were reported", WORDS.no_source.filter(|_| no_source).or(WORDS.nothing_reported))
+        ListNote::Instead(tr("installedApps.page.list.noneReported"), WORDS.no_source.filter(|_| no_source).or(WORDS.nothing_reported))
     } else if !search.trim().is_empty() {
-        ListNote::Instead("No app or publisher matches what you typed.", None)
+        ListNote::Instead(tr("installedApps.page.list.noMatch"), None)
     } else if group == ListGroup::Updates {
-        ListNote::Instead("No app has a newer version.", None)
+        ListNote::Instead(tr("installedApps.page.list.noUpdate"), None)
     } else {
-        ListNote::Instead("No apps here.", None)
+        ListNote::Instead(tr("installedApps.page.list.noApps"), None)
     };
     Some(note)
 }
@@ -348,42 +355,42 @@ fn matches_search(a: &App, q: &str) -> bool {
 
 fn kind_words(a: &App) -> &'static str {
     match a.source {
-        Source::Msix => "Microsoft Store app",
-        Source::Msi => "Windows Installer (MSI)",
-        Source::Registry => "Classic installer",
-        Source::Bundle => "App bundle",
-        Source::AppStore => "Mac App Store app",
-        Source::Cask => "Homebrew cask",
-        Source::Pacman => "pacman package",
-        Source::Dpkg => "apt package",
-        Source::Rpm => "rpm package",
-        Source::Flatpak => "Flatpak app",
+        Source::Msix => tr("installedApps.page.kind.msix"),
+        Source::Msi => tr("installedApps.page.kind.msi"),
+        Source::Registry => tr("installedApps.page.kind.registry"),
+        Source::Bundle => tr("installedApps.page.kind.bundle"),
+        Source::AppStore => tr("installedApps.page.kind.appStore"),
+        Source::Cask => tr("installedApps.page.kind.cask"),
+        Source::Pacman => tr("installedApps.page.kind.pacman"),
+        Source::Dpkg => tr("installedApps.page.kind.dpkg"),
+        Source::Rpm => tr("installedApps.page.kind.rpm"),
+        Source::Flatpak => tr("installedApps.page.kind.flatpak"),
         Source::Snap => "Snap",
-        Source::DesktopEntry => "Desktop entry",
+        Source::DesktopEntry => tr("installedApps.page.kind.desktopEntry"),
     }
 }
 
+/// What Copy details puts on the clipboard: the name, then a line per fact.
 fn details_text(a: &App) -> String {
-    format!(
-        "{}\nPublisher: {}\nVersion: {}{}\nInstalled: {}\nLast opened: {}\nSize: {}\nScope: {}\nSource: {}{}\nFolder: {}\nwinget id: {}\nUninstall: {}",
-        a.name,
-        a.publisher,
-        a.version,
-        if a.has_update() { format!(" ({} on winget)", a.available) } else { String::new() },
-        a.installed,
-        a.last_used.map(apps::ymd).unwrap_or_else(|| "not seen".into()),
-        fmt_size(a.size()),
-        a.scope_text(),
-        a.source.label(),
-        // A Store app has no registry key: no line for it.
-        match a.registry_key() {
-            "" => String::new(),
-            key => format!("\nRegistry key: {key}"),
-        },
-        a.folder().unwrap_or_default(),
-        a.winget_id,
-        a.uninstall_text()
-    )
+    let newer = if a.has_update() { format!(" {}", tf("installedApps.page.details.onWinget", &[("version", &a.available)])) } else { String::new() };
+    let mut lines = vec![
+        a.name.clone(),
+        format!("{}: {}", tr("installedApps.page.facts.publisher"), a.publisher),
+        format!("{}: {}{newer}", tr("installedApps.page.facts.version"), a.version),
+        format!("{}: {}", tr("installedApps.page.facts.installed"), a.installed),
+        format!("{}: {}", tr("installedApps.page.facts.lastOpened"), a.last_used.map(apps::ymd).unwrap_or_else(|| tr("installedApps.page.details.notSeen").into())),
+        format!("{}: {}", tr("installedApps.page.facts.size"), fmt_size(a.size())),
+        format!("{}: {}", tr("installedApps.page.facts.scope"), a.scope_text()),
+        format!("{}: {}", tr("installedApps.page.facts.source"), a.source.shown_label()),
+    ];
+    // A Store app has no registry key: no line for it.
+    if !a.registry_key().is_empty() {
+        lines.push(format!("{}: {}", tr("installedApps.page.facts.registryKey"), a.registry_key()));
+    }
+    lines.push(format!("{}: {}", tr("installedApps.page.facts.folder"), a.folder().unwrap_or_default()));
+    lines.push(format!("{}: {}", tr("installedApps.page.facts.wingetId"), a.winget_id));
+    lines.push(format!("{}: {}", tr("installedApps.page.facts.uninstall"), a.uninstall_text()));
+    lines.join("\n")
 }
 
 /// The page while the add-on is on: built by `start`, dropped by `stop`.
@@ -447,9 +454,9 @@ impl AppsPage {
         let message = st.message.clone();
         let output = st.output.clone();
         // The sources that could not be read, named under the list.
-        let unread: Vec<String> = st.unread.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
+        let unread: Vec<String> = st.unread.iter().map(|u| format!("{}: {}.", u.source.shown_label(), u.why)).collect();
         // And those that could not check for newer versions.
-        let unchecked: Vec<String> = st.unchecked.iter().map(|u| format!("{}: {}.", u.source.label(), u.why)).collect();
+        let unchecked: Vec<String> = st.unchecked.iter().map(|u| format!("{}: {}.", u.source.shown_label(), u.why)).collect();
         let no_source = st.no_source;
         drop(st);
         let idle = busy.is_none();
@@ -461,12 +468,13 @@ impl AppsPage {
         // ------------------------------------------------ actions (the app's header has the title and Refresh)
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let more = ui.add(egui::Button::new("More actions      ").min_size(vec2(0.0, 32.0)));
+                // Room on the right for the chevron.
+                let more = ui.add(egui::Button::new(format!("{}      ", tr("installedApps.page.moreActions"))).min_size(vec2(0.0, 32.0)));
                 let c = Pos2::new(more.rect.right() - 16.0, more.rect.center().y);
                 crate::widgets::parts::chevron_down(ui.painter(), c);
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(260.0);
-                    if ui.add(egui::Button::new("Export the list as CSV\u{2026}").min_size(vec2(0.0, 30.0))).clicked() {
+                    if ui.add(egui::Button::new(tr("installedApps.page.exportCsv")).min_size(vec2(0.0, 30.0))).clicked() {
                         self.export_apps_csv(&list);
                         ui.close();
                     }
@@ -487,11 +495,11 @@ impl AppsPage {
         } else if apps::PACKAGE_VIEW {
             // The sources check right after reading the list: until then
             // the band says so, not that none of them can.
-            let busy = busy.as_deref().or((listing && !checked).then_some("Checking for newer versions\u{2026}"));
+            let busy = busy.as_deref().or((listing && !checked).then_some(tr("installedApps.page.checkingNewer")));
             self.sources_band(ui, &list, checked, busy, (waiting, as_root), message.as_ref());
         }
         if !output.is_empty() {
-            egui::CollapsingHeader::new(RichText::new("Output of the last winget run").color(th.label)).id_salt("apps-output").show(ui, |ui| {
+            egui::CollapsingHeader::new(RichText::new(tr("installedApps.page.output")).color(th.label)).id_salt("apps-output").show(ui, |ui| {
                 egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
                     ui.label(RichText::new(&output).monospace().size(11.0));
                 });
@@ -504,31 +512,31 @@ impl AppsPage {
         ui.horizontal(|ui| {
             let mut list_groups = Vec::new();
             if checked {
-                list_groups.push((ListGroup::Updates, "Updates", n_updates));
+                list_groups.push((ListGroup::Updates, tr("installedApps.page.groups.updates"), n_updates));
             }
-            list_groups.push((ListGroup::All, "All apps", list.len()));
-            list_groups.push((ListGroup::Store, "Store apps", n_store));
+            list_groups.push((ListGroup::All, tr("installedApps.page.groups.all"), list.len()));
+            list_groups.push((ListGroup::Store, tr("installedApps.page.groups.store"), n_store));
             if let Some(s) = parts::scope_group(ui, group, &list_groups).clicked {
                 self.apps_ui.list_group = Some(s);
             }
             ui.add_space(10.0);
             let mut note = String::new();
             if listing {
-                note = "Reading the list\u{2026}".into();
+                note = tr("installedApps.page.readingList").into();
             } else if let Some((done, all)) = measuring {
-                note = format!("Measuring app folders, {done} of {all}\u{2026}");
+                note = tf("installedApps.page.measuring", &[("done", &done), ("all", &all)]);
             }
             if !note.is_empty() {
                 ui.spinner();
                 ui.label(RichText::new(note).size(12.0).color(th.label));
             } else if hidden > 0 {
-                ui.label(RichText::new(format!("{} hidden: only desktop apps are listed.", crate::addons::plural(hidden, "package"))).size(12.0).color(th.label));
-                if ui.link(RichText::new("Show all packages").size(12.0)).clicked() {
+                ui.label(RichText::new(tn("installedApps.page.hidden", hidden as u64, &[])).size(12.0).color(th.label));
+                if ui.link(RichText::new(tr("installedApps.page.showAllPackages")).size(12.0)).clicked() {
                     self.all_packages = true;
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                crate::widgets::search_field(ui, &mut self.apps_ui.search, "Find an app or publisher", 240.0);
+                crate::widgets::search_field(ui, &mut self.apps_ui.search, tr("installedApps.page.search"), 240.0);
             });
         });
         ui.add_space(10.0);
@@ -559,7 +567,7 @@ impl AppsPage {
             let notes_rect = Rect::from_min_max(Pos2::new(list_rect.left(), list_rect.bottom() + 8.0), Pos2::new(list_rect.right(), area.bottom()));
             let mut notes_ui = ui.new_child(egui::UiBuilder::new().max_rect(notes_rect));
             if !unread.is_empty() {
-                notes_ui.label(RichText::new("The list is incomplete: some sources could not be read.").size(12.0).color(th.amber));
+                notes_ui.label(RichText::new(tr("installedApps.page.incomplete")).size(12.0).color(th.amber));
             }
             for line in unread.iter().chain(&unchecked) {
                 notes_ui.label(RichText::new(line).size(12.0).color(th.label));
@@ -577,10 +585,9 @@ impl AppsPage {
         let n = updates.len();
         let headline = match busy {
             Some(b) => b.to_string(),
-            None if !checked => "Apps have not been checked for newer versions yet".into(),
-            None if n == 0 => "Every app winget knows is up to date".into(),
-            None if n == 1 => "1 app has a newer version".into(),
-            None => format!("{n} apps have a newer version"),
+            None if !checked => tr("installedApps.page.band.notChecked").into(),
+            None if n == 0 => tr("installedApps.page.band.upToDate").into(),
+            None => tn("installedApps.newer", n as u64, &[]),
         };
         let mark = match busy {
             Some(_) => Mark::Busy,
@@ -588,15 +595,15 @@ impl AppsPage {
             None if n == 0 => Mark::Tick,
             None => Mark::Dot(th.amber),
         };
-        let note = format!("Checked today at {} with winget", short_time(checked_at));
+        let note = tf("installedApps.page.band.checkedAt", &[("time", &short_time(checked_at))]);
         let mut band = StatusBand::new(mark, &headline).actions_width(170.0);
         if checked && busy.is_none() {
             band = band.note(&note);
         }
         if busy.is_some() {
-            band = band.sub("You can keep using the app while this runs.");
+            band = band.sub(tr("installedApps.page.band.keepUsing"));
         } else if !checked {
-            band = band.sub("Checking asks winget (App Installer) which of your apps have a newer version. It takes a few seconds and needs no administrator rights.");
+            band = band.sub(tr("installedApps.page.band.checkExplain"));
         }
         band.show(ui, |ui, area| match area {
             BandArea::Body => {
@@ -606,14 +613,14 @@ impl AppsPage {
             }
             BandArea::Actions => {
                 if waiting {
-                    if parts::outline_button(ui, "Stop waiting", true).clicked() {
+                    if parts::outline_button(ui, tr("installedApps.page.band.stopWaiting"), true).clicked() {
                         self.apps.stop_waiting();
                     }
                 } else if !checked {
-                    if parts::primary_button(ui, "Check for updates", idle).clicked() {
+                    if parts::primary_button(ui, tr("installedApps.page.band.check"), idle).clicked() {
                         self.apps.check_updates();
                     }
-                } else if ui.add_enabled(idle, egui::Button::new(RichText::new("Check again").color(th.link)).min_size(vec2(0.0, 30.0))).clicked() {
+                } else if ui.add_enabled(idle, egui::Button::new(RichText::new(tr("installedApps.page.band.checkAgain")).color(th.link)).min_size(vec2(0.0, 30.0))).clicked() {
                     self.apps.check_updates();
                 }
             }
@@ -634,10 +641,9 @@ impl AppsPage {
         let n = list.iter().filter(|a| a.has_update()).count();
         let headline = match busy {
             Some(b) => b.to_string(),
-            None if !checked => "Newer versions are not checked on this PC".into(),
-            None if n == 0 => "Every package is up to date".into(),
-            None if n == 1 => "1 app has a newer version".into(),
-            None => format!("{n} apps have a newer version"),
+            None if !checked => tr("installedApps.page.band.sourcesNotChecked").into(),
+            None if n == 0 => tr("installedApps.page.band.packagesUpToDate").into(),
+            None => tn("installedApps.newer", n as u64, &[]),
         };
         let mark = match busy {
             Some(_) => Mark::Busy,
@@ -647,9 +653,9 @@ impl AppsPage {
         };
         let mut band = StatusBand::new(mark, &headline).actions_width(170.0);
         if busy.is_some() {
-            band = band.sub(if as_root { "It runs with administrator rights, so it can't be stopped from here. You can keep using the app while it runs." } else { "You can keep using the app while this runs." });
+            band = band.sub(if as_root { tr("installedApps.page.band.asRoot") } else { tr("installedApps.page.band.keepUsing") });
         } else if !checked {
-            band = band.sub("None of the sources on this PC can tell without administrator rights. For pacman, install pacman-contrib (checkupdates).");
+            band = band.sub(tr("installedApps.page.band.sourcesExplain"));
         }
         band.show(ui, |ui, area| match area {
             BandArea::Body => {
@@ -659,10 +665,10 @@ impl AppsPage {
             }
             BandArea::Actions => {
                 if waiting {
-                    if parts::outline_button(ui, "Stop", true).clicked() {
+                    if parts::outline_button(ui, tr("installedApps.page.band.stop"), true).clicked() {
                         self.apps.stop_waiting();
                     }
-                } else if checked && busy.is_none() && n > 0 && parts::primary_button(ui, &format!("Update all ({n})"), true).clicked() {
+                } else if checked && busy.is_none() && n > 0 && parts::primary_button(ui, &tf("installedApps.page.band.updateAll", &[("count", &n)]), true).clicked() {
                     self.update_all(list);
                 }
             }
@@ -693,9 +699,9 @@ impl AppsPage {
                             ui.set_min_height((card_h - 30.0).max(100.0));
                             ui.spacing_mut().item_spacing.y = 8.0;
                             let (title, count_col) = match g {
-                                Group::Recent => ("you opened in the last 6 months", th.text),
-                                Group::Tools => ("tools and parts of other programs", th.text),
-                                Group::Unused => ("not opened for over 6 months", th.amber),
+                                Group::Recent => (tr("installedApps.page.cards.recent"), th.text),
+                                Group::Tools => (tr("installedApps.page.cards.tools"), th.text),
+                                Group::Unused => (tr("installedApps.page.cards.unused"), th.amber),
                             };
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(n.to_string()).font(th.fonts.figure_large.clone()).color(count_col));
@@ -709,23 +715,23 @@ impl AppsPage {
                             let names: Vec<String> = sorted.iter().map(|a| short_name(&a.name, &a.version)).collect();
                             let body = match g {
                                 Group::Recent => format!("{}.", name_list(&names, 6)),
-                                Group::Tools => format!("{}. Windows has not seen them opened from Start, so other programs may use them.", name_list(&names, 5)),
+                                Group::Tools => tf("installedApps.page.cards.toolsBody", &[("names", &name_list(&names, 5))]),
                                 Group::Unused => {
                                     let size: u64 = apps_in.iter().map(|a| a.size()).sum();
-                                    format!("{}. Uninstalling {} instead frees {}.", name_list(&names, 4), if n == 1 { "it" } else { "them" }, fmt_size(size))
+                                    tn("installedApps.page.cards.unusedBody", n as u64, &[("names", &name_list(&names, 4)), ("size", &fmt_size(size))])
                                 }
                             };
                             ui.add(egui::Label::new(RichText::new(body).color(th.soft)).wrap());
                             ui.horizontal_wrapped(|ui| match g {
                                 Group::Recent => {
-                                    let label = if n == 1 { format!("Update {}", names[0]) } else { format!("Update these {n}") };
+                                    let label = if n == 1 { tf("installedApps.page.cards.updateOne", &[("name", &names[0])]) } else { tf("installedApps.page.cards.updateThese", &[("count", &n)]) };
                                     if parts::primary_button(ui, &label, idle).clicked() {
                                         self.apps_ui.confirm_update = Some(sorted.iter().map(|a| a.key.clone()).collect());
                                     }
-                                    ui.label(RichText::new("Installers may ask for permission").size(11.5).color(th.label));
+                                    ui.label(RichText::new(tr("installedApps.page.cards.permission")).size(11.5).color(th.label));
                                 }
                                 _ => {
-                                    if parts::outline_button(ui, &format!("Review {n}"), true).clicked() {
+                                    if parts::outline_button(ui, &tf("installedApps.page.cards.review", &[("count", &n)]), true).clicked() {
                                         self.apps_ui.list_group = Some(ListGroup::Updates);
                                         self.apps_ui.search.clear();
                                         if *g == Group::Tools {
@@ -791,7 +797,12 @@ impl AppsPage {
 
         // Header: names that sort when clicked.
         let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
-        let heads: [(&str, Option<Sort>); 4] = [("Application", Some(Sort::Name)), ("Version", Some(Sort::Version)), ("Last opened", Some(Sort::LastUsed)), ("Size", Some(Sort::Size))];
+        let heads: [(&str, Option<Sort>); 4] = [
+            (tr("installedApps.page.columns.application"), Some(Sort::Name)),
+            (tr("installedApps.page.columns.version"), Some(Sort::Version)),
+            (tr("installedApps.page.columns.lastOpened"), Some(Sort::LastUsed)),
+            (tr("installedApps.page.columns.size"), Some(Sort::Size)),
+        ];
         for (i, (h, s)) in heads.iter().enumerate() {
             if i == 2 && !apps::USE_RECORDED {
                 continue;
@@ -807,7 +818,7 @@ impl AppsPage {
             }
             if let Some(s) = s {
                 let resp = ui.interact(r.expand(4.0), ui.id().with(("apps-head", i)), Sense::click());
-                let resp = if i == 2 { resp.on_hover_text("Windows records apps opened from Start, the taskbar or Explorer. A dash means it has not seen this app opened that way.") } else { resp };
+                let resp = if i == 2 { resp.on_hover_text(tr("installedApps.page.columns.lastOpenedHint")) } else { resp };
                 if resp.clicked() {
                     self.apps_ui.click_heading(*s);
                 }
@@ -815,9 +826,9 @@ impl AppsPage {
         }
         // Tick all shown.
         let all_ticked = shown.iter().all(|a| self.apps_ui.checked.contains(&a.key));
-        let tr = Rect::from_center_size(Pos2::new(hr.left() + 15.0, hr.center().y), vec2(14.0, 14.0));
-        let tresp = ui.interact(tr.expand(4.0), ui.id().with("apps-tick-all"), Sense::click()).on_hover_text("Tick every app shown");
-        tick_box(ui.painter(), tr, all_ticked, tresp.hovered());
+        let tick_all = Rect::from_center_size(Pos2::new(hr.left() + 15.0, hr.center().y), vec2(14.0, 14.0));
+        let tresp = ui.interact(tick_all.expand(4.0), ui.id().with("apps-tick-all"), Sense::click()).on_hover_text(tr("installedApps.page.tickAll"));
+        tick_box(ui.painter(), tick_all, all_ticked, tresp.hovered());
         if tresp.clicked() {
             for a in &shown {
                 if all_ticked {
@@ -863,13 +874,13 @@ impl AppsPage {
                 let mut limit = rows.len();
                 if let Some(g) = g {
                     let (title, col, hint) = match g {
-                        Group::Recent => ("Opened in the last 6 months", th.text, ""),
-                        Group::Unused => ("Not opened for over 6 months", th.amber, "Consider uninstalling"),
-                        Group::Tools => ("Tools and parts of other programs", th.text, "Not seen opened from Start"),
+                        Group::Recent => (tr("installedApps.page.sections.recent"), th.text, ""),
+                        Group::Unused => (tr("installedApps.page.sections.unused"), th.amber, tr("installedApps.page.sections.unusedHint")),
+                        Group::Tools => (tr("installedApps.page.sections.tools"), th.text, tr("installedApps.page.sections.toolsHint")),
                     };
                     let (gr, gresp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::hover());
-                    let tr = ui.painter().text(Pos2::new(gr.left() + 10.0, gr.bottom() - 7.0), Align2::LEFT_BOTTOM, title, FontId::proportional(13.5), col);
-                    ui.painter().text(Pos2::new(tr.right() + 8.0, gr.bottom() - 7.0), Align2::LEFT_BOTTOM, rows.len().to_string(), text(12.0), th.faint);
+                    let title_r = ui.painter().text(Pos2::new(gr.left() + 10.0, gr.bottom() - 7.0), Align2::LEFT_BOTTOM, title, FontId::proportional(13.5), col);
+                    ui.painter().text(Pos2::new(title_r.right() + 8.0, gr.bottom() - 7.0), Align2::LEFT_BOTTOM, rows.len().to_string(), text(12.0), th.faint);
                     ui.painter().text(Pos2::new(gr.right() - 10.0, gr.bottom() - 7.0), Align2::RIGHT_BOTTOM, hint, text(12.0), th.faint);
                     if self.apps_ui.scroll_to_group == Some(*g) {
                         gresp.scroll_to_me(Some(Align::Min));
@@ -899,7 +910,7 @@ impl AppsPage {
                     p.text(Pos2::new(r.left() + xs[0], y1), Align2::LEFT_CENTER, n, text(13.5), if selected { th.on_selected } else { th.text });
                     let mut pubs = if a.publisher.is_empty() { kind_words(a).to_string() } else { a.publisher.clone() };
                     if a.held {
-                        pubs.push_str(" \u{00b7} held");
+                        pubs.push_str(&format!(" \u{00b7} {}", tr("installedApps.page.held")));
                     }
                     if let Some(installation) = a.installation.name() {
                         pubs.push_str(&format!(" \u{00b7} {installation}"));
@@ -950,17 +961,17 @@ impl AppsPage {
                     let blocked = a.uninstall_blocker().is_some();
                     let can_uninstall = self.context.availability().is_available(SystemFacility::UninstallRegistry);
                     resp.context_menu(|ui| {
-                        if can_uninstall && ui.add_enabled(!blocked, egui::Button::new("Uninstall\u{2026}")).clicked() {
+                        if can_uninstall && ui.add_enabled(!blocked, egui::Button::new(tr("installedApps.page.uninstallMenu"))).clicked() {
                             menu_uninstall = Some(key.clone());
                             ui.close();
                         }
                         if let Some(dir) = &folder {
-                            if ui.button("Open folder").clicked() {
+                            if ui.button(tr("installedApps.page.openFolder")).clicked() {
                                 open = Some(dir.clone());
                                 ui.close();
                             }
                         }
-                        if ui.button("Copy details").clicked() {
+                        if ui.button(tr("installedApps.page.copyDetails")).clicked() {
                             copy = Some(details.clone());
                             ui.close();
                         }
@@ -969,8 +980,8 @@ impl AppsPage {
                 if let Some(g) = g {
                     let more = match g {
                         _ if searching => None,
-                        Group::Recent if rows.len() > RECENT_ROWS => Some(if self.apps_ui.show_all_recent { "Show fewer".to_string() } else { format!("Show {} more", rows.len() - RECENT_ROWS) }),
-                        Group::Tools => Some(if self.apps_ui.show_tools { "Show fewer".to_string() } else { format!("Show all {}", rows.len()) }),
+                        Group::Recent if rows.len() > RECENT_ROWS => Some(if self.apps_ui.show_all_recent { tr("installedApps.page.showFewer").to_string() } else { tf("installedApps.page.showMore", &[("count", &(rows.len() - RECENT_ROWS))]) }),
+                        Group::Tools => Some(if self.apps_ui.show_tools { tr("installedApps.page.showFewer").to_string() } else { tf("installedApps.page.showAll", &[("count", &rows.len())]) }),
                         _ => None,
                     };
                     if let Some(label) = more {
@@ -1001,7 +1012,7 @@ impl AppsPage {
         }
         if let Some(c) = copy {
             ui.ctx().copy_text(c);
-            self.say("Details copied");
+            self.say(tr("installedApps.page.detailsCopied"));
         }
         if let Some(dir) = open {
             self.open_folder(&dir);
@@ -1024,8 +1035,8 @@ impl AppsPage {
     fn side_ticked(&mut self, ui: &mut Ui, ticked: &[&App], idle: bool) {
         let th = theme::of_ui(ui);
         let size: u64 = ticked.iter().map(|a| a.size()).sum();
-        ui.label(RichText::new(format!("{} apps ticked", ticked.len())).font(display(17.0)).color(th.text));
-        ui.label(RichText::new(format!("{} in their folders", fmt_size(size))).size(12.0).color(th.label));
+        ui.label(RichText::new(tn("installedApps.page.ticked.count", ticked.len() as u64, &[])).font(display(17.0)).color(th.text));
+        ui.label(RichText::new(tf("installedApps.page.ticked.size", &[("size", &fmt_size(size))])).size(12.0).color(th.label));
         ui.add_space(4.0);
         for a in ticked.iter().take(12) {
             ui.horizontal(|ui| {
@@ -1036,20 +1047,20 @@ impl AppsPage {
             });
         }
         if ticked.len() > 12 {
-            ui.label(RichText::new(format!("and {} more", ticked.len() - 12)).color(th.faint));
+            ui.label(RichText::new(tf("installedApps.page.ticked.more", &[("count", &(ticked.len() - 12))])).color(th.faint));
         }
         ui.add_space(6.0);
         separator(ui);
         ui.add_space(6.0);
         let upd: Vec<String> = ticked.iter().filter(|a| a.has_update()).map(|a| a.key.clone()).collect();
         ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-            if !upd.is_empty() && parts::primary_button(ui, &format!("Update {} with a newer version", upd.len()), idle).clicked() {
+            if !upd.is_empty() && parts::primary_button(ui, &tf("installedApps.page.ticked.update", &[("count", &upd.len())]), idle).clicked() {
                 self.apps_ui.confirm_update = Some(upd.clone());
             }
-            if self.context.availability().is_available(SystemFacility::UninstallRegistry) && parts::destructive_button(ui, &format!("Uninstall {} apps\u{2026}", ticked.len()), idle).clicked() {
+            if self.context.availability().is_available(SystemFacility::UninstallRegistry) && parts::destructive_button(ui, &tf("installedApps.page.ticked.uninstall", &[("count", &ticked.len())]), idle).clicked() {
                 self.apps_ui.confirm_uninstall = Some(ticked.iter().map(|a| a.key.clone()).collect());
             }
-            if parts::outline_button(ui, "Clear ticks", true).clicked() {
+            if parts::outline_button(ui, tr("installedApps.page.ticked.clear"), true).clicked() {
                 self.apps_ui.checked.clear();
             }
         });
@@ -1061,7 +1072,7 @@ impl AppsPage {
         ui.add(egui::Label::new(RichText::new(&name).font(display(19.0)).color(th.text)).wrap());
         let mut sub = if a.publisher.is_empty() { kind_words(a).to_string() } else { a.publisher.clone() };
         if !a.installed.is_empty() {
-            sub.push_str(&format!(" \u{00b7} installed {}", long_date(&a.installed)));
+            sub.push_str(&format!(" \u{00b7} {}", tf("installedApps.page.side.installedOn", &[("date", &long_date(&a.installed))])));
         }
         ui.label(RichText::new(sub).size(12.0).color(th.label));
         ui.add_space(6.0);
@@ -1082,10 +1093,11 @@ impl AppsPage {
         if a.has_update() {
             let half = ((ui.available_width() - 22.0) / 2.0).max(60.0);
             egui::Grid::new("apps-compare").striped(false).num_columns(2).spacing([22.0, 4.0]).min_col_width(half).max_col_width(half).show(ui, |ui| {
-                ui.label(RichText::new("Installed").size(12.0).color(th.label));
+                ui.label(RichText::new(tr("installedApps.page.side.installed")).size(12.0).color(th.label));
                 let origin = match a.source.catalog() {
-                    Some(_) => format!("From {}", a.source.label()),
-                    None => format!("On winget{}", if a.winget_source == "msstore" { " (Microsoft Store)" } else { "" }),
+                    Some(_) => tf("installedApps.page.side.from", &[("source", &a.source.shown_label())]),
+                    None if a.winget_source == "msstore" => tr("installedApps.page.side.onWingetStore").into(),
+                    None => tr("installedApps.page.side.onWinget").into(),
                 };
                 ui.label(RichText::new(origin).size(12.0).color(th.amber));
                 ui.end_row();
@@ -1094,38 +1106,37 @@ impl AppsPage {
                 ui.end_row();
             });
         } else {
-            ui.label(RichText::new("Version").size(12.0).color(th.label));
+            ui.label(RichText::new(tr("installedApps.page.side.version")).size(12.0).color(th.label));
             let w = ui.available_width();
             version(ui, if a.version.is_empty() { "\u{2014}" } else { &a.version }, "", th.text, 14.0, w);
             if a.source.catalog().is_some() {
-                let said = if checked { format!("No newer version from {}.", a.source.label()) } else { "Its source can't report newer versions on this PC.".to_string() };
+                let said = if checked { tf("installedApps.page.side.noNewerFrom", &[("source", &a.source.shown_label())]) } else { tr("installedApps.page.side.sourceCantTell").to_string() };
                 ui.label(RichText::new(said).size(12.0).color(th.label));
             } else if checked && !a.winget_id.is_empty() {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                     tick(ui.painter(), r.center());
-                    ui.label(RichText::new("Up to date on winget").color(th.green));
+                    ui.label(RichText::new(tr("installedApps.page.side.upToDate")).color(th.green));
                 });
             } else if checked {
-                ui.label(RichText::new("winget does not know this app, so it can't tell whether a newer version exists.").size(12.0).color(th.label));
+                ui.label(RichText::new(tr("installedApps.page.side.wingetUnknown")).size(12.0).color(th.label));
             } else {
-                ui.label(RichText::new("Not checked for a newer version yet.").size(12.0).color(th.label));
+                ui.label(RichText::new(tr("installedApps.page.side.notChecked")).size(12.0).color(th.label));
             }
         }
 
         // ---- use
         let (note, warm) = match a.last_used {
-            Some(s) if unused(a, t) => (
-                format!(
-                    "Not opened for {} (last on {}).{}",
-                    ago(s, t).trim_end_matches(" ago").to_lowercase(),
-                    long_date(&apps::ymd(s)),
-                    if a.size() > 0 { format!(" Uninstalling it frees {}.", fmt_size(a.size())) } else { String::new() }
-                ),
-                true,
-            ),
-            Some(s) => (format!("Last opened {} ({}).", ago(s, t).to_lowercase(), long_date(&apps::ymd(s))), false),
-            None => ("Windows has not seen it opened from Start, the taskbar or Explorer. Other programs may still use it.".into(), false),
+            Some(s) if unused(a, t) => {
+                let mut note = tf("installedApps.page.side.notOpenedFor", &[("span", &span(s, t)), ("date", &long_date(&apps::ymd(s)))]);
+                if a.size() > 0 {
+                    note.push(' ');
+                    note.push_str(&tf("installedApps.page.side.frees", &[("size", &fmt_size(a.size()))]));
+                }
+                (note, true)
+            }
+            Some(s) => (tf("installedApps.page.side.lastOpened", &[("ago", &ago(s, t).to_lowercase()), ("date", &long_date(&apps::ymd(s)))]), false),
+            None => (tr("installedApps.page.side.neverSeen").into(), false),
         };
         // Where the system records no use, nothing is said about it.
         if apps::USE_RECORDED {
@@ -1147,28 +1158,28 @@ impl AppsPage {
                 }
             };
             fact(
-                "Size",
+                tr("installedApps.page.facts.size"),
                 match (a.size_measured, a.size_reported) {
-                    (Some(m), _) => format!("{} in its folder", fmt_size(m)),
-                    (None, r) if r > 0 => format!("{} (reported by the app)", fmt_size(r)),
-                    _ => "Unknown".into(),
+                    (Some(m), _) => tf("installedApps.page.facts.sizeMeasured", &[("size", &fmt_size(m))]),
+                    (None, r) if r > 0 => tf("installedApps.page.facts.sizeReported", &[("size", &fmt_size(r))]),
+                    _ => tr("installedApps.page.facts.unknown").into(),
                 },
             );
-            fact("Scope", a.scope_text());
-            fact("Installed", if a.installed.is_empty() { String::new() } else { long_date(&a.installed) });
-            fact("Source", a.source.label().into());
+            fact(tr("installedApps.page.facts.scope"), a.scope_text());
+            fact(tr("installedApps.page.facts.installed"), if a.installed.is_empty() { String::new() } else { long_date(&a.installed) });
+            fact(tr("installedApps.page.facts.source"), a.source.shown_label().into());
             // A Linux row's package id (a desktop entry's id is its file, below).
             if a.source.catalog().is_some() && a.source != Source::DesktopEntry {
-                fact("Package", a.package.clone());
+                fact(tr("installedApps.page.facts.package"), a.package.clone());
             }
-            fact("Installation", a.installation.name().unwrap_or_default().to_string());
+            fact(tr("installedApps.page.facts.installation"), a.installation.name().unwrap_or_default().to_string());
             if let Some(held) = WORDS.held_package.filter(|_| a.held) {
-                fact("Held", held.into());
+                fact(tr("installedApps.page.facts.held"), held.into());
             }
-            fact("Desktop entry", a.entry.clone());
-            fact("Registry key", a.registry_key().into());
-            fact("Folder", a.folder().unwrap_or_default());
-            fact("winget id", a.winget_id.clone());
+            fact(tr("installedApps.page.facts.desktopEntry"), a.entry.clone());
+            fact(tr("installedApps.page.facts.registryKey"), a.registry_key().into());
+            fact(tr("installedApps.page.facts.folder"), a.folder().unwrap_or_default());
+            fact(tr("installedApps.page.facts.wingetId"), a.winget_id.clone());
         });
 
         // ---- actions
@@ -1178,14 +1189,14 @@ impl AppsPage {
         if a.has_update() {
             ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
                 let to = short_version(&a.available);
-                let label = if to.chars().count() > 18 { "Update to the newer version".to_string() } else { format!("Update to {to}") };
+                let label = if to.chars().count() > 18 { tr("installedApps.page.side.updateToNewer").to_string() } else { tf("installedApps.page.side.updateTo", &[("version", &to)]) };
                 if parts::primary_button(ui, &label, idle).clicked() {
                     self.update_one(a);
                 }
             });
             let note = match a.source.catalog() {
                 Some(_) => update_note(a.source).to_string(),
-                None => format!("The installer may ask for permission. Close {} first if it is open.", short_name(&a.name, &a.version)),
+                None => tf("installedApps.page.side.installerNote", &[("name", &short_name(&a.name, &a.version))]),
             };
             ui.label(RichText::new(note).size(11.5).color(th.label));
             ui.add_space(4.0);
@@ -1196,17 +1207,17 @@ impl AppsPage {
         let blocker = a.uninstall_blocker().filter(|_| can_uninstall);
         ui.horizontal_wrapped(|ui| {
             if can_uninstall {
-                let un = parts::destructive_button(ui, "Uninstall\u{2026}", idle && blocker.is_none());
+                let un = parts::destructive_button(ui, tr("installedApps.page.uninstallMenu"), idle && blocker.is_none());
                 if let Some(b) = &blocker {
                     un.on_disabled_hover_text(b);
                 } else if un.clicked() {
                     self.apps_ui.confirm_uninstall = Some(vec![a.key.clone()]);
                 }
             }
-            if a.can_modify() && parts::outline_button(ui, "Modify", idle).on_hover_text("Starts the app's own setup to add or remove parts of it").clicked() {
+            if a.can_modify() && parts::outline_button(ui, tr("installedApps.page.side.modify"), idle).on_hover_text(tr("installedApps.page.side.modifyHint")).clicked() {
                 self.apps.modify(a.key.clone(), false);
             }
-            if a.can_repair() && parts::outline_button(ui, "Repair", idle).on_hover_text("Windows Installer puts back missing or damaged files").clicked() {
+            if a.can_repair() && parts::outline_button(ui, tr("installedApps.page.side.repair"), idle).on_hover_text(tr("installedApps.page.side.repairHint")).clicked() {
                 self.apps.modify(a.key.clone(), true);
             }
         });
@@ -1217,17 +1228,17 @@ impl AppsPage {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             if let Some(dir) = a.folder() {
-                if ui.link(RichText::new("Open folder").size(12.5)).clicked() {
+                if ui.link(RichText::new(tr("installedApps.page.openFolder")).size(12.5)).clicked() {
                     self.open_folder(&dir);
                 }
             }
             let site = if a.about_url.starts_with("http") { a.about_url.clone() } else { a.help_url.clone() };
-            if site.starts_with("http") && ui.link(RichText::new("Website").size(12.5)).clicked() {
+            if site.starts_with("http") && ui.link(RichText::new(tr("installedApps.page.side.website")).size(12.5)).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(site));
             }
-            if ui.link(RichText::new("Copy details").size(12.5)).clicked() {
+            if ui.link(RichText::new(tr("installedApps.page.copyDetails")).size(12.5)).clicked() {
                 ui.ctx().copy_text(details_text(a));
-                self.say("Details copied");
+                self.say(tr("installedApps.page.detailsCopied"));
             }
         });
     }
@@ -1254,7 +1265,11 @@ impl AppsPage {
         if let Some(keys) = self.apps_ui.confirm_update.clone() {
             let targets: Vec<&App> = keys.iter().filter_map(|k| list.iter().find(|a| &a.key == k)).collect();
             let mut close = false;
-            let title = if targets.len() == 1 { format!("Update {}?", display_name(&targets[0].name, &targets[0].version)) } else { format!("Update {} apps?", targets.len()) };
+            let title = if targets.len() == 1 {
+                tf("installedApps.page.dialog.updateOne", &[("name", &display_name(&targets[0].name, &targets[0].version))])
+            } else {
+                tf("installedApps.page.dialog.updateMany", &[("count", &targets.len())])
+            };
             egui::Window::new(title)
                 .collapsible(false)
                 .resizable(false)
@@ -1270,7 +1285,7 @@ impl AppsPage {
                         }
                     }
                     if notes.is_empty() {
-                        ui.label("winget downloads and runs each installer in turn. Installers may ask for administrator permission, and an app that is open may need to be closed first.");
+                        ui.label(tr("installedApps.page.dialog.wingetNote"));
                     }
                     for note in notes {
                         ui.label(note);
@@ -1283,12 +1298,12 @@ impl AppsPage {
                     });
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        let label = if targets.len() == 1 { "Update".to_string() } else { format!("Update {} apps", targets.len()) };
+                        let label = if targets.len() == 1 { tr("installedApps.page.dialog.update").to_string() } else { tf("installedApps.page.dialog.updateApps", &[("count", &targets.len())]) };
                         if parts::primary_button(ui, &label, true).clicked() {
                             self.apps.update(keys.clone());
                             close = true;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.button(tr("installedApps.page.dialog.cancel")).clicked() {
                             close = true;
                         }
                     });
@@ -1304,7 +1319,11 @@ impl AppsPage {
             return;
         }
         let mut close = false;
-        let title = if targets.len() == 1 { format!("Uninstall {}?", display_name(&targets[0].name, &targets[0].version)) } else { format!("Uninstall {} applications?", targets.len()) };
+        let title = if targets.len() == 1 {
+            tf("installedApps.page.dialog.uninstallOne", &[("name", &display_name(&targets[0].name, &targets[0].version))])
+        } else {
+            tf("installedApps.page.dialog.uninstallMany", &[("count", &targets.len())])
+        };
         egui::Window::new(title)
             .collapsible(false)
             .resizable(false)
@@ -1314,15 +1333,15 @@ impl AppsPage {
                 if targets.len() == 1 {
                     ui.label(single_uninstall_note(targets[0]));
                 } else if targets.iter().all(|a| a.source.catalog().is_some()) {
-                    ui.label("Each source removes its packages, those of one source in one command; it asks for your password first for the packages installed for everyone. This can't be undone from here.");
+                    ui.label(tr("installedApps.page.dialog.sourcesNote"));
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
                         for a in &targets {
-                            ui.label(RichText::new(format!("\u{2022} {}  {}", display_name(&a.name, &a.version), a.source.label())).color(th.soft));
+                            ui.label(RichText::new(format!("\u{2022} {}  {}", display_name(&a.name, &a.version), a.source.shown_label())).color(th.soft));
                         }
                     });
                 } else {
-                    ui.label("They are removed one after another: each app's own uninstaller starts in turn, and Windows removes a Store app for your account. An uninstaller may ask questions of its own. This can't be undone from here.");
+                    ui.label(tr("installedApps.page.dialog.appsNote"));
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
                         for a in &targets {
@@ -1339,13 +1358,13 @@ impl AppsPage {
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    let label = if targets.len() == 1 { "Uninstall".to_string() } else { format!("Uninstall {} apps", targets.len()) };
+                    let label = if targets.len() == 1 { tr("installedApps.page.dialog.uninstall").to_string() } else { tf("installedApps.page.dialog.uninstallApps", &[("count", &targets.len())]) };
                     if parts::destructive_button(ui, &label, true).clicked() {
                         self.apps.uninstall(keys.clone());
                         self.apps_ui.checked.clear();
                         close = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(tr("installedApps.page.dialog.cancel")).clicked() {
                         close = true;
                     }
                 });
@@ -1363,8 +1382,8 @@ impl AppsPage {
         };
         let out = apps_csv(list);
         match std::fs::write(&path, format!("\u{feff}{out}")) {
-            Ok(()) => self.say(format!("Saved {}", path)),
-            Err(e) => self.say(format!("Could not save: {e}")),
+            Ok(()) => self.say(tf("installedApps.page.saved", &[("path", &path)])),
+            Err(e) => self.say(tf("installedApps.page.notSaved", &[("error", &e)])),
         }
     }
 }
@@ -1413,32 +1432,26 @@ fn tick_box(p: &egui::Painter, r: Rect, on: bool, hovered: bool) {
 /// What updating rows of a Linux source does.
 fn update_note(source: Source) -> &'static str {
     match source {
-        Source::Pacman => "pacman syncs its databases and upgrades the whole system with these packages: Arch does not support partial upgrades. It asks for your password first.",
-        _ => "Their source updates them and asks for your password first.",
+        Source::Pacman => tr("installedApps.page.notes.updatePacman"),
+        _ => tr("installedApps.page.notes.updateSource"),
     }
 }
-
-/// What the app's own uninstaller does (a classic installer or an MSI).
-const REGISTRY_UNINSTALL_NOTE: &str = "The app's own uninstaller will start. It may ask questions of its own, and it decides what is removed. This can't be undone from here.";
 
 /// What the confirmation says before one app is uninstalled: a Store app is
 /// removed by Windows for this account, a macOS bundle goes to the Trash, a
 /// cask through Homebrew, any other runs its own uninstaller.
 fn single_uninstall_note(a: &App) -> &'static str {
     match a.source {
-        apps::Source::Msix => "Windows removes this Store app for your account. This can't be undone from here.",
-        apps::Source::Bundle | apps::Source::AppStore => "The app is moved to the Trash; the Finder asks for your password when the app is not yours. You can put it back from the Trash.",
-        apps::Source::Cask => "Homebrew uninstalls this cask and the app it installed. This can't be undone from here.",
-        apps::Source::Registry | apps::Source::Msi => REGISTRY_UNINSTALL_NOTE,
-        apps::Source::DesktopEntry if a.installation.is_user() => "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
+        apps::Source::Msix => tr("installedApps.page.notes.uninstallMsix"),
+        apps::Source::Bundle | apps::Source::AppStore => tr("installedApps.page.notes.uninstallBundle"),
+        apps::Source::Cask => tr("installedApps.page.notes.uninstallCask"),
+        // The app's own uninstaller (a classic installer or an MSI).
+        apps::Source::Registry | apps::Source::Msi => tr("installedApps.page.notes.uninstallRegistry"),
+        apps::Source::DesktopEntry if a.installation.is_user() => tr("installedApps.page.notes.uninstallEntryUser"),
         // pkexec runs gio as root: the files land in root's trash.
-        apps::Source::DesktopEntry => "The files below are moved to root's trash once you give your password, not to your own: you can't put them back from your trash. This can't be undone from here.",
-        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap if a.installation.is_user() => {
-            "It is removed from your account by its own source; no password is asked. This can't be undone from here."
-        }
-        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap => {
-            "It is removed by its own source (pacman, apt, \u{2026}), which asks for your password first. This can't be undone from here."
-        }
+        apps::Source::DesktopEntry => tr("installedApps.page.notes.uninstallEntrySystem"),
+        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap if a.installation.is_user() => tr("installedApps.page.notes.uninstallPackageUser"),
+        apps::Source::Pacman | apps::Source::Dpkg | apps::Source::Rpm | apps::Source::Flatpak | apps::Source::Snap => tr("installedApps.page.notes.uninstallPackage"),
     }
 }
 
@@ -1446,7 +1459,7 @@ fn single_uninstall_note(a: &App) -> &'static str {
 /// `targets`, which go to the trash; none for packages.
 fn trash_list(targets: &[&App]) -> Option<String> {
     let files: Vec<&String> = targets.iter().filter(|a| a.source == apps::Source::DesktopEntry).flat_map(|a| &a.files).collect();
-    (!files.is_empty()).then(|| std::iter::once("Moved to the trash:".to_string()).chain(files.iter().map(|f| format!("\u{2022} {f}"))).collect::<Vec<_>>().join("\n"))
+    (!files.is_empty()).then(|| std::iter::once(tr("installedApps.page.notes.trash").to_string()).chain(files.iter().map(|f| format!("\u{2022} {f}"))).collect::<Vec<_>>().join("\n"))
 }
 
 #[cfg(test)]
@@ -1761,6 +1774,17 @@ mod unavailable_registry_tests {
         }
         let ui_ctx = crate::test_ui::context(crate::theme::Mode::Dark);
         crate::test_ui::texts(&crate::test_ui::run(&ui_ctx, (1500.0, 900.0), vec![], |ui| page.ui(ui)))
+    }
+
+    #[test]
+    fn the_page_speaks_italian_when_italian_is_chosen() {
+        crate::i18n::apply_choice("it");
+        let words = words_of_page(false, Availability::everything());
+        crate::i18n::apply_choice("");
+        for italian in ["Altre azioni", "Tutte le app", "App dello Store", "Applicazione", "Versione", "Dimensione", "Copia dettagli", "Disinstalla\u{2026}"] {
+            assert!(words.iter().any(|w| w.starts_with(italian)), "{italian:?} is shown: {words:?}");
+        }
+        assert!(!words.iter().any(|w| w.starts_with("All apps") || w == "Copy details"), "no English left: {words:?}");
     }
 
     #[test]
