@@ -29,7 +29,7 @@ use egui::{RichText, Ui};
 
 use crate::i18n::{t as tr, tf};
 use crate::addons::overview::Intensity;
-use crate::addons::{read_settings, write_settings, Addon, Asked, Capability, Consumption, Declared, Recording, Requirements, SensorRecorder, UnsavedWork};
+use crate::addons::{read_settings, write_settings, Addon, Asked, Capability, Consumption, Declared, ProcessSampleReader, Recording, Requirements, SensorRecorder, UnsavedWork};
 use crate::platform::{Action, AddonContext, PageContext};
 use crate::sampler::Snapshot;
 use crate::sensors::npu;
@@ -569,12 +569,6 @@ impl Addon for FlightRecorder {
         Arc::strong_count(&self.alive) - 1
     }
 
-    /// A recording keeps the disks' throughput of every sample, which the
-    /// sampler sums from the process list.
-    fn reads_process_samples(&self) -> bool {
-        self.is_recording()
-    }
-
     /// It records sensors for other pages (Power & Freq's "Record with
     /// Flight Recorder") and holds the recording that turning off or closing
     /// would lose.
@@ -582,6 +576,7 @@ impl Addon for FlightRecorder {
         match asked {
             Asked::SensorRecorder => Some(Capability::SensorRecorder(self)),
             Asked::UnsavedWork => Some(Capability::UnsavedWork(self)),
+            Asked::ProcessSampleReader => Some(Capability::ProcessSampleReader(self)),
             _ => None,
         }
     }
@@ -724,6 +719,14 @@ impl UnsavedWork for FlightRecorder {
     }
 }
 
+/// A recording keeps the disks' throughput of every sample, which the
+/// sampler sums from the process list.
+impl ProcessSampleReader for FlightRecorder {
+    fn reads_process_samples(&self) -> bool {
+        self.is_recording()
+    }
+}
+
 impl SensorRecorder for FlightRecorder {
     fn sensor_recording(&self, interval_ms: u64) -> Recording {
         recording_state(self.is_recording(), self.is_replaying(), self.record_blocked(interval_ms))
@@ -772,11 +775,15 @@ mod tests {
     #[test]
     fn a_recording_reads_every_process_sample_and_nothing_else_does() {
         let mut fr = started();
-        assert!(!fr.reads_process_samples(), "not before Record");
+        let reads = |fr: &mut FlightRecorder| match fr.offers(Asked::ProcessSampleReader) {
+            Some(Capability::ProcessSampleReader(reader)) => reader.reads_process_samples(),
+            _ => panic!("it offers to read the process samples"),
+        };
+        assert!(!reads(&mut fr), "not before Record");
         fr.record(NORMAL, &sample(10.0)).unwrap();
-        assert!(fr.reads_process_samples(), "its disk throughput is summed from the process list");
+        assert!(reads(&mut fr), "its disk throughput is summed from the process list");
         fr.finish().expect("a trace");
-        assert!(!fr.reads_process_samples(), "nor after Stop");
+        assert!(!reads(&mut fr), "nor after Stop");
     }
 
     #[test]

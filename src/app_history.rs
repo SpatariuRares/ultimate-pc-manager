@@ -30,14 +30,16 @@ struct Totals {
     by_name: BTreeMap<String, (f64, f64)>,
     /// When the totals started: when they were made, or the last clear.
     since: Instant,
-    /// When the previous sample arrived; a sample counts the time since it.
-    last_sample_at: Option<Instant>,
+    /// What the totals count up to: the time of the previous sample's
+    /// process rows (see [`Snapshot::procs_at`]); a sample counts the time
+    /// since it.
+    counted_to: Option<Instant>,
 }
 
 impl AppHistory {
     /// Empty totals, counted from now.
     pub fn new() -> Self {
-        let totals = Totals { by_name: BTreeMap::new(), since: Instant::now(), last_sample_at: None };
+        let totals = Totals { by_name: BTreeMap::new(), since: Instant::now(), counted_to: None };
         AppHistory { inner: Arc::new(Mutex::new(totals)) }
     }
 
@@ -46,12 +48,20 @@ impl AppHistory {
         self.record_at(snapshot, Instant::now());
     }
 
-    /// Adds what every process of `snapshot` used since the previous sample
-    /// (counted from the second sample on, at most 10 seconds' worth).
+    /// Adds what every process of `snapshot` used since the previous sample,
+    /// counted from the second sample on. Rows the sampler stamped with the
+    /// time of their refresh ([`Snapshot::procs_at`]) count their rates over
+    /// the time since the previous refresh, which is the window the rates
+    /// were averaged over: a refresh is counted once and in full, whatever
+    /// the samples between refreshes (they carry its time and add nothing),
+    /// and however long its window. Rows with no stamp count up to `now`,
+    /// at most 10 seconds' worth (a laptop asleep, say).
     pub fn record_at(&self, snapshot: &Snapshot, now: Instant) {
         let mut t = self.lock();
-        if let Some(prev) = t.last_sample_at {
-            let dt = now.saturating_duration_since(prev).as_secs_f64().min(10.0);
+        let to = snapshot.procs_at.unwrap_or(now);
+        if let Some(prev) = t.counted_to {
+            let dt = to.saturating_duration_since(prev).as_secs_f64();
+            let dt = if snapshot.procs_at.is_some() { dt } else { dt.min(10.0) };
             let ncpu = snapshot.cpu_per_core.len().max(1) as f64;
             for p in &snapshot.procs {
                 let e = t.by_name.entry(p.name.clone()).or_default();
@@ -59,7 +69,7 @@ impl AppHistory {
                 e.1 += (p.disk_read + p.disk_write) * dt;
             }
         }
-        t.last_sample_at = Some(now);
+        t.counted_to = Some(to);
     }
 
     /// Every program counted so far, most CPU time first.
@@ -160,57 +170,70 @@ mod tests {
         assert_eq!(history.usage()[0].cpu_seconds, 20.0);
     }
 
-    /// A program's CPU share, in percent of a one-processor machine, in
-    /// the second after `second`: 10% at rest, 80% from 12 s to 31 s.
-    fn load(second: u64) -> f32 {
-        if (12..31).contains(&second) {
-            80.0
-        } else {
-            10.0
-        }
+    /// The CPU seconds a program used between `from` and `to` seconds, on
+    /// a one-processor machine: 10% at rest, 80% from 12 s to 31 s.
+    fn used(from: f64, to: f64) -> f64 {
+        let busy = (to.min(31.0) - from.max(12.0)).max(0.0);
+        0.1 * (to - from) + 0.7 * busy
     }
 
-    /// The CPU seconds App History counts over `span` seconds sampled
-    /// every second, the process list refreshed every `every` seconds: a
-    /// refresh gives the average share since the one before, and the
-    /// samples in between carry it, as the sampler does.
-    fn counted_over(span: u64, every: u64) -> f64 {
+    /// The CPU seconds App History counts when a sample comes every second
+    /// up to `end` and at each refresh of the process list, the list
+    /// refreshed at each of `refreshes` (seconds, from 0): a refresh gives
+    /// the average share since the one before, and the samples until the
+    /// next carry it with the refresh's time, as the sampler does.
+    fn counted(end: u64, refreshes: &[f64]) -> f64 {
         use crate::sampler::ProcessPart;
         let history = AppHistory::new();
         let t0 = Instant::now();
-        let mut carried = ProcessPart::of(&running("busy", 0.0, 0.0, 1));
-        for second in 0..=span {
-            let mut snap = Snapshot { cpu_per_core: vec![0.0], ..Default::default() };
-            if second > 0 && second % every == 0 {
-                let share = (second - every..second).map(load).sum::<f32>() / every as f32;
-                carried = ProcessPart::of(&running("busy", share, 0.0, 1));
+        let at = |secs: f64| t0 + Duration::from_secs_f64(secs);
+        let mut ticks: Vec<f64> = (0..=end).map(|s| s as f64).chain(refreshes.iter().copied()).collect();
+        ticks.sort_by(f64::total_cmp);
+        ticks.dedup();
+        let mut carried = ProcessPart::default();
+        let mut last = 0.0;
+        for tick in ticks {
+            if refreshes.contains(&tick) {
+                let share = if tick > last { used(last, tick) / (tick - last) * 100.0 } else { 0.0 };
+                let mut refreshed = running("busy", share as f32, 0.0, 1);
+                refreshed.procs_at = Some(at(tick));
+                carried = ProcessPart::of(&refreshed);
+                last = tick;
             }
+            let mut snap = Snapshot { cpu_per_core: vec![0.0], ..Default::default() };
             carried.put(&mut snap);
-            history.record_at(&snap, t0 + Duration::from_secs(second));
+            history.record_at(&snap, at(tick));
         }
         history.usage()[0].cpu_seconds
     }
 
-    #[test]
-    fn a_minimized_stretch_counts_what_the_visible_one_does_within_one_refresh_of_the_process_list() {
-        let visible = counted_over(60, 1);
-        assert!((visible - 19.3).abs() < 1e-3, "10% for 60 s and 70% more for 19 s: {visible}");
-        let minimized = counted_over(60, crate::sampler::MINIMIZED_PROCESS_MS / 1000);
-        // The carried shares lag by one refresh: at most 5 s at the share the
-        // stretch ends with (10% of a processor, 0.5 CPU seconds).
-        assert!((minimized - visible).abs() <= 0.5 + 1e-3, "minimized {minimized} against visible {visible}");
+    /// Refreshes every `each` seconds from 0 up to `until`.
+    fn every(each: u64, until: u64) -> Vec<f64> {
+        (0..=until).step_by(each as usize).map(|s| s as f64).collect()
     }
 
     #[test]
-    fn refreshed_every_60_s_the_list_still_counts_every_cpu_second_one_refresh_late() {
-        // The samples keep the update speed, so each one integrates the
-        // carried share over 1 s and the 10 s cap on a step never bites.
-        let visible = counted_over(300, 1);
-        assert!((visible - 43.3).abs() < 1e-3, "10% for 300 s and 70% more for 19 s: {visible}");
-        let minimized = counted_over(300, 60);
-        // The busy stretch is counted in full; only the last refresh is
-        // still to come: under 60 s at the share the span ends with (10%).
-        assert!(minimized < visible && visible - minimized <= 6.0 + 1e-3, "minimized {minimized} against visible {visible}");
+    fn refreshed_every_second_5_s_or_60_s_the_list_counts_every_cpu_second_up_to_its_last_refresh() {
+        for each in [1, 5, 60] {
+            let counted = counted(300, &every(each, 300));
+            assert!((counted - used(0.0, 300.0)).abs() < 1e-3, "every {each} s: {counted} against {}", used(0.0, 300.0));
+        }
+    }
+
+    #[test]
+    fn a_restore_in_the_middle_of_a_5_s_window_counts_exactly() {
+        // Minimized, refreshed every 5 s; restored at 12.5 s, then every second.
+        let refreshes: Vec<f64> = every(5, 10).into_iter().chain([12.5]).chain((13..=40).map(|s| s as f64)).collect();
+        let counted = counted(40, &refreshes);
+        assert!((counted - used(0.0, 40.0)).abs() < 1e-3, "{counted} against {}", used(0.0, 40.0));
+    }
+
+    #[test]
+    fn a_restore_in_the_middle_of_a_60_s_window_counts_exactly() {
+        // Refreshed every 60 s; restored at 150.5 s, then every second.
+        let refreshes: Vec<f64> = every(60, 120).into_iter().chain([150.5]).chain((151..=200).map(|s| s as f64)).collect();
+        let counted = counted(200, &refreshes);
+        assert!((counted - used(0.0, 200.0)).abs() < 1e-3, "{counted} against {}", used(0.0, 200.0));
     }
 
     #[test]

@@ -798,17 +798,17 @@ fn turning_a_part_on_takes_a_sample_at_once_also_while_paused() {
 
 /// A Sampler at `interval_ms` whose fill numbers each refresh of the process
 /// list: the refresh `n` lists one process of PID `n`, with `n` B/s read.
-/// It records, per tick, whether the list was refreshed.
-fn sampler_numbering_refreshes(script: &Arc<Script>, interval_ms: u64) -> (crate::sampler::Sampler, Arc<std::sync::Mutex<Vec<bool>>>) {
+/// It records, per tick, what the tick did with the list.
+fn sampler_numbering_refreshes(script: &Arc<Script>, interval_ms: u64) -> (crate::sampler::Sampler, Arc<std::sync::Mutex<Vec<crate::sampler::ProcessList>>>) {
     use crate::sampler::ProcRow;
     let ticks = Arc::new(std::sync::Mutex::new(Vec::new()));
     let record = ticks.clone();
     let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), Box::new(|| {}), move || {
         let mut refreshes = 0u32;
-        Box::new(move |snap: &mut Snapshot, _, processes| {
-            record.lock().unwrap().push(processes);
+        Box::new(move |snap: &mut Snapshot, _, list: crate::sampler::ProcessList| {
+            record.lock().unwrap().push(list);
             snap.cpu_total = 7.0;
-            if processes {
+            if list.refreshed() {
                 refreshes += 1;
                 snap.procs.push(ProcRow { pid: refreshes, ..Default::default() });
                 snap.disk_read_bps = refreshes as f64;
@@ -826,12 +826,17 @@ fn at_the_minimized_rate_the_process_list_refreshes_less_often_and_the_totals_ev
     sampler.set_process_interval_ms(500);
     ticks.lock().unwrap().clear();
     let samples: Vec<Snapshot> = (0..20).map(|_| sampler.rx.recv_timeout(Duration::from_secs(10)).expect("a sample per tick")).collect();
-    let refreshed = ticks.lock().unwrap().iter().take(20).filter(|&&p| p).count();
+    let refreshed = ticks.lock().unwrap().iter().take(20).filter(|p| p.refreshed()).count();
     assert!((1..=6).contains(&refreshed), "about every 10th tick of 20 refreshes the list: {refreshed}");
     for s in &samples {
         assert_eq!(s.cpu_total, 7.0, "the totals on every tick");
         assert_eq!(s.procs.len(), 1, "every sample carries the rows of the last refresh");
         assert_eq!(s.disk_read_bps, s.procs[0].pid as f64, "and the disk rates summed from them");
+    }
+    for pair in samples.windows(2) {
+        let same_refresh = pair[0].procs[0].pid == pair[1].procs[0].pid;
+        assert!(pair[0].procs_at.is_some(), "the rows carry the time of their refresh");
+        assert_eq!(pair[0].procs_at == pair[1].procs_at, same_refresh, "a carried sample keeps that time, a new refresh has its own");
     }
     sampler.set_process_interval_ms(0);
     // The samples of the ticks before, up to the one the restore took.
@@ -840,17 +845,20 @@ fn at_the_minimized_rate_the_process_list_refreshes_less_often_and_the_totals_ev
     for _ in 0..3 {
         sampler.rx.recv_timeout(Duration::from_secs(10)).expect("a sample");
     }
-    assert!(ticks.lock().unwrap().iter().take(3).all(|&p| p), "back at the update speed, every tick refreshes the list");
+    assert!(ticks.lock().unwrap().iter().take(3).all(|p| p.refreshed()), "back at the update speed, every tick refreshes the list");
 }
 
 #[test]
 fn restoring_refreshes_the_process_list_at_once() {
     let script = Script::new(counted(110.0));
-    let (sampler, _ticks) = sampler_numbering_refreshes(&script, LONG_INTERVAL_MS);
+    let started = Instant::now();
+    let (sampler, ticks) = sampler_numbering_refreshes(&script, LONG_INTERVAL_MS);
     sampler.set_process_interval_ms(crate::sampler::MINIMIZED_PROCESS_MS);
     assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "a longer interval takes no sample");
     sampler.set_process_interval_ms(0);
     let snap = sampler.rx.recv_timeout(PROMPTLY).expect("the restore samples at once");
     assert_eq!((snap.seq, snap.forced), (2, true));
     assert_eq!(snap.procs.iter().map(|p| p.pid).collect::<Vec<_>>(), [2], "with a new refresh of the list");
+    let Some(&crate::sampler::ProcessList::Refresh { window: Some(window) }) = ticks.lock().unwrap().last() else { panic!("the restore refreshes over a known window") };
+    assert!(window >= Duration::from_millis(300) && window <= started.elapsed(), "its rates are over the real time since the last refresh: {window:?}");
 }

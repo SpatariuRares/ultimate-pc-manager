@@ -603,7 +603,8 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
 }
 
 /// General: update speed, the process list's rate while minimized and
-/// start page, the Processes switches, then the window. The start page needs the add-on host for the page names.
+/// start page, the Processes switches, then the window. The start page
+/// needs the add-on host for the page names.
 fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability, ai: &mut AiClientRows, actions: &mut Vec<Action>) {
     group_heading(ui, tr("settings.general.startAndRefresh"));
     let current = SPEEDS.get(s.speed).map(|s| tr(s.0)).unwrap_or("");

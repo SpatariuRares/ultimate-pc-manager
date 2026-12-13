@@ -142,20 +142,40 @@ pub fn next_repaint(interval_ms: u64, held_or_pending: bool) -> Duration {
     }
 }
 
+/// What reads the samples besides the page shown, as one frame finds it:
+/// it decides the parts of a sample wanted ([`wanted_parts`]) and how often
+/// the process list refreshes ([`process_list_interval_ms`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SampleReaders {
+    /// The window is minimized or not visible: nothing shown reads.
+    pub hidden: bool,
+    /// A Process Inspector is open (they float over every page).
+    pub inspector_open: bool,
+    /// The MCP endpoint answers AI clients: its system summary and
+    /// performance snapshot list the drives, and it reads every process
+    /// sample.
+    pub mcp_on: bool,
+    /// Where the add-ons that are on read the drives.
+    pub disk_reads: crate::addons::DiskReads,
+    /// An add-on that is on reads every process sample now (one that is
+    /// recording, say).
+    pub addon_reads_processes: bool,
+}
+
 /// The parts of a sample something reads, from what is shown: the
 /// `proc_info` facts and the services while Processes or a Process
-/// Inspector is shown (the inspectors float over every page); the mounted
-/// drives while System Info, a page or Summary tile of `disk_reads` is
-/// shown. Nothing shown reads them while the window is `hidden` (minimized
-/// or not visible), but the drives stay wanted while `mcp_on` (MCP's
-/// system summary and performance snapshot list them) or while an add-on
-/// reads them in the background (such as a pending disk scan).
-pub fn wanted_parts(page: Page, inspector_open: bool, hidden: bool, mcp_on: bool, disk_reads: &crate::addons::DiskReads) -> Wanted {
-    let background_disks = mcp_on || disk_reads.background;
-    if hidden {
+/// Inspector is shown; the mounted drives while System Info, or a page or
+/// Summary tile of the add-ons' disk reads is shown. Nothing shown reads
+/// them while the window is hidden, but the drives stay wanted while MCP is
+/// on or an add-on reads them in the background (such as a pending disk
+/// scan).
+pub fn wanted_parts(page: Page, readers: &SampleReaders) -> Wanted {
+    let disk_reads = &readers.disk_reads;
+    let background_disks = readers.mcp_on || disk_reads.background;
+    if readers.hidden {
         return Wanted { disks: background_disks, ..Wanted::NONE };
     }
-    let processes = page == Page::Core(Core::Processes) || inspector_open;
+    let processes = page == Page::Core(Core::Processes) || readers.inspector_open;
     let shown_disks = match page {
         Page::Core(Core::SystemInfo) => true,
         Page::Core(Core::Summary) => disk_reads.summary,
@@ -166,12 +186,11 @@ pub fn wanted_parts(page: Page, inspector_open: bool, hidden: bool, mcp_on: bool
 }
 
 /// The milliseconds between two refreshes of the process list (0: on every
-/// tick, at the update speed): `minimized_ms` while the window is `hidden`,
-/// unless something in the background reads every process sample (the MCP
-/// endpoint, while `mcp_on`; an add-on, while `addon_reads_processes`, such
-/// as one that is recording).
-pub fn process_list_interval_ms(hidden: bool, mcp_on: bool, addon_reads_processes: bool, minimized_ms: u64) -> u64 {
-    if hidden && !mcp_on && !addon_reads_processes {
+/// tick, at the update speed): `minimized_ms` while the window is hidden,
+/// unless something in the background reads every process sample (MCP, or
+/// an add-on).
+pub fn process_list_interval_ms(readers: &SampleReaders, minimized_ms: u64) -> u64 {
+    if readers.hidden && !readers.mcp_on && !readers.addon_reads_processes {
         minimized_ms
     } else {
         0
@@ -447,6 +466,14 @@ impl TaskApp {
         app
     }
 
+    /// [`TaskApp::headless`] over the add-ons of `addons` (a registry of
+    /// the test's own), with an empty snapshot.
+    #[cfg(test)]
+    pub fn headless_with(settings: Settings, addons: AddonHost) -> Self {
+        let (_, rx) = std::sync::mpsc::channel();
+        Self::recording_build(settings, Sampler::detached(rx), addons)
+    }
+
     /// An app for tests over a sensor service made of fake providers: a real
     /// sampler holds its interest in the counter providers (the rest of a
     /// snapshot, `fill`, is the test's) and the add-ons read the same
@@ -714,26 +741,31 @@ impl TaskApp {
         self.settings.save();
     }
 
+    /// What reads the samples this frame besides the page shown (see
+    /// [`SampleReaders`]); `hidden`: the window is minimized or not visible.
+    fn sample_readers(&mut self, hidden: bool) -> SampleReaders {
+        SampleReaders {
+            hidden,
+            inspector_open: !self.pages.processes.inspectors.is_empty(),
+            mcp_on: self.answers_ai_clients(),
+            disk_reads: self.addons.disk_reads(),
+            addon_reads_processes: self.addons.reads_process_samples(),
+        }
+    }
+
+    /// Tells the sampler what this frame's readers want: the parts of a
+    /// sample (see [`wanted_parts`]) and how often to refresh the process
+    /// list (see [`process_list_interval_ms`]; restored, the list is
+    /// refreshed at once). `hidden`: the window is minimized or not visible.
+    pub(crate) fn follow_sample_readers(&mut self, hidden: bool) {
+        let readers = self.sample_readers(hidden);
+        self.sampler.set_wanted(wanted_parts(self.page, &readers));
+        self.sampler.set_process_interval_ms(process_list_interval_ms(&readers, self.settings.minimized_process_ms()));
+    }
+
     /// Ends a frame after the page is drawn: the add-on host drops what is no
     /// longer shown, and Summary's sensor frame goes with it when Summary was
     /// not drawn (coming back never shows an old one).
-    /// Tells the sampler the parts of a sample something on screen reads
-    /// (see [`wanted_parts`]); `hidden`: the window is minimized or not
-    /// visible.
-    pub(crate) fn want_sample_parts(&mut self, hidden: bool) {
-        let inspector_open = !self.pages.processes.inspectors.is_empty();
-        let disk_reads = self.addons.disk_reads();
-        self.sampler.set_wanted(wanted_parts(self.page, inspector_open, hidden, self.answers_ai_clients(), &disk_reads));
-    }
-
-    /// Tells the sampler how often to refresh the process list (see
-    /// [`process_list_interval_ms`]); `hidden`: the window is minimized or
-    /// not visible. Restored, the list is refreshed at once.
-    pub(crate) fn pace_process_list(&self, hidden: bool) {
-        let ms = process_list_interval_ms(hidden, self.answers_ai_clients(), self.addons.reads_process_samples(), self.settings.minimized_process_ms());
-        self.sampler.set_process_interval_ms(ms);
-    }
-
     pub(crate) fn end_frame(&mut self) {
         let dropped = self.addons.end_frame();
         if dropped.contains(&crate::addons::leases::Surface::Summary) {
@@ -820,8 +852,7 @@ impl eframe::App for TaskApp {
         // A screenshot run always draws: its picture is the frame itself.
         let egui_minimized = ctx.input(|i| i.viewport().minimized);
         let hidden = self.screenshot.is_none() && crate::window_state::hidden(egui_minimized, crate::window_state::native_hidden(frame));
-        self.want_sample_parts(hidden);
-        self.pace_process_list(hidden);
+        self.follow_sample_readers(hidden);
         if hidden {
             return;
         }
@@ -1774,34 +1805,36 @@ mod tests {
         let processes = Page::Core(Core::Processes);
         let summary = Page::Core(Core::Summary);
         let both = Wanted { facts: true, services: true, disks: false };
-        let none = crate::addons::DiskReads::default();
-        assert_eq!(wanted_parts(processes, false, false, false, &none), both, "Processes");
-        assert_eq!(wanted_parts(summary, true, false, false, &none), both, "an inspector over Summary");
-        assert_eq!(wanted_parts(processes, true, false, false, &none), both, "both");
-        assert_eq!(wanted_parts(summary, false, false, false, &none), Wanted::NONE, "a page that shows no process facts");
-        assert_eq!(wanted_parts(Page::Core(Core::Users), false, false, false, &none), Wanted::NONE, "Users");
-        assert_eq!(wanted_parts(processes, false, true, false, &none), Wanted::NONE, "Processes, hidden");
-        assert_eq!(wanted_parts(summary, true, true, false, &none), Wanted::NONE, "an inspector, hidden");
+        let shown = SampleReaders::default();
+        let inspector = SampleReaders { inspector_open: true, ..SampleReaders::default() };
+        let hidden = |r: &SampleReaders| SampleReaders { hidden: true, ..r.clone() };
+        assert_eq!(wanted_parts(processes, &shown), both, "Processes");
+        assert_eq!(wanted_parts(summary, &inspector), both, "an inspector over Summary");
+        assert_eq!(wanted_parts(processes, &inspector), both, "both");
+        assert_eq!(wanted_parts(summary, &shown), Wanted::NONE, "a page that shows no process facts");
+        assert_eq!(wanted_parts(Page::Core(Core::Users), &shown), Wanted::NONE, "Users");
+        assert_eq!(wanted_parts(processes, &hidden(&shown)), Wanted::NONE, "Processes, hidden");
+        assert_eq!(wanted_parts(summary, &hidden(&inspector)), Wanted::NONE, "an inspector, hidden");
     }
 
     #[test]
     fn the_drives_are_wanted_while_a_page_shows_them_mcp_is_on_or_an_add_on_reads_them_in_the_background() {
         use crate::addons::DiskReads;
-        let disks = |page: Page, hidden: bool, mcp_on: bool, reads: &DiskReads| wanted_parts(page, false, hidden, mcp_on, reads).disks;
+        let disks = |page: Page, hidden: bool, mcp_on: bool, disk_reads: &DiskReads| wanted_parts(page, &SampleReaders { hidden, mcp_on, disk_reads: disk_reads.clone(), ..SampleReaders::default() }).disks;
         let summary = Page::Core(Core::Summary);
-        let disk_space = DiskReads { pages: vec!["disk-space"], ..DiskReads::default() };
-        let pending = DiskReads { background: true, ..disk_space.clone() };
-        let tile = DiskReads { summary: true, ..disk_space.clone() };
+        let reader = DiskReads { pages: vec!["a-reader"], ..DiskReads::default() };
+        let pending = DiskReads { background: true, ..reader.clone() };
+        let tile = DiskReads { summary: true, ..reader.clone() };
         assert!(disks(Page::Core(Core::SystemInfo), false, false, &DiskReads::default()), "System Info lists the drives");
-        assert!(disks(Page::Addon("disk-space"), false, false, &disk_space), "Disk Space's page and its menu");
-        assert!(disks(summary, false, false, &tile), "Disk Space's Summary tile");
-        assert!(disks(summary, true, false, &pending), "Disk Space's pending scan, also while hidden");
-        assert!(disks(summary, true, true, &disk_space), "MCP, also while hidden");
-        assert!(!disks(summary, false, false, &disk_space), "Summary without the tile");
+        assert!(disks(Page::Addon("a-reader"), false, false, &reader), "the page of an add-on that reads them");
+        assert!(disks(summary, false, false, &tile), "a Summary tile that shows them");
+        assert!(disks(summary, true, false, &pending), "an add-on that reads them in the background, also while hidden");
+        assert!(disks(summary, true, true, &reader), "MCP, also while hidden");
+        assert!(!disks(summary, false, false, &reader), "Summary without such a tile");
         assert!(!disks(Page::Core(Core::Processes), false, false, &tile), "a page that shows no drives");
-        assert!(!disks(Page::Addon("flight-recorder"), false, false, &disk_space), "another add-on's page");
+        assert!(!disks(Page::Addon("another"), false, false, &reader), "another add-on's page");
         assert!(!disks(Page::Core(Core::SystemInfo), true, false, &tile), "System Info, hidden");
-        assert!(!disks(Page::Addon("disk-space"), true, false, &tile), "Disk Space's page, hidden");
+        assert!(!disks(Page::Addon("a-reader"), true, false, &tile), "the reader's page, hidden");
     }
 
     /// One frame of `app`'s page in a Settings-sized window; the actions
@@ -1910,13 +1943,13 @@ mod tests {
 
     #[test]
     fn hidden_the_process_list_slows_to_the_minimized_rate_and_restoring_refreshes_it_at_once() {
-        let app = TaskApp::headless(Settings::default(), Snapshot::default());
-        app.pace_process_list(false);
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.follow_sample_readers(false);
         assert_eq!(app.sampler.process_interval_ms(), 0, "visible: at the update speed");
-        app.pace_process_list(true);
+        app.follow_sample_readers(true);
         assert_eq!(app.sampler.process_interval_ms(), crate::sampler::MINIMIZED_PROCESS_MS, "hidden: every 5 s");
         assert!(!app.sampler.take_refresh(), "slowing down takes no sample");
-        app.pace_process_list(false);
+        app.follow_sample_readers(false);
         assert_eq!(app.sampler.process_interval_ms(), 0);
         assert!(app.sampler.take_refresh(), "restored: the list is refreshed at once");
     }
@@ -1924,36 +1957,44 @@ mod tests {
     #[test]
     fn changing_the_minimized_rate_reaches_the_sampler_at_once() {
         let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
-        app.pace_process_list(true);
+        app.follow_sample_readers(true);
         let mut every_minute = Settings::default();
         every_minute.minimized_process_list = 3;
         app.adopt_settings(every_minute);
-        app.pace_process_list(true);
+        app.follow_sample_readers(true);
         assert_eq!(app.sampler.process_interval_ms(), 60_000, "every 60 s");
         let mut at_the_update_speed = Settings::default();
         at_the_update_speed.minimized_process_list = 0;
         app.adopt_settings(at_the_update_speed);
-        app.pace_process_list(true);
+        app.follow_sample_readers(true);
         assert_eq!(app.sampler.process_interval_ms(), 0, "at the update speed, hidden too");
         assert!(app.sampler.take_refresh(), "a faster rate refreshes the list at once");
         let mut mcp_on = Settings::default();
         (mcp_on.minimized_process_list, mcp_on.answer_ai_clients) = (3, true);
         app.settings = mcp_on;
-        app.pace_process_list(true);
+        app.follow_sample_readers(true);
         assert_eq!(app.sampler.process_interval_ms(), 0, "MCP on keeps the full rate, whatever the setting says");
     }
 
     #[test]
     fn with_mcp_on_or_an_addon_reading_every_process_sample_the_process_list_keeps_the_update_speed() {
-        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        use crate::addons::fake::{reader_registry, READER};
+        let (addons, _) = AddonHost::for_tests_with(reader_registry(), &json!({}));
+        let mut app = TaskApp::headless_with(Settings::default(), addons);
+        app.follow_sample_readers(true);
+        let ms = crate::sampler::MINIMIZED_PROCESS_MS;
+        assert_eq!(app.sampler.process_interval_ms(), ms, "nothing reads it in the background");
         // The switch alone, without opening the endpoint.
         app.settings.answer_ai_clients = true;
-        app.pace_process_list(true);
+        app.follow_sample_readers(true);
         assert_eq!(app.sampler.process_interval_ms(), 0, "MCP on, hidden: at the update speed");
-        let ms = crate::sampler::MINIMIZED_PROCESS_MS;
-        assert_eq!(process_list_interval_ms(true, false, true, ms), 0, "Flight Recorder recording");
-        assert_eq!(process_list_interval_ms(true, false, false, ms), ms, "nothing reads it in the background");
-        assert_eq!(process_list_interval_ms(false, false, false, ms), 0, "visible");
+        app.settings.answer_ai_clients = false;
+        app.addons.set_settings(READER, json!({ "processes": true }));
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "an add-on that reads every process sample");
+        app.addons.set_enabled(READER, false);
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), ms, "not once it is off");
     }
 
     #[test]
@@ -2236,47 +2277,50 @@ mod tests {
         let me = crate::sampler::ProcRow { pid: std::process::id(), name: "tests.exe".into(), ..Default::default() };
         let mut app = TaskApp::headless(Settings::default(), Snapshot { procs: vec![me], ..Default::default() });
         app.page = Page::Core(Core::Summary);
-        app.want_sample_parts(false);
+        app.follow_sample_readers(false);
         assert_eq!(app.sampler.wanted(), Wanted::NONE, "Summary");
         app.page = Page::Core(Core::Processes);
-        app.want_sample_parts(false);
+        app.follow_sample_readers(false);
         let processes = Wanted { facts: true, services: true, ..Wanted::NONE };
         assert_eq!(app.sampler.wanted(), processes, "Processes");
-        app.want_sample_parts(true);
+        app.follow_sample_readers(true);
         assert_eq!(app.sampler.wanted(), Wanted::NONE, "Processes, window hidden");
         app.page = Page::Core(Core::Summary);
         app.run_action(&egui::Context::default(), Action::Inspect(std::process::id()));
-        app.want_sample_parts(false);
+        app.follow_sample_readers(false);
         assert_eq!(app.sampler.wanted(), processes, "an inspector over Summary");
     }
 
     #[test]
-    fn each_frame_wants_the_drives_while_mcp_is_on_or_disk_space_waits_to_scan() {
-        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+    fn each_frame_wants_the_drives_while_mcp_is_on_or_an_add_on_reads_them() {
+        use crate::addons::fake::{reader_registry, READER};
+        let (addons, _) = AddonHost::for_tests_with(reader_registry(), &json!({}));
+        let mut app = TaskApp::headless_with(Settings::default(), addons);
         app.page = Page::Core(Core::Summary);
-        app.want_sample_parts(true);
+        app.follow_sample_readers(true);
         assert!(!app.sampler.wanted().disks, "nothing reads them");
         app.settings.answer_ai_clients = true;
-        app.want_sample_parts(true);
+        app.follow_sample_readers(true);
         assert!(app.sampler.wanted().disks, "MCP is on");
         app.settings.answer_ai_clients = false;
-        assert!(app.addons.set_enabled("disk-space", true), "Disk Space turned on");
-        // A drive that is not connected: once the drives are known, the
-        // scan is taken and measures nothing.
-        app.addons.command_line(&["ultimate-pc-manager".to_string(), "--scan=F:\\".to_string()]);
-        app.want_sample_parts(true);
-        assert!(app.sampler.wanted().disks, "Disk Space's --scan waits for the drives");
-        app.addons.on_sample(&Snapshot { disks: vec![crate::sampler::DiskRow { mount: "/not-f".into(), total: 1, ..Default::default() }], ..Default::default() });
-        app.want_sample_parts(true);
-        assert!(!app.sampler.wanted().disks, "the scan was taken: nothing reads them while hidden");
-        app.want_sample_parts(false);
-        assert!(!app.sampler.wanted().disks, "Summary without Disk Space's tile");
-        app.addons.set_settings("disk-space", json!({ "summaryTile": true }));
-        app.want_sample_parts(false);
-        assert!(app.sampler.wanted().disks, "Disk Space's Summary tile");
-        app.page = Page::Addon("disk-space");
-        app.want_sample_parts(false);
-        assert!(app.sampler.wanted().disks, "Disk Space's page");
+        app.addons.set_settings(READER, json!({ "background": true }));
+        app.follow_sample_readers(true);
+        assert!(app.sampler.wanted().disks, "an add-on reads them in the background, also while hidden");
+        app.addons.set_settings(READER, json!({}));
+        app.follow_sample_readers(true);
+        assert!(!app.sampler.wanted().disks, "nothing reads them while hidden");
+        app.follow_sample_readers(false);
+        assert!(!app.sampler.wanted().disks, "Summary without a tile that shows them");
+        app.addons.set_settings(READER, json!({ "summary": true }));
+        app.follow_sample_readers(false);
+        assert!(app.sampler.wanted().disks, "a Summary tile that shows them");
+        app.addons.set_settings(READER, json!({}));
+        app.page = Page::Addon(READER);
+        app.follow_sample_readers(false);
+        assert!(app.sampler.wanted().disks, "the reader's page");
+        app.addons.set_enabled(READER, false);
+        app.follow_sample_readers(false);
+        assert!(!app.sampler.wanted().disks, "not once it is off");
     }
 
     #[test]
