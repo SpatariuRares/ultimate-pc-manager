@@ -195,24 +195,27 @@ pub struct Wanted {
     pub facts: bool,
     /// The running services under their host processes.
     pub services: bool,
+    /// The mounted drives ([`Snapshot::disks`]).
+    pub disks: bool,
 }
 
 impl Wanted {
     /// Every part (what the sampler takes until the app says otherwise).
-    pub const ALL: Wanted = Wanted { facts: true, services: true };
+    pub const ALL: Wanted = Wanted { facts: true, services: true, disks: true };
     /// Only what is always collected.
-    pub const NONE: Wanted = Wanted { facts: false, services: false };
+    pub const NONE: Wanted = Wanted { facts: false, services: false, disks: false };
 
     const FACTS: u8 = 1;
     const SERVICES: u8 = 1 << 1;
+    const DISKS: u8 = 1 << 2;
 
     /// The parts as bit flags, to share through an atomic.
     fn bits(self) -> u8 {
-        (if self.facts { Self::FACTS } else { 0 }) | (if self.services { Self::SERVICES } else { 0 })
+        (if self.facts { Self::FACTS } else { 0 }) | (if self.services { Self::SERVICES } else { 0 }) | (if self.disks { Self::DISKS } else { 0 })
     }
 
     fn from_bits(bits: u8) -> Wanted {
-        Wanted { facts: bits & Self::FACTS != 0, services: bits & Self::SERVICES != 0 }
+        Wanted { facts: bits & Self::FACTS != 0, services: bits & Self::SERVICES != 0, disks: bits & Self::DISKS != 0 }
     }
 }
 
@@ -540,6 +543,25 @@ fn process_refresh() -> ProcessRefreshKind {
         .with_cmd(UpdateKind::OnlyIfNotSet)
 }
 
+/// When the mounted drives are read again: on every 10th tick that wants
+/// them, counting from the first tick they are wanted after a gap.
+#[derive(Default)]
+struct DiskSchedule {
+    ticks: u32,
+}
+
+impl DiskSchedule {
+    /// Whether this tick reads the drives, given whether it wants them.
+    fn due(&mut self, wanted: bool) -> bool {
+        if !wanted {
+            self.ticks = 0;
+            return false;
+        }
+        self.ticks += 1;
+        self.ticks % 10 == 1
+    }
+}
+
 /// Fills a snapshot from the system (see [`Fill`]); built on the sampler's
 /// thread, where it warms up.
 fn system_fill() -> Fill {
@@ -551,7 +573,7 @@ fn system_fill() -> Fill {
     sys.refresh_cpu_all();
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
     let mut last = Instant::now();
-    let mut disk_tick = 0u32;
+    let mut disk_schedule = DiskSchedule::default();
     let mut facts = crate::proc_info::Reader::default();
     let mut descriptions: HashMap<String, String> = HashMap::new();
     // A short first wait so CPU usage has two points to compare.
@@ -561,8 +583,7 @@ fn system_fill() -> Fill {
             sys.refresh_memory();
             sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
             networks.refresh(true);
-            disk_tick += 1;
-            if disk_tick % 10 == 1 {
+            if disk_schedule.due(wanted.disks) {
                 disks.refresh(true);
             }
             let now = Instant::now();
@@ -647,7 +668,8 @@ fn system_fill() -> Fill {
             snap.net.sort_by(|a, b| {
                 (b.total_rx + b.total_tx).cmp(&(a.total_rx + a.total_tx))
             });
-            for d in crate::disks::real_drives(disks.list().iter().collect(), |d| d.mount_point().to_string_lossy().into_owned()) {
+            let listed = if wanted.disks { disks.list() } else { &[] };
+            for d in crate::disks::real_drives(listed.iter().collect(), |d| d.mount_point().to_string_lossy().into_owned()) {
                 snap.disks.push(DiskRow {
                     name: d.name().to_string_lossy().into_owned(),
                     mount: d.mount_point().display().to_string(),
@@ -812,6 +834,27 @@ mod tests {
         assert!(!snap.net.is_empty(), "the network");
         assert!(!me.name.is_empty() && me.cpu > 0.0, "each process's name and CPU: {:?} {}", me.name, me.cpu);
         assert!(me.mem > 0, "and memory");
+    }
+
+    #[test]
+    fn the_drives_are_read_every_tenth_wanted_tick_and_at_once_when_wanted_again() {
+        let mut schedule = DiskSchedule::default();
+        let read: Vec<usize> = (0..12).filter(|_| schedule.due(true)).collect();
+        assert_eq!(read, [0, 10], "the first wanted tick, then every 10th");
+        assert!(!schedule.due(false) && !schedule.due(false), "a tick that does not want them does not read them");
+        assert!(schedule.due(true), "the first tick that wants them again reads them");
+        assert!(!schedule.due(true), "then every 10th again");
+    }
+
+    #[test]
+    fn a_tick_that_wants_no_disks_lists_none_and_one_that_wants_them_lists_the_drives() {
+        let mut fill = system_fill();
+        let mut snap = Snapshot::default();
+        fill(&mut snap, Wanted::NONE);
+        assert!(snap.disks.is_empty(), "no drives listed: {:?}", snap.disks);
+        let mut snap = Snapshot::default();
+        fill(&mut snap, Wanted { disks: true, ..Wanted::NONE });
+        assert!(!snap.disks.is_empty(), "the mounted drives");
     }
 
     #[test]

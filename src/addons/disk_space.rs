@@ -48,7 +48,7 @@ use std::time::{Duration, Instant};
 use egui::{RichText, Ui};
 
 use crate::addons::overview::Intensity;
-use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Declared, Requirements};
+use crate::addons::{is_default, read_settings, write_settings, Addon, Asked, Capability, Consumption, Declared, DiskReader, Requirements};
 use crate::i18n::{t as tr, tf};
 use crate::platform::{lock_state, Action, AddonContext, Generation, PageContext};
 use crate::sampler::{DiskRow, Snapshot};
@@ -1276,6 +1276,18 @@ pub enum Command {
     ClearHistory,
 }
 
+/// Its page, its header menu and its Summary tile read the drives, and a
+/// pending `--scan` waits for them (see [`DiskSpace::run_pending`]).
+impl DiskReader for DiskSpace {
+    fn reads_disks_in_background(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    fn shows_disks_on_summary(&self) -> bool {
+        self.shows_summary_tile()
+    }
+}
+
 impl Addon for DiskSpace {
     fn id(&self) -> &'static str {
         "disk-space"
@@ -1305,6 +1317,13 @@ impl Addon for DiskSpace {
     fn ui(&mut self, ui: &mut Ui, page: &mut PageContext) {
         self.draw_page(ui, page);
         page.actions.append(&mut self.said);
+    }
+
+    fn offers(&mut self, asked: Asked) -> Option<Capability<'_>> {
+        match asked {
+            Asked::DiskReader => Some(Capability::DiskReader(self)),
+            _ => None,
+        }
     }
 
     /// Its settings ([`Prefs`]), with the other fields it was given

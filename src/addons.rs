@@ -300,6 +300,31 @@ capabilities! {
     CloseWait(CloseWait),
     /// A section of the system report (Drivers, Installed Apps).
     ReportSection(ReportSection),
+    /// Reading the mounted drives of the samples (Disk Space).
+    DiskReader(DiskReader),
+}
+
+/// The disk-reader capability: an add-on that reads the mounted drives of
+/// the samples ([`Snapshot::disks`]) on its page, and says when it reads
+/// them elsewhere, so the sampler lists them only while something reads
+/// them.
+pub trait DiskReader {
+    /// It reads them whatever is shown: a scan waits for the drives.
+    fn reads_disks_in_background(&self) -> bool;
+    /// Its Summary tile shows them.
+    fn shows_disks_on_summary(&self) -> bool;
+}
+
+/// Where the add-ons that are on read the mounted drives (see
+/// [`DiskReader`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiskReads {
+    /// One of them reads them whatever is shown.
+    pub background: bool,
+    /// The pages that show them, by add-on id.
+    pub pages: Vec<&'static str>,
+    /// A Summary tile shows them.
+    pub summary: bool,
 }
 
 /// The report-section capability: what the system report asks an add-on
@@ -1470,6 +1495,20 @@ impl AddonHost {
         }
     }
 
+
+    /// Where the add-ons that are on read the mounted drives (see
+    /// [`DiskReader`]).
+    pub fn disk_reads(&mut self) -> DiskReads {
+        let mut reads = DiskReads::default();
+        for p in providers(&mut self.slots, Asked::DiskReader) {
+            if let Capability::DiskReader(reader) = p.capability {
+                reads.background |= reader.reads_disks_in_background();
+                reads.summary |= reader.shows_disks_on_summary();
+                reads.pages.push(p.id);
+            }
+        }
+        reads
+    }
 
     /// The sensors for a core surface (the Summary page), asked in this
     /// frame: the host keeps them while the surface asks and drops them at
