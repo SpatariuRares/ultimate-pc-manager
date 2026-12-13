@@ -29,6 +29,7 @@ pub trait Readers {
     fn system_lists(&self) -> &dyn SystemLists;
 }
 
+mod performance_snapshot;
 mod processes;
 mod services;
 mod startup_apps;
@@ -63,7 +64,7 @@ pub struct Answer {
 }
 
 /// Every tool the server offers, in list order: the read-only set.
-const TOOLS: &[Tool] = &[system_summary::TOOL, services::TOOL, startup_apps::TOOL, processes::TOOL, top_processes::TOOL];
+const TOOLS: &[Tool] = &[system_summary::TOOL, services::TOOL, startup_apps::TOOL, processes::TOOL, top_processes::TOOL, performance_snapshot::TOOL];
 
 /// The input schema of a tool that takes no arguments.
 pub fn no_arguments_schema() -> Value {
@@ -221,7 +222,7 @@ pub(crate) mod tests {
     /// Every tool the server offers, all of them read-only. A ticket that
     /// adds a read-only tool adds its name here; nothing that changes the
     /// system is ever listed.
-    const READ_ONLY_TOOLS: &[&str] = &["system_summary", "services", "startup_apps", "processes", "top_processes"];
+    const READ_ONLY_TOOLS: &[&str] = &["system_summary", "services", "startup_apps", "processes", "top_processes", "performance_snapshot"];
 
     /// Fixed readers: a snapshot, the facts System Info would show for it
     /// and the system facilities the test gives.
