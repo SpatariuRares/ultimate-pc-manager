@@ -70,6 +70,10 @@ pub struct Server {
     name: Vec<u16>,
     descriptor: Descriptor,
     waiting: Mutex<Option<Arc<Pipe>>>,
+    /// Set once by [`Server::wake`]: every wait in [`Server::accept`], now
+    /// or later, ends. The server's own, so that waking never cancels an
+    /// instance just handed to a client while the next one stays waiting.
+    stopping: Event,
 }
 
 impl Server {
@@ -77,24 +81,23 @@ impl Server {
         let descriptor = Descriptor::for_current_user()?;
         let name = wide_path(address);
         let first = instance(&name, &descriptor, true)?;
-        Ok(Server { name, descriptor, waiting: Mutex::new(Some(Arc::new(first))) })
+        Ok(Server { name, descriptor, waiting: Mutex::new(Some(Arc::new(first))), stopping: Event::new()? })
     }
 
+    /// Waits for the next client; fails at once, now and later, once woken.
     pub fn accept(&self) -> io::Result<Link> {
         let pipe = self.waiting.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| io::Error::from(io::ErrorKind::NotConnected))?;
         // SAFETY: the handle is the pipe's, `ov` is the operation's own.
-        pipe.run(|ov| unsafe { ConnectNamedPipe(pipe.handle, ov) }, ERROR_PIPE_CONNECTED)?;
+        pipe.run_until(|ov| unsafe { ConnectNamedPipe(pipe.handle, ov) }, ERROR_PIPE_CONNECTED, Some(&self.stopping))?;
         // The next client finds an instance waiting.
         let next = instance(&self.name, &self.descriptor, false)?;
         *self.waiting.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(next));
         Ok(link(pipe))
     }
 
-    /// Ends a wait in [`Server::accept`].
+    /// Ends a wait in [`Server::accept`], and every later one.
     pub fn wake(&self) {
-        if let Some(pipe) = &*self.waiting.lock().unwrap_or_else(|e| e.into_inner()) {
-            pipe.cancel();
-        }
+        self.stopping.set();
     }
 
     /// Closes the waiting instance: with the connections closed, the pipe
@@ -210,6 +213,30 @@ fn sid_text(sid: windows_sys::Win32::Security::PSID) -> io::Result<String> {
     Ok(s)
 }
 
+/// A manual-reset event, never reset once set, closed when dropped.
+struct Event(Handle);
+
+// SAFETY: events may be set and waited on from any thread.
+unsafe impl Send for Event {}
+// SAFETY: as above.
+unsafe impl Sync for Event {}
+
+impl Event {
+    fn new() -> io::Result<Event> {
+        // SAFETY: a manual-reset event, initially not set.
+        let event = unsafe { CreateEventW(null(), 1, 0, null()) };
+        if event.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Event(Handle(event)))
+    }
+
+    fn set(&self) {
+        // SAFETY: the event is open while `self` lives.
+        unsafe { SetEvent(self.0 .0) };
+    }
+}
+
 /// An overlapped pipe handle that two threads read and write at once, and
 /// any thread cancels for good (its reads then end as at end of input).
 struct Pipe {
@@ -244,6 +271,11 @@ impl Pipe {
     /// Runs one overlapped operation to its end or until cancelled; `done`
     /// is an error code that means it already succeeded.
     fn run(&self, start: impl FnOnce(*mut OVERLAPPED) -> i32, done: u32) -> io::Result<u32> {
+        self.run_until(start, done, None)
+    }
+
+    /// As [`Pipe::run`], also ended once `stop` is set.
+    fn run_until(&self, start: impl FnOnce(*mut OVERLAPPED) -> i32, done: u32, stop: Option<&Event>) -> io::Result<u32> {
         // SAFETY: a manual-reset event for this operation alone.
         let event = unsafe { CreateEventW(null(), 1, 0, null()) };
         if event.is_null() {
@@ -258,9 +290,10 @@ impl Pipe {
             match unsafe { GetLastError() } {
                 e if e == done => return Ok(0),
                 ERROR_IO_PENDING => {
-                    let events = [event.0, self.cancelled];
-                    // SAFETY: both events are open for the wait.
-                    if unsafe { WaitForMultipleObjects(2, events.as_ptr(), 0, INFINITE) } != WAIT_OBJECT_0 {
+                    let mut events = vec![event.0, self.cancelled];
+                    events.extend(stop.map(|s| s.0 .0));
+                    // SAFETY: every event is open for the wait.
+                    if unsafe { WaitForMultipleObjects(events.len() as u32, events.as_ptr(), 0, INFINITE) } != WAIT_OBJECT_0 {
                         // SAFETY: cancels this operation, still pending on `ov`.
                         unsafe { CancelIoEx(self.handle, &ov) };
                     }

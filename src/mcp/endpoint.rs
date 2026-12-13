@@ -559,6 +559,24 @@ mod tests {
         assert!(!address.0.exists(), "{:?} removed", address.0);
     }
 
+    #[test]
+    fn the_endpoint_stops_promptly_even_once_its_address_is_gone() {
+        let address = TestAddress::new();
+        let endpoint = Endpoint::start(&address.0, named_pc()).expect("listening");
+        let client = connect(&address.0).expect("on");
+        // The folder emptied under the app (log out, a cleaner, a test's
+        // own clean up): stopping must not depend on reaching the address.
+        sys::forget_test_address(&address.0);
+        let (stopped, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(endpoint);
+            let _ = stopped.send(());
+        });
+        done.recv_timeout(std::time::Duration::from_secs(5)).expect("the endpoint stops");
+        let mut reader = client.reader;
+        assert_eq!(reader.read(&mut [0u8; 16]).ok(), Some(0), "the client's connection is closed");
+    }
+
     #[cfg(unix)]
     #[test]
     fn only_the_current_user_can_reach_the_socket() {

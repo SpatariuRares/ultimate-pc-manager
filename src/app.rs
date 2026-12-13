@@ -2828,10 +2828,50 @@ mod tests {
             assert!(shown.iter().any(|w| w == text), "{figure} {text:?} is on the page: {shown:?}");
         }
         assert!(shown.iter().any(|w| w == reply["result"]["structuredContent"]["since"].as_str().unwrap()), "{shown:?}");
-        // Turned off before the app is dropped, as the switch test does.
-        let mut off = app.settings.clone();
-        off.mcp = false;
-        app.adopt_settings(off);
+        crate::mcp::endpoint::forget_test_address(&address);
+    }
+
+    #[test]
+    fn closing_the_app_with_the_ai_clients_switch_on_ends_promptly_and_removes_the_endpoint() {
+        use crate::mcp::endpoint::{connect, test_address, Switch};
+        use std::io::{BufRead, Write};
+        use std::sync::mpsc::channel;
+        let address = test_address();
+        let (listening, on_now) = channel();
+        let (close, closing) = channel::<()>();
+        let (closed, done) = channel();
+        // The app lives on a thread of its own, so that a close that never
+        // ends fails this test instead of holding it.
+        let at = address.clone();
+        std::thread::spawn(move || {
+            let (mut app, feed) = TaskApp::fed(Settings::default(), Snapshot::default());
+            app.mcp = Switch::new(Some(at));
+            let mut on = app.settings.clone();
+            on.mcp = true;
+            app.adopt_settings(on);
+            feed.send(Snapshot::default()).expect("sent");
+            app.pull_samples();
+            let _ = listening.send(());
+            let _ = closing.recv();
+            drop(app);
+            drop(feed);
+            let _ = closed.send(());
+        });
+        on_now.recv_timeout(std::time::Duration::from_secs(10)).expect("the app starts");
+        // A client that was answered and stays connected.
+        let mut client = connect(&address).expect("on: the app answers");
+        writeln!(client.writer, r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"system_summary"}}}}"#).unwrap();
+        client.writer.flush().unwrap();
+        let mut reader = std::io::BufReader::new(client.reader);
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("a reply");
+        close.send(()).unwrap();
+        done.recv_timeout(std::time::Duration::from_secs(10)).expect("the app closes while the switch is on");
+        line.clear();
+        assert_eq!(reader.read_line(&mut line).ok(), Some(0), "the client's connection is closed: {line:?}");
+        assert!(connect(&address).is_err(), "nothing answers once the app is closed");
+        #[cfg(unix)]
+        assert!(!address.exists(), "{address:?} removed");
         crate::mcp::endpoint::forget_test_address(&address);
     }
 

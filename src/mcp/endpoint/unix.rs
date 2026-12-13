@@ -4,6 +4,8 @@
 use super::Link;
 use std::io;
 use std::net::Shutdown;
+use std::io::Write;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -39,11 +41,16 @@ fn link(stream: UnixStream) -> io::Result<Link> {
 }
 
 /// The listening socket and which file it is (device and inode), so that
-/// stopping removes this socket and never another app's.
+/// stopping removes this socket and never another app's. A socket pair
+/// wakes a waiting [`Server::accept`] without going through the file, which
+/// may be gone by then.
 pub struct Server {
     listener: UnixListener,
     path: PathBuf,
     file: (u64, u64),
+    /// Written once by [`Server::wake`]; readable from then on.
+    woken: UnixStream,
+    wake: UnixStream,
 }
 
 impl Server {
@@ -63,16 +70,47 @@ impl Server {
         };
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         let meta = std::fs::symlink_metadata(path)?;
-        Ok(Server { listener, path: path.to_path_buf(), file: (meta.dev(), meta.ino()) })
+        // Not blocking: a client that leaves between the wait and the
+        // accept must not hold the accept.
+        listener.set_nonblocking(true)?;
+        let (woken, wake) = UnixStream::pair()?;
+        Ok(Server { listener, path: path.to_path_buf(), file: (meta.dev(), meta.ino()), woken, wake })
     }
 
+    /// Waits for the next client; fails at once, now and later, once woken.
     pub fn accept(&self) -> io::Result<Link> {
-        link(self.listener.accept()?.0)
+        loop {
+            let mut fds = [
+                libc::pollfd { fd: self.listener.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+                libc::pollfd { fd: self.woken.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+            ];
+            // SAFETY: `fds` holds two pollfds for open descriptors and
+            // lives across the call.
+            if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) } < 0 {
+                let e = io::Error::last_os_error();
+                if e.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            if fds[1].revents != 0 {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "the endpoint is stopping"));
+            }
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    // On macOS the stream takes the listener's mode.
+                    stream.set_nonblocking(false)?;
+                    return link(stream);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
     }
 
-    /// Ends a wait in [`Server::accept`].
+    /// Ends a wait in [`Server::accept`], and every later one.
     pub fn wake(&self) {
-        let _ = UnixStream::connect(&self.path);
+        let _ = (&self.wake).write(&[1]);
     }
 
     /// Removes the socket file if it is still this one.
