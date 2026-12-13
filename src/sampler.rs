@@ -143,6 +143,13 @@ pub struct Snapshot {
     /// The machine's fixed facts, as the providers reported them (none
     /// until one did).
     pub machine: Option<Arc<crate::perfdata::StaticInfo>>,
+    /// When the sampler last refreshed the process list: the rows' CPU
+    /// shares and disk rates are averages up to then, over the time since
+    /// the refresh before. A sample that carries the rows keeps their time,
+    /// so a reader that integrates the rates (App History) counts each
+    /// refresh once, over its whole window. None: not stamped (the rows
+    /// are this sample's, over the time since the previous sample).
+    pub procs_at: Option<Instant>,
 }
 
 impl Snapshot {
@@ -219,13 +226,30 @@ impl Wanted {
     }
 }
 
+/// What a tick does with the process list (see [`Fill`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessList {
+    /// Refreshed this tick. Its CPU shares and disk rates are averages over
+    /// `window`, the real time since its last refresh; `None` is the time
+    /// since the fill last ran (or warmed up).
+    Refresh { window: Option<Duration> },
+    /// Not refreshed: the fill leaves the process rows, the services and
+    /// the disk rates summed from the rows alone, and the sampler carries
+    /// the last ones.
+    Carry,
+}
+
+impl ProcessList {
+    /// The list is refreshed this tick.
+    pub fn refreshed(self) -> bool {
+        matches!(self, ProcessList::Refresh { .. })
+    }
+}
+
 /// What fills a snapshot with everything the sensor service does not give
 /// it: processes, memory, networks, disks, given the parts wanted this tick
-/// and whether the process list is refreshed this tick (the third argument;
-/// when it is not, the fill leaves the process rows, the services and the
-/// disk rates summed from the rows alone, and the sampler carries the last
-/// ones). It runs on the sampler's thread.
-pub type Fill = Box<dyn FnMut(&mut Snapshot, Wanted, bool)>;
+/// and what it does with the process list. It runs on the sampler's thread.
+pub type Fill = Box<dyn FnMut(&mut Snapshot, Wanted, ProcessList)>;
 
 /// The milliseconds between two refreshes of the process list while the
 /// window is minimized or hidden (the totals keep the update speed).
@@ -242,12 +266,14 @@ pub(crate) struct ProcessPart {
     services: crate::process_view::Services,
     disk_read_bps: f64,
     disk_write_bps: f64,
+    /// When the list was refreshed ([`Snapshot::procs_at`]).
+    at: Option<Instant>,
 }
 
 impl ProcessPart {
     /// The process part of `snap`.
     pub(crate) fn of(snap: &Snapshot) -> Self {
-        ProcessPart { procs: snap.procs.clone(), services: snap.services.clone(), disk_read_bps: snap.disk_read_bps, disk_write_bps: snap.disk_write_bps }
+        ProcessPart { procs: snap.procs.clone(), services: snap.services.clone(), disk_read_bps: snap.disk_read_bps, disk_write_bps: snap.disk_write_bps, at: snap.procs_at }
     }
 
     /// Puts this process part into `snap`.
@@ -255,6 +281,7 @@ impl ProcessPart {
         snap.procs = self.procs.clone();
         snap.services = self.services.clone();
         (snap.disk_read_bps, snap.disk_write_bps) = (self.disk_read_bps, self.disk_write_bps);
+        snap.procs_at = self.at;
     }
 }
 
@@ -599,17 +626,48 @@ fn process_refresh() -> ProcessRefreshKind {
         .with_cmd(UpdateKind::OnlyIfNotSet)
 }
 
-/// What turns sysinfo's CPU share of a process into its share over the
-/// `process_secs` since the last refresh of the process list, when the
-/// processors were last read `cpu_secs` ago. On Linux sysinfo divides the
-/// process's CPU time by the processors' time since their last reading
-/// (every tick), not since the last refresh of the list; elsewhere it uses
-/// the time since the list's last refresh, and the share stands.
-fn process_cpu_scale(cpu_secs: f64, process_secs: f64) -> f32 {
-    if cfg!(target_os = "linux") {
-        (cpu_secs / process_secs.max(0.05)) as f32
-    } else {
-        1.0
+/// A process's CPU share, in percent of the whole machine of `ncpu`
+/// logical processors: the `cpu_ms` milliseconds of CPU time it used over
+/// a `window` of real time.
+fn cpu_share(cpu_ms: u64, window: Duration, ncpu: usize) -> f32 {
+    let capacity_ms = window.as_secs_f64() * 1000.0 * ncpu.max(1) as f64;
+    if capacity_ms <= 0.0 {
+        return 0.0;
+    }
+    (cpu_ms as f64 / capacity_ms * 100.0).clamp(0.0, 100.0) as f32
+}
+
+/// Each process's CPU share over the real time between two refreshes of
+/// the process list, from the CPU time it used since it started (sysinfo's
+/// `accumulated_cpu_time`, CPU milliseconds on every system). sysinfo's own
+/// share does not hold over a window longer than a tick: on Linux it
+/// divides the process's CPU time since the last refresh of the list by the
+/// processors' time since their last reading (every tick), caps that at
+/// ncpu x 100, and skips the reading within 200 ms of the last one.
+#[derive(Default)]
+struct CpuShares {
+    /// The CPU time each process had at the previous refresh, by PID and
+    /// start time (a PID used again is another process).
+    before: HashMap<(u32, u64), u64>,
+    /// The CPU times seen by this refresh so far.
+    now: HashMap<(u32, u64), u64>,
+}
+
+impl CpuShares {
+    /// The share of the process `pid` started at `start`, whose CPU time is
+    /// now `cpu_ms`, over the `window` since the previous refresh; 0 for a
+    /// process the previous refresh did not see.
+    fn share(&mut self, pid: u32, start: u64, cpu_ms: u64, window: Duration, ncpu: usize) -> f32 {
+        self.now.insert((pid, start), cpu_ms);
+        match self.before.get(&(pid, start)) {
+            Some(&before) => cpu_share(cpu_ms.saturating_sub(before), window, ncpu),
+            None => 0.0,
+        }
+    }
+
+    /// Ends a refresh: the next one counts from the CPU times it saw.
+    fn finish(&mut self) {
+        self.before = std::mem::take(&mut self.now);
     }
 }
 
@@ -646,15 +704,18 @@ fn system_fill() -> Fill {
     let mut disk_schedule = DiskSchedule::default();
     let mut facts = crate::proc_info::Reader::default();
     let mut descriptions: HashMap<String, String> = HashMap::new();
-    // When the process list was last refreshed: its disk rates and CPU
-    // shares are over the time since.
-    let mut processes_at = Instant::now();
+    // The CPU times of the warm-up, so the first sample has CPU shares.
+    let mut cpu_shares = CpuShares::default();
+    for (pid, p) in sys.processes() {
+        cpu_shares.share(pid.as_u32(), p.start_time(), p.accumulated_cpu_time(), Duration::ZERO, 1);
+    }
+    cpu_shares.finish();
     // A short first wait so CPU usage has two points to compare.
     thread::sleep(Duration::from_millis(250));
-    Box::new(move |snap: &mut Snapshot, wanted: Wanted, processes: bool| {
+    Box::new(move |snap: &mut Snapshot, wanted: Wanted, list: ProcessList| {
             sys.refresh_cpu_all();
             sys.refresh_memory();
-            if processes {
+            if list.refreshed() {
                 sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
             }
             networks.refresh(true);
@@ -664,12 +725,11 @@ fn system_fill() -> Fill {
             let now = Instant::now();
             let secs = now.duration_since(last).as_secs_f64().max(0.05);
             last = now;
-            let ncpu = sys.cpus().len().max(1) as f32;
+            let ncpu = sys.cpus().len();
 
-            if processes {
-                let process_secs = now.duration_since(processes_at).as_secs_f64().max(0.05);
-                processes_at = now;
-                let cpu_scale = process_cpu_scale(secs, process_secs);
+            if let ProcessList::Refresh { window } = list {
+                let window = window.unwrap_or(Duration::from_secs_f64(secs)).max(Duration::from_millis(50));
+                let process_secs = window.as_secs_f64();
                 let mut dr = 0.0;
                 let mut dw = 0.0;
                 for (pid, p) in sys.processes() {
@@ -697,7 +757,7 @@ fn system_fill() -> Fill {
                         // `proc_info` reads the real status below.
                         status: "Running".into(),
                         user,
-                        cpu: (p.cpu_usage() * cpu_scale / ncpu).clamp(0.0, 100.0),
+                        cpu: cpu_shares.share(pid.as_u32(), p.start_time(), p.accumulated_cpu_time(), window, ncpu),
                         mem: p.memory(),
                         disk_read: r,
                         disk_write: w,
@@ -707,6 +767,7 @@ fn system_fill() -> Fill {
                         ..Default::default()
                     });
                 }
+                cpu_shares.finish();
                 // Always read, unlike the facts below.
                 crate::proc_info::fill_memory(&mut snap.procs);
                 // The rows are new each tick: facts turned back on fill every
@@ -854,12 +915,15 @@ fn run(tx: Sender<Snapshot>, on_sample: OnSample, shared: Shared, counters: Inte
         let mut snap = Snapshot::default();
         let tick_at = Instant::now();
         let process_ms = process_interval.load(Ordering::Relaxed);
-        let due = carried.is_none() || processes_due(process_ms, ms, forced, processes_at.map(|at| tick_at.duration_since(at)));
-        fill(&mut snap, Wanted::from_bits(wanted.load(Ordering::Relaxed)), due);
+        let since_last = processes_at.map(|at| tick_at.duration_since(at));
+        let due = carried.is_none() || processes_due(process_ms, ms, forced, since_last);
+        let list = if due { ProcessList::Refresh { window: since_last } } else { ProcessList::Carry };
+        fill(&mut snap, Wanted::from_bits(wanted.load(Ordering::Relaxed)), list);
         match &carried {
             Some(last) if !due => last.put(&mut snap),
             _ => {
                 processes_at = Some(tick_at);
+                snap.procs_at = processes_at;
                 carried = (process_ms != 0).then(|| ProcessPart::of(&snap));
             }
         }
@@ -913,6 +977,44 @@ mod through_the_app;
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_process_using_3_of_8_cores_reads_37_5_percent_over_any_window() {
+        let three_cores = |window: Duration| (window.as_secs_f64() * 3.0 * 1000.0).round() as u64;
+        for secs in [1.0, 5.0, 60.0] {
+            let window = Duration::from_secs_f64(secs);
+            assert_eq!(cpu_share(three_cores(window), window, 8), 37.5, "over {secs} s");
+        }
+        assert_eq!(cpu_share(9_000, Duration::from_secs(1), 8), 100.0, "never more than the whole machine");
+        assert_eq!(cpu_share(500, Duration::ZERO, 8), 0.0, "no time, no share");
+    }
+
+    #[test]
+    fn a_restore_that_lands_mid_window_reads_the_share_over_the_time_since_the_last_refresh() {
+        let mut shares = CpuShares::default();
+        let (pid, start) = (42, 1_000);
+        // 3 of 8 cores busy: 3,000 CPU ms per second.
+        let mut cpu_ms = 7_000;
+        assert_eq!(shares.share(pid, start, cpu_ms, Duration::from_secs(1), 8), 0.0, "first seen: nothing to compare");
+        shares.finish();
+        cpu_ms += 15_000;
+        assert_eq!(shares.share(pid, start, cpu_ms, Duration::from_secs(5), 8), 37.5, "a 5 s window");
+        shares.finish();
+        cpu_ms += 180_000;
+        assert_eq!(shares.share(pid, start, cpu_ms, Duration::from_secs(60), 8), 37.5, "a 60 s window");
+        shares.finish();
+        // Restored 2.3 s into the next window: the forced refresh reads 2.3 s.
+        cpu_ms += 6_900;
+        assert_eq!(shares.share(pid, start, cpu_ms, Duration::from_millis(2_300), 8), 37.5, "a restore mid-window");
+        shares.finish();
+        assert_eq!(shares.share(pid, start + 1, cpu_ms + 3_000, Duration::from_secs(1), 8), 0.0, "the PID used again by a new process");
+        shares.finish();
+        assert_eq!(shares.share(pid, start, cpu_ms + 3_000, Duration::from_secs(1), 8), 0.0, "a process the last refresh did not see");
+    }
+
+    /// What a test's fill call does with the process list: refresh it over
+    /// the time since the last call.
+    const REFRESH: ProcessList = ProcessList::Refresh { window: None };
+
     /// This test process's row in `snap`.
     fn own(snap: &Snapshot) -> &ProcRow {
         snap.procs.iter().find(|p| p.pid == std::process::id()).expect("this process is listed")
@@ -930,10 +1032,10 @@ mod tests {
     #[test]
     fn a_tick_that_wants_no_facts_or_services_leaves_them_empty_and_fills_the_rest() {
         let mut fill = system_fill();
-        fill(&mut Snapshot::default(), Wanted::NONE, true);
+        fill(&mut Snapshot::default(), Wanted::NONE, REFRESH);
         spin();
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted::NONE, true);
+        fill(&mut snap, Wanted::NONE, REFRESH);
         let me = own(&snap);
         assert_eq!((me.threads, me.peak_mem, me.app_id.clone()), (0, 0, None), "no facts read");
         assert!(snap.services.is_empty(), "no services listed");
@@ -957,19 +1059,19 @@ mod tests {
     fn a_tick_that_wants_no_disks_lists_none_and_one_that_wants_them_lists_the_drives() {
         let mut fill = system_fill();
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted::NONE, true);
+        fill(&mut snap, Wanted::NONE, REFRESH);
         assert!(snap.disks.is_empty(), "no drives listed: {:?}", snap.disks);
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted { disks: true, ..Wanted::NONE }, true);
+        fill(&mut snap, Wanted { disks: true, ..Wanted::NONE }, REFRESH);
         assert!(!snap.disks.is_empty(), "the mounted drives");
     }
 
     #[test]
     fn facts_and_services_turned_back_on_are_in_the_next_sample() {
         let mut fill = system_fill();
-        fill(&mut Snapshot::default(), Wanted::NONE, true);
+        fill(&mut Snapshot::default(), Wanted::NONE, REFRESH);
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted::ALL, true);
+        fill(&mut snap, Wanted::ALL, REFRESH);
         let me = own(&snap);
         assert!(me.threads > 0 && me.peak_mem > 0, "the facts of a process already listed: {} threads, peak {}", me.threads, me.peak_mem);
         if cfg!(any(windows, target_os = "macos")) {
@@ -980,14 +1082,14 @@ mod tests {
     #[test]
     fn a_tick_without_the_process_list_leaves_its_rows_out_and_fills_the_totals() {
         let mut fill = system_fill();
-        fill(&mut Snapshot::default(), Wanted::NONE, true);
+        fill(&mut Snapshot::default(), Wanted::NONE, REFRESH);
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted::ALL, false);
+        fill(&mut snap, Wanted::ALL, ProcessList::Carry);
         assert!(snap.procs.is_empty() && snap.services.is_empty(), "no rows and no services: the sampler carries the last ones");
         assert!(snap.mem_total > 0 && !snap.cpu_per_core.is_empty() && !snap.net.is_empty(), "the totals and the network");
         spin();
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted::NONE, true);
+        fill(&mut snap, Wanted::NONE, REFRESH);
         assert!(own(&snap).cpu > 0.0, "the next refresh of the list has the CPU since the last one");
     }
 
