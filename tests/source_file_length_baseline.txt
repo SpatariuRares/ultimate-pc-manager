@@ -1,13 +1,6 @@
-2010 src/addons/disk_space/tests.rs
-1697 src/addons/disk_space/canvas.rs
-1498 src/addons/disk_space.rs
 1491 src/sensors/service.rs
 1242 src/sampler.rs
 1196 src/file_activity.rs
 997 src/proc_info/linux.rs
-935 src/addons/disk_space/scan.rs
 922 src/proc_info/windows.rs
 864 src/sampler/through_the_app.rs
-853 src/addons/disk_space/page.rs
-812 src/addons/disk_space/tree.rs
-677 src/addons/disk_space/history.rs
