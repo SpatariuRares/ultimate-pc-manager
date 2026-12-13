@@ -3147,6 +3147,7 @@
     "title": "Startup apps",
     "unavailable": "Startup apps are not listed on this system",
     "couldNotRead": "Could not read {notice}",
+    "invalidTab": "{value} (valid tabs: apps, scheduled)",
     "band": {
       "sub": "{sources}, read when the page opens and on Refresh.",
       "subWithOff_one": "{count} of them is turned off. {sources}, read when the page opens and on Refresh.",
@@ -3247,8 +3248,10 @@
       },
       "status": {
         "on": "On",
-        "off": "Off"
+        "off": "Off",
+        "none": "—"
       },
+      "rowSpoken": "{name}, {status}",
       "actions": {
         "turnOff": "Turn off",
         "turnOn": "Turn on",

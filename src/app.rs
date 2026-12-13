@@ -299,6 +299,12 @@ impl TaskApp {
         for error in line.errors {
             app.say(error);
         }
+        // `--startup-tab <tab>` shows Startup apps on that tab (for pictures of it).
+        if let Some(tab) = crate::cli::startup_tab(&args) {
+            if !app.pages.startup.open_tab(tab) {
+                app.say(crate::i18n::tf("startup.invalidTab", &[("value", &tab)]));
+            }
+        }
         crate::theme::install_fonts(&cc.egui_ctx);
         app.apply_theme(&cc.egui_ctx);
         app.follow_mcp_switch();

@@ -10,12 +10,13 @@ use crate::i18n::{t as tr, tf, tn};
 use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::list_pages::{by_words, fact_values, panel_title, summary_band, GAP};
+use crate::widgets::Tone;
 use crate::platform::Action;
 use crate::settings::SettingsChange;
 use crate::theme;
 use crate::system_lists::{ScheduledRow, StartupRow, SystemLists};
 use crate::widgets::parts::{
-    self, cell_text, design_table, facts, list_with_panel, CellInk, Mark, SidePanel, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
+    self, cell_text, design_table, facts, list_with_panel, BandArea, CellInk, Mark, SidePanel, StatusBand, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
 };
 use crate::widgets::{first_path, refresh_button};
 
@@ -93,6 +94,17 @@ impl StartupPage {
         self.list.as_ref()?.iter().find(|r| r.id == id).map(|r| r.name.clone())
     }
 
+    /// Shows the tab named `name` (`apps` or `scheduled`, in any case), as
+    /// `--startup-tab` asks; false, and nothing changes, for another name.
+    pub fn open_tab(&mut self, name: &str) -> bool {
+        match name.to_ascii_lowercase().as_str() {
+            "apps" => self.tab = Tab::Apps,
+            "scheduled" => self.tab = Tab::Scheduled,
+            _ => return false,
+        }
+        true
+    }
+
     /// The scheduled task `id` in the list as last read.
     pub fn scheduled_named(&self, id: &str) -> Option<ScheduledRow> {
         self.scheduled.as_ref()?.iter().find(|r| r.id == id).cloned()
@@ -152,23 +164,42 @@ impl StartupPage {
         if self.scheduled.is_none() {
             self.reload_scheduled(ctx.system, ctx.availability);
         }
+        // A system without scheduled tasks: one card stands in for the band,
+        // the switch, the list and the panel.
         if let Some(why) = ctx.availability.unavailable_text(SystemFacility::ScheduledTasks) {
-            summary_band(ui, Mark::None, tr("startup.scheduled.unavailable"), &why);
+            parts::unavailable_card(ui, tr("startup.scheduled.unavailable"), &why);
             return;
         }
         let list = self.scheduled_shown();
         let sub = tf("startup.scheduled.bandSub", &[("sources", &crate::scheduled_tasks::sources_note())]);
-        summary_band(ui, Mark::None, &scheduled_headline(&list), &sub);
-        for notice in &self.scheduled_notices {
-            let t = theme::of_ui(ui);
-            ui.label(egui::RichText::new(tf("startup.couldNotRead", &[("notice", notice)])).color(t.red).font(t.fonts.label.clone()));
-        }
-        if let Some(line) = not_shown_line(self.scheduled_not_shown) {
-            ui.label(line);
-        }
-        if self.scheduled.iter().flatten().any(|r| r.system) && ui.checkbox(&mut self.show_system, tr(SHOW_SYSTEM)).changed() {
-            // The positions change with the list shown: nothing stays chosen.
-            self.scheduled_selected = None;
+        let t = theme::of_ui(ui);
+        // Green while every source was read; amber when one could not be,
+        // red when that left nothing to list.
+        let mark = match (self.scheduled_notices.is_empty(), list.is_empty()) {
+            (true, _) => t.green,
+            (false, false) => t.amber,
+            (false, true) => t.red,
+        };
+        let failures: Vec<String> = self.scheduled_notices.iter().map(|n| tf("startup.couldNotRead", &[("notice", n)])).collect();
+        let not_shown = not_shown_line(self.scheduled_not_shown);
+        StatusBand::new(Mark::Dot(mark), &scheduled_headline(&list)).sub(&sub).actions_width(0.0).show(ui, |ui, area| {
+            if area != BandArea::Body {
+                return;
+            }
+            for line in &failures {
+                parts::band_notice(ui, Tone::Bad, line);
+            }
+            if let Some(line) = &not_shown {
+                parts::band_notice(ui, Tone::Warm, line);
+            }
+        });
+        ui.add_space(GAP);
+        if self.scheduled.iter().flatten().any(|r| r.system) {
+            if parts::labeled_switch(ui, &mut self.show_system, tr(SHOW_SYSTEM)) {
+                // The positions change with the list shown: nothing stays chosen.
+                self.scheduled_selected = None;
+            }
+            ui.add_space(GAP);
         }
         let list = self.scheduled_shown();
         // The publishers of the programs, checked on the signature worker.
@@ -181,12 +212,14 @@ impl StartupPage {
             ui,
             |ui, _| {
                 let mut new_sel = None;
+                let th = theme::of_ui(ui);
                 design_table(ui, |ui| {
                     TableBuilder::new(ui)
                         .resizable(true)
                         .sense(Sense::click())
                         .cell_layout(Layout::left_to_right(Align::Center))
                         .column(Column::initial(220.0).clip(true))
+                        .column(Column::initial(80.0))
                         .column(Column::initial(220.0).clip(true))
                         .column(Column::initial(140.0))
                         .column(Column::remainder())
@@ -201,12 +234,22 @@ impl StartupPage {
                                 let r = &list[i];
                                 let on = selected == Some(i);
                                 row.set_selected(on);
-                                for (text, ink) in [(&r.name, CellInk::Main), (&r.starts, CellInk::Soft), (&r.last_run, CellInk::Soft), (&r.next_run, CellInk::Soft)] {
+                                let (state, dot, state_ink) = scheduled_state(&th, r);
+                                row.col(|ui| {
+                                    cell_text(ui, &r.name, CellInk::Main, on);
+                                });
+                                row.col(|ui| {
+                                    parts::dot_cell(ui, state, dot, state_ink, on);
+                                });
+                                for text in [&r.starts, &r.last_run, &r.next_run] {
                                     row.col(|ui| {
-                                        cell_text(ui, text, ink, on);
+                                        cell_text(ui, text, CellInk::Soft, on);
                                     });
                                 }
                                 let resp = row.response();
+                                // Screen readers hear the row by its task and its state.
+                                let spoken = tf("startup.scheduled.rowSpoken", &[("name", &r.name), ("status", &state)]);
+                                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, &spoken));
                                 if resp.clicked() || resp.secondary_clicked() {
                                     new_sel = Some(i);
                                 }
@@ -435,7 +478,7 @@ fn location_target(r: &StartupRow) -> String {
 const SHOW_SYSTEM: &str = "startup.scheduled.showSystem";
 
 /// The Scheduled tab's columns.
-const SCHEDULED_HEADINGS: [&str; 4] = ["startup.scheduled.columns.name", crate::scheduled_tasks::PROGRAM_LABEL, "startup.scheduled.columns.lastRun", "startup.scheduled.columns.nextRun"];
+const SCHEDULED_HEADINGS: [&str; 5] = ["startup.scheduled.columns.name", "startup.scheduled.columns.status", crate::scheduled_tasks::PROGRAM_LABEL, "startup.scheduled.columns.lastRun", "startup.scheduled.columns.nextRun"];
 
 /// What the chosen task offers, with the action each asks for: Turn off or
 /// Turn on when its source can change it and says whether it is on, Run now
@@ -451,41 +494,70 @@ fn scheduled_actions(r: &ScheduledRow) -> Vec<(&'static str, Action)> {
     offered
 }
 
-/// The Scheduled tab's side panel: the chosen task's fields, those it has,
-/// and what it offers ([`scheduled_actions`]). The action clicked, if any.
+/// A task's state as the list and the panel show it: its word, the colour
+/// of its dot and its ink. A task with no on/off state (a cron job) shows
+/// "—" without a dot.
+fn scheduled_state(t: &theme::Theme, r: &ScheduledRow) -> (&'static str, Option<egui::Color32>, CellInk) {
+    match r.enabled {
+        Some(true) => (tr("startup.scheduled.status.on"), Some(t.green), CellInk::Main),
+        Some(false) => (tr("startup.scheduled.status.off"), Some(t.faint), CellInk::Faint),
+        None => (tr("startup.scheduled.status.none"), None, CellInk::Faint),
+    }
+}
+
+/// The Scheduled tab's side panel: the chosen task's name, its state and
+/// last result (or next run) as figures, why it can only be viewed when it
+/// can, its other fields, those it has, and what it offers
+/// ([`scheduled_actions`]) under a rule. The action clicked, if any.
 fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow, publisher: &str) -> Option<Action> {
+    let t = theme::of_ui(ui);
     panel_title(ui, &r.name);
-    let status = match r.enabled {
-        Some(true) => tr("startup.scheduled.status.on"),
-        Some(false) => tr("startup.scheduled.status.off"),
-        None => "",
+    let (status, _, _) = scheduled_state(&t, r);
+    let status_ink = if r.enabled == Some(true) { t.green } else { t.label };
+    // The second figure: what the last run returned when the source says
+    // (Task Scheduler), else when it runs next.
+    let (second, value) = if r.last_result.is_empty() {
+        ("startup.scheduled.columns.nextRun", r.next_run.as_str())
+    } else {
+        ("startup.scheduled.columns.lastResult", r.last_result.as_str())
     };
-    let (labels, values): (Vec<&str>, Vec<&str>) = [
-        (tr("startup.scheduled.columns.status"), status),
-        (tr(crate::scheduled_tasks::PROGRAM_LABEL), r.starts.as_str()),
-        (tr("startup.scheduled.columns.trigger"), r.trigger.as_str()),
-        (tr("startup.scheduled.columns.lastRun"), r.last_run.as_str()),
-        (tr("startup.scheduled.columns.nextRun"), r.next_run.as_str()),
-        (tr("startup.scheduled.columns.lastResult"), r.last_result.as_str()),
-        (tr("startup.scheduled.columns.publisher"), publisher),
-    ]
-    .into_iter()
-    .filter(|(_, v)| !v.is_empty())
-    .unzip();
-    facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
+    let none = tr("startup.scheduled.status.none");
+    let value = if value.is_empty() { none } else { value };
+    parts::panel_figures(ui, &[(tr("startup.scheduled.columns.status"), status, status_ink), (tr(second), value, t.text)]);
     // A view-only task (a cron job) says why it has no switch and no Run now.
     if !r.view_only.is_empty() {
-        ui.add_space(GAP);
-        ui.label(&r.view_only);
+        parts::neutral_note(ui, &r.view_only);
     }
-    let mut clicked = None;
-    for (word, action) in scheduled_actions(r) {
-        ui.add_space(8.0);
-        if parts::outline_button(ui, word, true).clicked() {
-            clicked = Some(action);
+    // The fields the figures do not show; one the task has not is left out.
+    let (labels, values): (Vec<&str>, Vec<&str>) = [
+        (crate::scheduled_tasks::PROGRAM_LABEL, r.starts.as_str()),
+        ("startup.scheduled.columns.trigger", r.trigger.as_str()),
+        ("startup.scheduled.columns.lastRun", r.last_run.as_str()),
+        ("startup.scheduled.columns.nextRun", r.next_run.as_str()),
+        ("startup.scheduled.columns.lastResult", r.last_result.as_str()),
+        ("startup.scheduled.columns.publisher", publisher),
+    ]
+    .into_iter()
+    .filter(|(key, v)| !v.is_empty() && *key != second)
+    .map(|(key, v)| (tr(key), v))
+    .unzip();
+    facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
+    let offered = scheduled_actions(r);
+    if offered.is_empty() {
+        return None;
+    }
+    // The switch first, as the main action; Run now outlined beside it.
+    let can_switch = r.can_change && r.enabled.is_some();
+    parts::panel_actions(ui, |ui| {
+        let mut clicked = None;
+        for (i, (word, action)) in offered.into_iter().enumerate() {
+            let b = if i == 0 && can_switch { parts::primary_button(ui, word, true) } else { parts::outline_button(ui, word, true) };
+            if b.clicked() {
+                clicked = Some(action);
+            }
         }
-    }
-    clicked
+        clicked
+    })
 }
 
 /// "3 tasks are not shown: this account cannot read them"; nothing when
@@ -1070,6 +1142,90 @@ mod tests {
         assert!(has(&shown, "Not available on this system."), "{shown:?}");
         assert!(!has(&shown, "backup.timer") && !shown.iter().any(|w| w.contains("tasks are on") || w.contains("tasks is on") || w.contains("were found")), "not an empty or a real list: {shown:?}");
         assert_eq!(env.system.scheduled_reads(), 0, "nothing is read");
+    }
+
+    /// One frame of `page` with accessible names on and `events`: the names
+    /// spoken and the name of the widget with the keyboard focus.
+    fn spoken_frame(ui: &egui::Context, page: &mut StartupPage, env: &Env, events: Vec<egui::Event>) -> (Vec<String>, Option<String>) {
+        ui.enable_accesskit();
+        let out = crate::test_ui::run(ui, crate::list_pages::testing::SIZE, events, |u| page.draw(u, &env.ctx(), &mut Vec::new()));
+        let update = out.platform_output.accesskit_update.expect("accesskit is on");
+        let names = update.nodes.iter().filter_map(|(_, n)| n.label().map(str::to_string)).collect();
+        let focus = update.nodes.iter().find(|(id, _)| *id == update.focus).and_then(|(_, n)| n.label().map(str::to_string));
+        (names, focus)
+    }
+
+    fn key(key: egui::Key) -> Vec<egui::Event> {
+        vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }]
+    }
+
+    #[test]
+    fn the_scheduled_tabs_rows_switch_and_actions_are_named_for_screen_readers() {
+        let env = Env::new();
+        env.system.script_scheduled(vec![timer("backup.timer", "", "", Some(true)), task(DEFRAG, ""), ScheduledRow { id: "cron|crontab".into(), name: "crontab".into(), ..Default::default() }]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        click(&ui, &mut page, &env.ctx(), tr(SHOW_SYSTEM));
+        click(&ui, &mut page, &env.ctx(), "backup.timer");
+        let (names, _) = spoken_frame(&ui, &mut page, &env, vec![]);
+        for name in ["Apps", "Scheduled", "backup.timer, On", "crontab, —", "Show system tasks", "Turn off", "Run now"] {
+            assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+        }
+    }
+
+    #[test]
+    fn the_keyboard_reaches_a_scheduled_row_and_picks_it_then_its_actions() {
+        let env = Env::new();
+        env.system.script_scheduled(two_timers());
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let mut reached = Vec::new();
+        // Tab moves the focus from widget to widget until the second row.
+        for _ in 0..20 {
+            let (_, focus) = spoken_frame(&ui, &mut page, &env, key(egui::Key::Tab));
+            reached.extend(focus.clone());
+            if focus.as_deref() == Some("mail-sync.timer, Off") {
+                break;
+            }
+        }
+        assert!(reached.iter().any(|n| n == "Scheduled"), "the tabs are reached: {reached:?}");
+        assert_eq!(reached.last().map(String::as_str), Some("mail-sync.timer, Off"), "{reached:?}");
+        spoken_frame(&ui, &mut page, &env, key(egui::Key::Space));
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&shown, "Turn on") && has(&shown, "Run now"), "Space picks the focused row: {shown:?}");
+        let mut actions_reached = Vec::new();
+        for _ in 0..20 {
+            let (_, focus) = spoken_frame(&ui, &mut page, &env, key(egui::Key::Tab));
+            actions_reached.extend(focus);
+        }
+        assert!(actions_reached.iter().any(|n| n == "Turn on") && actions_reached.iter().any(|n| n == "Run now"), "{actions_reached:?}");
+    }
+
+    #[test]
+    fn the_startup_tab_flag_opens_the_scheduled_tab_and_refuses_another_name() {
+        let env = Env::new();
+        env.system.script_scheduled(two_timers());
+        let mut page = StartupPage::default();
+        assert!(!page.open_tab("timers"), "an unknown tab");
+        assert!(page.open_tab("Scheduled"));
+        assert!(has(&texts(&ui_ctx(), &mut page, &env.ctx()), "backup.timer"), "the Scheduled tab is shown");
+    }
+
+    #[test]
+    fn a_scheduled_row_shows_its_state_with_a_dash_for_a_task_without_one() {
+        let env = Env::new();
+        let cron = ScheduledRow { id: "cron|crontab".into(), name: "crontab".into(), ..Default::default() };
+        env.system.script_scheduled(vec![timer("backup.timer", "", "", Some(true)), timer("mail-sync.timer", "", "", Some(false)), cron]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        for w in ["Status", "On", "Off", "—"] {
+            assert!(has(&shown, w), "{w} in {shown:?}");
+        }
+        assert!(has(&shown, "1 of 2 tasks is on"), "the cron job is not counted: {shown:?}");
     }
 
     #[test]
