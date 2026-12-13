@@ -404,10 +404,10 @@ mod tests {
         let mut page = StartupPage::default();
         let ui = ui_ctx();
         let none = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&none, EMPTY_DETAIL), "{none:?}");
+        assert!(has(&none, crate::i18n::t(EMPTY_DETAIL)), "{none:?}");
         click(&ui, &mut page, &env.ctx(), "Steam");
         let chosen = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&chosen, EMPTY_DETAIL));
+        assert!(!has(&chosen, crate::i18n::t(EMPTY_DETAIL)));
         assert_eq!(chosen.iter().filter(|w| *w == "HKCU Run").count(), 2, "the location in the list and in the panel");
         assert_eq!(chosen.iter().filter(|w| *w == "Disable").count(), 2, "Disable in the header and in the panel");
     }
@@ -585,7 +585,7 @@ mod tests {
         click(&ui, &mut page, &env.ctx(), "Discord");
         // Another page is shown for a while: this one is not drawn.
         let back = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&back, EMPTY_DETAIL), "{back:?}");
+        assert!(!has(&back, crate::i18n::t(EMPTY_DETAIL)), "{back:?}");
         assert_eq!(back.iter().filter(|w| *w == "Enable").count(), 2, "the actions of the chosen entry");
     }
 

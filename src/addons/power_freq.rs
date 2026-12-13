@@ -1208,7 +1208,7 @@ impl PowerFreq {
             };
             match panel::Detail::of(frame, &self.stats, self.view.fahrenheit, self.selected()) {
                 None => {
-                    ui.add(egui::Label::new(RichText::new(crate::widgets::parts::EMPTY_DETAIL).color(t.label)).wrap());
+                    ui.add(egui::Label::new(RichText::new(crate::i18n::t(crate::widgets::parts::EMPTY_DETAIL)).color(t.label)).wrap());
                 }
                 Some(d) => {
                     ui.vertical(|ui| {
@@ -1886,7 +1886,7 @@ mod tests {
             .iter()
             .filter_map(|s| if let egui::Shape::Text(t) = s { Some(t.galley.text().to_string()) } else { None })
             .collect();
-        assert!(texts.iter().any(|t| t == crate::widgets::parts::EMPTY_DETAIL), "{texts:?}");
+        assert!(texts.iter().any(|t| t == crate::i18n::t(crate::widgets::parts::EMPTY_DETAIL)), "{texts:?}");
     }
 
     /// The words of one frame of the side panel and of the status band, with

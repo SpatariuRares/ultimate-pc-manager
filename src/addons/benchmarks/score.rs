@@ -75,7 +75,7 @@ pub fn overall(scores: impl IntoIterator<Item = f64>) -> Option<f64> {
 
 /// A score as shown: "123".
 pub fn text(score: f64) -> String {
-    format!("{score:.0}")
+    crate::locale_format::Format::active().number(score, 0)
 }
 
 /// Where a score bar ends and where its 100 mark sits, both as fractions of

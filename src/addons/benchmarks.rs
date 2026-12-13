@@ -569,7 +569,7 @@ impl Benchmarks {
                                 let ink = if i == 0 { t.text } else { t.soft };
                                 ui.label(RichText::new(short_date(&run.date)).color(ink));
                                 for &(name, unit) in test.figures() {
-                                    let text = run.figures.iter().find(|f| f.name == *name).map(|f| widgets::fmt_grouped(f.value, unit.decimals));
+                                    let text = run.figures.iter().find(|f| f.name == *name).map(|f| crate::locale_format::Format::active().number(f.value, unit.decimals));
                                     ui.label(RichText::new(text.unwrap_or_else(|| "\u{2014}".into())).color(ink));
                                 }
                                 if score::SCORED.contains(&test) {
@@ -852,7 +852,7 @@ impl Benchmarks {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(phase).size(12.0).color(t.soft));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(format!("{:.0}%", st.progress * 100.0)).size(12.0).color(t.soft));
+                    ui.label(RichText::new(crate::locale_format::Format::active().percent(st.progress as f64 * 100.0, 0)).size(12.0).color(t.soft));
                 });
             });
             parts::progress_line(ui, st.progress, test_color(&t, test));
@@ -885,7 +885,7 @@ impl Benchmarks {
                     let reference = score::reference_figure(test, name);
                     let scale = page::card_scale(&[value, best, reference]);
                     let at = |v: f64| (v / scale) as f32;
-                    let text = |v: f64| widgets::fmt_grouped(v, unit.decimals);
+                    let text = |v: f64| crate::locale_format::Format::active().number(v, unit.decimals);
                     let card_score = match (reference, value) {
                         (None, _) => Some((tr(NO_FIGURE_SCORE).to_string(), t.label)),
                         (Some(_), Some(v)) => score::figure_score(test, name, v).map(|s| {
@@ -944,7 +944,7 @@ impl Benchmarks {
         let free = self.test_folder().ok().and_then(|f| disk::free_space(&f));
         ui.horizontal(|ui| {
             if let Some(free) = free {
-                ui.label(RichText::new(tf("benchmarks.view.free", &[("size", &crate::widgets::fmt_bytes(free))])).color(sub));
+                ui.label(RichText::new(tf("benchmarks.view.free", &[("size", &crate::locale_format::Format::active().bytes(free))])).color(sub));
             }
             self.choose_folder(ui, st.running.is_none(), actions);
         });

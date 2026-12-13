@@ -498,10 +498,10 @@ mod tests {
         let mut page = ServicesPage::default();
         let ui = ui_ctx();
         let none = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&none, EMPTY_DETAIL), "{none:?}");
+        assert!(has(&none, crate::i18n::t(EMPTY_DETAIL)), "{none:?}");
         page.show(Some("WSearch".into()), String::new());
         let chosen = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&chosen, EMPTY_DETAIL));
+        assert!(!has(&chosen, crate::i18n::t(EMPTY_DETAIL)));
         assert_eq!(chosen.iter().filter(|w| *w == "14192").count(), 2, "the PID in the list and in the panel");
         for action in ["Start", "Stop", "Restart"] {
             assert_eq!(chosen.iter().filter(|w| *w == action).count(), 2, "{action} in the header and in the panel");
@@ -876,10 +876,10 @@ mod tests {
         let ui = ui_ctx();
         click(&ui, &mut page, &env.ctx(), "Spooler");
         let chosen = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&chosen, EMPTY_DETAIL), "its panel is open: {chosen:?}");
+        assert!(!has(&chosen, crate::i18n::t(EMPTY_DETAIL)), "its panel is open: {chosen:?}");
         // Another page is shown for a while: this one is not drawn.
         let back = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&back, EMPTY_DETAIL), "still chosen when shown again: {back:?}");
+        assert!(!has(&back, crate::i18n::t(EMPTY_DETAIL)), "still chosen when shown again: {back:?}");
         assert_eq!(back.iter().filter(|w| *w == "Stop").count(), 2, "the actions of the chosen one");
     }
 

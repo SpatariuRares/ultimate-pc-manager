@@ -319,8 +319,8 @@ impl CorePage for ProcessesPage {
             .filter_map(|p| column_of(&cols, p.col))
             .map(|&ProcColumn { col: c, title, .. }| {
                 let total = match c {
-                    ProcCol::Cpu => Some((format!("{:.0}%", s.cpu_total), t.cpu_ink)),
-                    ProcCol::Mem => Some((format!("{:.0}%", pct(s.mem_used, s.mem_total)), t.memory_ink)),
+                    ProcCol::Cpu => Some((crate::locale_format::Format::active().percent(s.cpu_total as f64, 0), t.cpu_ink)),
+                    ProcCol::Mem => Some((crate::locale_format::Format::active().percent(pct(s.mem_used, s.mem_total) as f64, 0), t.memory_ink)),
                     ProcCol::DiskRead => Some((fmt_rate(s.disk_read_bps), t.disk_ink)),
                     ProcCol::DiskWrite => Some((fmt_rate(s.disk_write_bps), t.disk_ink)),
                     _ => None,
@@ -1284,13 +1284,13 @@ fn cell_value(col: ProcCol, l: &ProcessLine, totals: &Totals, percents: bool, fi
         ProcCol::Pid => p.pid.to_string(),
         ProcCol::Status => process_view::status_label(&p.status).to_string(),
         ProcCol::User => p.user.clone(),
-        ProcCol::Cpu => format!("{:.1}%", p.cpu),
+        ProcCol::Cpu => crate::locale_format::Format::active().percent(p.cpu as f64, 1),
         ProcCol::Mem => shown(fmt_bytes(p.mem)),
         ProcCol::DiskRead => shown(fmt_rate(p.disk_read)),
         ProcCol::DiskWrite => shown(fmt_rate(p.disk_write)),
         ProcCol::Threads => p.threads.to_string(),
         ProcCol::Gpu if l.exited => String::new(),
-        ProcCol::Gpu => format!("{:.1}%", p.gpu),
+        ProcCol::Gpu => crate::locale_format::Format::active().percent(p.gpu as f64, 1),
         ProcCol::PeakMem => shown(fmt_bytes(p.peak_mem)),
         ProcCol::CpuTime => fmt_cpu_time(p.cpu_time),
         ProcCol::PageFaults => p.page_faults.to_string(),
@@ -1426,9 +1426,9 @@ fn load_strip(ui: &mut Ui, t: &Theme, band: &ProcessesBand, s: &crate::sampler::
             });
         };
         block(ui, tr("processes.band.running"), &band.count.to_string(), 30.0, t.text, Some(band.noun.as_str()), std::slice::from_ref(&band.shown));
-        block(ui, tr("processes.band.processor"), &format!("{:.0}%", s.cpu_total), 22.0, t.cpu_ink, None, &cpu_sub);
+        block(ui, tr("processes.band.processor"), &crate::locale_format::Format::active().percent(s.cpu_total as f64, 0), 22.0, t.cpu_ink, None, &cpu_sub);
         if s.mem_total > 0 {
-            block(ui, tr("processes.band.memory"), &format!("{:.0}%", pct(s.mem_used, s.mem_total)), 22.0, t.memory_ink, None, &[mem_sub]);
+            block(ui, tr("processes.band.memory"), &crate::locale_format::Format::active().percent(pct(s.mem_used, s.mem_total) as f64, 0), 22.0, t.memory_ink, None, &[mem_sub]);
         }
         block(ui, tr("processes.band.disk"), &fmt_rate(s.disk_read_bps + s.disk_write_bps), 22.0, t.disk_ink, None, &[Some(disk_sub)]);
         let busiest: Vec<(&Busiest, egui::Color32)> = [(&band.most_cpu, t.cpu_ink), (&band.most_memory, t.memory_ink)].into_iter().filter_map(|(b, ink)| b.as_ref().map(|b| (b, ink))).collect();
@@ -1617,7 +1617,7 @@ fn detail_groups(p: &ProcRow, procs: &[ProcRow]) -> Vec<DetailGroup> {
             f(tr("processes.fields.cpuTime"), fmt_cpu_time(p.cpu_time)),
             f(tr("processes.fields.kernelTime"), fmt_cpu_time(p.kernel_time)),
             f(tr("processes.fields.userTime"), fmt_cpu_time(p.user_time)),
-            f(tr("processes.fields.gpu"), format!("{:.1}%", p.gpu)),
+            f(tr("processes.fields.gpu"), crate::locale_format::Format::active().percent(p.gpu as f64, 1)),
             f(tr("processes.fields.priority"), crate::process_actions::priority_label(p.priority).to_string()),
             f(tr("processes.fields.basePriority"), p.base_priority.to_string()),
         ]),

@@ -424,8 +424,8 @@ pub fn section_title(ui: &mut Ui, text: &str) -> Response {
     ui.label(RichText::new(text).font(t.fonts.section_title.clone()).color(t.text))
 }
 
-/// What the side panel says while no single row is chosen.
-pub const EMPTY_DETAIL: &str = "Select a single entry for detail information.";
+/// What the side panel says while no single row is chosen (a catalog key).
+pub const EMPTY_DETAIL: &str = "packageManager.panel.placeholder";
 
 /// The side panel beside a list: the chosen row's details and actions, or
 /// its empty text.
@@ -459,7 +459,7 @@ impl<'a> SidePanel<'a> {
                     match item {
                         Some(item) => add(ui, item),
                         None => {
-                            ui.add(egui::Label::new(RichText::new(EMPTY_DETAIL).color(t.label)).wrap());
+                            ui.add(egui::Label::new(RichText::new(crate::i18n::t(EMPTY_DETAIL)).color(t.label)).wrap());
                         }
                     }
                 });

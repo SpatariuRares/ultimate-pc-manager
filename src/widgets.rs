@@ -49,8 +49,9 @@ pub fn fmt_rate(bytes_per_sec: f64) -> String {
     crate::locale_format::ENGLISH.rate(bytes_per_sec)
 }
 
+/// A size in MB with one decimal, in the active language's figures.
 pub fn fmt_mb(b: u64) -> String {
-    format!("{:.1} MB", b as f64 / 1_048_576.0)
+    format!("{} MB", crate::locale_format::Format::active().number(b as f64 / 1_048_576.0, 1))
 }
 
 pub fn fmt_uptime(s: u64) -> String {
@@ -799,7 +800,7 @@ pub fn confirm_window(ctx: &egui::Context, spec: ConfirmWindow<'_>, body: impl F
             if clicked {
                 decided = Some(true);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(crate::i18n::t("shell.confirm.cancel")).clicked() {
                 decided = Some(false);
             }
         });
@@ -939,14 +940,6 @@ pub fn fit_path(ui: &Ui, path: &str, font: &egui::FontId, width: f32) -> (String
         }
     }
     (out, true)
-}
-
-// ------------------------------------------- number formatting
-
-/// `value` with `decimals` decimals and its thousands grouped, as en-US
-/// writes it: "43,020", "1,234,567.89".
-pub fn fmt_grouped(value: f64, decimals: usize) -> String {
-    crate::locale_format::ENGLISH.number(value, decimals)
 }
 
 // ------------------------------------------- Design A shell (#126): sidebar, header, status bar
@@ -1306,15 +1299,5 @@ mod tests {
         assert_eq!(split_version("1.0.4.7057", "1.0.4.55794"), ("1.0.4.".into(), "7057".into()));
         assert_eq!(split_version("4.22.1.0", "4.20.2.0"), ("4.".into(), "22.1.0".into()));
         assert_eq!(split_version("2.0", "1.0"), ("".into(), "2.0".into()));
-    }
-
-    #[test]
-    fn a_number_is_grouped_by_thousands_with_its_decimals_as_in_en_us() {
-        assert_eq!(fmt_grouped(43020.0, 0), "43,020");
-        assert_eq!(fmt_grouped(1234567.891, 2), "1,234,567.89");
-        assert_eq!(fmt_grouped(152.8, 1), "152.8");
-        assert_eq!(fmt_grouped(999.6, 0), "1,000", "rounded before grouping");
-        assert_eq!(fmt_grouped(-4500.0, 0), "-4,500");
-        assert_eq!(fmt_grouped(0.0, 2), "0.00");
     }
 }

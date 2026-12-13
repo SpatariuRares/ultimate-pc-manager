@@ -2848,6 +2848,9 @@
     "switch": {
       "on": "On",
       "off": "Off"
+    },
+    "confirm": {
+      "cancel": "Cancel"
     }
   },
   "performance": {
@@ -3652,6 +3655,50 @@
       "blocked": "Blocked wait chains",
       "deadlocks": "Deadlock cycles",
       "truncated": "Chains truncated"
+    },
+    "fileActivity": {
+      "title": "File activity",
+      "needsAdmin": "Administrator privileges required",
+      "restart": "Restart as Administrator",
+      "starting": "Starting the trace",
+      "tracingSince": "Tracing since {time}",
+      "stopped": "The trace has stopped.",
+      "failed": "The trace could not be started (error {code}).",
+      "noneYet": "No file activity seen yet.",
+      "noneMatch": "No file activity matches the filter.",
+      "lost_one": "1 event lost by the trace",
+      "lost_other": "{count} events lost by the trace",
+      "unnamed_one": "1 on files the trace never saw named",
+      "unnamed_other": "{count} on files the trace never saw named",
+      "unlisted_one": "1 more file not listed",
+      "unlisted_other": "{count} more files not listed",
+      "unlistedAtLeast_one": "at least 1 more file not listed",
+      "unlistedAtLeast_other": "at least {count} more files not listed",
+      "note": "Operations seen since the trace started, not the process's open handles; Inspect lists those.",
+      "copy": "Copy",
+      "clear": "Clear",
+      "copied_one": "Copied 1 file operation",
+      "copied_other": "Copied {count} file operations",
+      "recent": "Recent activity",
+      "filter": "Filter",
+      "totals": "Totals per file",
+      "ops": {
+        "open": "Open",
+        "read": "Read",
+        "write": "Write",
+        "delete": "Delete",
+        "rename": "Rename"
+      },
+      "columns": {
+        "time": "Time",
+        "operation": "Operation",
+        "bytes": "Bytes",
+        "path": "Path",
+        "read": "Read",
+        "written": "Written",
+        "operations": "Operations",
+        "lastSeen": "Last seen"
+      }
     }
   },
   "availability": {
@@ -3661,6 +3708,42 @@
       "cpuClocksRoot": {
         "macos": "needs root"
       }
+    }
+  },
+  "colors": {
+    "title": "Colors",
+    "band": {
+      "default": "Your graph colours are the default palette",
+      "differ": "Your graph colours differ from the default palette",
+      "sub": "Every device has one fixed default colour. “Use default” puts a graph's back.",
+      "useDefaultEverywhere": "Use the default palette everywhere"
+    },
+    "palette": {
+      "title": "The default palette",
+      "graph": "Graph",
+      "default": "Default",
+      "savedNow": "Saved here now",
+      "pick": "Pick your own colour",
+      "same": "same",
+      "useDefault": "Use default",
+      "note": "You can pick your own colour for a graph from its row."
+    },
+    "panel": {
+      "title": "CPU graph",
+      "sub": "In the colour saved here",
+      "savedDefault": "Saved here: {saved} (the default)",
+      "savedOther": "Saved here: {saved} · default {default}",
+      "useDefault": "Use default {color}"
+    },
+    "graphs": {
+      "cpu": "CPU",
+      "memory": "Memory",
+      "disk": "Disk",
+      "network": "Network",
+      "values": "Figures and values",
+      "cpuSub": "Graph frame",
+      "diskSub": "Read / active time",
+      "valuesSub": "Accent"
     }
   }
 }

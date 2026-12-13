@@ -7,13 +7,14 @@
 
 use egui::{vec2, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui};
 
+use crate::locale_format::Format;
 use crate::core_page::{CorePage, PageCtx};
 use crate::platform::Action;
 use crate::sampler::Snapshot;
 use crate::theme;
 use crate::widgets::parts;
 use crate::i18n::{t as tr, tf, tn};
-use crate::widgets::{cpu_brand, display_font, fmt_bytes, fmt_uptime, level_bar, local_ip};
+use crate::widgets::{cpu_brand, display_font, fmt_uptime, level_bar, local_ip};
 
 /// A field's or a section's name as drawn and copied. The facts keep their
 /// English names (the system report and the bands find fields by them); the
@@ -203,8 +204,8 @@ pub(crate) fn decimal_size(b: u64) -> String {
     }
     match i {
         0 => format!("{b} B"),
-        _ if v >= 100.0 => format!("{v:.0} {}", units[i]),
-        _ => format!("{v:.1} {}", units[i]),
+        _ if v >= 100.0 => format!("{} {}", Format::active().number(v, 0), units[i]),
+        _ => format!("{} {}", Format::active().number(v, 1), units[i]),
     }
 }
 
@@ -589,15 +590,15 @@ pub(crate) fn facts(s: &Snapshot, availability: crate::availability::Availabilit
 /// of the machine; a fact the system does not give is left out.
 fn base_fields(s: &Snapshot, availability: crate::availability::Availability) -> Vec<(&'static str, String)> {
     let machine = s.machine.as_deref();
-    let ghz = |mhz: u64| if mhz == 0 { String::new() } else { format!("{:.2} GHz", mhz as f64 / 1000.0) };
+    let ghz = |mhz: u64| if mhz == 0 { String::new() } else { format!("{} GHz", Format::active().number(mhz as f64 / 1000.0, 2)) };
     let joined = |parts: Vec<String>, sep: &str| parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(sep);
     let dot = " \u{b7} ";
-    let cache = machine.map(|m| joined([("L1", m.cpu.l1), ("L2", m.cpu.l2), ("L3", m.cpu.l3)].into_iter().filter(|(_, b)| *b > 0).map(|(n, b)| format!("{n} {}", fmt_bytes(b))).collect(), dot));
+    let cache = machine.map(|m| joined([("L1", m.cpu.l1), ("L2", m.cpu.l2), ("L3", m.cpu.l3)].into_iter().filter(|(_, b)| *b > 0).map(|(n, b)| format!("{n} {}", Format::active().bytes(b))).collect(), dot));
     let virtualization = machine.and_then(|m| m.cpu.virtualization).map(on_off);
     let memory_type = machine.map(|m| joined(vec![m.mem.kind.unwrap_or_default().to_string(), m.mem.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_default()], dot));
     let slots = machine.filter(|m| m.mem.slots > 0).map(|m| tf("systemInfo.values.slotsUsed", &[("used", &m.mem.used_slots), ("total", &m.mem.slots)]));
     let graphics = machine.map(|m| {
-        let gpus = m.gpus.iter().map(|g| joined(vec![g.name.clone(), if g.dedicated > 0 { fmt_bytes(g.dedicated) } else { String::new() }, if g.driver.is_empty() { String::new() } else { tf("systemInfo.values.driver", &[("version", &g.driver)]) }], dot));
+        let gpus = m.gpus.iter().map(|g| joined(vec![g.name.clone(), if g.dedicated > 0 { Format::active().bytes(g.dedicated) } else { String::new() }, if g.driver.is_empty() { String::new() } else { tf("systemInfo.values.driver", &[("version", &g.driver)]) }], dot));
         gpus.collect::<Vec<_>>().join("\n")
     });
     // The physical disks when the sensors name them, else the mounted drives.
@@ -619,10 +620,10 @@ fn base_fields(s: &Snapshot, availability: crate::availability::Availability) ->
         ("Speed", Some(speed(s.cpu_freq_mhz, availability))),
         ("Cache", cache),
         ("Virtualization", virtualization),
-        ("Usable memory", Some(fmt_bytes(s.mem_total))),
+        ("Usable memory", Some(Format::active().bytes(s.mem_total))),
         ("Memory type", memory_type),
         ("Slots", slots),
-        (crate::system_info::SWAP_LABEL, Some(fmt_bytes(s.swap_total))),
+        (crate::system_info::SWAP_LABEL, Some(Format::active().bytes(s.swap_total))),
         ("Graphics", graphics),
         ("Disks", Some(disks)),
         ("Local IP", Some(local_ip())),
@@ -638,7 +639,7 @@ fn speed(mhz: u64, availability: crate::availability::Availability) -> String {
     if mhz == 0 || !availability.is_available(crate::availability::SystemFacility::CpuClocks) {
         return String::new();
     }
-    format!("{:.2} GHz", mhz as f64 / 1000.0)
+    format!("{} GHz", Format::active().number(mhz as f64 / 1000.0, 2))
 }
 
 /// A System Info section: its title and its fields.

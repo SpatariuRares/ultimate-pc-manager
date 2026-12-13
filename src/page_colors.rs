@@ -5,6 +5,7 @@
 use egui::{vec2, RichText, Sense, Ui};
 
 use crate::addons::Core;
+use crate::i18n::{t as tr, tf};
 use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::platform::Action;
 use crate::settings::{GraphColor, Settings};
@@ -29,22 +30,22 @@ impl CorePage for ColorsPage {
         let t = theme::of_ui(ui);
         ui.horizontal(|ui| {
             ui.set_min_height(52.0);
-            page_title(ui, Core::Colors.id(), "Colors");
+            page_title(ui, Core::Colors.id(), tr("colors.title"));
         });
         ui.add_space(6.0);
         let all_original = GraphColor::ALL.iter().all(|c| c.is_original(&s));
         let (mark, headline) = if all_original {
-            (Mark::Tick, "Your graph colours are the default palette")
+            (Mark::Tick, tr("colors.band.default"))
         } else {
-            (Mark::Dot(t.amber), "Your graph colours differ from the default palette")
+            (Mark::Dot(t.amber), tr("colors.band.differ"))
         };
         let mut everywhere = false;
         StatusBand::new(mark, headline)
-            .sub("Every device has one fixed default colour. \u{201c}Use default\u{201d} puts a graph's back.")
+            .sub(tr("colors.band.sub"))
             .actions_width(300.0)
             .show(ui, |ui, area| {
                 if area == BandArea::Actions {
-                    everywhere = primary_button(ui, "Use the default palette everywhere", !all_original).clicked();
+                    everywhere = primary_button(ui, tr("colors.band.useDefaultEverywhere"), !all_original).clicked();
                 }
             });
         ui.add_space(14.0);
@@ -80,7 +81,7 @@ fn palette_list(ui: &mut Ui, s: &mut Settings) {
     let t = theme::of_ui(ui);
     ui.horizontal(|ui| {
         ui.add_space(12.0);
-        ui.label(RichText::new("The default palette").font(egui::FontId::new(14.0, theme::semibold())).color(t.text));
+        ui.label(RichText::new(tr("colors.palette.title")).font(egui::FontId::new(14.0, theme::semibold())).color(t.text));
     });
     ui.add_space(4.0);
     let swatch = |ui: &mut Ui, c: [u8; 3]| {
@@ -92,16 +93,16 @@ fn palette_list(ui: &mut Ui, s: &mut Settings) {
     let grid = egui::Grid::new("colors").num_columns(4).striped(false).spacing(vec2(24.0, 12.0)).min_col_width(130.0);
     let top = ui.cursor().top();
     grid.show(ui, |ui| {
-        for head in ["Graph", "Default", "Saved here now", ""] {
+        for head in [tr("colors.palette.graph"), tr("colors.palette.default"), tr("colors.palette.savedNow"), ""] {
             ui.label(RichText::new(head).font(t.fonts.label.clone()).color(t.label));
         }
         ui.end_row();
         for c in GraphColor::ALL {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(RichText::new(c.name()).font(t.fonts.row.clone()).color(t.text));
-                if !c.sub().is_empty() {
-                    ui.label(RichText::new(c.sub()).size(11.5).color(t.faint));
+                ui.label(RichText::new(c.label()).font(t.fonts.row.clone()).color(t.text));
+                if let Some(sub) = c.sub_key() {
+                    ui.label(RichText::new(tr(sub)).size(11.5).color(t.faint));
                 }
             });
             ui.horizontal(|ui| {
@@ -110,15 +111,15 @@ fn palette_list(ui: &mut Ui, s: &mut Settings) {
             });
             let original = c.is_original(s);
             ui.horizontal(|ui| {
-                ui.color_edit_button_srgb(c.get_mut(s)).on_hover_text("Pick your own colour");
+                ui.color_edit_button_srgb(c.get_mut(s)).on_hover_text(tr("colors.palette.pick"));
                 let saved = c.get(s);
                 if original {
-                    ui.label(RichText::new("same").color(t.faint));
+                    ui.label(RichText::new(tr("colors.palette.same")).color(t.faint));
                 } else {
                     ui.label(RichText::new(hex(saved)).color(t.amber));
                 }
             });
-            if outline_button(ui, "Use default", !original).clicked() {
+            if outline_button(ui, tr("colors.palette.useDefault"), !original).clicked() {
                 c.use_original(s);
             }
             ui.end_row();
@@ -129,7 +130,7 @@ fn palette_list(ui: &mut Ui, s: &mut Settings) {
     let r = ui.min_rect();
     ui.painter().hline(r.left()..=r.right(), rule, egui::Stroke::new(1.0, t.line));
     ui.add_space(10.0);
-    neutral_note(ui, "You can pick your own colour for a graph from its row.");
+    neutral_note(ui, tr("colors.palette.note"));
 }
 
 /// The side panel: the CPU graph drawn in the colour saved here.
@@ -141,15 +142,15 @@ fn cpu_graph_panel(ui: &mut Ui, s: &mut Settings, ctx: &PageCtx) {
     let data: Vec<f32> = ctx.histories.cpu.iter().copied().collect();
     let mut reset = false;
     SidePanel::new("colors-cpu").show(ui, Some(()), |ui, ()| {
-        ui.label(RichText::new("CPU graph").font(t.fonts.figure.clone()).color(t.text));
-        ui.label(RichText::new("In the colour saved here").font(t.fonts.label.clone()).color(t.label));
+        ui.label(RichText::new(tr("colors.panel.title")).font(t.fonts.figure.clone()).color(t.text));
+        ui.label(RichText::new(tr("colors.panel.sub")).font(t.fonts.label.clone()).color(t.label));
         let w = ui.available_width();
         // Graphs stay dark in both modes, as on Performance.
         graph(ui, vec2(w, 120.0), &data, 100.0, rgb(saved));
-        let caption = if saved == original { format!("Saved here: {} (the default)", hex(saved)) } else { format!("Saved here: {} \u{b7} default {}", hex(saved), hex(original)) };
+        let caption = if saved == original { tf("colors.panel.savedDefault", &[("saved", &hex(saved))]) } else { tf("colors.panel.savedOther", &[("saved", &hex(saved)), ("default", &hex(original))]) };
         ui.label(RichText::new(caption).font(t.fonts.label.clone()).color(t.label));
         ui.add_space(6.0);
-        reset = outline_button(ui, &format!("Use default {}", hex(original)), saved != original).clicked();
+        reset = outline_button(ui, &tf("colors.panel.useDefault", &[("color", &hex(original))]), saved != original).clicked();
     });
     if reset {
         GraphColor::Cpu.use_original(s);

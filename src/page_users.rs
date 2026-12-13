@@ -190,7 +190,7 @@ fn account_row(ui: &mut Ui, t: &Theme, width: f32, a: &Account, selected: bool, 
     if !a.procs.is_empty() {
         let part = |c| if selected { ink } else { c };
         let f = Format::active();
-        let figures = [(f.percent(a.cpu as f64, 1), part(t.cpu_ink)), (f.bytes(a.mem), part(t.memory_ink)), (a.procs.len().to_string(), ink)];
+        let figures = [(f.percent(a.cpu as f64, 1), part(t.cpu_ink)), (f.bytes(a.mem), part(t.memory_ink)), (f.number(a.procs.len() as f64, 0), ink)];
         for ((f, c), x) in figures.iter().zip(USER_COLUMNS) {
             p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, f, t.fonts.row.clone(), *c);
         }
@@ -223,7 +223,7 @@ fn account_detail(ui: &mut Ui, t: &Theme, a: &Account) {
         let figures = [
             (tr("users.columns.cpu"), f.percent(a.cpu as f64, 1), t.cpu_ink),
             (tr("users.columns.memory"), f.bytes(a.mem), t.memory_ink),
-            (tr("users.columns.processes"), a.procs.len().to_string(), t.text),
+            (tr("users.columns.processes"), Format::active().number(a.procs.len() as f64, 0), t.text),
         ];
         for (ui, (label, value, ink)) in cols.iter_mut().zip(figures) {
             ui.spacing_mut().item_spacing.y = 2.0;

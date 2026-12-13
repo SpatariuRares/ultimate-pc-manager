@@ -281,24 +281,31 @@ impl GraphColor {
     pub const ALL: [GraphColor; 5] =
         [GraphColor::Cpu, GraphColor::Memory, GraphColor::Disk, GraphColor::Network, GraphColor::Values];
 
-    pub fn name(self) -> &'static str {
+    /// The catalog key of its name.
+    pub fn key(self) -> &'static str {
         match self {
-            GraphColor::Cpu => "CPU",
-            GraphColor::Memory => "Memory",
-            GraphColor::Disk => "Disk",
-            GraphColor::Network => "Network",
-            GraphColor::Values => "Figures and values",
+            GraphColor::Cpu => "colors.graphs.cpu",
+            GraphColor::Memory => "colors.graphs.memory",
+            GraphColor::Disk => "colors.graphs.disk",
+            GraphColor::Network => "colors.graphs.network",
+            GraphColor::Values => "colors.graphs.values",
         }
     }
 
-    /// What the colour paints, under its name.
-    pub fn sub(self) -> &'static str {
+    /// Its name, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
+    }
+
+    /// The catalog key of what the colour paints, under its name, if it
+    /// says it.
+    pub fn sub_key(self) -> Option<&'static str> {
         match self {
-            GraphColor::Cpu => "Graph frame",
-            GraphColor::Memory => "",
-            GraphColor::Disk => "Read / active time",
-            GraphColor::Network => "",
-            GraphColor::Values => "Accent",
+            GraphColor::Cpu => Some("colors.graphs.cpuSub"),
+            GraphColor::Memory => None,
+            GraphColor::Disk => Some("colors.graphs.diskSub"),
+            GraphColor::Network => None,
+            GraphColor::Values => Some("colors.graphs.valuesSub"),
         }
     }
 
@@ -666,7 +673,7 @@ mod tests {
 
     #[test]
     fn every_saved_colour_has_one_row() {
-        let names: Vec<&str> = GraphColor::ALL.iter().map(|c| c.name()).collect();
+        let names: Vec<&str> = GraphColor::ALL.iter().map(|c| c.label()).collect();
         assert_eq!(names, ["CPU", "Memory", "Disk", "Network", "Figures and values"]);
         let originals: Vec<String> = GraphColor::ALL.iter().map(|c| hex(c.original())).collect();
         assert_eq!(originals, ORIGINAL);

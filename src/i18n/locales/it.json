@@ -2848,6 +2848,9 @@
     "switch": {
       "on": "Attivo",
       "off": "Disattivo"
+    },
+    "confirm": {
+      "cancel": "Annulla"
     }
   },
   "performance": {
@@ -3652,6 +3655,50 @@
       "blocked": "Catene di attesa bloccate",
       "deadlocks": "Cicli di deadlock",
       "truncated": "Catene troncate"
+    },
+    "fileActivity": {
+      "title": "Attività sui file",
+      "needsAdmin": "Servono i privilegi di amministratore",
+      "restart": "Riavvia come amministratore",
+      "starting": "Avvio della traccia",
+      "tracingSince": "Traccia attiva dalle {time}",
+      "stopped": "La traccia si è fermata.",
+      "failed": "Impossibile avviare la traccia (errore {code}).",
+      "noneYet": "Ancora nessuna attività sui file.",
+      "noneMatch": "Nessuna attività sui file corrisponde al filtro.",
+      "lost_one": "1 evento perso dalla traccia",
+      "lost_other": "{count} eventi persi dalla traccia",
+      "unnamed_one": "1 su file di cui la traccia non ha mai visto il nome",
+      "unnamed_other": "{count} su file di cui la traccia non ha mai visto il nome",
+      "unlisted_one": "1 altro file non elencato",
+      "unlisted_other": "Altri {count} file non elencati",
+      "unlistedAtLeast_one": "almeno 1 altro file non elencato",
+      "unlistedAtLeast_other": "almeno altri {count} file non elencati",
+      "note": "Operazioni viste dall'avvio della traccia, non gli handle aperti del processo: quelli li elenca Ispeziona.",
+      "copy": "Copia",
+      "clear": "Svuota",
+      "copied_one": "Copiata 1 operazione sui file",
+      "copied_other": "Copiate {count} operazioni sui file",
+      "recent": "Attività recente",
+      "filter": "Filtro",
+      "totals": "Totali per file",
+      "ops": {
+        "open": "Apertura",
+        "read": "Lettura",
+        "write": "Scrittura",
+        "delete": "Eliminazione",
+        "rename": "Rinomina"
+      },
+      "columns": {
+        "time": "Ora",
+        "operation": "Operazione",
+        "bytes": "Byte",
+        "path": "Percorso",
+        "read": "Letti",
+        "written": "Scritti",
+        "operations": "Operazioni",
+        "lastSeen": "Ultima volta"
+      }
     }
   },
   "availability": {
@@ -3661,6 +3708,42 @@
       "cpuClocksRoot": {
         "macos": "richiede root"
       }
+    }
+  },
+  "colors": {
+    "title": "Colori",
+    "band": {
+      "default": "I colori dei grafici sono quelli della tavolozza predefinita",
+      "differ": "I colori dei grafici sono diversi dalla tavolozza predefinita",
+      "sub": "Ogni dispositivo ha un colore predefinito fisso. “Usa predefinito” lo ripristina per un grafico.",
+      "useDefaultEverywhere": "Usa la tavolozza predefinita ovunque"
+    },
+    "palette": {
+      "title": "La tavolozza predefinita",
+      "graph": "Grafico",
+      "default": "Predefinito",
+      "savedNow": "Salvato qui ora",
+      "pick": "Scegli un colore tuo",
+      "same": "uguale",
+      "useDefault": "Usa predefinito",
+      "note": "Puoi scegliere un colore tuo per un grafico dalla sua riga."
+    },
+    "panel": {
+      "title": "Grafico CPU",
+      "sub": "Nel colore salvato qui",
+      "savedDefault": "Salvato qui: {saved} (il predefinito)",
+      "savedOther": "Salvato qui: {saved} · predefinito {default}",
+      "useDefault": "Usa predefinito {color}"
+    },
+    "graphs": {
+      "cpu": "CPU",
+      "memory": "Memoria",
+      "disk": "Disco",
+      "network": "Rete",
+      "values": "Cifre e valori",
+      "cpuSub": "Cornice del grafico",
+      "diskSub": "Lettura / tempo attivo",
+      "valuesSub": "Accento"
     }
   }
 }

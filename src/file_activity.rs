@@ -18,29 +18,35 @@ use crate::availability::{Availability, SystemFacility};
 use crate::platform::lock_state;
 use crate::sampler::ProcRow;
 use crate::theme::{self, Theme};
-use crate::widgets::fmt_bytes;
+use crate::i18n::{t as tr, tf, tn};
+use crate::locale_format::Format;
 use crate::widgets::parts::{admin_button, outline_button};
 
+// The window's words, as catalog keys (translated where drawn).
+
 /// The window's title, before the process's name and PID.
-pub const TITLE: &str = "File activity";
+pub const TITLE: &str = "processes.fileActivity.title";
 /// Said instead of tracing when the app is not elevated.
-pub const NEEDS_ADMIN: &str = "Administrator privileges required";
+pub const NEEDS_ADMIN: &str = "processes.fileActivity.needsAdmin";
 /// The button that starts this app again elevated.
-pub const RESTART: &str = "Restart as Administrator";
-pub const STARTING: &str = "Starting the trace";
-pub const TRACING_SINCE: &str = "Tracing since %1";
-pub const STOPPED: &str = "The trace has stopped.";
-pub const FAILED: &str = "The trace could not be started (error %1).";
-pub const NONE_YET: &str = "No file activity seen yet.";
-pub const NONE_MATCH: &str = "No file activity matches the filter.";
-pub const LOST: &str = "%1 events lost by the trace";
-pub const UNNAMED: &str = "%1 on files the trace never saw named";
-/// Said when Totals per file reached its cap.
-pub const UNLISTED: &str = "%1 more files not listed";
-/// Said once more files were left out than [`UNLISTED_CAP`].
-pub const UNLISTED_AT_LEAST: &str = "at least %1 more files not listed";
+pub const RESTART: &str = "processes.fileActivity.restart";
+pub const STARTING: &str = "processes.fileActivity.starting";
+/// `{time}`: when the trace started.
+pub const TRACING_SINCE: &str = "processes.fileActivity.tracingSince";
+pub const STOPPED: &str = "processes.fileActivity.stopped";
+/// `{code}`: the system's error code.
+pub const FAILED: &str = "processes.fileActivity.failed";
+pub const NONE_YET: &str = "processes.fileActivity.noneYet";
+pub const NONE_MATCH: &str = "processes.fileActivity.noneMatch";
+/// Plural keys (for `tn`).
+pub const LOST: &str = "processes.fileActivity.lost";
+pub const UNNAMED: &str = "processes.fileActivity.unnamed";
+/// Said when Totals per file reached its cap (plural).
+pub const UNLISTED: &str = "processes.fileActivity.unlisted";
+/// Said once more files were left out than [`UNLISTED_CAP`] (plural).
+pub const UNLISTED_AT_LEAST: &str = "processes.fileActivity.unlistedAtLeast";
 /// What tells this window apart from the Inspector's open resources.
-pub const NOTE: &str = "Operations seen since the trace started, not the process's open handles; Inspect lists those.";
+pub const NOTE: &str = "processes.fileActivity.note";
 
 /// How many operations Recent activity keeps (the oldest go first).
 pub const RECENT_CAP: usize = 5000;
@@ -128,14 +134,20 @@ pub enum Op {
 }
 
 impl Op {
-    pub fn label(self) -> &'static str {
+    /// The catalog key of its name.
+    pub fn key(self) -> &'static str {
         match self {
-            Op::Open => "Open",
-            Op::Read => "Read",
-            Op::Write => "Write",
-            Op::Delete => "Delete",
-            Op::Rename => "Rename",
+            Op::Open => "processes.fileActivity.ops.open",
+            Op::Read => "processes.fileActivity.ops.read",
+            Op::Write => "processes.fileActivity.ops.write",
+            Op::Delete => "processes.fileActivity.ops.delete",
+            Op::Rename => "processes.fileActivity.ops.rename",
         }
+    }
+
+    /// Its name, in the active language.
+    pub fn label(self) -> &'static str {
+        tr(self.key())
     }
 
     /// Whether the operation moves bytes (the Bytes column is blank otherwise).
@@ -260,10 +272,10 @@ impl Activity {
     /// The footer's counts, in order; the files not listed only when
     /// there are some.
     pub fn footer(&self) -> Vec<String> {
-        let mut out = vec![LOST.replace("%1", &self.lost().to_string()), UNNAMED.replace("%1", &self.unnamed().to_string())];
+        let mut out = vec![tn(LOST, self.lost(), &[]), tn(UNNAMED, self.unnamed(), &[])];
         if self.unlisted() > 0 {
-            let text = if self.unlisted_more { UNLISTED_AT_LEAST } else { UNLISTED };
-            out.push(text.replace("%1", &self.unlisted().to_string()));
+            let key = if self.unlisted_more { UNLISTED_AT_LEAST } else { UNLISTED };
+            out.push(tn(key, self.unlisted(), &[]));
         }
         out
     }
@@ -330,7 +342,7 @@ impl Activity {
 
     /// Copy: Recent activity as shown, under its titles, tab-separated.
     pub fn copy_text(&self, filter: &str) -> String {
-        let mut lines = vec!["Time\tOperation\tBytes\tPath".to_string()];
+        let mut lines = vec![RECENT_TITLES.map(tr).join("\t")];
         lines.extend(self.recent(filter).iter().map(|e| format!("{}\t{}\t{}\t{}", time_text(e.ms), e.op.label(), bytes_text(e), e.path.as_deref().unwrap_or_default())));
         lines.join("\r\n")
     }
@@ -365,7 +377,7 @@ impl View {
 /// The Bytes cell: the size of a read or write, blank for the rest.
 fn bytes_text(e: &FileEvent) -> String {
     if e.op.moves_bytes() {
-        fmt_bytes(e.bytes)
+        Format::active().bytes(e.bytes)
     } else {
         String::new()
     }
@@ -409,11 +421,11 @@ pub enum Status {
 /// The status line's words.
 pub fn status_text(s: &Status) -> String {
     match s {
-        Status::NeedsAdmin => NEEDS_ADMIN.to_string(),
-        Status::Starting => STARTING.to_string(),
-        Status::Tracing { since_ms } => TRACING_SINCE.replace("%1", &clock_text(*since_ms)),
-        Status::Stopped => STOPPED.to_string(),
-        Status::Failed(code) => FAILED.replace("%1", &code.to_string()),
+        Status::NeedsAdmin => tr(NEEDS_ADMIN).to_string(),
+        Status::Starting => tr(STARTING).to_string(),
+        Status::Tracing { since_ms } => tf(TRACING_SINCE, &[("time", &clock_text(*since_ms))]),
+        Status::Stopped => tr(STOPPED).to_string(),
+        Status::Failed(code) => tf(FAILED, &[("code", code)]),
     }
 }
 
@@ -606,7 +618,7 @@ impl FileActivity {
         }
         let mut open = true;
         let mut drawn = None;
-        egui::Window::new(format!("{TITLE} \u{b7} {}", self.name))
+        egui::Window::new(format!("{} \u{b7} {}", tr(TITLE), self.name))
             .id(window_id(self.pid))
             .open(&mut open)
             .collapsible(false)
@@ -634,28 +646,28 @@ impl FileActivity {
         ui.horizontal(|ui| {
             soft(ui, &t, &status_text(&self.status));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if outline_button(ui, "Copy", shown > 0).clicked() {
+                if outline_button(ui, tr("processes.fileActivity.copy"), shown > 0).clicked() {
                     ui.ctx().copy_text(self.activity.copy_text(&self.filter));
-                    actions.push(Action::Say(format!("Copied {shown} file operations")));
+                    actions.push(Action::Say(tn("processes.fileActivity.copied", shown as u64, &[])));
                 }
-                clear = outline_button(ui, "Clear", !self.activity.is_empty()).clicked();
+                clear = outline_button(ui, tr("processes.fileActivity.clear"), !self.activity.is_empty()).clicked();
             });
         });
-        if self.status == Status::NeedsAdmin && availability.is_available(SystemFacility::Elevation) && admin_button(ui, RESTART, false, true).clicked() {
+        if self.status == Status::NeedsAdmin && availability.is_available(SystemFacility::Elevation) && admin_button(ui, tr(RESTART), false, true).clicked() {
             actions.push(Action::RestartAsAdministrator);
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Recent activity").font(t.fonts.panel_heading.clone()).color(t.text));
+            ui.label(RichText::new(tr("processes.fileActivity.recent")).font(t.fonts.panel_heading.clone()).color(t.text));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Filter").desired_width(220.0));
+                ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text(tr("processes.fileActivity.filter")).desired_width(220.0));
             });
         });
         let avail = ui.available_width();
         let recent_cols = [96.0, 76.0, 72.0, (avail - 96.0 - 76.0 - 72.0 - 3.0 * GAP).max(80.0)];
-        cells(ui, &t, &recent_cols, &["Time", "Operation", "Bytes", "Path"], &[Align::Min, Align::Min, Align::Max, Align::Min], true);
+        cells(ui, &t, &recent_cols, &RECENT_TITLES.map(tr), &[Align::Min, Align::Min, Align::Max, Align::Min], true);
         if shown == 0 {
-            soft(ui, &t, if self.activity.has_recent() { NONE_MATCH } else { NONE_YET });
+            soft(ui, &t, tr(if self.activity.has_recent() { NONE_MATCH } else { NONE_YET }));
         } else {
             let row_h = t.fonts.row.size + 6.0;
             egui::ScrollArea::vertical().id_salt("file-activity-recent").max_height(240.0).stick_to_bottom(true).auto_shrink([false, true]).show_rows(ui, row_h, shown, |ui, range| {
@@ -666,14 +678,15 @@ impl FileActivity {
             });
         }
         ui.add_space(10.0);
-        ui.label(RichText::new("Totals per file").font(t.fonts.panel_heading.clone()).color(t.text));
+        ui.label(RichText::new(tr("processes.fileActivity.totals")).font(t.fonts.panel_heading.clone()).color(t.text));
         let total_cols = [(avail - 4.0 * 80.0 - 4.0 * GAP).max(120.0), 80.0, 80.0, 80.0, 80.0];
         let right = [Align::Min, Align::Max, Align::Max, Align::Max, Align::Max];
-        cells(ui, &t, &total_cols, &["Path", "Read", "Written", "Operations", "Last seen"], &right, true);
+        cells(ui, &t, &total_cols, &TOTALS_TITLES.map(tr), &right, true);
         let row_h = t.fonts.row.size + 6.0;
         egui::ScrollArea::vertical().id_salt("file-activity-totals").max_height(200.0).auto_shrink([false, true]).show_rows(ui, row_h, self.view.totals.len(), |ui, range| {
             for f in self.view.totals[range].iter().map(|&i| self.activity.total_at(i)) {
-                let texts = [f.path.clone(), fmt_bytes(f.read), fmt_bytes(f.written), f.operations.to_string(), clock_text(f.last_ms)];
+                let f_ = Format::active();
+                let texts = [f.path.clone(), f_.bytes(f.read), f_.bytes(f.written), f_.number(f.operations as f64, 0), clock_text(f.last_ms)];
                 cells(ui, &t, &total_cols, &texts.each_ref().map(String::as_str), &right, false);
             }
         });
@@ -686,7 +699,7 @@ impl FileActivity {
                 soft(ui, &t, text);
             }
         });
-        soft(ui, &t, NOTE);
+        soft(ui, &t, tr(NOTE));
         if clear {
             self.activity.clear();
         }
@@ -695,6 +708,11 @@ impl FileActivity {
 
 /// Room between two cells of a row.
 const GAP: f32 = 10.0;
+
+/// Recent activity's column titles (catalog keys); Copy writes them too.
+const RECENT_TITLES: [&str; 4] = ["processes.fileActivity.columns.time", "processes.fileActivity.columns.operation", "processes.fileActivity.columns.bytes", "processes.fileActivity.columns.path"];
+/// Totals per file's column titles (catalog keys).
+const TOTALS_TITLES: [&str; 5] = ["processes.fileActivity.columns.path", "processes.fileActivity.columns.read", "processes.fileActivity.columns.written", "processes.fileActivity.columns.operations", "processes.fileActivity.columns.lastSeen"];
 
 /// One row of a list: each text in its column's width, cut to it, on the
 /// left or the right; titles in the label colour.
@@ -891,7 +909,7 @@ mod tests {
         assert_eq!((a.totals.len(), a.index.len()), (50_000, 50_000), "Totals per file");
         assert_eq!(a.recent.len(), 5000, "Recent activity");
         assert!(a.unlisted.len() <= 50_000, "the files not listed are not all kept: {}", a.unlisted.len());
-        assert!(a.footer().contains(&"at least 50000 more files not listed".to_string()), "{:?}", a.footer());
+        assert!(a.footer().contains(&"at least 50,000 more files not listed".to_string()), "{:?}", a.footer());
     }
 
     #[test]
@@ -996,10 +1014,10 @@ mod tests {
         assert!(!w.tracing(), "no trace without the rights");
         let (spots, _) = frame(&ctx, &mut w, vec![]);
         let all: Vec<&str> = spots.iter().map(|s| s.0.as_str()).collect();
-        assert!(all.contains(&NEEDS_ADMIN), "{all:?}");
-        assert!(all.contains(&NOTE), "{all:?}");
+        assert!(all.contains(&tr(NEEDS_ADMIN)), "{all:?}");
+        assert!(all.contains(&tr(NOTE)), "{all:?}");
         assert!(all.iter().any(|t| t.starts_with("File activity") && t.contains("NordVPN.exe (26920)")), "the title names the process: {all:?}");
-        let button = spots.iter().find(|s| s.0.trim() == RESTART).unwrap_or_else(|| panic!("{RESTART} in {all:?}")).1;
+        let button = spots.iter().find(|s| s.0.trim() == tr(RESTART)).unwrap_or_else(|| panic!("{} in {all:?}", tr(RESTART))).1;
         let (_, actions) = frame(&ctx, &mut w, click(button));
         assert_eq!(actions, [Action::RestartAsAdministrator]);
     }
@@ -1011,10 +1029,10 @@ mod tests {
         let mut shown = FileActivity::open(26920, &[nordvpn()], false);
         let here = Availability::this_system();
         let on_this_system = words(&mut shown, here);
-        assert_eq!(on_this_system.iter().any(|t| t.trim() == RESTART), here.is_available(SystemFacility::Elevation), "{on_this_system:?}");
+        assert_eq!(on_this_system.iter().any(|t| t.trim() == tr(RESTART)), here.is_available(SystemFacility::Elevation), "{on_this_system:?}");
         let hidden = words(&mut shown, Availability::everything_without(&[SystemFacility::Elevation]));
-        assert!(!hidden.iter().any(|t| t.trim() == RESTART), "{hidden:?}");
-        assert!(hidden.iter().any(|t| t == NEEDS_ADMIN), "the window still says why it cannot trace: {hidden:?}");
+        assert!(!hidden.iter().any(|t| t.trim() == tr(RESTART)), "{hidden:?}");
+        assert!(hidden.iter().any(|t| t == tr(NEEDS_ADMIN)), "the window still says why it cannot trace: {hidden:?}");
     }
 
     #[test]
@@ -1029,7 +1047,7 @@ mod tests {
         let (spots, _) = frame(&ctx, &mut w, vec![]);
         let all: Vec<&str> = spots.iter().map(|s| s.0.as_str()).collect();
         let top = |s: &str| spots.iter().find(|(t, _)| t == s).unwrap_or_else(|| panic!("{s} in {all:?}")).1.top();
-        for shown in ["Tracing since 22:04:09", "Clear", "Copy", "22:04:11.208", "4 KB", "Rename", "Delete", r"C:\Temp\state.json", "3 events lost by the trace", "2 on files the trace never saw named", NOTE] {
+        for shown in ["Tracing since 22:04:09", "Clear", "Copy", "22:04:11.208", "4 KB", "Rename", "Delete", r"C:\Temp\state.json", "3 events lost by the trace", "2 on files the trace never saw named", tr(NOTE)] {
             top(shown);
         }
         let order = ["Recent activity", "Time", "Totals per file", "Written", "Last seen"];
@@ -1038,7 +1056,7 @@ mod tests {
         for title in ["Operation", "Bytes", "Path", "Read", "Operations"] {
             top(title);
         }
-        assert!(!all.contains(&NEEDS_ADMIN));
+        assert!(!all.contains(&tr(NEEDS_ADMIN)));
     }
 
     #[test]
@@ -1046,16 +1064,16 @@ mod tests {
         let ctx = crate::test_ui::context(Mode::Dark);
         let (mut w, feed) = FileActivity::with_feed(26920, &[nordvpn()]);
         let shown = texts(&ctx, &mut w);
-        assert!(shown.iter().any(|t| t == STARTING), "{shown:?}");
-        assert!(shown.iter().any(|t| t == NONE_YET), "{shown:?}");
+        assert!(shown.iter().any(|t| t == tr(STARTING)), "{shown:?}");
+        assert!(shown.iter().any(|t| t == tr(NONE_YET)), "{shown:?}");
         feed.send(TraceMsg::Started { since_ms: T0 }).unwrap();
         feed.send(TraceMsg::Event(ev(10, Op::Open, 0, Some(r"C:\a.txt")))).unwrap();
         w.filter = "zzz".into();
         let shown = texts(&ctx, &mut w);
-        assert!(shown.iter().any(|t| t == NONE_MATCH), "{shown:?}");
+        assert!(shown.iter().any(|t| t == tr(NONE_MATCH)), "{shown:?}");
         feed.send(TraceMsg::Stopped).unwrap();
         let shown = texts(&ctx, &mut w);
-        assert!(shown.iter().any(|t| t == STOPPED), "{shown:?}");
+        assert!(shown.iter().any(|t| t == tr(STOPPED)), "{shown:?}");
         let (mut failed, feed) = FileActivity::with_feed(26920, &[nordvpn()]);
         feed.send(TraceMsg::Failed(5)).unwrap();
         let shown = texts(&ctx, &mut failed);
@@ -1072,7 +1090,7 @@ mod tests {
         let clear = spots.iter().find(|s| s.0 == "Clear").expect("Clear").1;
         frame(&ctx, &mut w, click(clear));
         let shown = texts(&ctx, &mut w);
-        assert!(shown.iter().any(|t| t == NONE_YET), "{shown:?}");
+        assert!(shown.iter().any(|t| t == tr(NONE_YET)), "{shown:?}");
         assert!(!shown.iter().any(|t| t == r"C:\a.txt"));
     }
 
