@@ -217,9 +217,43 @@ impl Wanted {
 }
 
 /// What fills a snapshot with everything the sensor service does not give
-/// it: processes, memory, networks, disks, given the parts wanted this tick.
-/// It runs on the sampler's thread.
-pub type Fill = Box<dyn FnMut(&mut Snapshot, Wanted)>;
+/// it: processes, memory, networks, disks, given the parts wanted this tick
+/// and whether the process list is refreshed this tick (the third argument;
+/// when it is not, the fill leaves the process rows, the services and the
+/// disk rates summed from the rows alone, and the sampler carries the last
+/// ones). It runs on the sampler's thread.
+pub type Fill = Box<dyn FnMut(&mut Snapshot, Wanted, bool)>;
+
+/// The milliseconds between two refreshes of the process list while the
+/// window is minimized or hidden (the totals keep the update speed).
+pub const MINIMIZED_PROCESS_MS: u64 = 5_000;
+
+/// What the process list gives a sample: the rows, the services under
+/// them and the disk rates summed from them. The samples taken between two
+/// refreshes of the list carry the last one, so a reader of the rows (App
+/// History integrates their rates over the time between samples) sees the
+/// rates of the last refresh, averaged over the time since the one before.
+#[derive(Clone, Default)]
+pub(crate) struct ProcessPart {
+    procs: Vec<ProcRow>,
+    services: crate::process_view::Services,
+    disk_read_bps: f64,
+    disk_write_bps: f64,
+}
+
+impl ProcessPart {
+    /// The process part of `snap`.
+    pub(crate) fn of(snap: &Snapshot) -> Self {
+        ProcessPart { procs: snap.procs.clone(), services: snap.services.clone(), disk_read_bps: snap.disk_read_bps, disk_write_bps: snap.disk_write_bps }
+    }
+
+    /// Puts this process part into `snap`.
+    pub(crate) fn put(&self, snap: &mut Snapshot) {
+        snap.procs = self.procs.clone();
+        snap.services = self.services.clone();
+        (snap.disk_read_bps, snap.disk_write_bps) = (self.disk_read_bps, self.disk_write_bps);
+    }
+}
 
 /// Called by the sampler after each sample it sends (the app asks egui for
 /// a frame, so the sample is drawn at once).
@@ -242,6 +276,9 @@ pub struct Sampler {
     /// The parts of a sample wanted, as [`Wanted`]'s bits. Changed with
     /// [`Sampler::set_wanted`], read once per tick.
     wanted: Arc<AtomicU8>,
+    /// Milliseconds between two refreshes of the process list; 0 refreshes
+    /// it on every tick. Changed with [`Sampler::set_process_interval_ms`].
+    process_interval_ms: Arc<AtomicU64>,
     /// The sampler's thread, unparked when a setter changes what it waits
     /// for (none for a detached sampler).
     thread: Option<thread::Thread>,
@@ -262,21 +299,22 @@ impl Sampler {
         let interval = Arc::new(AtomicU64::new(interval_ms));
         let refresh_requested = Arc::new(AtomicBool::new(true));
         let wanted = Arc::new(AtomicU8::new(Wanted::ALL.bits()));
+        let process_interval = Arc::new(AtomicU64::new(0));
         // Taken now, so the counters start reading while the rest warms up;
         // held by the sampler's thread for as long as the app runs.
         let interest = service.interest_in(ProviderGroup::Counters);
-        let shared = Shared { interval: interval.clone(), refresh_requested: refresh_requested.clone(), wanted: wanted.clone() };
+        let shared = Shared { interval: interval.clone(), refresh_requested: refresh_requested.clone(), wanted: wanted.clone(), process_interval: process_interval.clone() };
         let handle = thread::Builder::new()
             .name("sampler".into())
             .spawn(move || run(tx, on_sample, shared, interest, make_fill()))
             .expect("start sampler thread");
-        Sampler { rx, interval_ms: interval, refresh_requested, wanted, thread: Some(handle.thread().clone()) }
+        Sampler { rx, interval_ms: interval, refresh_requested, wanted, process_interval_ms: process_interval, thread: Some(handle.thread().clone()) }
     }
 
     /// A sampler that never samples (tests feed `rx` themselves).
     #[cfg(test)]
     pub fn detached(rx: Receiver<Snapshot>) -> Self {
-        Sampler { rx, interval_ms: Default::default(), refresh_requested: Default::default(), wanted: Default::default(), thread: None }
+        Sampler { rx, interval_ms: Default::default(), refresh_requested: Default::default(), wanted: Default::default(), process_interval_ms: Default::default(), thread: None }
     }
 
     /// "Refresh": takes a sample now (also while paused). Like every sample
@@ -302,6 +340,24 @@ impl Sampler {
         if wanted.bits() & !before != 0 {
             self.refresh();
         }
+    }
+
+    /// Sets the milliseconds between two refreshes of the process list (0:
+    /// on every tick, at the update speed); the totals keep the update
+    /// speed. A shorter one than before (the window restored, say) takes a
+    /// sample with the process list at once, as Refresh does.
+    pub fn set_process_interval_ms(&self, ms: u64) {
+        let before = self.process_interval_ms.swap(ms, Ordering::Relaxed);
+        if before != 0 && (ms == 0 || ms < before) {
+            self.refresh();
+        }
+    }
+
+    /// Milliseconds between two refreshes of the process list (0: every
+    /// tick). Only tests read it back.
+    #[cfg(test)]
+    pub(crate) fn process_interval_ms(&self) -> u64 {
+        self.process_interval_ms.load(Ordering::Relaxed)
     }
 
     /// The parts last wanted. Only tests read it back: the app sets it on
@@ -540,6 +596,20 @@ fn process_refresh() -> ProcessRefreshKind {
         .with_cmd(UpdateKind::OnlyIfNotSet)
 }
 
+/// What turns sysinfo's CPU share of a process into its share over the
+/// `process_secs` since the last refresh of the process list, when the
+/// processors were last read `cpu_secs` ago. On Linux sysinfo divides the
+/// process's CPU time by the processors' time since their last reading
+/// (every tick), not since the last refresh of the list; elsewhere it uses
+/// the time since the list's last refresh, and the share stands.
+fn process_cpu_scale(cpu_secs: f64, process_secs: f64) -> f32 {
+    if cfg!(target_os = "linux") {
+        (cpu_secs / process_secs.max(0.05)) as f32
+    } else {
+        1.0
+    }
+}
+
 /// Fills a snapshot from the system (see [`Fill`]); built on the sampler's
 /// thread, where it warms up.
 fn system_fill() -> Fill {
@@ -554,12 +624,17 @@ fn system_fill() -> Fill {
     let mut disk_tick = 0u32;
     let mut facts = crate::proc_info::Reader::default();
     let mut descriptions: HashMap<String, String> = HashMap::new();
+    // When the process list was last refreshed: its disk rates and CPU
+    // shares are over the time since.
+    let mut processes_at = Instant::now();
     // A short first wait so CPU usage has two points to compare.
     thread::sleep(Duration::from_millis(250));
-    Box::new(move |snap: &mut Snapshot, wanted: Wanted| {
+    Box::new(move |snap: &mut Snapshot, wanted: Wanted, processes: bool| {
             sys.refresh_cpu_all();
             sys.refresh_memory();
-            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+            if processes {
+                sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+            }
             networks.refresh(true);
             disk_tick += 1;
             if disk_tick % 10 == 1 {
@@ -570,60 +645,67 @@ fn system_fill() -> Fill {
             last = now;
             let ncpu = sys.cpus().len().max(1) as f32;
 
-            let mut dr = 0.0;
-            let mut dw = 0.0;
-            for (pid, p) in sys.processes() {
-                let du = p.disk_usage();
-                let r = du.read_bytes as f64 / secs;
-                let w = du.written_bytes as f64 / secs;
-                dr += r;
-                dw += w;
-                let user = p
-                    .user_id()
-                    .and_then(|u| users.get_user_by_id(u))
-                    .map(|u| u.name().to_string())
-                    .unwrap_or_default();
-                let cmd = p
-                    .cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_default();
-                snap.procs.push(ProcRow {
-                    pid: pid.as_u32(),
-                    parent: p.parent().map(|x| x.as_u32()),
-                    name: crate::proc_info::process_name(&p.name().to_string_lossy(), &exe),
-                    // `proc_info` reads the real status below.
-                    status: "Running".into(),
-                    user,
-                    cpu: (p.cpu_usage() / ncpu).clamp(0.0, 100.0),
-                    mem: p.memory(),
-                    disk_read: r,
-                    disk_write: w,
-                    run_time: p.run_time(),
-                    exe,
-                    cmd,
-                    ..Default::default()
-                });
-            }
-            // Always read, unlike the facts below.
-            crate::proc_info::fill_memory(&mut snap.procs);
-            // The rows are new each tick: facts turned back on fill every
-            // process, also the ones listed while they were off.
-            if wanted.facts {
-                facts.fill(&mut snap.procs);
-            }
-            // The services under their hosts; a description is read once per
-            // service.
-            if wanted.services {
-                let running = crate::services::running_services();
-                for s in &running {
-                    if !descriptions.contains_key(&s.name) {
-                        descriptions.insert(s.name.clone(), crate::services::service_description(&s.name));
-                    }
+            if processes {
+                let process_secs = now.duration_since(processes_at).as_secs_f64().max(0.05);
+                processes_at = now;
+                let cpu_scale = process_cpu_scale(secs, process_secs);
+                let mut dr = 0.0;
+                let mut dw = 0.0;
+                for (pid, p) in sys.processes() {
+                    let du = p.disk_usage();
+                    let r = du.read_bytes as f64 / process_secs;
+                    let w = du.written_bytes as f64 / process_secs;
+                    dr += r;
+                    dw += w;
+                    let user = p
+                        .user_id()
+                        .and_then(|u| users.get_user_by_id(u))
+                        .map(|u| u.name().to_string())
+                        .unwrap_or_default();
+                    let cmd = p
+                        .cmd()
+                        .iter()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let exe = p.exe().map(|e| e.display().to_string()).unwrap_or_default();
+                    snap.procs.push(ProcRow {
+                        pid: pid.as_u32(),
+                        parent: p.parent().map(|x| x.as_u32()),
+                        name: crate::proc_info::process_name(&p.name().to_string_lossy(), &exe),
+                        // `proc_info` reads the real status below.
+                        status: "Running".into(),
+                        user,
+                        cpu: (p.cpu_usage() * cpu_scale / ncpu).clamp(0.0, 100.0),
+                        mem: p.memory(),
+                        disk_read: r,
+                        disk_write: w,
+                        run_time: p.run_time(),
+                        exe,
+                        cmd,
+                        ..Default::default()
+                    });
                 }
-                snap.services = Arc::new(services_by_host(&running, &snap.procs, &descriptions));
+                // Always read, unlike the facts below.
+                crate::proc_info::fill_memory(&mut snap.procs);
+                // The rows are new each tick: facts turned back on fill every
+                // process, also the ones listed while they were off.
+                if wanted.facts {
+                    facts.fill(&mut snap.procs);
+                }
+                // The services under their hosts; a description is read once per
+                // service.
+                if wanted.services {
+                    let running = crate::services::running_services();
+                    for s in &running {
+                        if !descriptions.contains_key(&s.name) {
+                            descriptions.insert(s.name.clone(), crate::services::service_description(&s.name));
+                        }
+                    }
+                    snap.services = Arc::new(services_by_host(&running, &snap.procs, &descriptions));
+                }
+                snap.disk_read_bps = dr;
+                snap.disk_write_bps = dw;
             }
             snap.cpu_total = sys.global_cpu_usage();
             snap.cpu_per_core = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
@@ -634,8 +716,6 @@ fn system_fill() -> Fill {
             snap.mem_avail = sys.available_memory();
             snap.swap_total = sys.total_swap();
             snap.swap_used = sys.used_swap();
-            snap.disk_read_bps = dr;
-            snap.disk_write_bps = dw;
             for (_, data) in networks.iter() {
                 snap.net.push(NetRow {
                     rx_bps: data.received() as f64 / secs,
@@ -704,11 +784,24 @@ fn counted_frame(interest: &Interest, ticket: Option<&Ticket>) -> Option<Arc<cra
 }
 
 /// What the [`Sampler`] shares with its thread: the update speed, the
-/// Refresh asked, the parts wanted.
+/// Refresh asked, the parts wanted, the process list's interval.
 struct Shared {
     interval: Arc<AtomicU64>,
     refresh_requested: Arc<AtomicBool>,
     wanted: Arc<AtomicU8>,
+    process_interval: Arc<AtomicU64>,
+}
+
+/// Whether the process list is due on a tick at the update speed
+/// `interval_ms`: on every tick while its own interval `process_ms` is 0, on
+/// Refresh, before any refresh of it, and once `process_ms` passed since the
+/// last (within half a tick, so a list due every 5 ticks is not a tick late).
+fn processes_due(process_ms: u64, interval_ms: u64, forced: bool, since_last: Option<Duration>) -> bool {
+    match since_last {
+        _ if process_ms == 0 || forced => true,
+        None => true,
+        Some(elapsed) => elapsed + Duration::from_millis(interval_ms / 2) >= Duration::from_millis(process_ms),
+    }
 }
 
 /// The sampler's thread: one snapshot per tick, at the app's update speed
@@ -716,9 +809,13 @@ struct Shared {
 /// `counters` is its interest in the counter providers, held for as long as
 /// it runs.
 fn run(tx: Sender<Snapshot>, on_sample: OnSample, shared: Shared, counters: Interest, mut fill: Fill) {
-    let Shared { interval, refresh_requested, wanted } = shared;
+    let Shared { interval, refresh_requested, wanted, process_interval } = shared;
     let mut seq = 0u64;
     let mut machine = None;
+    // When the process list was last refreshed, and what it gave (kept
+    // only while it is not refreshed on every tick).
+    let mut processes_at: Option<Instant> = None;
+    let mut carried: Option<ProcessPart> = None;
     loop {
         let ms = interval.load(Ordering::Relaxed);
         let forced = refresh_requested.swap(false, Ordering::Relaxed);
@@ -733,7 +830,17 @@ fn run(tx: Sender<Snapshot>, on_sample: OnSample, shared: Shared, counters: Inte
         // first tick takes the read the providers began with at start.
         let ticket = (seq > 0).then(|| counters.read_now());
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted::from_bits(wanted.load(Ordering::Relaxed)));
+        let tick_at = Instant::now();
+        let process_ms = process_interval.load(Ordering::Relaxed);
+        let due = carried.is_none() || processes_due(process_ms, ms, forced, processes_at.map(|at| tick_at.duration_since(at)));
+        fill(&mut snap, Wanted::from_bits(wanted.load(Ordering::Relaxed)), due);
+        match &carried {
+            Some(last) if !due => last.put(&mut snap),
+            _ => {
+                processes_at = Some(tick_at);
+                carried = (process_ms != 0).then(|| ProcessPart::of(&snap));
+            }
+        }
         snap.forced = forced;
         let frame = counted_frame(&counters, ticket.as_ref());
         counters_into(&mut snap.perf, frame.as_deref());
@@ -801,10 +908,10 @@ mod tests {
     #[test]
     fn a_tick_that_wants_no_facts_or_services_leaves_them_empty_and_fills_the_rest() {
         let mut fill = system_fill();
-        fill(&mut Snapshot::default(), Wanted::NONE);
+        fill(&mut Snapshot::default(), Wanted::NONE, true);
         spin();
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted::NONE);
+        fill(&mut snap, Wanted::NONE, true);
         let me = own(&snap);
         assert_eq!((me.threads, me.peak_mem, me.app_id.clone()), (0, 0, None), "no facts read");
         assert!(snap.services.is_empty(), "no services listed");
@@ -817,14 +924,28 @@ mod tests {
     #[test]
     fn facts_and_services_turned_back_on_are_in_the_next_sample() {
         let mut fill = system_fill();
-        fill(&mut Snapshot::default(), Wanted::NONE);
+        fill(&mut Snapshot::default(), Wanted::NONE, true);
         let mut snap = Snapshot::default();
-        fill(&mut snap, Wanted::ALL);
+        fill(&mut snap, Wanted::ALL, true);
         let me = own(&snap);
         assert!(me.threads > 0 && me.peak_mem > 0, "the facts of a process already listed: {} threads, peak {}", me.threads, me.peak_mem);
         if cfg!(any(windows, target_os = "macos")) {
             assert!(!snap.services.is_empty(), "the services under their hosts");
         }
+    }
+
+    #[test]
+    fn a_tick_without_the_process_list_leaves_its_rows_out_and_fills_the_totals() {
+        let mut fill = system_fill();
+        fill(&mut Snapshot::default(), Wanted::NONE, true);
+        let mut snap = Snapshot::default();
+        fill(&mut snap, Wanted::ALL, false);
+        assert!(snap.procs.is_empty() && snap.services.is_empty(), "no rows and no services: the sampler carries the last ones");
+        assert!(snap.mem_total > 0 && !snap.cpu_per_core.is_empty() && !snap.net.is_empty(), "the totals and the network");
+        spin();
+        let mut snap = Snapshot::default();
+        fill(&mut snap, Wanted::NONE, true);
+        assert!(own(&snap).cpu > 0.0, "the next refresh of the list has the CPU since the last one");
     }
 
     #[test]
