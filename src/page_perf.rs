@@ -18,6 +18,7 @@ use crate::settings::Settings;
 use crate::perfdata::{self, StaticInfo};
 use crate::sampler::Snapshot;
 use crate::theme::{self, Mode, Theme};
+use crate::locale_format::Format;
 use crate::widgets::{cpu_brand, fmt_uptime, local_ip, refresh_button};
 
 mod words;
@@ -46,6 +47,7 @@ fn text(size: f32) -> FontId {
 
 /// "22.4 GB", "318.8 MB", "384.0 KB", "512 B".
 fn fmt_size(b: u64) -> String {
+    let f = Format::active();
     let mut v = b as f64;
     if v < 1024.0 {
         return format!("{v:.0} B");
@@ -58,18 +60,19 @@ fn fmt_size(b: u64) -> String {
         v /= 1024.0;
         unit = u;
     }
-    format!("{v:.1} {unit}")
+    format!("{} {unit}", f.number(v, 1))
 }
 
 /// Three significant digits: "9.93", "13.1", "193".
 fn sig3(v: f64) -> String {
-    if v >= 100.0 {
-        format!("{v:.0}")
+    let decimals = if v >= 100.0 {
+        0
     } else if v >= 10.0 {
-        format!("{v:.1}")
+        1
     } else {
-        format!("{v:.2}")
-    }
+        2
+    };
+    Format::active().number(v, decimals)
 }
 
 /// "997 B/sec", "1.21 KB/sec", "13.1 MB/sec".
@@ -106,8 +109,13 @@ pub(crate) fn fmt_bit_rate(bytes_per_sec: f64) -> String {
     format!("{} {unit}bps", sig3(v))
 }
 
+/// A power draw: "12.5 W" (Italian "12,5 W").
+fn watts(v: f32) -> String {
+    format!("{} W", Format::active().number(v as f64, 1))
+}
+
 fn pct1(v: f32) -> String {
-    format!("{v:.1}%")
+    Format::active().percent(v as f64, 1)
 }
 
 /// A "Pressure:" line, only where the kernel reports it (Linux pressure
@@ -499,7 +507,7 @@ impl<'a> Frame<'a> {
                 item: PerfItem::Power,
                 title: "CPU Power".into(),
                 line1: "CPU package".into(),
-                line2: format!("{:.1} W", s.perf.cpu_power_w.unwrap_or(0.0)),
+                line2: watts(s.perf.cpu_power_w.unwrap_or(0.0)),
                 max: auto_max(self.hist("power"), 10.0),
                 color: self.graphs().power,
                 icon: Icon::Power,
@@ -596,7 +604,7 @@ impl<'a> Frame<'a> {
                 self.rate(r as f64)
             }
             PerfItem::Gpu(l) => pct1(s.perf.gpus.iter().find(|g| g.luid == l).map(|g| g.util).unwrap_or(0.0)),
-            PerfItem::Power => format!("{:.1} W", s.perf.cpu_power_w.unwrap_or(0.0)),
+            PerfItem::Power => watts(s.perf.cpu_power_w.unwrap_or(0.0)),
         }
     }
 
@@ -808,7 +816,7 @@ impl<'a> Frame<'a> {
                 }
                 st.section("Chip");
                 if clocks {
-                    st.fact_row(if c.base_is_top { "Max speed:" } else { "Base speed:" }, if c.base_mhz > 0 { format!("{:.2} GHz", c.base_mhz as f32 / 1000.0) } else { dash.into() });
+                    st.fact_row(if c.base_is_top { "Max speed:" } else { "Base speed:" }, if c.base_mhz > 0 { crate::metrics::fmt_ghz(c.base_mhz as f32) } else { dash.into() });
                 }
                 st.fact_row("Sockets:", c.sockets.max(1).to_string());
                 st.fact_row("Physical cores:", c.cores.to_string());
@@ -832,7 +840,7 @@ impl<'a> Frame<'a> {
                 }
                 st.section("System");
                 if self.availability.is_available(SystemFacility::ProcessHandleCounts) {
-                    st.row(words::HANDLES, pf.handles.to_string());
+                    st.row(crate::i18n::t(words::HANDLES), pf.handles.to_string());
                 }
                 pressure_row(&mut st, pf.cpu_pressure);
             }
@@ -883,7 +891,7 @@ impl<'a> Frame<'a> {
                 st.top("Total written", fmt_size(live.total_written));
                 st.section("Now");
                 st.top("Active time", pct1(live.active));
-                st.top("Avg. response time", format!("{:.2} ms", live.resp_ms));
+                st.top("Avg. response time", format!("{} ms", Format::active().number(live.resp_ms as f64, 2)));
                 st.section("Drive");
                 st.fact_top("Capacity", fixed.map(|d| fmt_size(d.capacity)).unwrap_or_else(|| dash.into()));
                 st.fact_top("Formatted", fixed.filter(|d| d.formatted > 0).map(|d| fmt_size(d.formatted)).unwrap_or_else(|| "Unavailable".into()));
@@ -944,9 +952,9 @@ impl<'a> Frame<'a> {
                 let h = self.hist("power");
                 let avg = if h.is_empty() { 0.0 } else { h.iter().sum::<f32>() / h.len() as f32 };
                 let peak = h.iter().copied().fold(0.0f32, f32::max);
-                st.top("Power draw", format!("{:.1} W", pf.cpu_power_w.unwrap_or(0.0)));
-                st.top("Average", format!("{avg:.1} W"));
-                st.top("Peak", format!("{peak:.1} W"));
+                st.top("Power draw", watts(pf.cpu_power_w.unwrap_or(0.0)));
+                st.top("Average", watts(avg));
+                st.top("Peak", watts(peak));
                 st.top("Source", "Windows energy meter");
             }
         }
@@ -1496,9 +1504,9 @@ mod tests {
     #[test]
     fn without_handle_counts_the_cpu_panel_has_no_handles_row() {
         let (_, table) = apple_m4_stats();
-        assert!(table.iter().any(|(k, _)| k == words::HANDLES), "kept where the system counts handles: {table:?}");
+        assert!(table.iter().any(|(k, _)| k == crate::i18n::t(words::HANDLES)), "kept where the system counts handles: {table:?}");
         let (_, table) = apple_m4_stats_as(Availability::everything_without(&[SystemFacility::ProcessHandleCounts]));
-        assert!(!table.iter().any(|(k, _)| k == words::HANDLES), "{table:?}");
+        assert!(!table.iter().any(|(k, _)| k == crate::i18n::t(words::HANDLES)), "{table:?}");
     }
 
     #[test]
@@ -1602,6 +1610,31 @@ mod tests {
             assert_eq!(core_average_speed_hz(base, pct), None,"Power & Freq at {base} MHz x {pct}%");
         }
     }
+    #[test]
+    fn with_italian_active_performance_writes_a_decimal_comma_and_switching_back_needs_no_restart() {
+        let snap = Snapshot {
+            seq: 1,
+            cpu_total: 15.4,
+            cpu_per_core: vec![20.0, 10.0],
+            mem_total: 64 << 30,
+            mem_used: 25 << 30,
+            perf: crate::perfdata::PerfLive { cpu_perf_pct: 110.0, ..Default::default() },
+            ..Default::default()
+        };
+        let mut app = TaskApp::headless(crate::settings::Settings::default(), snap);
+        app.machine_info = Some(crate::summary_view::tests::clocked(3_400));
+        let top = |app: &TaskApp, item: PerfItem, key: &str| app.stats(item).top.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default();
+        let sidebar = |app: &TaskApp| devices(&app.settings, &app.snap, app.machine(), &app.ph, app.availability).into_iter().map(|d| (d.line1, d.line2)).collect::<Vec<_>>();
+        crate::i18n::apply_choice("it");
+        assert_eq!(top(&app, PerfItem::Cpu, "Utilization"), "15,4%");
+        assert_eq!(top(&app, PerfItem::Cpu, "Speed"), "3,74 GHz");
+        assert_eq!(top(&app, PerfItem::Memory, "In use"), "25,0 GB");
+        assert_eq!(sidebar(&app)[1], ("25,0 GB / 64,0 GB".to_string(), "39,1%".to_string()));
+        crate::i18n::apply_choice("");
+        assert_eq!(top(&app, PerfItem::Cpu, "Utilization"), "15.4%", "back in English on the next frame");
+        assert_eq!(sidebar(&app)[1], ("25.0 GB / 64.0 GB".to_string(), "39.1%".to_string()));
+    }
+
     /// Performance's combined Network device for `net`.
     fn network_device(net: Vec<crate::sampler::NetRow>) -> Dev {
         let mut app = TaskApp::headless(crate::settings::Settings::default(), Snapshot { seq: 1, net, ..Default::default() });

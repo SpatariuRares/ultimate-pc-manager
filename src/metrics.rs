@@ -23,7 +23,7 @@ pub fn base_clock_mhz(machine: Option<f64>, counter: Option<f64>, power_max: Opt
 
 /// A speed in MHz as shown on the pages: "3.74 GHz".
 pub fn fmt_ghz(mhz: f32) -> String {
-    format!("{:.2} GHz", mhz / 1000.0)
+    format!("{} GHz", crate::locale_format::Format::active().number(mhz as f64 / 1000.0, 2))
 }
 
 /// Every adapter's current traffic combined, the way Performance's Network

@@ -186,5 +186,21 @@
       "on": "Attivo",
       "off": "Disattivo"
     }
+  },
+  "performance": {
+    "cpu": {
+      "handles": {
+        "windows": "Handle:",
+        "linux": "Descrittori di file:",
+        "macos": "Handle:"
+      }
+    }
+  },
+  "elevation": {
+    "cancelled": {
+      "windows": "Annullato: Windows non ha ottenuto l'autorizzazione di amministratore.",
+      "linux": "Annullato: Linux non ha ottenuto l'autorizzazione di amministratore.",
+      "macos": "Annullato: macOS non ha ottenuto l'autorizzazione di amministratore."
+    }
   }
 }
