@@ -1,5 +1,5 @@
-//! The endpoint on Linux and macOS: a Unix socket in a folder only the
-//! current user can open (mode 0700), the socket itself mode 0600.
+//! What the Linux and macOS endpoints share: a Unix socket in a folder only
+//! the current user can open (mode 0700), the socket itself mode 0600.
 
 use super::Link;
 use std::io;
@@ -12,16 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The socket's name inside its folder.
-const SOCKET: &str = "mcp.sock";
+pub const SOCKET: &str = "mcp.sock";
 
-/// Linux: the user's runtime folder (`$XDG_RUNTIME_DIR`, already the
-/// user's alone and emptied at log out), else the app's data folder. macOS:
-/// the app's data folder. Each in an `mcp` folder of its own.
-pub fn address() -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_absolute()) {
-        return Some(runtime.join(crate::settings::DATA_FOLDER).join(SOCKET));
-    }
+/// The socket in an `mcp` folder of the app's data folder.
+pub fn in_data_folder() -> Option<PathBuf> {
     crate::app_folders::data().map(|d| d.join("mcp").join(SOCKET))
 }
 

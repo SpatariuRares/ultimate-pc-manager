@@ -16,12 +16,22 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
 
-#[cfg(unix)]
-#[path = "endpoint/unix.rs"]
-mod sys;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
-#[path = "endpoint/windows.rs"]
-mod sys;
+mod windows;
+/// What the Linux and macOS endpoints share.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix;
+
+#[cfg(target_os = "linux")]
+use linux as sys;
+#[cfg(target_os = "macos")]
+use macos as sys;
+#[cfg(windows)]
+use windows as sys;
 
 /// Ends a connection from any thread: its pending and later reads end as
 /// at the end of input.
