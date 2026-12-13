@@ -155,6 +155,36 @@ impl Snapshot {
     }
 }
 
+/// The snapshot the pages show, for another thread to read (the MCP
+/// endpoint inside the running app). The UI thread publishes each sample it
+/// takes; a reader gets its own reference to it, so the lock is held only
+/// to swap or copy that reference and a reader never keeps the UI waiting.
+/// Clones share it.
+#[derive(Clone, Default)]
+pub struct LatestSnapshot {
+    inner: Arc<std::sync::Mutex<Arc<Snapshot>>>,
+}
+
+impl LatestSnapshot {
+    /// The latest snapshot published (an empty one before the first).
+    // Read by the MCP endpoint inside the running app (#358, #360).
+    #[allow(dead_code)]
+    pub fn get(&self) -> Arc<Snapshot> {
+        self.lock().clone()
+    }
+
+    /// Makes `snapshot` the latest.
+    pub fn publish(&self, snapshot: Snapshot) {
+        let new = Arc::new(snapshot);
+        // The old one is dropped after the lock is released.
+        let _old = std::mem::replace(&mut *self.lock(), new);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Arc<Snapshot>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 /// What fills a snapshot with everything the sensor service does not give
 /// it: processes, memory, networks, disks. It runs on the sampler's thread.
 pub type Fill = Box<dyn FnMut(&mut Snapshot)>;
