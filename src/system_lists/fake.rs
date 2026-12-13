@@ -23,6 +23,10 @@ struct State {
     scheduled: Vec<ScheduledRow>,
     scheduled_notices: Vec<String>,
     scheduled_reads: usize,
+    scheduled_change: Result<(), String>,
+    scheduled_requests: Vec<(String, bool)>,
+    scheduled_run: Result<(), String>,
+    scheduled_runs: Vec<String>,
 }
 
 pub struct FakeSystem {
@@ -48,6 +52,10 @@ impl Default for FakeSystem {
                 scheduled: Vec::new(),
                 scheduled_notices: Vec::new(),
                 scheduled_reads: 0,
+                scheduled_change: Ok(()),
+                scheduled_requests: Vec::new(),
+                scheduled_run: Ok(()),
+                scheduled_runs: Vec::new(),
             }),
         }
     }
@@ -128,6 +136,26 @@ impl FakeSystem {
     pub fn scheduled_reads(&self) -> usize {
         self.state.lock().unwrap().scheduled_reads
     }
+
+    /// Makes the next turning off or on of a scheduled task fail with `reason`.
+    pub fn fail_scheduled_change(&self, reason: &str) {
+        self.state.lock().unwrap().scheduled_change = Err(reason.into());
+    }
+
+    /// Makes the next Run now fail with `reason`.
+    pub fn fail_scheduled_run(&self, reason: &str) {
+        self.state.lock().unwrap().scheduled_run = Err(reason.into());
+    }
+
+    /// Every turning off or on asked for, as (task id, enable), in order.
+    pub fn scheduled_requests(&self) -> Vec<(String, bool)> {
+        self.state.lock().unwrap().scheduled_requests.clone()
+    }
+
+    /// Every Run now asked for, by task id, in order.
+    pub fn scheduled_runs(&self) -> Vec<String> {
+        self.state.lock().unwrap().scheduled_runs.clone()
+    }
 }
 
 impl SystemLists for FakeSystem {
@@ -160,5 +188,17 @@ impl SystemLists for FakeSystem {
         let mut s = self.state.lock().unwrap();
         s.scheduled_reads += 1;
         ScheduledList { rows: s.scheduled.clone(), notices: s.scheduled_notices.clone() }
+    }
+
+    fn set_scheduled_enabled(&self, id: &str, enable: bool) -> Result<(), String> {
+        let mut s = self.state.lock().unwrap();
+        s.scheduled_requests.push((id.to_string(), enable));
+        s.scheduled_change.clone()
+    }
+
+    fn run_scheduled(&self, id: &str) -> Result<(), String> {
+        let mut s = self.state.lock().unwrap();
+        s.scheduled_runs.push(id.to_string());
+        s.scheduled_run.clone()
     }
 }

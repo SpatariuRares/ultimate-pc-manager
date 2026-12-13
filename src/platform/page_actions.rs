@@ -17,6 +17,10 @@ pub enum Action {
     Service(crate::system_lists::ServiceKey, &'static str),
     /// Enable or disable a startup entry, named by its stable id.
     Startup(String, bool),
+    /// Turn a scheduled task off or on, named by its stable id.
+    ScheduledEnable(String, bool),
+    /// Run a scheduled task now, named by its stable id.
+    RunScheduled(String),
     /// A short message in the status bar.
     Say(String),
     /// Opens Windows' Power Options (the app never changes the plan).

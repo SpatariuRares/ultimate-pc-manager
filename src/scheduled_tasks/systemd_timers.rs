@@ -7,20 +7,22 @@
 //! and `last`, the times in microseconds since 1970 (UTC), shown as local
 //! dates; the plain text gives the same times as local dates already.
 //! Whether a timer is on comes from one batched `systemctl --user show` of
-//! the timers' `UnitFileState`. The tab is read-only for now: a timer can
-//! be neither changed nor run from here.
+//! the timers' `UnitFileState`. Turning a timer off or on is `systemctl
+//! --user disable|enable --now <timer>`, and Run now is `systemctl --user
+//! start <unit it activates>`: user scope, so no password is asked.
 
 use super::{ScheduledSource, ScheduledTask};
 use crate::platform::{iso_text, ProcessRunner};
 use crate::services::sources::{run_text, Output, SourceError};
-use crate::services::systemd::ask;
+use crate::services::systemd::{ask, failure};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Names this source in [`ScheduledTask::source`].
 pub const ID: &str = "systemd-user-timers";
-/// Said by a change asked of this read-only source.
-const READ_ONLY: &str = "The systemd timers cannot be changed from here yet";
+/// Said, without running anything, for a key that is not a timer's unit
+/// (or a unit that could be read as an option or a path).
+const NOT_A_TIMER: &str = "That is not a systemd timer";
 
 pub struct SystemdTimers {
     runner: Arc<dyn ProcessRunner>,
@@ -111,18 +113,58 @@ impl ScheduledSource for SystemdTimers {
                 last_run: self.shown(&t.last),
                 next_run: self.shown(&t.next),
                 enabled: states.get(&t.unit).copied(),
+                can_change: true,
+                can_run: !t.activates.is_empty(),
                 ..Default::default()
             })
             .collect())
     }
 
-    fn set_enabled(&self, _task: &ScheduledTask, _enable: bool) -> Result<(), String> {
-        Err(READ_ONLY.to_string())
+    fn set_enabled(&self, task: &ScheduledTask, enable: bool) -> Result<(), String> {
+        let timer = timer_key(task)?;
+        self.ask_manager(&[if enable { "enable" } else { "disable" }, "--now", timer])
     }
 
-    fn run_now(&self, _task: &ScheduledTask) -> Result<(), String> {
-        Err(READ_ONLY.to_string())
+    fn run_now(&self, task: &ScheduledTask) -> Result<(), String> {
+        timer_key(task)?;
+        let unit = task.program.as_str();
+        if !is_unit_name(unit) {
+            return Err(NOT_A_TIMER.to_string());
+        }
+        self.ask_manager(&["start", unit])
     }
+}
+
+impl SystemdTimers {
+    /// `systemctl --user <words>`: done, or what the manager said.
+    fn ask_manager(&self, words: &[&str]) -> Result<(), String> {
+        let args: Vec<&str> = std::iter::once("--user").chain(words.iter().copied()).collect();
+        match run_text(&*self.runner, "systemctl", &args) {
+            Output::Exited(0, _) => Ok(()),
+            Output::NotStarted => Err("systemctl is not available.".to_string()),
+            Output::Exited(code, text) => match failure(code, &text) {
+                SourceError::Failed(why) => Err(why),
+                SourceError::Absent => Err("The user service manager is not running.".to_string()),
+            },
+        }
+    }
+}
+
+/// The task's timer unit, when its key is one: it ends in `.timer` and
+/// cannot be read as an option or a path. Nothing is run otherwise.
+fn timer_key(task: &ScheduledTask) -> Result<&str, String> {
+    let name = task.name.as_str();
+    if name.ends_with(".timer") && is_unit_name(name) {
+        Ok(name)
+    } else {
+        Err(NOT_A_TIMER.to_string())
+    }
+}
+
+/// A unit name fit to go to systemctl as one argument: not empty, not an
+/// option, no path or space.
+fn is_unit_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('-') && !name.contains(['/', ' '])
 }
 
 fn parse_json(text: &str) -> Option<Vec<Timer>> {
@@ -251,7 +293,6 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
         runner.prepare(When::Nth(1), 0, STATES);
         let tasks = source.list().unwrap();
         assert_eq!(seen(&tasks), EXPECTED, "a missing time stays empty");
-        assert!(tasks.iter().all(|t| !t.can_change && !t.can_run), "read-only for now: {tasks:?}");
         assert_eq!(
             asked(&runner),
             [
@@ -304,12 +345,57 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
         assert_eq!(source.list(), Err("boom".to_string()));
     }
 
+    fn timer(name: &str, unit: &str) -> ScheduledTask {
+        ScheduledTask { name: name.into(), program: unit.into(), source: ID.into(), can_change: true, can_run: true, ..Default::default() }
+    }
+
     #[test]
-    fn a_change_or_a_run_of_a_timer_is_refused_without_running_anything() {
+    fn every_listed_timer_can_be_turned_off_or_on_and_run_now() {
         let (runner, source) = source();
-        let task = ScheduledTask { name: "backup.timer".into(), source: ID.into(), ..Default::default() };
-        assert_eq!(source.set_enabled(&task, false), Err(READ_ONLY.to_string()));
-        assert_eq!(source.run_now(&task), Err(READ_ONLY.to_string()));
+        runner.prepare(When::Nth(0), 0, TIMERS_JSON);
+        runner.prepare(When::Nth(1), 0, STATES);
+        assert!(source.list().unwrap().iter().all(|t| t.can_change && t.can_run));
+    }
+
+    #[test]
+    fn turning_a_timer_off_and_on_stops_or_starts_it_through_the_user_manager() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 0, "");
+        runner.prepare(When::Nth(1), 0, "");
+        let task = timer("backup.timer", "backup.service");
+        source.set_enabled(&task, false).unwrap();
+        source.set_enabled(&task, true).unwrap();
+        assert_eq!(asked(&runner), ["systemctl --user disable --now backup.timer", "systemctl --user enable --now backup.timer"]);
+    }
+
+    #[test]
+    fn run_now_starts_the_unit_the_timer_activates() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 0, "");
+        source.run_now(&timer("backup.timer", "backup.service")).unwrap();
+        assert_eq!(asked(&runner), ["systemctl --user start backup.service"]);
+    }
+
+    #[test]
+    fn a_refused_change_or_run_says_why() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 1, "Failed to disable unit: Unit file backup.timer does not exist.\n");
+        runner.prepare(When::Nth(1), 1, "Job for backup.service failed because the control process exited with error code.\n");
+        let task = timer("backup.timer", "backup.service");
+        assert_eq!(source.set_enabled(&task, false), Err("Failed to disable unit: Unit file backup.timer does not exist.".to_string()));
+        assert_eq!(source.run_now(&task), Err("Job for backup.service failed because the control process exited with error code.".to_string()));
+    }
+
+    #[test]
+    fn a_key_that_is_not_a_timer_or_reads_as_an_option_is_refused_without_running_anything() {
+        let (runner, source) = source();
+        for bad in ["", "--now", "-x.timer", "../x.timer", "a b.timer", "x.service"] {
+            assert_eq!(source.set_enabled(&timer(bad, "x.service"), true), Err(NOT_A_TIMER.to_string()), "{bad:?}");
+            assert_eq!(source.run_now(&timer(bad, "x.service")), Err(NOT_A_TIMER.to_string()), "{bad:?}");
+        }
+        for bad in ["", "--now", "-x.service", "../x.service", "a b.service"] {
+            assert_eq!(source.run_now(&timer("x.timer", bad)), Err(NOT_A_TIMER.to_string()), "{bad:?}");
+        }
         assert!(runner.launches().is_empty());
     }
 }

@@ -110,6 +110,13 @@ pub trait SystemLists {
     /// Every scheduled task (Startup apps' Scheduled tab). Like startup, a
     /// source that cannot be read lists nothing and is told in a notice.
     fn list_scheduled(&self) -> ScheduledList;
+
+    /// Turns the scheduled task named by `id` (a [`ScheduledRow::id`]) off
+    /// or on, or says why it could not.
+    fn set_scheduled_enabled(&self, id: &str, enable: bool) -> Result<(), String>;
+
+    /// Runs the scheduled task named by `id` now, or says why it could not.
+    fn run_scheduled(&self, id: &str) -> Result<(), String>;
 }
 
 /// The scheduled tasks read, and a notice for each source that could not be
@@ -124,6 +131,9 @@ pub struct ScheduledList {
 /// does not give is empty.
 #[derive(Clone, Debug, Default)]
 pub struct ScheduledRow {
+    /// Names this task for as long as it exists: its source with its name
+    /// there. An action carries it instead of an index.
+    pub id: String,
     pub name: String,
     /// What the task starts (a systemd timer: the unit it activates).
     pub starts: String,
@@ -131,6 +141,10 @@ pub struct ScheduledRow {
     pub next_run: String,
     /// Whether it is on; `None` when the system did not say.
     pub enabled: Option<bool>,
+    /// Whether its source can turn it off and on.
+    pub can_change: bool,
+    /// Whether its source can run it now.
+    pub can_run: bool,
 }
 
 /// One startup entry as the Startup apps page shows it.

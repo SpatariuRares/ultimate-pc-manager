@@ -1,6 +1,6 @@
 //! Startup apps: the entries that start with the system, with Enable /
-//! Disable (the Apps tab), and the tasks it runs on a schedule, read-only
-//! (the Scheduled tab). The page owns both lists and one selection per tab.
+//! Disable (the Apps tab), and the tasks it runs on a schedule, with Turn
+//! off / Turn on and Run now where their source allows (the Scheduled tab). The page owns both lists and one selection per tab.
 
 use egui::{Align, Layout, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
@@ -46,7 +46,7 @@ pub struct StartupPage {
 
 impl StartupPage {
     /// Reads the scheduled tasks again; nothing on a system without them.
-    fn reload_scheduled(&mut self, system: &dyn SystemLists, availability: Availability) {
+    pub fn reload_scheduled(&mut self, system: &dyn SystemLists, availability: Availability) {
         let read = if availability.is_available(SystemFacility::ScheduledTasks) { system.list_scheduled() } else { Default::default() };
         self.scheduled = Some(read.rows);
         self.scheduled_notices = read.notices;
@@ -78,6 +78,11 @@ impl StartupPage {
     pub fn name_of(&self, id: &str) -> Option<String> {
         self.list.as_ref()?.iter().find(|r| r.id == id).map(|r| r.name.clone())
     }
+
+    /// The scheduled task `id` in the list as last read.
+    pub fn scheduled_named(&self, id: &str) -> Option<ScheduledRow> {
+        self.scheduled.as_ref()?.iter().find(|r| r.id == id).cloned()
+    }
 }
 
 impl CorePage for StartupPage {
@@ -103,6 +108,14 @@ impl CorePage for StartupPage {
                         actions.push(Action::Startup(list[i].id.clone(), !list[i].enabled));
                     }
                 }
+                let tasks = self.scheduled.as_deref().unwrap_or_default();
+                if let Some(r) = self.scheduled_selected.and_then(|i| tasks.get(i)).filter(|_| self.tab == Tab::Scheduled) {
+                    for (word, action) in scheduled_actions(r) {
+                        if parts::header_button(ui, word, true).clicked() {
+                            actions.push(action);
+                        }
+                    }
+                }
             });
         });
         ui.add_space(GAP);
@@ -112,14 +125,15 @@ impl CorePage for StartupPage {
         ui.add_space(GAP);
         match self.tab {
             Tab::Apps => self.draw_apps(ui, ctx, actions),
-            Tab::Scheduled => self.draw_scheduled(ui, ctx),
+            Tab::Scheduled => self.draw_scheduled(ui, ctx, actions),
         }
     }
 }
 
 impl StartupPage {
-    /// The Scheduled tab: every scheduled task, read-only, with its side panel.
-    fn draw_scheduled(&mut self, ui: &mut Ui, ctx: &PageCtx) {
+    /// The Scheduled tab: every scheduled task with its side panel, where a
+    /// task its source can change or run offers that.
+    fn draw_scheduled(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
         // A tab opened this frame is read before it is drawn.
         if self.scheduled.is_none() {
             self.reload_scheduled(ctx.system, ctx.availability);
@@ -176,7 +190,9 @@ impl StartupPage {
             },
             |ui, new_sel| {
                 let i = new_sel.or(selected).filter(|i| *i < list.len());
-                SidePanel::new("scheduled-detail").show(ui, i.map(|i| (i, &list[i])), |ui, (_, r)| scheduled_detail(ui, r));
+                SidePanel::new("scheduled-detail").show(ui, i.map(|i| (i, &list[i])), |ui, (_, r)| {
+                    actions.extend(scheduled_detail(ui, r));
+                });
             },
         );
         if new_sel.is_some() {
@@ -361,8 +377,23 @@ fn location_target(r: &StartupRow) -> String {
 /// The Scheduled tab's columns.
 const SCHEDULED_HEADINGS: [&str; 4] = ["Name", "Unit started", "Last run", "Next run"];
 
-/// The Scheduled tab's side panel: the chosen task's fields, those it has.
-fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow) {
+/// What the chosen task offers, with the action each asks for: Turn off or
+/// Turn on when its source can change it and says whether it is on, Run now
+/// when its source can run it.
+fn scheduled_actions(r: &ScheduledRow) -> Vec<(&'static str, Action)> {
+    let mut offered = Vec::new();
+    if let Some(on) = r.enabled.filter(|_| r.can_change) {
+        offered.push((if on { "Turn off" } else { "Turn on" }, Action::ScheduledEnable(r.id.clone(), !on)));
+    }
+    if r.can_run {
+        offered.push(("Run now", Action::RunScheduled(r.id.clone())));
+    }
+    offered
+}
+
+/// The Scheduled tab's side panel: the chosen task's fields, those it has,
+/// and what it offers ([`scheduled_actions`]). The action clicked, if any.
+fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow) -> Option<Action> {
     panel_title(ui, &r.name);
     let status = match r.enabled {
         Some(true) => "On",
@@ -374,6 +405,14 @@ fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow) {
         .filter(|(_, v)| !v.is_empty())
         .unzip();
     facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
+    let mut clicked = None;
+    for (word, action) in scheduled_actions(r) {
+        ui.add_space(8.0);
+        if parts::outline_button(ui, word, true).clicked() {
+            clicked = Some(action);
+        }
+    }
+    clicked
 }
 
 /// "3 of 5 timers are on"; "No timers were found" for an empty list.
@@ -656,7 +695,40 @@ mod tests {
 
     fn timer(name: &str, last_run: &str, next_run: &str, enabled: Option<bool>) -> ScheduledRow {
         let starts = name.replace(".timer", ".service");
-        ScheduledRow { name: name.into(), starts, last_run: last_run.into(), next_run: next_run.into(), enabled }
+        let id = format!("timers|{name}");
+        ScheduledRow { id, name: name.into(), starts, last_run: last_run.into(), next_run: next_run.into(), enabled, can_change: true, can_run: true }
+    }
+
+    #[test]
+    fn a_chosen_timer_offers_turn_off_or_on_and_run_now_naming_it_by_its_id() {
+        let env = Env::new();
+        env.system.script_scheduled(two_timers());
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let none = texts(&ui, &mut page, &env.ctx());
+        assert!(!has(&none, "Run now") && !has(&none, "Turn off"), "nothing chosen, no action: {none:?}");
+        click(&ui, &mut page, &env.ctx(), "backup.timer");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert_eq!(shown.iter().filter(|w| *w == "Turn off").count(), 2, "in the header and in the panel: {shown:?}");
+        assert_eq!(shown.iter().filter(|w| *w == "Run now").count(), 2, "in the header and in the panel: {shown:?}");
+        assert_eq!(click(&ui, &mut page, &env.ctx(), "Turn off"), vec![Action::ScheduledEnable("timers|backup.timer".into(), false)]);
+        assert_eq!(click(&ui, &mut page, &env.ctx(), "Run now"), vec![Action::RunScheduled("timers|backup.timer".into())]);
+        click(&ui, &mut page, &env.ctx(), "mail-sync.timer");
+        assert_eq!(click(&ui, &mut page, &env.ctx(), "Turn on"), vec![Action::ScheduledEnable("timers|mail-sync.timer".into(), true)]);
+    }
+
+    #[test]
+    fn a_task_its_source_cannot_change_or_run_offers_neither() {
+        let env = Env::new();
+        let fixed = ScheduledRow { can_change: false, can_run: false, ..timer("backup.timer", "", "", Some(true)) };
+        env.system.script_scheduled(vec![fixed]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        click(&ui, &mut page, &env.ctx(), "backup.timer");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert!(!["Turn off", "Turn on", "Run now"].iter().any(|w| has(&shown, w)), "{shown:?}");
     }
 
     fn two_timers() -> Vec<ScheduledRow> {

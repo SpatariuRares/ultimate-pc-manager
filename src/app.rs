@@ -1549,6 +1549,30 @@ impl TaskApp {
                 }
                 self.reload_startup();
             }
+            Action::ScheduledEnable(id, enable) => {
+                // As for Startup: the task is named by its id; its row only
+                // gives the message. A refusal leaves the list as it was.
+                match self.pages.startup.scheduled_named(&id) {
+                    Some(row) => match self.system.set_scheduled_enabled(&id, enable) {
+                        Ok(()) => {
+                            self.say(format!("{} turned {}", row.name, if enable { "on" } else { "off" }));
+                            self.reload_scheduled();
+                        }
+                        Err(e) => self.say(e),
+                    },
+                    None => self.say(crate::scheduled_tasks::GONE),
+                }
+            }
+            Action::RunScheduled(id) => match self.pages.startup.scheduled_named(&id) {
+                Some(row) => match self.system.run_scheduled(&id) {
+                    Ok(()) => {
+                        self.say(format!("Started {}", row.starts));
+                        self.reload_scheduled();
+                    }
+                    Err(e) => self.say(e),
+                },
+                None => self.say(crate::scheduled_tasks::GONE),
+            },
         }
     }
 }
@@ -2412,6 +2436,93 @@ mod tests {
         let shown = page_texts(&mut app);
         assert_eq!(fake.service_reads(), 1, "the page does not read it again");
         assert!(shown.iter().any(|w| w == "Winmgmt") && !shown.iter().any(|w| w == "Spooler"), "the host's services only: {shown:?}");
+    }
+
+    fn timer(name: &str, enabled: bool) -> crate::system_lists::ScheduledRow {
+        let starts = name.replace(".timer", ".service");
+        crate::system_lists::ScheduledRow { id: format!("timers|{name}"), name: name.into(), starts, enabled: Some(enabled), can_change: true, can_run: true, ..Default::default() }
+    }
+
+    /// Clicks the first text that reads `label` on the page shown.
+    fn click_page(app: &mut TaskApp, label: &str) {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let size = (1400.0, 900.0);
+        let out = crate::test_ui::run(&ctx, size, vec![], |ui| app.draw_page(ui, &mut Vec::new()));
+        let at = crate::test_ui::flat_shapes(&out)
+            .iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(g) if g.galley.text().trim() == label => Some(g.visual_bounding_rect().center()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("a {label} to click"));
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        crate::test_ui::run(&ctx, size, vec![egui::Event::PointerMoved(at), press(true)], |ui| app.draw_page(ui, &mut Vec::new()));
+        crate::test_ui::run(&ctx, size, vec![press(false)], |ui| app.draw_page(ui, &mut Vec::new()));
+    }
+
+    /// An app on the Scheduled tab of Startup apps, over a fake holding `rows`.
+    fn scheduled_app(rows: Vec<crate::system_lists::ScheduledRow>) -> (TaskApp, std::sync::Arc<crate::system_lists::fake::FakeSystem>) {
+        let fake = std::sync::Arc::new(crate::system_lists::fake::FakeSystem::default());
+        fake.script_scheduled(rows);
+        let mut app = TaskApp::headless(Settings::default(), Default::default()).on_system(fake.clone());
+        app.page = Page::Core(Core::Startup);
+        click_page(&mut app, "Scheduled");
+        (app, fake)
+    }
+
+    #[test]
+    fn turning_a_timer_off_or_on_reports_and_the_row_shows_its_new_state() {
+        let (mut app, fake) = scheduled_app(vec![timer("backup.timer", true)]);
+        let ctx = egui::Context::default();
+        let reads = fake.scheduled_reads();
+        fake.script_scheduled(vec![timer("backup.timer", false)]);
+        app.run_action(&ctx, Action::ScheduledEnable("timers|backup.timer".into(), false));
+        assert_eq!(fake.scheduled_requests(), vec![("timers|backup.timer".to_string(), false)]);
+        assert_eq!(said(&app).as_deref(), Some("backup.timer turned off"));
+        assert_eq!(fake.scheduled_reads(), reads + 1, "the list is read again");
+        assert!(page_texts(&mut app).iter().any(|w| w == "0 of 1 timers are on"), "the reread state is shown");
+        fake.script_scheduled(vec![timer("backup.timer", true)]);
+        app.run_action(&ctx, Action::ScheduledEnable("timers|backup.timer".into(), true));
+        assert_eq!(said(&app).as_deref(), Some("backup.timer turned on"));
+        assert!(page_texts(&mut app).iter().any(|w| w == "1 of 1 timers is on"));
+    }
+
+    #[test]
+    fn a_refused_timer_change_says_why_and_leaves_the_list_as_it_was() {
+        let (mut app, fake) = scheduled_app(vec![timer("backup.timer", true)]);
+        let why = "Failed to disable unit: Unit file backup.timer does not exist.";
+        fake.fail_scheduled_change(why);
+        fake.script_scheduled(vec![]);
+        let reads = fake.scheduled_reads();
+        app.run_action(&egui::Context::default(), Action::ScheduledEnable("timers|backup.timer".into(), false));
+        assert_eq!(said(&app).as_deref(), Some(why));
+        assert_eq!(fake.scheduled_reads(), reads, "the list is not read again");
+        let shown = page_texts(&mut app);
+        assert!(shown.iter().any(|w| w == "1 of 1 timers is on") && shown.iter().any(|w| w == "backup.timer"), "{shown:?}");
+    }
+
+    #[test]
+    fn run_now_says_the_unit_started_or_why_it_did_not() {
+        let (mut app, fake) = scheduled_app(vec![timer("backup.timer", true)]);
+        let ctx = egui::Context::default();
+        app.run_action(&ctx, Action::RunScheduled("timers|backup.timer".into()));
+        assert_eq!(fake.scheduled_runs(), vec!["timers|backup.timer".to_string()]);
+        assert_eq!(said(&app).as_deref(), Some("Started backup.service"));
+        let why = "Job for backup.service failed because the control process exited with error code.";
+        fake.fail_scheduled_run(why);
+        app.run_action(&ctx, Action::RunScheduled("timers|backup.timer".into()));
+        assert_eq!(said(&app).as_deref(), Some(why));
+    }
+
+    #[test]
+    fn a_change_or_run_of_a_timer_that_left_the_list_runs_nothing() {
+        let (mut app, fake) = scheduled_app(vec![timer("backup.timer", true)]);
+        let ctx = egui::Context::default();
+        app.run_action(&ctx, Action::ScheduledEnable("timers|gone.timer".into(), false));
+        assert_eq!(said(&app).as_deref(), Some(crate::scheduled_tasks::GONE));
+        app.run_action(&ctx, Action::RunScheduled("timers|gone.timer".into()));
+        assert_eq!(said(&app).as_deref(), Some(crate::scheduled_tasks::GONE));
+        assert!(fake.scheduled_requests().is_empty() && fake.scheduled_runs().is_empty());
     }
 
     fn entry(id: &str, name: &str, enabled: bool) -> crate::system_lists::StartupRow {

@@ -29,8 +29,7 @@ pub const FACILITIES: &[SystemFacility] = &[];
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 
 /// Said when a change names a task no source knows.
-#[allow(dead_code)] // The tab's changes come with the next tickets.
-const GONE: &str = "That scheduled task is no longer in the list";
+pub const GONE: &str = "That scheduled task is no longer in the list";
 
 /// One task as a source reads it. A field the system does not give stays
 /// empty.
@@ -62,10 +61,8 @@ pub trait ScheduledSource {
     /// The source's tasks, or why it could not be read.
     fn list(&self) -> Result<Vec<ScheduledTask>, String>;
     /// Turns one of this source's tasks off or on.
-    #[allow(dead_code)] // The tab's changes come with the next tickets.
     fn set_enabled(&self, task: &ScheduledTask, enable: bool) -> Result<(), String>;
     /// Runs one of this source's tasks now.
-    #[allow(dead_code)] // The tab's changes come with the next tickets.
     fn run_now(&self, task: &ScheduledTask) -> Result<(), String>;
 }
 
@@ -77,7 +74,6 @@ pub fn list_all(sources: &[Box<dyn ScheduledSource>]) -> (Vec<ScheduledTask>, Ve
 
 /// Gives the change to the source that read `task`, unless that source said
 /// the task cannot be changed.
-#[allow(dead_code)] // The tab's changes come with the next tickets.
 pub fn set_enabled_in(sources: &[Box<dyn ScheduledSource>], task: &ScheduledTask, enable: bool) -> Result<(), String> {
     let source = source_named(sources, |s| s.id(), &task.source).ok_or_else(|| GONE.to_string())?;
     if !task.can_change {
@@ -88,13 +84,43 @@ pub fn set_enabled_in(sources: &[Box<dyn ScheduledSource>], task: &ScheduledTask
 
 /// Asks the source that read `task` to run it now, unless that source said
 /// it cannot.
-#[allow(dead_code)] // The tab's changes come with the next tickets.
 pub fn run_now_in(sources: &[Box<dyn ScheduledSource>], task: &ScheduledTask) -> Result<(), String> {
     let source = source_named(sources, |s| s.id(), &task.source).ok_or_else(|| GONE.to_string())?;
     if !task.can_run {
         return Err(format!("{} cannot be run now", task.name));
     }
     source.run_now(task)
+}
+
+/// What names `task` for as long as it exists: its source with its name there.
+pub fn task_id(task: &ScheduledTask) -> String {
+    format!("{}|{}", task.source, task.name)
+}
+
+/// Turns the task named `id` off or on, read again from `sources`.
+fn set_enabled_by_id(sources: &[Box<dyn ScheduledSource>], id: &str, enable: bool) -> Result<(), String> {
+    set_enabled_in(sources, &task_named(sources, id)?, enable)
+}
+
+/// Runs the task named `id` now, read again from `sources`.
+fn run_now_by_id(sources: &[Box<dyn ScheduledSource>], id: &str) -> Result<(), String> {
+    run_now_in(sources, &task_named(sources, id)?)
+}
+
+/// The task named `id` as its source reads it now: where it lives is the
+/// source's business, not the page's.
+fn task_named(sources: &[Box<dyn ScheduledSource>], id: &str) -> Result<ScheduledTask, String> {
+    list_all(sources).0.into_iter().find(|t| task_id(t) == id).ok_or_else(|| GONE.to_string())
+}
+
+/// Turns the task named `id` (a [`task_id`]) off or on, on this system.
+pub fn set_scheduled_enabled(id: &str, enable: bool) -> Result<(), String> {
+    set_enabled_by_id(&sources(), id, enable)
+}
+
+/// Runs the task named `id` (a [`task_id`]) now, on this system.
+pub fn run_scheduled(id: &str) -> Result<(), String> {
+    run_now_by_id(&sources(), id)
 }
 
 /// The sources of this system, in the order their tasks are shown.
@@ -152,7 +178,7 @@ mod tests {
         }
         fn list(&self) -> Result<Vec<ScheduledTask>, String> {
             match &self.result {
-                Ok(names) => Ok(names.iter().map(|n| ScheduledTask { name: n.to_string(), ..Default::default() }).collect()),
+                Ok(names) => Ok(names.iter().map(|n| ScheduledTask { name: n.to_string(), can_change: true, can_run: true, ..Default::default() }).collect()),
                 Err(why) => Err(why.to_string()),
             }
         }
@@ -185,6 +211,17 @@ mod tests {
         let gone = ScheduledTask { source: "c".into(), can_change: true, can_run: true, ..Default::default() };
         assert_eq!(set_enabled_in(&sources, &gone, true), Err(GONE.to_string()));
         assert_eq!(run_now_in(&sources, &gone), Err(GONE.to_string()));
+    }
+
+    #[test]
+    fn a_change_or_a_run_by_id_reads_the_task_again_and_goes_to_its_source() {
+        let sources = vec![boxed("a", Err("no bus")), boxed("b", Ok(vec!["one", "two"]))];
+        let (tasks, _) = list_all(&sources);
+        assert_eq!(tasks.iter().map(task_id).collect::<Vec<_>>(), ["b|one", "b|two"]);
+        assert_eq!(set_enabled_by_id(&sources, "b|two", true), Err("b set two true".to_string()));
+        assert_eq!(run_now_by_id(&sources, "b|one"), Err("b ran one".to_string()));
+        assert_eq!(set_enabled_by_id(&sources, "b|gone", false), Err(GONE.to_string()));
+        assert_eq!(run_now_by_id(&sources, "a|one"), Err(GONE.to_string()));
     }
 
     #[test]

@@ -37,9 +37,26 @@ impl SystemLists for NativeSystem {
         let (tasks, notices) = crate::scheduled_tasks::list_scheduled_noticed();
         let rows = tasks
             .into_iter()
-            .map(|t| ScheduledRow { name: t.name, starts: t.program, last_run: t.last_run, next_run: t.next_run, enabled: t.enabled })
+            .map(|t| ScheduledRow {
+                id: crate::scheduled_tasks::task_id(&t),
+                name: t.name,
+                starts: t.program,
+                last_run: t.last_run,
+                next_run: t.next_run,
+                enabled: t.enabled,
+                can_change: t.can_change,
+                can_run: t.can_run,
+            })
             .collect();
         ScheduledList { rows, notices }
+    }
+
+    fn set_scheduled_enabled(&self, id: &str, enable: bool) -> Result<(), String> {
+        crate::scheduled_tasks::set_scheduled_enabled(id, enable)
+    }
+
+    fn run_scheduled(&self, id: &str) -> Result<(), String> {
+        crate::scheduled_tasks::run_scheduled(id)
     }
 }
 
