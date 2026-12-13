@@ -55,3 +55,14 @@ and the version-tag push while a language lacks keys.
 
 A new language needs its catalog file and a line in the language table of
 `.claude/skills/translate/SKILL.md`.
+
+## In the code
+
+Pages import the lookups as `use crate::i18n::{t as tr, tf, tn};` (the
+canonical form: `t` clashes with the usual `let t = theme::of_ui(ui)`).
+`tr("key")` gives the text, `tf("key", &[("name", &value)])` fills
+placeholders, `tn("key", count, &[])` picks the plural form and writes
+`{count}` with the language's figures.
+
+Keep keys as literals. A key built at run time (`format!`) escapes the checks
+above: the audit can neither verify it exists in `en.json` nor count it as used.

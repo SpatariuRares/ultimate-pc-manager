@@ -6,8 +6,8 @@ allowed-tools: Read, Grep, Glob, Bash
 
 # i18n
 
-Port of the Obsidian plugin's i18n skill to this Rust app. The checks are tests
-in `src/i18n/audit.rs` and `src/i18n.rs`; there are no scripts.
+Checks for the app's text catalogs. They are tests in `src/i18n/audit.rs` and
+`src/i18n.rs`; there are no scripts.
 Translator guide: `docs/translating.md`. Book the PC (`risorse-pc`) before any
 cargo command.
 
@@ -26,8 +26,12 @@ while any language lacks keys). To fill them, use the `translate` skill.
 
 ## Rules
 
+- Import the lookups as `use crate::i18n::{t as tr, tf, tn};` (canonical:
+  `t` clashes with the usual `let t = theme::of_ui(ui)`).
 - Keys are literals in code (`tr("page.group.key")`, `tf`, `tn`, or a constant
   starting with a top-level group of `en.json`); never build a key with `format!`.
+  A key built at run time escapes the audit: it is neither checked against
+  `en.json` nor counted as used.
 - A new key goes into `en.json` first, then the translations at the same path.
 - Never rename a key only to tidy it: translators depend on stable keys.
 - Keep JSON UTF-8 with literal characters (no `\u` escapes), two-space indent.
