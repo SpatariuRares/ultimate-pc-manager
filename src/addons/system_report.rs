@@ -451,13 +451,16 @@ mod tests {
         };
         let snap = Snapshot { machine: Some(std::sync::Arc::new(machine)), seq: 1, cpu_total: 12.5, mem_used: 3 << 30, mem_total: 16 << 30, ..Snapshot::default() };
         let settings = Settings::default();
-        let (r, _, _) = started();
+        let (ctx, _) = AddonContext::recording();
+        let mut r = SystemReport::over(vec![("Kernel", "6.8".into())]);
+        r.start(&ctx);
         let report = |code: &str| {
             crate::i18n::apply_choice(code);
             let page = PageContext::new(&settings, &snap);
             let text = r.text(&[r.system_info(&page), sensors(&page)], &[], 1_796_740_325);
             crate::i18n::apply_choice("");
-            text
+            // The up time ticks between the two reports.
+            text.lines().filter(|l| !l.starts_with("Up time:")).collect::<Vec<_>>().join("\n")
         };
         let english = report("en");
         assert!(english.contains("Virtualization: Enabled") && english.contains("Slots: 2 of 4 used") && english.contains("driver 560.35"), "{english}");

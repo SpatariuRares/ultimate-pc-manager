@@ -1364,7 +1364,7 @@ mod tests {
         use crate::addons::flight_recorder::PAUSED;
         assert_eq!(record_action(Recording::Ready), RecordAction::Record(None));
         assert_eq!(record_action(Recording::Off), RecordAction::Record(Some(tr(FLIGHT_RECORDER_OFF))), "off, saying why");
-        assert_eq!(record_action(Recording::Locked(PAUSED)), RecordAction::Record(Some(PAUSED)), "locked, saying why");
+        assert_eq!(record_action(Recording::Locked(PAUSED)), RecordAction::Record(Some(tr(PAUSED))), "locked, saying why");
         assert_eq!(record_action(Recording::Running), RecordAction::Recording, "Recording… with Stop");
     }
 
