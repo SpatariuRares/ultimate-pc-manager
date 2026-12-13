@@ -47,7 +47,9 @@ use std::time::{Duration, Instant};
 
 use egui::{RichText, Ui};
 
-use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Requirements};
+use crate::addons::overview::Intensity;
+use crate::addons::{is_default, read_settings, write_settings, Addon, Consumption, Declared, Requirements};
+use crate::i18n::{t as tr, tf};
 use crate::platform::{lock_state, Action, AddonContext, Generation, PageContext};
 use crate::sampler::{DiskRow, Snapshot};
 use kind::Category;
@@ -74,7 +76,8 @@ pub const ESTIMATE_AFTER_SECS: u64 = 5;
 pub const KEEP_SCANS: usize = 50;
 
 /// The warning under its requirements in Settings › Add-ons.
-pub const READS_EVERYTHING: &str = "Reads every folder of the drive you scan, and saves each finished scan to its History.";
+/// A catalog key: translate it where it is shown.
+pub const READS_EVERYTHING: &str = "diskSpace.note";
 
 /// The scan as the thread and the page share it.
 #[derive(Default)]
@@ -245,9 +248,9 @@ impl Group {
     /// Its words in the menu.
     pub fn label(self) -> &'static str {
         match self {
-            Group::FileSize => "File Size",
-            Group::FileType => "File Type",
-            Group::FolderSize => "Folder Size",
+            Group::FileSize => tr("diskSpace.group.fileSize"),
+            Group::FileType => tr("diskSpace.group.fileType"),
+            Group::FolderSize => tr("diskSpace.group.folderSize"),
         }
     }
 }
@@ -270,8 +273,8 @@ impl Drawing {
     /// Its words in the menu.
     pub fn label(self) -> &'static str {
         match self {
-            Drawing::Balls => "Balls",
-            Drawing::Block => "Block",
+            Drawing::Balls => tr("diskSpace.drawing.balls"),
+            Drawing::Block => tr("diskSpace.drawing.block"),
         }
     }
 }
@@ -299,8 +302,8 @@ impl View {
         if self.running.is_some() {
             return String::new();
         }
-        let prefix = if matches!(self.phase, Phase::Stopping | Phase::Stopped) { "Partial" } else { "Done" };
-        self.last_scan.as_ref().map_or_else(|| "Not scanned".into(), |at| format!("{prefix} {at}"))
+        let key = if matches!(self.phase, Phase::Stopping | Phase::Stopped) { "diskSpace.strip.partial" } else { "diskSpace.strip.done" };
+        self.last_scan.as_ref().map_or_else(|| tr("diskSpace.strip.notScanned").into(), |at| tf(key, &[("when", at)]))
     }
 
     /// The History note under the strip: what will happen before any
@@ -309,8 +312,8 @@ impl View {
     pub fn history_note(&self) -> Option<&'static str> {
         match (self.running.is_some(), self.saved, self.phase) {
             (true, _, _) => None,
-            (false, true, _) => Some(history::SAVED),
-            (false, false, Phase::Idle) => Some(history::SAVED_NOTE),
+            (false, true, _) => Some(tr(history::SAVED)),
+            (false, false, Phase::Idle) => Some(tr(history::SAVED_NOTE)),
             _ => None,
         }
     }
@@ -341,7 +344,7 @@ impl View {
                 present.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.category.index().cmp(&b.category.index())));
                 present
                     .into_iter()
-                    .map(|t| Row { label: t.category.name().into(), bytes: t.bytes, detail: Some(text::files(t.files)), path: None, category: Some(t.category) })
+                    .map(|t| Row { label: t.category.label().into(), bytes: t.bytes, detail: Some(text::files(t.files)), path: None, category: Some(t.category) })
                     .collect()
             }
         }
@@ -429,6 +432,8 @@ struct ViewKey {
     this_folder_only: bool,
     group: Group,
     list_length: usize,
+    /// The language its words are in.
+    language: &'static str,
 }
 
 /// The tree's part of the last view (see [`DiskSpace::view`]).
@@ -562,7 +567,7 @@ impl DiskSpace {
         let s = lock_state(&self.state);
         let Some(t) = &s.tree else { return View::default() };
         let root = SpaceTree::ROOT;
-        let key = ViewKey { revision: t.revision(), level: s.nav.level(t), this_folder_only: s.nav.this_folder_only(), group: self.group, list_length: self.list_length() };
+        let key = ViewKey { revision: t.revision(), level: s.nav.level(t), this_folder_only: s.nav.this_folder_only(), group: self.group, list_length: self.list_length(), language: crate::i18n::language() };
         let mut cache = lock_state(&self.view_cache);
         if cache.key != Some(key) {
             let (view, big) = self.tree_view(t, &s.nav, key);
@@ -574,7 +579,7 @@ impl DiskSpace {
             let today = crate::platform::local_secs().div_euclid(86_400);
             text::finished(&text::day_word(d.day, today), &d.at, d.secs, bytes, v.files)
         });
-        let root_text = v.root.as_deref().unwrap_or_default();
+        let root_text = target::shown_root(v.root.as_deref().unwrap_or_default());
         v.where_it_goes = s.done.as_ref().and(cache.big.as_ref()).map(|(name, b)| text::where_it_goes(name, *b, bytes, root_text));
         v.unmeasured = s.done.as_ref().and(s.expected).and_then(|in_use| text::unmeasured(in_use, bytes, root_text));
         v.skipped = match (s.dismissed, s.unreadable_unknown) {
@@ -591,7 +596,7 @@ impl DiskSpace {
         v.running = s.running.clone();
         v.progress = s.running.as_ref().and(s.expected).filter(|e| *e > 0).map(|e| (bytes as f32 / e as f32).min(0.99));
         v.phase = s.phase;
-        v.last_scan = s.done.as_ref().or(s.stopped.as_ref()).map(|d| format!("{} at {}", text::day_word(d.day, crate::platform::local_secs().div_euclid(86_400)), d.at));
+        v.last_scan = s.done.as_ref().or(s.stopped.as_ref()).map(|d| tf("diskSpace.when.dayAt", &[("day", &text::day_word(d.day, crate::platform::local_secs().div_euclid(86_400))), ("time", &d.at)]));
         v.chip = Self::chip(t, &s.nav, &v.pieces);
         v.saved = s.saved;
         v
@@ -605,8 +610,8 @@ impl DiskSpace {
         let detail = match key {
             nav::Key::Folder(p) => text::files(t.find(p).map_or(0, |n| t.files(n))),
             nav::Key::ThisFolder => text::files(t.loose(level).1),
-            nav::Key::File(_) => piece.category.name().to_string(),
-            nav::Key::Rest => format!("mostly {}", piece.category.name()),
+            nav::Key::File(_) => piece.category.label().to_string(),
+            nav::Key::Rest => tf("diskSpace.mostly", &[("category", &piece.category.label())]),
         };
         let path = actions::item(key, &t.path(level)).map(|p| path_text(&p));
         Some(Chip { key: key.clone(), name: piece.label.clone(), detail, bytes: piece.bytes, path, at: nav.point() })
@@ -634,7 +639,7 @@ impl DiskSpace {
             crumbs: nav.crumbs(t),
             pieces: nav.pieces(t),
             this_folder_only: only,
-            hard_link_limit: t.hard_link_limit().then(|| text::HARD_LINK_LIMIT.to_string()),
+            hard_link_limit: t.hard_link_limit().then(|| tr(text::HARD_LINK_LIMIT).to_string()),
             types: Category::ALL
                 .iter()
                 .map(|&category| {
@@ -881,7 +886,8 @@ impl DiskSpace {
         }
         let t = s.tree.as_ref()?;
         let root = path_text(&t.path(SpaceTree::ROOT));
-        Some(format!("Disk Space finished measuring {root}: {} in {}.", text::size(t.bytes(SpaceTree::ROOT)), text::files(t.files(SpaceTree::ROOT))))
+        let (size, files) = (text::size(t.bytes(SpaceTree::ROOT)), text::files(t.files(SpaceTree::ROOT)));
+        Some(tf("diskSpace.notice", &[("root", &target::shown_root(&root)), ("size", &size), ("files", &files)]))
     }
 
     /// How many scan threads are still running.
@@ -970,7 +976,7 @@ impl DiskSpace {
 
     /// The open Clear History confirmation (title, text).
     pub fn clear_question(&self) -> Option<(&'static str, String)> {
-        self.clear_asked.then(|| (history::CLEAR_TITLE, history::clear_text(lock_state(&self.shelf).entries.len())))
+        self.clear_asked.then(|| (tr(history::CLEAR_TITLE), history::clear_text(lock_state(&self.shelf).entries.len())))
     }
 
     /// The answer to Clear History: removes every saved scan when `clear`.
@@ -1032,7 +1038,7 @@ impl DiskSpace {
             // Worded for what is missing: program launch, else the trash tool.
             page.actions.push(Action::Say(why));
         } else if !actions::trashable(&path, &protected) {
-            page.actions.push(Action::Say(actions::NOT_TRASHABLE.into()));
+            page.actions.push(Action::Say(tr(actions::NOT_TRASHABLE).into()));
         } else {
             // The piece the page shows, else the item among the level's largest files and folders.
             let listed = |rows: &[(String, u64)]| rows.iter().find(|(p, _)| Path::new(p) == path).map(|(_, b)| *b);
@@ -1045,7 +1051,8 @@ impl DiskSpace {
     pub fn trash_question(&self) -> Option<(&'static str, String)> {
         let q = self.trash_asked.as_ref()?;
         let size = q.bytes.map(|b| format!(" ({})", text::size(b))).unwrap_or_default();
-        Some(("Move to trash?", format!("Move \"{}\"{size} to the trash?\n{}", short_name(&q.path), q.path.display())))
+        let (name, path) = (short_name(&q.path), q.path.display());
+        Some((tr("diskSpace.trash.title"), tf("diskSpace.trash.text", &[("name", &name), ("size", &size), ("path", &path)])))
     }
 
     /// The answer to Move to trash: moves the item when `yes`, and says how it went.
@@ -1056,7 +1063,7 @@ impl DiskSpace {
         }
         let done = match &self.context {
             Some(context) => actions::move_to_trash(context, &q.path),
-            None => Err(actions::TRASH_FAILED.to_string()),
+            None => Err(tr(actions::TRASH_FAILED).to_string()),
         };
         page.actions.push(Action::Say(done.unwrap_or_else(|e| e)));
     }
@@ -1151,7 +1158,7 @@ impl DiskSpace {
         }
         let v = self.view();
         self.confirm = Some(StopQuestion {
-            title: phase::stop_title(v.running.as_deref().unwrap_or_default()),
+            title: phase::stop_title(target::shown_root(v.running.as_deref().unwrap_or_default())),
             text: phase::stop_text(v.progress),
             then_target,
             dont_ask: false,
@@ -1193,9 +1200,9 @@ impl DiskSpace {
     pub fn menu(&self, disks: &[DiskRow]) -> Menu {
         let v = self.view();
         let running = v.running.is_some();
-        let start = self.target.as_ref().map_or_else(|| "Start".to_string(), |t| start_label(t, v.root.as_deref()));
+        let start = self.target.as_ref().map_or_else(|| tr("diskSpace.menu.start").to_string(), |t| start_label(t, v.root.as_deref()));
         let can_start = !running && self.target.as_ref().is_some_and(|t| t.plan(disks).is_ok());
-        let pause = if matches!(v.phase, Phase::Paused | Phase::PausePending) { "Resume" } else { "Pause" };
+        let pause = if matches!(v.phase, Phase::Paused | Phase::PausePending) { tr("diskSpace.menu.resume") } else { tr("diskSpace.menu.pause") };
         Menu { start, can_start, running, pause, can_clear: !running && !self.history().entries.is_empty() }
     }
 
@@ -1228,7 +1235,7 @@ impl DiskSpace {
     /// Choose Folder…: the folder picker (None when cancelled; when it
     /// could not be shown, the reason is said once the page is drawn).
     fn pick_folder(&mut self) -> Option<Target> {
-        let picked = self.context.as_ref()?.pick_folder("Choose a folder to measure", "Choose");
+        let picked = self.context.as_ref()?.pick_folder(tr("diskSpace.menu.pickTitle"), tr("diskSpace.menu.pickButton"));
         crate::platform::chosen(picked, &mut self.said).map(Target::Folder)
     }
 }
@@ -1237,7 +1244,8 @@ impl DiskSpace {
 /// results shown are that target's.
 pub fn start_label(t: &Target, root: Option<&str>) -> String {
     let again = root == Some(t.name());
-    format!("Start: measure {}{}", t.name(), if again { " again" } else { "" })
+    let key = if again { "diskSpace.menu.measureAgain" } else { "diskSpace.menu.measure" };
+    tf(key, &[("name", &t.shown_name())])
 }
 
 /// What the toolbar and the Disk Space menu offer now.
@@ -1272,23 +1280,20 @@ impl Addon for DiskSpace {
     fn id(&self) -> &'static str {
         "disk-space"
     }
-    fn name(&self) -> &'static str {
-        "Disk Space"
-    }
     fn aliases(&self) -> &'static [&'static str] {
         // The page's alternative id.
         &["diskspace"]
     }
     fn description(&self) -> &'static str {
-        "Free and used space on every drive, and the folders and files that take it."
+        crate::i18n::t("diskSpace.description")
     }
     /// No administrator (protected folders are counted as unreadable), no
     /// internet, no other program; it warns that it reads the whole disk.
     fn requirements(&self) -> Requirements {
-        Requirements { note: Some(READS_EVERYTHING), ..Requirements::default() }
+        Requirements { note: Some(crate::i18n::t(READS_EVERYTHING)), ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "Low", network: "None", disk: "High while scanning", when: "Only when you start a scan" }
+        Consumption { cpu: Declared::LOW, network: Declared::NONE, disk: Declared::new(Intensity::High, "diskSpace.use.disk"), when: "diskSpace.use.when" }
     }
 
     /// Lists the scan history (small summaries only); never scans.
@@ -1347,7 +1352,7 @@ impl Addon for DiskSpace {
     }
 
     fn menu_title(&self) -> Option<&'static str> {
-        Some("Disk Space")
+        Some(self.name())
     }
 
     /// Start, Pause/Resume, Stop, target, group, view, Clear History…
@@ -1375,7 +1380,7 @@ impl Addon for DiskSpace {
         let today = crate::platform::local_secs().div_euclid(86_400);
         let history = self.history();
         ui.add_space(10.0);
-        ui.label(RichText::new("Disk Space").strong());
+        ui.label(RichText::new(self.name()).strong());
         for line in tile(&page.sample.disks, history.entries.first(), today) {
             ui.label(RichText::new(line).color(sub));
         }
@@ -1386,37 +1391,37 @@ impl Addon for DiskSpace {
     fn settings_section(&mut self, ui: &mut Ui, page: &mut PageContext) {
         use crate::widgets::parts::{group_heading, setting_folder, setting_number, setting_switch, sub_setting_number, FolderAct};
         let _ = page;
-        group_heading(ui, "Scans");
+        group_heading(ui, tr("diskSpace.settings.scans"));
         let mut ask = !self.suppress_stop_confirm;
-        if setting_switch(ui, "Ask before stopping a scan", None, &mut ask) {
+        if setting_switch(ui, tr("diskSpace.settings.askStop"), None, &mut ask) {
             self.ask_before_stopping(ask);
         }
         let mut n = self.list_length();
-        if setting_number(ui, "Items in the largest files and folders lists", None, &mut n, MIN_LIST..=MAX_LIST, "items") {
+        if setting_number(ui, tr("diskSpace.settings.listLength"), None, &mut n, MIN_LIST..=MAX_LIST, tr("diskSpace.settings.items")) {
             self.list_len = Some(n);
         }
-        group_heading(ui, "History");
+        group_heading(ui, tr("diskSpace.settings.history"));
         let mut limited = self.keep_scans.is_some();
-        if setting_switch(ui, "Keep only the latest scans", Some("Older scans are removed when the next one is saved"), &mut limited) {
+        if setting_switch(ui, tr("diskSpace.settings.keepLatest"), Some(tr("diskSpace.settings.keepLatestHint")), &mut limited) {
             self.keep_scans = limited.then_some(KEEP_SCANS);
         }
         let mut keep = self.keep_scans.unwrap_or(KEEP_SCANS);
-        let changed = ui.add_enabled_ui(limited, |ui| sub_setting_number(ui, "Scans to keep in History", None, &mut keep, 1..=1000, "scans")).inner;
+        let changed = ui.add_enabled_ui(limited, |ui| sub_setting_number(ui, tr("diskSpace.settings.keep"), None, &mut keep, 1..=1000, tr("diskSpace.settings.scansUnit"))).inner;
         if changed && limited {
             self.keep_scans = Some(keep);
         }
         let shown = self.history_folder.clone().unwrap_or_else(history::default_folder);
-        match setting_folder(ui, "History folder", None, &shown, Some(("Reset to default", self.history_folder.is_some())), true) {
+        match setting_folder(ui, tr("diskSpace.settings.folder"), None, &shown, Some((tr("diskSpace.settings.reset"), self.history_folder.is_some())), true) {
             FolderAct::Choose => {
-                if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder("Choose the folder for the scan history", "Choose"), &mut page.actions)) {
+                if let Some(dir) = self.context.as_ref().and_then(|c| crate::platform::chosen(c.pick_folder(tr("diskSpace.settings.pickTitle"), tr("diskSpace.menu.pickButton")), &mut page.actions)) {
                     self.set_history_folder(Some(dir));
                 }
             }
             FolderAct::Reset => self.set_history_folder(None),
             FolderAct::None => {}
         }
-        group_heading(ui, "Summary");
-        setting_switch(ui, "Show a tile on Summary", Some("Free space and the last scan"), &mut self.summary_tile);
+        group_heading(ui, tr("diskSpace.settings.summary"));
+        setting_switch(ui, tr("diskSpace.settings.tile"), Some(tr("diskSpace.settings.tileHint")), &mut self.summary_tile);
     }
 
     fn on_sample(&mut self, sample: &Snapshot) {
@@ -1448,16 +1453,17 @@ fn app_history() -> Option<Result<history::Store, String>> {
 
 /// The Summary tile's lines: each drive's free space, then the last scan.
 pub fn tile(disks: &[DiskRow], last: Option<&history::Summary>, today: i64) -> Vec<String> {
-    let mut lines: Vec<String> = disks.iter().map(|d| format!("{}   {} free of {}", d.mount, text::size(d.free), text::size(d.total))).collect();
+    let mut lines: Vec<String> = disks.iter().map(|d| tf("diskSpace.tile.drive", &[("mount", &d.mount), ("free", &text::size(d.free)), ("total", &text::size(d.total))])).collect();
     if lines.is_empty() {
-        lines.push("Reading drives\u{2026}".into());
+        lines.push(tr("diskSpace.tile.reading").into());
     }
     lines.push(match last {
         Some(e) => {
             let done = Done::at(e.finished, 0);
-            format!("Last scan: {} {} at {}", e.root_path, text::day_word(done.day, today), done.at)
+            let when = tf("diskSpace.when.dayAt", &[("day", &text::day_word(done.day, today)), ("time", &done.at)]);
+            tf("diskSpace.tile.last", &[("root", &target::shown_root(&e.root_path)), ("when", &when)])
         }
-        None => "No scan yet".into(),
+        None => tr("diskSpace.tile.none").into(),
     });
     lines
 }

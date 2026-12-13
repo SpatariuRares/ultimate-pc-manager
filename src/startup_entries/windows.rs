@@ -22,7 +22,7 @@ fn approved(hive: &RegKey, key: &str, name: &str) -> bool {
 
 /// Where the list comes from, as the page's band says it.
 pub fn sources_note() -> &'static str {
-    "From the Run keys and Startup folders"
+    crate::i18n::t("startup.sources.windows")
 }
 
 pub fn list_startup() -> Vec<StartupEntry> {
@@ -74,7 +74,7 @@ pub fn set_startup_enabled(row: &StartupEntry, enable: bool) -> Result<(), Strin
     let hive = if row.hkcu { RegKey::predef(HKEY_CURRENT_USER) } else { RegKey::predef(HKEY_LOCAL_MACHINE) };
     let (key, _) = hive
         .create_subkey(&row.approved_key)
-        .map_err(|_| "Access denied. Run the app as administrator to change this entry.".to_string())?;
+        .map_err(|_| crate::i18n::t("startup.errors.accessDenied").to_string())?;
     let value_name = if row.location == "Startup folder" {
         std::path::Path::new(&row.command).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
     } else {

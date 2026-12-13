@@ -14,12 +14,13 @@ use std::sync::Arc;
 
 use super::{StartupEntry, StartupSource};
 use crate::platform::ProcessRunner;
+use crate::i18n::{t as tr, tf};
 use crate::services::sources::{run_text, Output};
 
 pub const LOGIN_ITEMS: &str = "login-items";
-const NO_OSASCRIPT: &str = "osascript could not be started.";
+const NO_OSASCRIPT: &str = "startup.errors.osascriptNotStarted";
 /// Said when macOS refuses to let this app control System Events.
-pub const AUTOMATION_DENIED: &str = "allow this app to control System Events in System Settings › Privacy & Security › Automation to see them";
+pub const AUTOMATION_DENIED: &str = "startup.errors.automationDenied";
 
 /// The Login Items of the user, and the file remembering the removed ones.
 pub struct LoginItems {
@@ -107,7 +108,7 @@ impl LoginItems {
             let _ = std::fs::create_dir_all(dir);
         }
         let text: String = items.iter().map(|i| i.line() + "\n").collect();
-        std::fs::write(&self.removed, text).map_err(|e| format!("Could not remember the removed Login Item: {e}"))
+        std::fs::write(&self.removed, text).map_err(|e| tf("startup.errors.rememberRemoved", &[("error", &e)]))
     }
 
     /// Runs the AppleScript `lines` with `args` (passed as `argv`, never
@@ -120,13 +121,13 @@ impl LoginItems {
         argv.extend(["-e", "end run"]);
         argv.extend(args);
         match run_text(self.runner.as_ref(), "osascript", &argv) {
-            Output::NotStarted => Err(NO_OSASCRIPT.into()),
+            Output::NotStarted => Err(tr(NO_OSASCRIPT).into()),
             Output::Exited(0, text) => Ok(text),
             Output::Exited(code, text) => Err(match crate::action_elevation::script_error(&text) {
                 // errAEEventNotPermitted: the Automation permission is denied.
-                Some((-1743, _)) => AUTOMATION_DENIED.into(),
+                Some((-1743, _)) => tr(AUTOMATION_DENIED).into(),
                 Some((_, message)) if !message.is_empty() => message,
-                _ => format!("osascript ended with code {code}"),
+                _ => tf("startup.errors.programEnded", &[("program", &"osascript"), ("code", &code)]),
             }),
         }
     }
@@ -150,7 +151,7 @@ impl StartupSource for LoginItems {
     /// Off removes the item (remembering it), on adds it again from its path.
     fn set_enabled(&self, entry: &StartupEntry, enable: bool) -> Result<(), String> {
         if entry.key.trim().is_empty() || entry.command.trim().is_empty() {
-            return Err(format!("\"{}\" is not a Login Item.", entry.name));
+            return Err(tf("startup.errors.notALoginItem", &[("name", &entry.name)]));
         }
         let mut remembered = self.remembered();
         if enable {
@@ -209,8 +210,8 @@ mod tests {
     fn a_denied_automation_permission_is_worded_not_an_empty_list() {
         let runner = Arc::new(RecordingRunner::default());
         runner.prepare(When::Nth(0), 1, "54:62: execution error: Not authorized to send Apple events to System Events. (-1743)\n");
-        assert_eq!(source(&runner, scratch("denied")).list().unwrap_err(), AUTOMATION_DENIED);
-        assert!(AUTOMATION_DENIED.contains("Automation"), "names the permission that unlocks them");
+        assert_eq!(source(&runner, scratch("denied")).list().unwrap_err(), tr(AUTOMATION_DENIED));
+        assert!(tr(AUTOMATION_DENIED).contains("Automation"), "names the permission that unlocks them");
     }
 
     #[test]
@@ -219,7 +220,7 @@ mod tests {
         runner.prepare(When::Nth(0), 1, "10:20: execution error: System Events got an error: Connection is invalid. (-609)\n");
         assert_eq!(source(&runner, scratch("fail")).list().unwrap_err(), "System Events got an error: Connection is invalid.");
         let runner = Arc::new(RecordingRunner::default());
-        assert_eq!(source(&runner, scratch("missing")).list().unwrap_err(), NO_OSASCRIPT);
+        assert_eq!(source(&runner, scratch("missing")).list().unwrap_err(), tr(NO_OSASCRIPT));
     }
 
     fn asked(runner: &RecordingRunner) -> Vec<(String, Vec<String>)> {
@@ -279,7 +280,7 @@ mod tests {
         runner.prepare(When::Nth(0), 1, "1:2: execution error: Not authorized to send Apple events to System Events. (-1743)\n");
         runner.prepare(When::Nth(1), 0, "");
         let s = source(&runner, scratch("refused"));
-        assert_eq!(s.set_enabled(&helper(), false).unwrap_err(), AUTOMATION_DENIED);
+        assert_eq!(s.set_enabled(&helper(), false).unwrap_err(), tr(AUTOMATION_DENIED));
         assert!(s.list().unwrap().is_empty());
     }
 

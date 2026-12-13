@@ -69,7 +69,7 @@ pub use page_actions::{Action, EXPLORER_NOT_ENDED, EXPLORER_NOT_RESTARTED, REVEA
 pub use page_context::{Owner, PageContext, ReportParts};
 #[cfg(test)]
 pub use recording_runner::{Dialog, RecordingRunner, When};
-pub use runner::{open_elevated, restart_elevated, ProcessRunner, Ran, SystemRunner, ELEVATION_CANCELLED};
+pub use runner::{elevation_cancelled, open_elevated, restart_elevated, ProcessRunner, Ran, SystemRunner};
 // Nothing outside page_context reads Owners; re-exported so its path stays.
 #[allow(unused_imports)]
 pub use page_context::Owners;

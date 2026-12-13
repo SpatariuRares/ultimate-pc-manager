@@ -7,6 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 
 use super::inventory::{self, Exposure, Proto, Row};
 use super::SortColumn;
+use crate::i18n::{t as tr, tf, tn};
 
 /// What identifies a connection from one reading to the next: its state
 /// may change (Established to Close wait), its ends and owner do not.
@@ -149,9 +150,9 @@ pub fn lines(groups: &[Group], expanded: &HashSet<Exposure>) -> Vec<Item> {
 /// The text of a "Show N more" line: "Show 111" when the group shows none.
 pub fn more_text(hidden: usize, total: usize) -> String {
     if hidden == total {
-        format!("Show {hidden}")
+        tf("connections.groups.show", &[("hidden", &hidden)])
     } else {
-        format!("Show {hidden} more")
+        tf("connections.groups.showMore", &[("hidden", &hidden)])
     }
 }
 
@@ -161,23 +162,17 @@ pub fn hint(exposure: Exposure, rows: &[Row], group: &[usize]) -> String {
         Exposure::AllInterfaces => {
             let tcp = group.iter().filter(|&&i| rows[i].is_tcp_listener()).count();
             let udp = group.iter().filter(|&&i| rows[i].proto == Proto::Udp).count();
-            format!("Public: {} and {}", plural(tcp, "TCP listener"), plural(udp, "UDP socket"))
+            let tcp = tn("connections.groups.tcpListeners", tcp as u64, &[]);
+            let udp = tn("connections.groups.udpSockets", udp as u64, &[]);
+            tf("connections.groups.public", &[("tcp", &tcp), ("udp", &udp)])
         }
-        Exposure::Internet => "connections going out".into(),
+        Exposure::Internet => tr("connections.groups.internet").into(),
         Exposure::LocalNetwork => match common_subnet(rows, group) {
-            Some([a, b, c]) => format!("devices at home, {a}.{b}.{c}.x"),
-            None => "devices at home".into(),
+            Some([a, b, c]) => tf("connections.groups.homeSubnet", &[("subnet", &format!("{a}.{b}.{c}"))]),
+            None => tr("connections.groups.home").into(),
         },
-        Exposure::Loopback => "programs on this PC talking to each other".into(),
-        Exposure::Unspecified => "not enough socket data to classify".into(),
-    }
-}
-
-fn plural(n: usize, what: &str) -> String {
-    if n == 1 {
-        format!("1 {what}")
-    } else {
-        format!("{n} {what}s")
+        Exposure::Loopback => tr("connections.groups.loopback").into(),
+        Exposure::Unspecified => tr("connections.groups.unspecified").into(),
     }
 }
 

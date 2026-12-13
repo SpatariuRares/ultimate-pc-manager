@@ -5,6 +5,7 @@ use egui::{Align, Layout, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::addons::Core;
+use crate::i18n::{t as tr, tf, tn};
 use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::list_pages::{by_words, fact_values, panel_title, summary_band, GAP};
@@ -59,7 +60,7 @@ impl CorePage for StartupPage {
         }
         let list = self.list.clone().unwrap_or_default();
         ui.horizontal(|ui| {
-            page_title(ui, Core::Startup.id(), "Startup apps");
+            page_title(ui, Core::Startup.id(), tr("startup.title"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if refresh_button(ui).clicked() {
                     self.reload(ctx.system, ctx.availability);
@@ -74,20 +75,19 @@ impl CorePage for StartupPage {
         ui.add_space(GAP);
         // A system without startup apps is not an error: no red mark.
         if let Some(why) = ctx.availability.unavailable_text(SystemFacility::StartupEntries) {
-            summary_band(ui, Mark::None, "Startup apps are not listed on this system", &why);
+            summary_band(ui, Mark::None, tr("startup.unavailable"), &why);
             return;
         }
         let off = list.iter().filter(|r| !r.enabled).count();
-        let off = match off {
-            0 => String::new(),
-            1 => "1 of them is turned off. ".to_string(),
-            n => format!("{n} of them are turned off. "),
+        let sources = crate::startup_entries::sources_note();
+        let sub = match off {
+            0 => tf("startup.band.sub", &[("sources", &sources)]),
+            n => tn("startup.band.subWithOff", n as u64, &[("sources", &sources)]),
         };
-        let sub = format!("{off}{}, read when the page opens and on Refresh.", crate::startup_entries::sources_note());
         summary_band(ui, Mark::None, &startup_headline(&list), &sub);
         for notice in &self.notices {
             let t = theme::of_ui(ui);
-            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).font(t.fonts.label.clone()));
+            ui.label(egui::RichText::new(tf("startup.couldNotRead", &[("notice", notice)])).color(t.red).font(t.fonts.label.clone()));
         }
         let selected = self.selected;
         // The rows by the column last clicked; a row keeps its place in
@@ -111,10 +111,16 @@ impl CorePage for StartupPage {
                         .column(Column::initial(170.0).clip(true))
                         .column(Column::remainder().clip(true))
                         .header(TABLE_HEADER_HEIGHT, |mut h| {
-                            for t in ["Name", "Status", "Location", "Command"] {
+                            // The column (the name the saved sort keeps) and its words.
+                            for (column, label) in [
+                                ("Name", tr("startup.columns.name")),
+                                ("Status", tr("startup.columns.status")),
+                                ("Location", tr("startup.columns.location")),
+                                ("Command", tr("startup.columns.command")),
+                            ] {
                                 h.col(|ui| {
-                                    if parts::sortable_heading(ui, t, sort) {
-                                        new_sort = Some(sort.clicked(t));
+                                    if parts::sortable_heading_of(ui, column, label, sort) {
+                                        new_sort = Some(sort.clicked(column));
                                     }
                                 });
                             }
@@ -133,7 +139,7 @@ impl CorePage for StartupPage {
                                     cell_text(ui, status_word(r), ink, on);
                                 });
                                 row.col(|ui| {
-                                    cell_text(ui, &r.location, CellInk::Soft, on);
+                                    cell_text(ui, location_word(&r.location), CellInk::Soft, on);
                                 });
                                 row.col(|ui| {
                                     cell_text(ui, &r.command, CellInk::Soft, on);
@@ -147,11 +153,11 @@ impl CorePage for StartupPage {
                                         actions.push(Action::Startup(r.id.clone(), !r.enabled));
                                         ui.close();
                                     }
-                                    if ui.button("Open file location").clicked() {
+                                    if ui.button(tr("startup.actions.openLocation")).clicked() {
                                         actions.push(Action::OpenLocation(location_target(r)));
                                         ui.close();
                                     }
-                                    if ui.button("Search online").clicked() {
+                                    if ui.button(tr("startup.actions.searchOnline")).clicked() {
                                         actions.push(Action::SearchOnline(r.name.clone()));
                                         ui.close();
                                     }
@@ -188,7 +194,7 @@ fn startup_order(a: &StartupRow, b: &StartupRow, column: &str) -> std::cmp::Orde
     match column {
         "Name" => by_words(&a.name, &b.name),
         "Status" => by_words(status_word(a), status_word(b)),
-        "Location" => by_words(&a.location, &b.location),
+        "Location" => by_words(location_word(&a.location), location_word(&b.location)),
         "Command" => by_words(&a.command, &b.command),
         _ => std::cmp::Ordering::Equal,
     }
@@ -201,19 +207,38 @@ const LOGIN_ITEM: &str = "Login Item";
 /// is removed and added back; any other entry is disabled and enabled.
 fn toggle_word(r: &StartupRow) -> &'static str {
     match (r.location == LOGIN_ITEM, r.enabled) {
-        (true, true) => "Remove",
-        (true, false) => "Add back",
-        (false, true) => "Disable",
-        (false, false) => "Enable",
+        (true, true) => tr("startup.actions.remove"),
+        (true, false) => tr("startup.actions.addBack"),
+        (false, true) => tr("startup.actions.disable"),
+        (false, false) => tr("startup.actions.enable"),
     }
 }
 
 /// The status of `r`: a Login Item turned off is removed, not disabled.
 fn status_word(r: &StartupRow) -> &'static str {
     match (r.location == LOGIN_ITEM, r.enabled) {
-        (_, true) => "Enabled",
-        (true, false) => "Removed",
-        (false, false) => "Disabled",
+        (_, true) => tr("startup.status.enabled"),
+        (true, false) => tr("startup.status.removed"),
+        (false, false) => tr("startup.status.disabled"),
+    }
+}
+
+/// An entry's location (the sources fill it in English, the words they and
+/// the page reason about) in the active language; a location no key knows
+/// (a folder) is shown as it is.
+fn location_word(location: &str) -> &str {
+    match location {
+        LOGIN_ITEM => tr("startup.location.loginItem"),
+        "User LaunchAgent" => tr("startup.location.userLaunchAgent"),
+        "Mac-wide LaunchAgent" => tr("startup.location.macLaunchAgent"),
+        "LaunchDaemon" => tr("startup.location.launchDaemon"),
+        "Registry (current user)" => tr("startup.location.registryUser"),
+        "Registry (all users)" => tr("startup.location.registryAll"),
+        "Startup folder" => tr("startup.location.startupFolder"),
+        "User service" => tr("startup.location.userService"),
+        "User autostart" => tr("startup.location.userAutostart"),
+        "System autostart" => tr("startup.location.systemAutostart"),
+        other => other,
     }
 }
 
@@ -222,8 +247,14 @@ fn status_word(r: &StartupRow) -> &'static str {
 fn startup_detail(ui: &mut Ui, r: &StartupRow) -> bool {
     panel_title(ui, &r.name);
     // A field the entry has not is left out, not shown empty.
-    let (labels, values): (Vec<&str>, Vec<&str>) =
-        [("Status", status_word(r)), ("Location", r.location.as_str()), ("Command", r.command.as_str())].into_iter().filter(|(_, v)| !v.is_empty()).unzip();
+    let (labels, values): (Vec<&str>, Vec<&str>) = [
+        (tr("startup.columns.status"), status_word(r)),
+        (tr("startup.columns.location"), location_word(&r.location)),
+        (tr("startup.columns.command"), r.command.as_str()),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !v.is_empty())
+    .unzip();
     facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
     ui.add_space(8.0);
     parts::outline_button(ui, toggle_word(r), true).clicked()
@@ -243,11 +274,10 @@ fn location_target(r: &StartupRow) -> String {
 /// an empty list.
 fn startup_headline(rows: &[StartupRow]) -> String {
     if rows.is_empty() {
-        return "No startup apps were found".to_string();
+        return tr("startup.headline.none").to_string();
     }
     let on = rows.iter().filter(|r| r.enabled).count();
-    let verb = if on == 1 { "is" } else { "are" };
-    format!("{on} of {} startup apps {verb} enabled", rows.len())
+    tn("startup.headline.enabled", on as u64, &[("total", &rows.len())])
 }
 
 #[cfg(test)]
@@ -304,6 +334,58 @@ mod tests {
     }
 
     #[test]
+    fn in_italian_the_startup_page_its_band_and_its_actions_are_italian() {
+        crate::i18n::apply_choice("it");
+        let env = Env::new();
+        let steam = StartupRow { location: "Startup folder".into(), ..entry("a", "Steam", true) };
+        let notes = StartupRow { location: "Login Item".into(), ..entry("b", "Notes", false) };
+        env.system.script_startup(vec![steam, notes, entry("c", "Zoom", true)]);
+        env.system.script_startup_notices(vec!["x: boom".into()]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Steam");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        let sources = crate::startup_entries::sources_note();
+        crate::i18n::apply_choice("");
+        let band = format!("1 di queste è disattivata. {sources}, lette all'apertura della pagina e con Aggiorna.");
+        for w in [
+            "App di avvio",
+            "2 di 3 app di avvio sono attivate",
+            band.as_str(),
+            "Impossibile leggere x: boom",
+            "Nome",
+            "Stato",
+            "Posizione",
+            "Comando",
+            "Attivata",
+            "Rimossa",
+            "Cartella Esecuzione automatica",
+            "Elemento di login",
+            "Disattiva",
+        ] {
+            assert!(has(&shown, w), "{w} in {shown:?}");
+        }
+        assert!(!sources.starts_with("From"), "the sources in Italian: {sources}");
+        for english in ["Startup apps", "Status", "Enabled", "Disable", "Login Item"] {
+            assert!(!has(&shown, english), "{english} left in English: {shown:?}");
+        }
+    }
+
+    #[test]
+    fn in_italian_an_empty_or_unavailable_startup_list_says_so_in_italian() {
+        crate::i18n::apply_choice("it");
+        let env = Env::new();
+        env.system.script_startup(vec![]);
+        let empty = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
+        let mut off = Env::new();
+        off.availability = crate::availability::Availability::everything_without(&[SystemFacility::StartupEntries]);
+        let unavailable = texts(&ui_ctx(), &mut StartupPage::default(), &off.ctx());
+        crate::i18n::apply_choice("");
+        assert!(has(&empty, "Nessuna app di avvio trovata"), "{empty:?}");
+        assert!(has(&unavailable, "Le app di avvio non sono elencate su questo sistema"), "{unavailable:?}");
+    }
+
+    #[test]
     fn the_startup_panel_holds_the_rows_fields() {
         let r = StartupRow { name: "Steam".into(), command: "steam.exe -silent".into(), location: "HKCU Run".into(), enabled: false, ..Default::default() };
         let shown = words(|ui| {
@@ -322,10 +404,10 @@ mod tests {
         let mut page = StartupPage::default();
         let ui = ui_ctx();
         let none = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&none, EMPTY_DETAIL), "{none:?}");
+        assert!(has(&none, crate::i18n::t(EMPTY_DETAIL)), "{none:?}");
         click(&ui, &mut page, &env.ctx(), "Steam");
         let chosen = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&chosen, EMPTY_DETAIL));
+        assert!(!has(&chosen, crate::i18n::t(EMPTY_DETAIL)));
         assert_eq!(chosen.iter().filter(|w| *w == "HKCU Run").count(), 2, "the location in the list and in the panel");
         assert_eq!(chosen.iter().filter(|w| *w == "Disable").count(), 2, "Disable in the header and in the panel");
     }
@@ -503,7 +585,7 @@ mod tests {
         click(&ui, &mut page, &env.ctx(), "Discord");
         // Another page is shown for a while: this one is not drawn.
         let back = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&back, EMPTY_DETAIL), "{back:?}");
+        assert!(!has(&back, crate::i18n::t(EMPTY_DETAIL)), "{back:?}");
         assert_eq!(back.iter().filter(|w| *w == "Enable").count(), 2, "the actions of the chosen entry");
     }
 

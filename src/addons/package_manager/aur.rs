@@ -25,6 +25,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
+use crate::i18n::{t as tr, tf};
 use crate::platform::{AddonContext, Ran};
 
 use super::catalog::{ExitClass, Found, InstalledPackage, PackageSource, Target};
@@ -42,7 +43,7 @@ pub const PACKAGE_PAGE: &str = "https://aur.archlinux.org/packages/";
 pub const PKGBUILD_PAGE: &str = "https://aur.archlinux.org/cgit/aur.git/tree/PKGBUILD?h=";
 
 /// Why nothing is built when no helper is installed.
-const NO_HELPER: &str = "no AUR helper (paru or yay) is installed.";
+const NO_HELPER: &str = "packageManager.aur.noHelper";
 
 use crate::action_elevation::{PkexecRefusal, PKEXEC_NOT_AUTHORISED as NOT_AUTHORISED, PKEXEC_PROMPT_CLOSED as PROMPT_CLOSED};
 
@@ -106,7 +107,7 @@ pub fn valid_name(name: &str) -> bool {
 
 /// The refusal of something that is not an Arch package name.
 fn not_a_name(name: &str) -> Ran {
-    Ran::NotStarted(format!("\"{name}\" is not an AUR package name."))
+    Ran::NotStarted(tf("packageManager.aur.notAName", &[("name", &name)]))
 }
 
 /// `text` without its terminal colour sequences.
@@ -210,19 +211,12 @@ impl Review {
 
     /// The only action that confirms it.
     pub fn confirm_label(&self) -> String {
-        format!("I have read the PKGBUILD \u{2014} build {} {}", self.name, self.version)
+        tf("packageManager.aur.confirm", &[("name", &self.name), ("version", &self.version)])
     }
 
     /// Why it was not built, and how to build it.
     pub fn text(&self) -> String {
-        format!(
-            "needs review: AUR packages are build scripts written by their maintainers, which nobody checks. Read its PKGBUILD at {} \
-             (its page: {}). Building it also imports the PGP keys its PKGBUILD names. Then choose \u{201c}{}\u{201d}; \
-             installs and updates in a series never build it.",
-            self.pkgbuild_link(),
-            self.page_link(),
-            self.confirm_label()
-        )
+        tf("packageManager.aur.needsReview", &[("pkgbuild", &self.pkgbuild_link()), ("page", &self.page_link()), ("confirm", &self.confirm_label())])
     }
 }
 
@@ -296,14 +290,12 @@ fn settings_refusal(kind: HelperKind, config: &str) -> Option<String> {
 fn yay_refusal(config: &str) -> Option<String> {
     let value: serde_json::Value = match serde_json::from_str(config.trim()) {
         Ok(value) => value,
-        Err(_) => return Some("yay's settings could not be read, so it is not known whether its sudoloop is off.".into()),
+        Err(_) => return Some(tr("packageManager.aur.yayUnreadable").into()),
     };
     match value.get("sudoloop") {
         Some(serde_json::Value::Bool(false)) => None,
-        Some(serde_json::Value::Bool(true)) => Some(
-            "yay's settings turn sudoloop on, which runs \u{201c}pkexec -v\u{201d} and fails. Set \u{201c}sudoloop\u{201d} to false in yay's config.json, then build it again.".into(),
-        ),
-        _ => Some("yay's settings do not say whether its sudoloop is off.".into()),
+        Some(serde_json::Value::Bool(true)) => Some(tr("packageManager.aur.yaySudoloop").into()),
+        _ => Some(tr("packageManager.aur.yayUnknown").into()),
     }
 }
 
@@ -312,7 +304,7 @@ fn yay_refusal(config: &str) -> Option<String> {
 /// settings, and a build needs SudoFlags empty or absent (paru adds them
 /// to pkexec's arguments).
 fn paru_refusal(config: &str) -> Option<String> {
-    const UNREADABLE: &str = "paru's settings could not be read, so it is not known whether SudoFlags is empty.";
+    const UNREADABLE: &str = "packageManager.aur.paruUnreadable";
     const EMPTY: [&str; 5] = ["", "[]", "\"\"", "None", "Some([])"];
     let (mut recognised, mut flags_set) = (false, false);
     for line in plain(config).lines() {
@@ -332,9 +324,9 @@ fn paru_refusal(config: &str) -> Option<String> {
         }
     }
     if !recognised {
-        return Some(UNREADABLE.into());
+        return Some(tr(UNREADABLE).into());
     }
-    flags_set.then(|| "paru's settings set SudoFlags, which paru would pass to pkexec. Clear SudoFlags in your paru.conf, then build it again.".into())
+    flags_set.then(|| tr("packageManager.aur.paruSudoFlags").into())
 }
 
 /// The helper and version `paru --version` or `yay --version` printed
@@ -355,7 +347,7 @@ impl Aur {
     fn ask(ctx: &AddonContext, program: &str, args: &[&str], stop: &AtomicBool) -> Option<Result<(i32, String), String>> {
         match readiness::ask(ctx, program, args, stop, Locale::Fixed)? {
             Answer::Exited(code, text) => Some(Ok((code, text))),
-            Answer::NotStarted => Some(Err(format!("{program} did not start."))),
+            Answer::NotStarted => Some(Err(tf("packageManager.source.didNotStart", &[("program", &program)]))),
         }
     }
 
@@ -369,7 +361,7 @@ impl Aur {
             Ok((0, text)) => Ok(parse_foreign(&text)),
             // pacman exits with 1 when nothing is listed.
             Ok((1, text)) if text.trim().is_empty() => Ok(Vec::new()),
-            Ok((code, text)) => Err(format!("pacman could not list the AUR packages (exit code {code}). {}", text.trim())),
+            Ok((code, text)) => Err(tf("packageManager.aur.listFailed", &[("code", &code), ("output", &text.trim())])),
             Err(e) => Err(e),
         })
     }
@@ -383,7 +375,7 @@ impl Aur {
             return Some(Ok(Vec::new()));
         }
         if let Some(bad) = deps.iter().find(|d| dependency_name(d).is_none()) {
-            return Some(Err(format!("its dependency \u{201c}{bad}\u{201d} can't be checked.")));
+            return Some(Err(tf("packageManager.aur.depUnchecked", &[("dependency", &bad)])));
         }
         // pacman -T prints the dependencies nothing installed satisfies
         // (versions and provided names included).
@@ -392,12 +384,12 @@ impl Aur {
         let missing: Vec<String> = match Self::ask(ctx, "pacman", &args, stop)? {
             Ok((0, _)) => return Some(Ok(Vec::new())),
             Ok((127, text)) => plain(&text).lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect(),
-            Ok((code, text)) => return Some(Err(format!("pacman could not check its dependencies (exit code {code}). {}", text.trim()))),
+            Ok((code, text)) => return Some(Err(tf("packageManager.aur.depsFailed", &[("code", &code), ("output", &text.trim())]))),
             Err(e) => return Some(Err(e)),
         };
         let mut aur_only = Vec::new();
         for dep in &missing {
-            let Some(name) = dependency_name(dep) else { return Some(Err(format!("its dependency \u{201c}{dep}\u{201d} can't be checked."))) };
+            let Some(name) = dependency_name(dep) else { return Some(Err(tf("packageManager.aur.depUnchecked", &[("dependency", &dep)]))) };
             // In the repositories, in a version its bound allows: the helper
             // installs it with pacman.
             match Self::ask(ctx, "pacman", &["-Si", "--", name], stop)? {
@@ -420,8 +412,8 @@ impl Aur {
     fn bound_unmet(ctx: &AddonContext, dep: &str, name: &str, info: &str, stop: &AtomicBool) -> Option<Option<String>> {
         let bound = &dep[name.len()..];
         let Some((op, wanted)) = ["<=", ">=", "=", "<", ">"].iter().find_map(|op| bound.strip_prefix(op).map(|v| (*op, v))) else { return Some(None) };
-        let unmet = |have: &str| Some(Some(format!("its dependency \u{201c}{dep}\u{201d} is not met: the repositories have {name} {have}.")));
-        let Some(have) = info_field(info, "Version").filter(|v| !v.is_empty()) else { return Some(Some(format!("its dependency \u{201c}{dep}\u{201d} can't be checked: the repositories name no version of {name}."))) };
+        let unmet = |have: &str| Some(Some(tf("packageManager.aur.depUnmet", &[("dependency", &dep), ("name", &name), ("version", &have)])));
+        let Some(have) = info_field(info, "Version").filter(|v| !v.is_empty()) else { return Some(Some(tf("packageManager.aur.depNoVersion", &[("dependency", &dep), ("name", &name)]))) };
         // pacman's own version comparison: -1, 0 or 1.
         let order = match Self::ask(ctx, "vercmp", &[have.as_str(), wanted], stop)? {
             Ok((0, text)) => text.trim().parse::<i32>().ok(),
@@ -447,7 +439,7 @@ impl Aur {
     fn settings_problem(ctx: &AddonContext, helper: &Helper, stop: &AtomicBool) -> Option<Option<String>> {
         let config = match Self::ask(ctx, &helper.path, &["-Pg"], stop)? {
             Ok((0, text)) => text,
-            Ok((code, _)) => return Some(Some(format!("{} could not show its settings (exit code {code}).", helper.kind.program()))),
+            Ok((code, _)) => return Some(Some(tf("packageManager.aur.settingsFailed", &[("program", &helper.kind.program()), ("code", &code)]))),
             Err(e) => return Some(Some(e)),
         };
         Some(settings_refusal(helper.kind, &config))
@@ -461,7 +453,7 @@ impl Aur {
         if !valid_name(name) {
             return not_a_name(name);
         }
-        let Some(helper) = helper(ctx) else { return Ran::NotStarted(NO_HELPER.into()) };
+        let Some(helper) = helper(ctx) else { return Ran::NotStarted(tr(NO_HELPER).into()) };
         // The helper calls pkexec itself for its pacman steps.
         let pkexec = match root_pacman(ctx) {
             Ok(mut argv) => argv.swap_remove(0),
@@ -473,15 +465,12 @@ impl Aur {
             Some(Ok((0, text))) => text,
             Some(Ok(_)) => String::new(),
         };
-        let Some(version) = info_field(&info, "Version").filter(|v| !v.is_empty()) else { return Ran::NotStarted(format!("{name} is not in the AUR.")) };
+        let Some(version) = info_field(&info, "Version").filter(|v| !v.is_empty()) else { return Ran::NotStarted(tf("packageManager.aur.notInAur", &[("name", &name)])) };
         match Self::aur_only_dependencies(ctx, &info, stop) {
             None => return Ran::Stopped,
             Some(Err(why)) => return Ran::NotStarted(why),
             Some(Ok(aur_only)) if !aur_only.is_empty() => {
-                return Ran::NotStarted(format!(
-                    "it needs these AUR packages, which are not installed: {}. Install each first through its own AUR install, then this one.",
-                    crate::platform::winget::join_names(&aur_only)
-                ))
+                return Ran::NotStarted(tf("packageManager.aur.needsAurPackages", &[("names", &crate::platform::winget::join_names(&aur_only))]))
             }
             Some(Ok(_)) => {}
         }
@@ -551,9 +540,9 @@ impl PackageSource for Aur {
     }
     fn describe(&self, code: i32) -> String {
         match code {
-            PROMPT_CLOSED => format!("the permission prompt was closed, nothing was changed (exit code {code})"),
-            NOT_AUTHORISED => format!("permission was not granted (exit code {code})"),
-            _ => format!("exit code {code}"),
+            PROMPT_CLOSED => tf("packageManager.source.promptClosed", &[("code", &code)]),
+            NOT_AUTHORISED => tf("packageManager.source.notAuthorised", &[("code", &code)]),
+            _ => super::exit_code(code),
         }
     }
     fn uninstall_needs_admin(&self, _code: i32) -> bool {
@@ -581,7 +570,7 @@ impl PackageSource for Aur {
             Ok((0, text)) => Ok(parse_search(&text)),
             // A helper may exit with 1 when nothing matched.
             Ok((1, text)) if parse_search(&text).is_empty() && !text.to_ascii_lowercase().contains("error") => Ok(Vec::new()),
-            Ok((code, text)) => Err(format!("The search failed (exit code {code}). {}", plain(&text).trim())),
+            Ok((code, text)) => Err(tf("packageManager.source.searchFailed", &[("code", &code), ("output", &plain(&text).trim())])),
             Err(e) => Err(e),
         })
     }
@@ -637,11 +626,11 @@ impl PackageSource for Aur {
             None => return Ran::Stopped,
             Some(Err(e)) => return Ran::NotStarted(e),
             Some(Ok((0, text))) => info_field(&text, "Required By").unwrap_or_default(),
-            Some(Ok(_)) => return Ran::NotStarted(format!("{name} is not installed.")),
+            Some(Ok(_)) => return Ran::NotStarted(tf("packageManager.source.notInstalled", &[("name", &name)])),
         };
         let others: Vec<String> = required_by.split_whitespace().filter(|w| *w != "None").map(String::from).collect();
         if !others.is_empty() {
-            return Ran::NotStarted(format!("other packages depend on it: {}. Nothing was changed.", crate::platform::winget::join_names(&others)));
+            return Ran::NotStarted(tf("packageManager.source.dependents", &[("names", &crate::platform::winget::join_names(&others))]));
         }
         // pacman's -R without --cascade or --recursive: it never takes the
         // packages that depend on it, and refuses when there are some.
@@ -757,7 +746,7 @@ aur/lookout-bin 0.2.1-1 (+0 0.00) [9d22h] \n    A fast system monitor\n";
         assert_eq!(Aur.installed_version(&ctx, CATALOG, "google-chrome", true, &never()), Some(None));
         assert!(runs(&runner).is_empty(), "nothing is run without a helper");
         let log = std::env::temp_dir().join("upcm-aur-absent.log");
-        assert_eq!(Aur.install(&ctx, &target("google-chrome", &log, &Pin::default()), &never(), &mut |_| {}), Ran::NotStarted(NO_HELPER.into()));
+        assert_eq!(Aur.install(&ctx, &target("google-chrome", &log, &Pin::default()), &never(), &mut |_| {}), Ran::NotStarted(tr(NO_HELPER).into()));
     }
 
     #[test]

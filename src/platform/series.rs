@@ -272,7 +272,7 @@ mod tests {
             Requirements::default()
         }
         fn consumption(&self) -> Consumption {
-            Consumption { cpu: "None", network: "None", disk: "None", when: "On install" }
+            Consumption { cpu: crate::addons::Declared::NONE, network: crate::addons::Declared::NONE, disk: crate::addons::Declared::NONE, when: "On install" }
         }
         fn tier(&self) -> Tier {
             Tier::Free

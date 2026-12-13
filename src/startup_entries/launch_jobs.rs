@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use super::{StartupEntry, StartupSource};
 use crate::fs_root::FsRoot;
+use crate::i18n::{t as tr, tf};
 use crate::platform::ProcessRunner;
 use crate::plist::{self, Value};
 use crate::services::launchd::{first_line, overrides};
@@ -24,7 +25,7 @@ use crate::services::sources::{check_name, run_text, Output};
 pub const USER_AGENTS: &str = "user-launch-agents";
 pub const AGENTS: &str = "launch-agents";
 pub const DAEMONS: &str = "launch-daemons";
-const NO_LAUNCHCTL: &str = "launchctl could not be started.";
+const NO_LAUNCHCTL: &str = "startup.errors.launchctlNotStarted";
 
 /// Which job folder a source reads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -122,9 +123,9 @@ impl StartupSource for LaunchJobs {
 
     fn list(&self) -> Result<Vec<StartupEntry>, String> {
         let overrides = match run_text(self.runner.as_ref(), "launchctl", &["print-disabled", &self.domain()]) {
-            Output::NotStarted => return Err(NO_LAUNCHCTL.into()),
+            Output::NotStarted => return Err(tr(NO_LAUNCHCTL).into()),
             Output::Exited(0, text) => overrides(&text),
-            Output::Exited(code, text) => return Err(first_line(&text).unwrap_or_else(|| format!("launchctl ended with code {code}"))),
+            Output::Exited(code, text) => return Err(first_line(&text).unwrap_or_else(|| tf("startup.errors.programEnded", &[("program", &"launchctl"), ("code", &code)]))),
         };
         let folder = self.folder();
         let mut rows: Vec<StartupEntry> =
@@ -138,13 +139,13 @@ impl StartupSource for LaunchJobs {
         let label = entry.key.as_str();
         check_name(label)?;
         if label.contains('/') {
-            return Err(format!("\"{label}\" is not a startup entry."));
+            return Err(tf("startup.errors.notAnEntry", &[("label", &label)]));
         }
         let service = format!("{}/{label}", self.domain());
         let args = [if enable { "enable" } else { "disable" }, service.as_str()];
         let (code, said) = match self.kind {
             Kind::UserAgents => match run_text(self.runner.as_ref(), "launchctl", &args) {
-                Output::NotStarted => return Err(NO_LAUNCHCTL.into()),
+                Output::NotStarted => return Err(tr(NO_LAUNCHCTL).into()),
                 Output::Exited(code, text) => (code, text),
             },
             // Mac-wide: the administrator prompt.
@@ -155,7 +156,7 @@ impl StartupSource for LaunchJobs {
         };
         match code {
             0 => Ok(()),
-            _ => Err(first_line(&said).unwrap_or_else(|| format!("launchctl failed (exit code {code})."))),
+            _ => Err(first_line(&said).unwrap_or_else(|| tf("startup.errors.programFailed", &[("program", &"launchctl"), ("code", &code)]))),
         }
     }
 }
@@ -261,7 +262,7 @@ mod tests {
         runner.prepare(When::Nth(0), 113, "\nCould not find domain for port identifier: gui/501\n");
         assert_eq!(source(Kind::UserAgents, &runner).list().unwrap_err(), "Could not find domain for port identifier: gui/501");
         let runner = Arc::new(RecordingRunner::default());
-        assert_eq!(source(Kind::Agents, &runner).list().unwrap_err(), NO_LAUNCHCTL);
+        assert_eq!(source(Kind::Agents, &runner).list().unwrap_err(), tr(NO_LAUNCHCTL));
     }
 
     fn entry(kind: &str, label: &str) -> StartupEntry {

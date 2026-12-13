@@ -405,7 +405,7 @@ pub fn unavailable_error(facility: SystemFacility) -> String {
 /// The facility's own "not available" sentence, with its owner's reason.
 fn wording(facility: SystemFacility) -> String {
     match reason(facility) {
-        Some(reason) => format!("Not available on this system: {reason}."),
+        Some(reason) => crate::i18n::tf("availability.unavailable", &[("reason", &crate::i18n::t(reason))]),
         None => not_read_on_this_system(),
     }
 }
@@ -414,7 +414,7 @@ fn wording(facility: SystemFacility) -> String {
 /// facility names what it lacks: the plain "not available on this system"
 /// sentence, worded only here. A reader that works words its own failure.
 pub fn not_read_on_this_system() -> String {
-    "Not available on this system.".to_string()
+    crate::i18n::t("availability.notRead").to_string()
 }
 
 #[cfg(test)]
@@ -453,9 +453,16 @@ mod tests {
     }
 
     #[test]
+    fn the_not_available_sentence_and_its_reason_follow_the_language() {
+        crate::i18n::apply_choice("it");
+        assert_eq!(unavailable_error(SystemFacility::Homebrew), "Non disponibile su questo sistema: richiede Homebrew.");
+        crate::i18n::apply_choice("en");
+    }
+
+    #[test]
     fn the_package_manager_words_why_homebrew_is_missing_on_every_system() {
         assert_eq!(owner(SystemFacility::Homebrew), Owner::PackageManager);
-        assert!(reasons(Owner::PackageManager).contains(&(SystemFacility::Homebrew, "needs Homebrew")));
+        assert!(reasons(Owner::PackageManager).iter().any(|(f, r)| *f == SystemFacility::Homebrew && crate::i18n::t(r) == "needs Homebrew"));
     }
 
     #[test]

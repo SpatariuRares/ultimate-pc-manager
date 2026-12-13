@@ -58,9 +58,9 @@ impl Observed {
 pub fn duration_text(d: Duration) -> String {
     let s = d.as_secs();
     if s < 3600 {
-        format!("{s}s")
+        crate::i18n::tf("connections.panel.seconds", &[("seconds", &s)])
     } else {
-        format!("{} h {} min", s / 3600, s % 3600 / 60)
+        crate::i18n::tf("connections.panel.hours", &[("hours", &(s / 3600)), ("minutes", &(s % 3600 / 60))])
     }
 }
 

@@ -11,6 +11,7 @@ use super::thermals;
 use super::replay::{CLOSE_REPLAY_FIRST, NOTHING_LIVE, TOO_MANY_SAMPLES};
 use super::trace::{default_file_name, format_elapsed, samples_label, TRACE_EXTENSION};
 use super::{FlightRecorder, CANCEL, DISCARD, NOTHING_TO_EXPORT, PAUSED, SAVE_FAILED, UNSAVED};
+use crate::i18n::{t as tr, tf};
 use crate::platform::{Action, PageContext};
 use crate::theme::{self, GraphPalette};
 use crate::widgets::parts::{
@@ -29,22 +30,22 @@ const CONTROLS_WIDTH: f32 = 300.0;
 /// run as the status bar timer's.
 const TIMER_REPAINT: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// The side panel's title.
-pub const RECORDINGS: &str = "Recordings";
+/// The side panel's title (a catalog key, as the legend below).
+pub const RECORDINGS: &str = "flightRecorder.page.recordings";
 
 use layout::SAVE_HINT;
 
 /// Under the panel grid: what the three lines mean (the prototype's text).
-pub const LEGEND: &str = "Solid line: load %. Dashed: effective clock (cores) or GPU clock. Dotted red: temperature, where the sensor exists. Efficiency cores appears as a seventh panel only on hybrid processors.";
+pub const LEGEND: &str = "flightRecorder.page.legend";
 
 /// The trace format, as the side panel names it.
 pub fn format_line() -> String {
-    format!("Flight Recorder trace (.{TRACE_EXTENSION}): one JSON file, header plus samples from 00:00")
+    tf("flightRecorder.page.formatLine", &[("extension", &TRACE_EXTENSION)])
 }
 
 /// Under "Opening a trace": Replay… checks the file first.
 pub fn opening_hint() -> String {
-    format!("Replay\u{2026} checks the file before it plays and refuses a broken one with the reason, e.g. \"{TOO_MANY_SAMPLES}\"")
+    tf("flightRecorder.page.openingHint", &[("example", &tr(TOO_MANY_SAMPLES))])
 }
 
 impl FlightRecorder {
@@ -90,7 +91,7 @@ impl FlightRecorder {
         let paused = page.settings.interval_ms() == 0 && !self.is_recording();
         StatusBand::new(parts::Mark::None, &heading).sub(&hardware).actions_width(CONTROLS_WIDTH).show(ui, |ui, area| match area {
             BandArea::Body => {
-                ui.add(egui::Label::new(RichText::new(layout::EXPLANATION).size(12.5).color(t.soft)).wrap());
+                ui.add(egui::Label::new(RichText::new(tr(layout::EXPLANATION)).size(12.5).color(t.soft)).wrap());
             }
             BandArea::Actions => {
                 ui.horizontal(|ui| {
@@ -106,7 +107,7 @@ impl FlightRecorder {
             }
             BandArea::Below => {
                 if paused {
-                    ui.label(RichText::new(PAUSED).size(12.0).color(t.warm_note_text));
+                    ui.label(RichText::new(tr(PAUSED)).size(12.0).color(t.warm_note_text));
                 }
             }
         });
@@ -116,8 +117,8 @@ impl FlightRecorder {
     fn record_or_stop(&mut self, ui: &mut Ui, page: &mut PageContext) {
         let t = theme::of_ui(ui);
         if self.is_recording() {
-            let stop = marked_button(ui, "Stop", ButtonMark::Stop, t.record_fill, Some(t.destructive_line), true);
-            if stop.on_hover_text("Stop recording").clicked() {
+            let stop = marked_button(ui, tr("flightRecorder.record.stop"), ButtonMark::Stop, t.record_fill, Some(t.destructive_line), true);
+            if stop.on_hover_text(tr("flightRecorder.record.stopHover")).clicked() {
                 if let Some(trace) = self.finish() {
                     self.offer_save(trace, &mut page.actions);
                 }
@@ -126,10 +127,10 @@ impl FlightRecorder {
         }
         let interval = page.settings.interval_ms();
         let blocked = self.record_blocked(interval);
-        let record = marked_button(ui, "Record", ButtonMark::Record, t.primary, None, blocked.is_none());
-        if record.on_hover_text("Start recording").on_disabled_hover_text(blocked.unwrap_or_default()).clicked() {
+        let record = marked_button(ui, tr("flightRecorder.record.button"), ButtonMark::Record, t.primary, None, blocked.is_none());
+        if record.on_hover_text(tr("flightRecorder.record.hover")).on_disabled_hover_text(blocked.unwrap_or_default()).clicked() {
             match self.record(interval, page.sample) {
-                Err(CLOSE_REPLAY_FIRST) => self.replay_note = Some(CLOSE_REPLAY_FIRST),
+                Err(e) if e == tr(CLOSE_REPLAY_FIRST) => self.replay_note = Some(CLOSE_REPLAY_FIRST),
                 Err(e) => page.actions.push(Action::Say(e.into())),
                 Ok(()) => {}
             }
@@ -139,7 +140,7 @@ impl FlightRecorder {
     /// Replay… (off during a recording, saying why).
     fn replay_button(&mut self, ui: &mut Ui, page: &mut PageContext) {
         let blocked = self.replay_blocked();
-        let button = outline_button(ui, "Replay\u{2026}", blocked.is_none());
+        let button = outline_button(ui, tr("flightRecorder.replay.button"), blocked.is_none());
         if button.on_disabled_hover_text(blocked.unwrap_or_default()).clicked() {
             self.open_replay(&mut page.actions);
         }
@@ -172,9 +173,9 @@ impl FlightRecorder {
             });
             meter_with_tick(ui, ui.available_width(), status.limit_fraction, None, t.red);
             let note = if status.limit_reached {
-                LIMIT_REACHED.to_owned()
+                tr(LIMIT_REACHED).to_owned()
             } else {
-                format!("Share of the safe capture limit used ({}).", samples_label(SAFE_CAPTURE_LIMIT))
+                tf("flightRecorder.record.limitShare", &[("samples", &samples_label(SAFE_CAPTURE_LIMIT))])
             };
             ui.label(RichText::new(note).size(11.5).color(t.label));
         });
@@ -199,12 +200,12 @@ impl FlightRecorder {
             ui.label(RichText::new(machine).color(t.text));
             ui.label(RichText::new(recorded).size(12.0).color(t.label));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                close = outline_button(ui, "Close Replay", true).clicked();
+                close = outline_button(ui, tr("flightRecorder.replay.close"), true).clicked();
             });
         });
-        ui.label(RichText::new("Replay position").size(11.5).color(t.label));
+        ui.label(RichText::new(tr("flightRecorder.replay.position")).size(11.5).color(t.label));
         ui.spacing_mut().slider_width = ui.available_width();
-        ui.add(egui::Slider::new(&mut self.position_ms, 0..=total).show_value(false)).on_hover_text("Replay position");
+        ui.add(egui::Slider::new(&mut self.position_ms, 0..=total).show_value(false)).on_hover_text(tr("flightRecorder.replay.position"));
         ui.columns(3, |c| {
             c[0].label(RichText::new(format_elapsed(0)).size(11.0).color(t.faint));
             c[1].vertical_centered(|ui| ui.label(RichText::new(format_elapsed(self.position_ms)).size(11.0).color(t.text)));
@@ -214,9 +215,9 @@ impl FlightRecorder {
         if let Some(pressure) = layout::replay_pressure(replay, self.position_ms) {
             ui.label(RichText::new(pressure).size(11.5).color(t.text));
         }
-        ui.label(RichText::new(NOTHING_LIVE).size(11.5).color(t.warm_note_text));
+        ui.label(RichText::new(tr(NOTHING_LIVE)).size(11.5).color(t.warm_note_text));
         if let Some(note) = self.replay_note {
-            ui.label(RichText::new(note).size(11.5).color(t.red));
+            ui.label(RichText::new(tr(note)).size(11.5).color(t.red));
         }
         if close {
             self.close_replay();
@@ -242,7 +243,7 @@ impl FlightRecorder {
             });
             ui.add_space(gap);
         }
-        parts::neutral_note(ui, LEGEND);
+        parts::neutral_note(ui, tr(LEGEND));
     }
 
     /// The "Recordings" side panel: the trace format, name, folder and
@@ -252,9 +253,9 @@ impl FlightRecorder {
         let t = theme::of_ui(ui);
         parts::panel(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            parts::section_title(ui, RECORDINGS);
+            parts::section_title(ui, tr(RECORDINGS));
             let folder = if self.prefs.trace_folder.is_empty() {
-                "Documents (Settings \u{203a} Add-ons)".to_owned()
+                tr("flightRecorder.page.documents").to_owned()
             } else {
                 self.prefs.trace_folder().to_string_lossy().into_owned()
             };
@@ -265,13 +266,13 @@ impl FlightRecorder {
                 (layout::limit_line(SAFE_CAPTURE_LIMIT), t.soft),
             ];
             ui.scope(|ui| {
-                parts::facts(ui, &["Format", "Name", "Folder", "Limit"], |ui, i| {
+                parts::facts(ui, &[tr("flightRecorder.page.format"), tr("flightRecorder.page.name"), tr("flightRecorder.page.folder"), tr("flightRecorder.page.limit")], |ui, i| {
                     let (words, ink) = &values[i];
                     ui.add(egui::Label::new(RichText::new(words.as_str()).color(*ink)).wrap());
                 });
             });
 
-            ruled_heading(ui, "Saving");
+            ruled_heading(ui, tr("flightRecorder.page.saving"));
             if let Some(reason) = self.save_failure().map(str::to_owned) {
                 self.failure_note(ui, &reason);
             } else if let Some(trace) = &self.unsaved {
@@ -279,11 +280,11 @@ impl FlightRecorder {
                 let (mut save, mut discard) = (false, false);
                 outlined_card(ui, t.band, t.line, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
-                    ui.label(RichText::new(UNSAVED).font(egui::FontId::new(13.0, theme::semibold())).color(t.text));
+                    ui.label(RichText::new(tr(UNSAVED)).font(egui::FontId::new(13.0, theme::semibold())).color(t.text));
                     ui.label(RichText::new(line).size(12.0).color(t.label));
                     ui.horizontal(|ui| {
-                        save = primary_button(ui, "Save\u{2026}", true).clicked();
-                        discard = destructive_button(ui, DISCARD, true).clicked();
+                        save = primary_button(ui, tr("flightRecorder.save.button"), true).clicked();
+                        discard = destructive_button(ui, tr(DISCARD), true).clicked();
                     });
                 });
                 if save {
@@ -294,19 +295,19 @@ impl FlightRecorder {
                     self.discard();
                 }
             } else {
-                ui.add(egui::Label::new(RichText::new(SAVE_HINT).size(12.0).color(t.faint)).wrap());
+                ui.add(egui::Label::new(RichText::new(tr(SAVE_HINT)).size(12.0).color(t.faint)).wrap());
             }
 
-            ruled_heading(ui, "Opening a trace");
+            ruled_heading(ui, tr("flightRecorder.page.opening"));
             ui.add(egui::Label::new(RichText::new(opening_hint()).size(12.0).color(t.label)).wrap());
             self.replay_button(ui, page);
             if let Some(error) = &self.replay_error {
                 ui.add(egui::Label::new(RichText::new(error).size(12.0).color(t.red)).wrap());
             }
 
-            ruled_heading(ui, "Export");
-            let export = link_outline_button(ui, "Export as CSV", self.exportable().is_some());
-            if export.on_hover_text("Export the trace as CSV").on_disabled_hover_text(NOTHING_TO_EXPORT).clicked() {
+            ruled_heading(ui, tr("flightRecorder.page.export"));
+            let export = link_outline_button(ui, tr("flightRecorder.export.button"), self.exportable().is_some());
+            if export.on_hover_text(tr("flightRecorder.export.hover")).on_disabled_hover_text(tr(NOTHING_TO_EXPORT)).clicked() {
                 self.export_csv(&mut page.actions);
             }
         });
@@ -320,12 +321,12 @@ impl FlightRecorder {
         warm_note_with(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.add(egui::Label::new(RichText::new(reason).size(12.0).color(t.red)).wrap());
-            ui.add(egui::Label::new(RichText::new(SAVE_FAILED).size(12.0).color(t.warm_note_text)).wrap());
+            ui.add(egui::Label::new(RichText::new(tr(SAVE_FAILED)).size(12.0).color(t.warm_note_text)).wrap());
             ui.horizontal(|ui| {
-                if destructive_button(ui, DISCARD, true).clicked() {
+                if destructive_button(ui, tr(DISCARD), true).clicked() {
                     discard = Some(true);
                 }
-                if outline_button(ui, CANCEL, true).clicked() {
+                if outline_button(ui, tr(CANCEL), true).clicked() {
                     discard = Some(false);
                 }
             });
@@ -482,6 +483,22 @@ mod tests {
         }
         assert_eq!(text(&drawn, |s| s.trim() == "Record").map(|c| c.0), Some(t.on_primary));
         assert_eq!(text(&drawn, |s| s == "Saving").map(|c| c.0), Some(t.text));
+    }
+
+    #[test]
+    fn with_italian_active_the_page_speaks_italian() {
+        let ctx = context(Mode::Dark);
+        let settings = Settings::default();
+        let sample = sample();
+        let mut fr = FlightRecorder::default();
+        fr.on_sample(&sample);
+        crate::i18n::apply_choice("it");
+        let drawn = shapes(&ctx, |ui| fr.page(ui, &mut PageContext::new(&settings, &sample)));
+        crate::i18n::apply_choice("");
+        let texts: Vec<String> = drawn.iter().filter_map(|s| if let Shape::Text(t) = s { Some(t.galley.text().trim().to_owned()) } else { None }).collect();
+        for word in ["Registra", "Registrazioni", "Salvataggio", "Esporta come CSV", "Questo computer", "Memoria"] {
+            assert!(texts.iter().any(|s| s == word), "{word} missing: {texts:?}");
+        }
     }
 
     #[test]

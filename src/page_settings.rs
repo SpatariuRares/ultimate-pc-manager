@@ -5,17 +5,18 @@ use std::collections::HashMap;
 
 use egui::{vec2, Align, Color32, Layout, RichText, Sense, Ui};
 
-use crate::addons::overview::{intensity, Act, Detail, Intensity, Overview, Row, Switch};
-use crate::addons::{AddonHost, Core};
+use crate::addons::overview::{Act, Detail, Intensity, Overview, Row, Switch};
+use crate::addons::{AddonHost, Core, Tier};
 use crate::app::{nav_items, page_name, Page};
 use crate::core_page::{page_title, CorePage, PageCtx};
+use crate::i18n::{t as tr, tf, tn};
 use crate::mcp::endpoint::Status;
 use crate::platform::{Action, PageContext};
 use crate::settings::{Settings, SPEEDS};
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{
     category_heading, facts, group_heading, link_button, neutral_note, outline_button, panel, primary_button, row_fill, segmented,
-    set_settings_query, setting_combo, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
+    set_settings_query, setting_combo, setting_note, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
     tag, warm_note, code_well, status_word, BandArea, Mark, SidePanel, StatusBand,
 };
 use crate::widgets::{need_icon, tick};
@@ -30,10 +31,10 @@ pub const DONATE_URL: &str = "https://buymeacoffee.com/spatariurares";
 fn project_links(ui: &mut Ui) -> Option<&'static str> {
     let mut url = None;
     ui.horizontal(|ui| {
-        if primary_button(ui, "Buy me a coffee", true).on_hover_text(DONATE_URL).clicked() {
+        if primary_button(ui, tr("settings.about.donate"), true).on_hover_text(DONATE_URL).clicked() {
             url = Some(DONATE_URL);
         }
-        if outline_button(ui, "GitHub", true).on_hover_text(REPOSITORY_URL).clicked() {
+        if outline_button(ui, tr("settings.about.github"), true).on_hover_text(REPOSITORY_URL).clicked() {
             url = Some(REPOSITORY_URL);
         }
     });
@@ -53,22 +54,16 @@ fn about_rows(ui: &mut Ui) {
     ui.add_space(10.0);
     egui::Frame::new().fill(t.selected).corner_radius(6).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(DONATE_LINE).font(t.fonts.row.clone()).color(t.on_selected));
+        ui.label(RichText::new(tr("settings.about.donateLine")).font(t.fonts.row.clone()).color(t.on_selected));
     });
     ui.add_space(12.0);
     if let Some(url) = project_links(ui) {
         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
     }
     ui.add_space(12.0);
-    ui.add(egui::Label::new(RichText::new(REMEMBERED).font(t.fonts.label.clone()).color(t.faint)).wrap());
+    ui.add(egui::Label::new(RichText::new(tr("settings.about.remembered")).font(t.fonts.label.clone()).color(t.faint)).wrap());
     ui.add_space(8.0);
 }
-
-/// Why About & support asks for a coffee.
-const DONATE_LINE: &str = "Every add-on is free. If the app saves you time, a coffee helps keep it going.";
-/// What the app remembers without a setting.
-const REMEMBERED: &str =
-    "Settings are saved in settings.json with the app's data. Column widths, sort orders and the window position are remembered without a control here.";
 
 /// Width of the Settings category list.
 const CATEGORIES: f32 = 230.0;
@@ -165,9 +160,6 @@ const PANEL: f32 = 340.0;
 /// Room between a list and its side panel.
 const GAP: f32 = 16.0;
 
-/// Under "Hide Microsoft Services and Processes": what the switch hides.
-const HIDE_MICROSOFT_NOTE: &str = "Hides services and processes whose program file carries a verified Microsoft Windows signature.";
-
 impl SettingsPage {
     /// Settings, or Settings › Add-ons while it is open (which needs the
     /// add-on host).
@@ -181,10 +173,10 @@ impl SettingsPage {
                 ui.set_min_height(52.0);
                 let (r, _) = ui.allocate_exact_size(vec2(26.0, 40.0), Sense::hover());
                 crate::core_page::page_icon(ui.painter(), r.center(), Core::Settings.id(), t.label);
-                let link = egui::Label::new(RichText::new("Settings").font(t.fonts.row.clone()).color(t.label)).sense(Sense::click());
+                let link = egui::Label::new(RichText::new(tr("settings.title")).font(t.fonts.row.clone()).color(t.label)).sense(Sense::click());
                 back = ui.add(link).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
                 crate::widgets::crumb_separator(ui);
-                ui.label(RichText::new("Add-ons").font(t.fonts.page_title.clone()).color(t.text));
+                ui.label(RichText::new(tr("settings.addons.title")).font(t.fonts.page_title.clone()).color(t.text));
             });
             if back {
                 self.show_addons = false;
@@ -197,9 +189,9 @@ impl SettingsPage {
         };
         ui.horizontal(|ui| {
             ui.set_min_height(52.0);
-            page_title(ui, Core::Settings.id(), "Settings");
+            page_title(ui, Core::Settings.id(), tr("settings.title"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                crate::widgets::search_field(ui, &mut self.query, "Find a setting", 260.0);
+                crate::widgets::search_field(ui, &mut self.query, tr("settings.search"), 260.0);
             });
         });
         ui.add_space(6.0);
@@ -230,11 +222,11 @@ impl SettingsPage {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
-                        ui.label(RichText::new("Add-ons").font(t.fonts.group_heading.clone()).color(t.text));
+                        ui.label(RichText::new(tr("settings.addons.title")).font(t.fonts.group_heading.clone()).color(t.text));
                         ui.label(RichText::new(view.rows.len().to_string()).color(t.faint));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(20.0);
-                            ui.label(RichText::new("On").font(t.fonts.label.clone()).color(t.faint));
+                            ui.label(RichText::new(tr("settings.addons.on")).font(t.fonts.label.clone()).color(t.faint));
                         });
                     });
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -269,12 +261,11 @@ struct AddonInput {
 }
 
 /// The tag of a tier: "Free" in green, "Paid" on the warm note.
-fn tier_tag(ui: &mut Ui, tier: &str) -> egui::Response {
+fn tier_tag(ui: &mut Ui, tier: Tier) -> egui::Response {
     let t = theme::of_ui(ui);
-    if tier == "Free" {
-        tag(ui, tier, t.green.gamma_multiply(0.16), t.green)
-    } else {
-        tag(ui, tier, t.warm_note, t.warm_note_text)
+    match tier {
+        Tier::Free => tag(ui, tier.label(), t.green.gamma_multiply(0.16), t.green),
+        Tier::Paid => tag(ui, tier.label(), t.warm_note, t.warm_note_text),
     }
 }
 
@@ -339,7 +330,7 @@ fn core_block(ui: &mut Ui, core: &[&str]) {
     panel(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Core, always on").font(t.fonts.group_heading.clone()).color(t.text));
+            ui.label(RichText::new(tr("settings.addons.core")).font(t.fonts.group_heading.clone()).color(t.text));
             ui.label(RichText::new(core.len().to_string()).color(t.faint));
         });
         ui.add(egui::Label::new(RichText::new(core.join(", ")).size(12.5).color(t.label)).wrap());
@@ -354,14 +345,15 @@ fn addon_panel(ui: &mut Ui, d: &Detail, input: &mut AddonInput) {
     ui.label(RichText::new(d.name).font(egui::FontId::new(19.0, theme::display())).color(t.text));
     ui.horizontal(|ui| {
         tier_tag(ui, d.tier);
-        ui.label(RichText::new(format!("Add-on \u{b7} {}", d.switch.label().to_lowercase())).font(t.fonts.label.clone()).color(t.label));
+        let state = d.switch.label().to_lowercase();
+        ui.label(RichText::new(tf("settings.addons.state", &[("state", &state)])).font(t.fonts.label.clone()).color(t.label));
     });
     ui.add(egui::Label::new(RichText::new(d.description).color(t.soft)).wrap());
     if let Some(note) = d.note {
         warm_note(ui, note);
     }
-    let mut names = vec!["Needs"];
-    names.extend(d.consumption.iter().map(|(what, _)| *what));
+    let mut names = vec![tr("settings.addons.needs")];
+    names.extend(d.consumption.iter().map(|u| u.what));
     facts(ui, &names, |ui, i| {
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
         if i == 0 {
@@ -379,12 +371,12 @@ fn addon_panel(ui: &mut Ui, d: &Detail, input: &mut AddonInput) {
             });
             return;
         }
-        let (what, value) = d.consumption[i - 1];
-        if what != "When" {
+        let used = d.consumption[i - 1];
+        if let Some(level) = used.intensity {
             let (r, _) = ui.allocate_exact_size(vec2(8.0, 14.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 4.0, intensity_colour(&t, intensity(value)));
+            ui.painter().circle_filled(r.center(), 4.0, intensity_colour(&t, level));
         }
-        ui.add(egui::Label::new(RichText::new(value).color(t.text)).wrap());
+        ui.add(egui::Label::new(RichText::new(used.value).color(t.text)).wrap());
     });
     ui.add_space(6.0);
     match d.switch.hint() {
@@ -419,12 +411,12 @@ impl SettingsPage {
     fn settings_general(&mut self, ui: &mut Ui, ctx: &PageCtx, mut host: Option<&mut AddonHost>, actions: &mut Vec<Action>) {
         let mut s = ctx.settings.clone();
         let mut reset = false;
-        StatusBand::new(Mark::None, "Every setting applies as soon as you change it")
-            .sub("There is nothing to save: settings are saved automatically.")
+        StatusBand::new(Mark::None, tr("settings.band.title"))
+            .sub(tr("settings.band.sub"))
             .actions_width(170.0)
             .show(ui, |ui, area| {
                 if area == BandArea::Actions {
-                    reset = outline_button(ui, "Reset to defaults", true).clicked();
+                    reset = outline_button(ui, tr("settings.band.reset"), true).clicked();
                 }
             });
         ui.add_space(14.0);
@@ -482,17 +474,17 @@ impl SettingsPage {
             }
         };
         ui.spacing_mut().item_spacing.y = 2.0;
-        category_heading(ui, "App");
-        entry(ui, SettingsCat::General, "General");
-        entry(ui, SettingsCat::Appearance, "Appearance");
+        category_heading(ui, tr("settings.categories.app"));
+        entry(ui, SettingsCat::General, tr("settings.categories.general"));
+        entry(ui, SettingsCat::Appearance, tr("settings.categories.appearance"));
         let mut manage = false;
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            ui.label(RichText::new("Add-ons").font(egui::FontId::proportional(11.5)).color(t.faint));
+            ui.label(RichText::new(tr("settings.categories.addons")).font(egui::FontId::proportional(11.5)).color(t.faint));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
-                manage = link_button(ui, "Manage").clicked();
+                manage = link_button(ui, tr("settings.categories.manage")).clicked();
             });
         });
         for (id, name, _) in addons {
@@ -502,7 +494,7 @@ impl SettingsPage {
         let r = ui.available_rect_before_wrap();
         ui.painter().hline(r.x_range(), r.top(), egui::Stroke::new(1.0, t.line));
         ui.add_space(8.0);
-        entry(ui, SettingsCat::About, "About & support");
+        entry(ui, SettingsCat::About, tr("settings.categories.about"));
         if let Some(cat) = picked {
             self.cat = cat;
             self.query.clear();
@@ -531,11 +523,11 @@ impl SettingsPage {
         let mut counts = HashMap::new();
         for cat in cats {
             let shown = match cat {
-                SettingsCat::General => settings_card(ui, "General", "How the app starts and refreshes.", None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability, &mut self.ai_clients, actions)),
-                SettingsCat::Appearance => settings_card(ui, "Appearance", "The theme and the units figures are shown in.", None, |ui| appearance_rows(ui, s)),
+                SettingsCat::General => settings_card(ui, tr("settings.categories.general"), tr("settings.cards.general"), None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability, &mut self.ai_clients, actions)),
+                SettingsCat::Appearance => settings_card(ui, tr("settings.categories.appearance"), tr("settings.cards.appearance"), None, |ui| appearance_rows(ui, s)),
                 SettingsCat::Addon(id) => {
                     let (_, name, blurb) = addons.iter().copied().find(|a| a.0 == id).unwrap_or((id, id, ""));
-                    let open = format!("Open {name}");
+                    let open = tf("settings.cards.openAddon", &[("name", &name)]);
                     let mut page = PageContext::new(ctx.settings, ctx.snapshot);
                     let shown = settings_card(ui, name, blurb, Some(&open), |ui| {
                         if let Some(host) = host.as_deref_mut() {
@@ -548,13 +540,13 @@ impl SettingsPage {
                     }
                     shown
                 }
-                SettingsCat::About => settings_card(ui, "About & support", "The project lives on donations.", None, about_rows),
+                SettingsCat::About => settings_card(ui, tr("settings.categories.about"), tr("settings.cards.about"), None, about_rows),
             };
             counts.insert(cat.key(), shown.rows);
         }
         if searching {
             if counts.values().all(|n| *n == 0) {
-                neutral_note(ui, &format!("No setting matches \u{201c}{}\u{201d}.", self.query.trim()));
+                neutral_note(ui, &tf("settings.noMatch", &[("query", &self.query.trim())]));
             }
             if counts != self.counts {
                 // The category list was drawn with last frame's counts.
@@ -565,22 +557,46 @@ impl SettingsPage {
     }
 }
 
-/// Appearance: the theme, then the temperature and network units.
+/// The language choices: following the system (named with the language it
+/// gives), then every catalog in its own words.
+fn language_choices() -> Vec<(String, String)> {
+    let all = crate::i18n::catalogs();
+    let system = crate::i18n::resolve("", crate::i18n::system_locale().as_deref(), &all.codes());
+    let mut choices = vec![(String::new(), tf("settings.appearance.system", &[("language", &crate::i18n::language_name(system))]))];
+    choices.extend(all.codes().into_iter().map(|code| (code.to_owned(), crate::i18n::language_name(code).to_owned())));
+    choices
+}
+
+/// Appearance: the language, the theme, then the temperature and network
+/// units.
 fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
-    group_heading(ui, "Look");
-    setting_row(ui, "App theme", None, |ui| {
-        if let Some(dark) = segmented(ui, s.dark, &[(false, "Light"), (true, "Dark")]).clicked {
+    group_heading(ui, tr("settings.appearance.language"));
+    let choices = language_choices();
+    let current = choices.iter().find(|(code, _)| *code == s.language).map(|c| c.1.clone()).unwrap_or_else(|| choices[0].1.clone());
+    let language = &mut s.language;
+    setting_combo(ui, "language", tr("settings.appearance.appLanguage"), Some(tr("settings.appearance.appLanguageHint")), &current, |ui| {
+        for (code, name) in &choices {
+            ui.selectable_value(language, code.clone(), name);
+        }
+    });
+    if crate::cjk_font::needs_cjk(crate::i18n::language()) && crate::cjk_font::status(ui.ctx()) == crate::cjk_font::Status::Missing {
+        // In English: without the font, Chinese words would be boxes too.
+        setting_note(ui, crate::i18n::english("settings.appearance.cjkFontMissing"));
+    }
+    group_heading(ui, tr("settings.appearance.look"));
+    setting_row(ui, tr("settings.appearance.theme"), None, |ui| {
+        if let Some(dark) = segmented(ui, s.dark, &[(false, tr("settings.appearance.light")), (true, tr("settings.appearance.dark"))]).clicked {
             s.set_dark(dark);
         }
     });
-    group_heading(ui, "Units");
-    setting_row(ui, "Temperature", None, |ui| {
-        if let Some(f) = segmented(ui, s.fahrenheit, &[(false, "Celsius (\u{b0}C)"), (true, "Fahrenheit (\u{b0}F)")]).clicked {
+    group_heading(ui, tr("settings.appearance.units"));
+    setting_row(ui, tr("settings.appearance.temperature"), None, |ui| {
+        if let Some(f) = segmented(ui, s.fahrenheit, &[(false, tr("settings.appearance.celsius")), (true, tr("settings.appearance.fahrenheit"))]).clicked {
             s.fahrenheit = f;
         }
     });
-    setting_row(ui, "Network speed", Some("Bits per second (Mbps) or bytes per second (MB/sec)"), |ui| {
-        if let Some(bits) = segmented(ui, s.bits_per_second, &[(false, "MB/sec"), (true, "Mbps")]).clicked {
+    setting_row(ui, tr("settings.appearance.networkSpeed"), Some(tr("settings.appearance.networkSpeedHint")), |ui| {
+        if let Some(bits) = segmented(ui, s.bits_per_second, &[(false, tr("settings.appearance.bytes")), (true, tr("settings.appearance.bits"))]).clicked {
             s.bits_per_second = bits;
         }
     });
@@ -589,42 +605,42 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
 /// General: update speed and start page, the Processes switches, then
 /// the window. The start page needs the add-on host for the page names.
 fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability, ai: &mut AiClientRows, actions: &mut Vec<Action>) {
-    group_heading(ui, "Start and refresh");
-    let current = SPEEDS.get(s.speed).map(|s| s.0).unwrap_or("");
-    setting_combo(ui, "speed", "Real-time update speed", Some("How often graphs and lists read the PC"), current, |ui| {
-        for (i, (label, _)) in SPEEDS.iter().enumerate() {
-            ui.selectable_value(&mut s.speed, i, *label);
+    group_heading(ui, tr("settings.general.startAndRefresh"));
+    let current = SPEEDS.get(s.speed).map(|s| tr(s.0)).unwrap_or("");
+    setting_combo(ui, "speed", tr("settings.general.speed"), Some(tr("settings.general.speedHint")), current, |ui| {
+        for (i, (key, _)) in SPEEDS.iter().enumerate() {
+            ui.selectable_value(&mut s.speed, i, tr(key));
         }
     });
     if let Some(host) = host {
         // Saved by id; older versions saved the shown name.
+        let last_used = tr("settings.general.lastUsed");
         let start_text = match s.start_page.as_str() {
-            crate::addons::LAST_USED => crate::addons::LAST_USED,
+            crate::addons::LAST_USED => last_used,
             id => page_name(host, Page::of(host.resolve_page(id))),
         };
         let items = nav_items(host);
         let start = &mut s.start_page;
-        setting_combo(ui, "start", "Default start page", Some("The page shown when the app opens"), start_text, |ui| {
-            let last = crate::addons::LAST_USED;
-            ui.selectable_value(start, last.to_string(), last);
+        setting_combo(ui, "start", tr("settings.general.startPage"), Some(tr("settings.general.startPageHint")), start_text, |ui| {
+            ui.selectable_value(start, crate::addons::LAST_USED.to_string(), last_used);
             for item in &items {
                 ui.selectable_value(start, item.page.id().to_string(), item.name);
             }
         });
     }
-    group_heading(ui, "Processes");
-    setting_switch(ui, "Highlight Process Updates", None, &mut s.highlight_updates);
-    setting_switch(ui, "Show Task Manager in Reports", None, &mut s.show_self_in_reports);
+    group_heading(ui, tr("settings.general.processes"));
+    setting_switch(ui, tr("settings.general.highlightUpdates"), None, &mut s.highlight_updates);
+    setting_switch(ui, tr("settings.general.showSelf"), None, &mut s.show_self_in_reports);
     use crate::availability::SystemFacility;
     if availability.is_available(SystemFacility::MicrosoftSignatures) {
-        setting_switch(ui, "Hide Microsoft Services and Processes", Some(HIDE_MICROSOFT_NOTE), &mut s.hide_microsoft);
+        setting_switch(ui, tr("settings.general.hideMicrosoft"), Some(tr("settings.general.hideMicrosoftNote")), &mut s.hide_microsoft);
     }
     if availability.is_available(SystemFacility::ProcessEfficiency) {
-        setting_switch(ui, "Ask before applying Efficiency mode", None, &mut s.ask_efficiency);
+        setting_switch(ui, tr("settings.general.askEfficiency"), None, &mut s.ask_efficiency);
     }
     ai_client_rows(ui, s, ai, actions);
-    group_heading(ui, "Window");
-    setting_switch(ui, "Always on top", Some("Keep the app above other windows"), &mut s.always_on_top);
+    group_heading(ui, tr("settings.general.window"));
+    setting_switch(ui, tr("settings.general.alwaysOnTop"), Some(tr("settings.general.alwaysOnTopHint")), &mut s.always_on_top);
 }
 
 /// AI clients: the switch, what the endpoint is doing and the command
@@ -636,19 +652,19 @@ fn ai_client_rows(ui: &mut Ui, s: &mut Settings, rows: &mut AiClientRows, action
         return;
     }
     let t = theme::of_ui(ui);
-    group_heading(ui, "AI clients");
-    setting_switch(ui, "Answer AI clients (MCP)", Some(MCP_NOTE), &mut s.answer_ai_clients);
+    group_heading(ui, tr("settings.general.aiClients.title"));
+    setting_switch(ui, tr("settings.general.aiClients.answer"), Some(tr("settings.general.aiClients.answerNote")), &mut s.answer_ai_clients);
     let (word, dot, ink) = status_look(&ai.status, &t);
-    if setting_row(ui, "Status", None, |ui| status_word(ui, &word, dot, ink)).is_some() {
+    if setting_row(ui, tr("settings.general.aiClients.status"), None, |ui| status_word(ui, &word, dot, ink)).is_some() {
         if let Status::Failed(why) = &ai.status {
-            warm_note(ui, &format!("{why}. {FAILED_HINT}"));
+            warm_note(ui, &tf("settings.general.aiClients.failedHint", &[("why", why)]));
             ui.add_space(8.0);
         }
     }
     if let Some(command) = &ai.command {
         let now = ui.input(|i| i.time);
         let label = copy_word(*copied_at, now);
-        let shown = setting_row(ui, "Command line", Some(COMMAND_NOTE), |ui| {
+        let shown = setting_row(ui, tr("settings.general.aiClients.commandLine"), Some(tr("settings.general.aiClients.commandNote")), |ui| {
             if outline_button(ui, label, true).clicked() {
                 actions.push(Action::Copy(command.clone()));
                 *copied_at = Some(now);
@@ -669,8 +685,8 @@ const COPIED_FOR: f64 = 1.6;
 /// `copied_at`, else "Copy".
 fn copy_word(copied_at: Option<f64>, now: f64) -> &'static str {
     match copied_at {
-        Some(at) if now - at < COPIED_FOR => "Copied",
-        _ => "Copy",
+        Some(at) if now - at < COPIED_FOR => tr("settings.general.aiClients.copied"),
+        _ => tr("settings.general.aiClients.copy"),
     }
 }
 
@@ -678,22 +694,12 @@ fn copy_word(copied_at: Option<f64>, now: f64) -> &'static str {
 /// (grey off, amber waiting, green connected, red failed).
 fn status_look(status: &Status, t: &Theme) -> (String, Color32, Color32) {
     match status {
-        Status::Unavailable | Status::Off => ("Not answering".into(), t.faint, t.label),
-        Status::Listening(0) => ("Waiting for an AI client".into(), t.amber, t.text),
-        Status::Listening(1) => ("1 AI client connected".into(), t.green, t.text),
-        Status::Listening(n) => (format!("{n} AI clients connected"), t.green, t.text),
-        Status::Failed(_) => ("Could not start".into(), t.red, t.red),
+        Status::Unavailable | Status::Off => (tr("settings.general.aiClients.notAnswering").into(), t.faint, t.label),
+        Status::Listening(0) => (tr("settings.general.aiClients.waiting").into(), t.amber, t.text),
+        Status::Listening(n) => (tn("settings.general.aiClients.connected", *n as u64, &[]), t.green, t.text),
+        Status::Failed(_) => (tr("settings.general.aiClients.couldNotStart").into(), t.red, t.red),
     }
 }
-
-/// After why the endpoint could not start: how to try again.
-const FAILED_HINT: &str = "Turn the switch off and on to try again.";
-
-/// Under "Command line": where it goes.
-const COMMAND_NOTE: &str = "The command to add to your AI client's MCP servers";
-
-/// What "Answer AI clients (MCP)" does.
-const MCP_NOTE: &str = "While the app is open, an AI client started with --mcp can read this PC (read-only, never sent over the network)";
 
 #[cfg(test)]
 mod tests {
@@ -841,7 +847,7 @@ mod tests {
     fn settings_general_has_the_ai_clients_switch_off() {
         let words = Bench::new().words();
         let at = words.iter().position(|x| x == "Answer AI clients (MCP)").unwrap_or_else(|| panic!("the switch in {words:?}"));
-        assert!(words.iter().any(|x| x == MCP_NOTE), "{words:?}");
+        assert!(words.iter().any(|x| x == tr("settings.general.aiClients.answerNote")), "{words:?}");
         assert_eq!(words[at..].iter().find(|x| *x == "On" || *x == "Off").map(String::as_str), Some("Off"), "{words:?}");
     }
 
@@ -893,7 +899,7 @@ mod tests {
         b.words();
         let out = b.frame(vec![]).0;
         let note = texts(&out).into_iter().find(|w| w.starts_with("AI clients (MCP) could not be answered: busy")).expect("the reason is shown");
-        assert!(note.ends_with(FAILED_HINT), "{note:?}");
+        assert!(note.ends_with("Turn the switch off and on to try again."), "{note:?}");
         let warm = Theme::of(Mode::Dark).warm_note;
         let fills = crate::test_ui::flat_shapes(&out).into_iter().filter_map(|s| match s {
             egui::Shape::Rect(r) => Some(r.fill),
@@ -960,6 +966,23 @@ mod tests {
         let mut expected = before.clone();
         expected.set_dark(false);
         assert_eq!(b.click("Light"), [Action::ChangeSettings(crate::settings::SettingsChange::new(&before, expected))]);
+    }
+
+    #[test]
+    fn with_chinese_and_no_chinese_font_the_language_picker_says_so_in_english() {
+        use crate::cjk_font::{set_status, Status};
+        let missing = |words: &[String]| words.iter().any(|w| w.contains("No Chinese font was found on this system"));
+        let mut b = Bench::new();
+        b.click("Appearance");
+        set_status(&b.ctx, Status::Missing);
+        assert!(!missing(&b.words()), "English draws fine: no notice");
+        crate::i18n::apply_choice("zh");
+        let words = b.words();
+        set_status(&b.ctx, Status::Loaded);
+        let loaded = b.words();
+        crate::i18n::apply_choice("");
+        assert!(missing(&words), "{words:?}");
+        assert!(!missing(&loaded), "a Chinese font found: no notice");
     }
 
     #[test]

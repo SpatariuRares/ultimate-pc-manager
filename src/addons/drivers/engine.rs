@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::addons::plural;
+use crate::i18n::{t as tr, tf, tn};
 use crate::platform::install_queue::{Request, Work};
 use crate::platform::series::{Run, Series};
 use crate::platform::{AddonContext, Generation};
@@ -59,18 +59,24 @@ impl DeviceDriver {
     pub fn third_party(&self) -> bool {
         self.third_party
     }
+    /// Its state in the active language.
     pub fn status(&self) -> String {
+        use crate::i18n::{t as tr, tf};
         if !self.present {
-            "Not connected".into()
+            tr("drivers.status.notConnected").into()
         } else if self.problem == 22 {
-            "Disabled".into()
+            tr("drivers.status.disabled").into()
         } else if self.problem != 0 {
-            format!("Problem (code {})", self.problem)
+            tf("drivers.status.problem", &[("code", &self.problem)])
         } else if self.started {
-            "Working".into()
+            tr("drivers.status.working").into()
         } else {
-            "Not started".into()
+            tr("drivers.status.notStarted").into()
         }
+    }
+    /// Its state in English, for the CSV export.
+    pub fn status_in_english(&self) -> String {
+        crate::i18n::in_english(|| self.status())
     }
     pub fn inf_path(&self) -> String {
         let windir = crate::app_folders::windows_dir().to_string_lossy().into_owned();
@@ -120,28 +126,34 @@ pub struct KernelDriver {
 }
 
 
-/// The SCM state shown for a state code; `None` when the state was not read.
+/// The SCM state shown for a state code (its catalog key); `None` when the
+/// state was not read.
 pub fn service_state_name(code: Option<u32>) -> Option<&'static str> {
     match code? {
-        1 => Some("Stopped"),
-        2 => Some("Start pending"),
-        3 => Some("Stop pending"),
-        4 => Some("Running"),
-        5 => Some("Continue pending"),
-        6 => Some("Pause pending"),
-        7 => Some("Paused"),
+        1 => Some(STOPPED),
+        2 => Some("drivers.state.startPending"),
+        3 => Some("drivers.state.stopPending"),
+        4 => Some(RUNNING),
+        5 => Some("drivers.state.continuePending"),
+        6 => Some("drivers.state.pausePending"),
+        7 => Some("drivers.state.paused"),
         _ => None,
     }
 }
 
+/// The Running and Stopped states' keys.
+const RUNNING: &str = "drivers.state.running";
+const STOPPED: &str = "drivers.state.stopped";
+
 impl KernelDriver {
-    /// The state label: the SCM state when read (pending states included), else Running/Stopped.
+    /// The state label's catalog key: the SCM state when read (pending
+    /// states included), else Running/Stopped.
     pub fn state_label(&self) -> &'static str {
-        service_state_name(self.state_code).unwrap_or(if self.running { "Running" } else { "Stopped" })
+        service_state_name(self.state_code).unwrap_or(if self.running { RUNNING } else { STOPPED })
     }
     /// The services then the groups this driver depends on, comma-separated; empty when none.
     pub fn depends_on_text(&self) -> String {
-        let groups = self.depends_groups.iter().map(|g| format!("{g} (group)"));
+        let groups = self.depends_groups.iter().map(|g| tf("drivers.kernel.group", &[("group", g)]));
         self.depends_services.iter().cloned().chain(groups).collect::<Vec<_>>().join(", ")
     }
     /// Loaded: the service is not Stopped, so the pending states count.
@@ -158,23 +170,24 @@ impl KernelDriver {
     }
     /// Whether "Unload" is offered and, if not, why.
     pub fn unload_note(&self, admin: bool) -> (bool, &'static str) {
-        if !self.is_loaded() {
-            (false, "Not loaded.")
+        let (offered, key) = if !self.is_loaded() {
+            (false, "drivers.unload.notLoaded")
         } else if let Some(verdict) = self.unload_verdict {
             match verdict {
                 Err(why) => (false, why),
-                Ok(()) if admin => (true, "Offered."),
+                Ok(()) if admin => (true, "drivers.unload.offered"),
                 Ok(()) => (true, words().unload_asks_rights),
             }
         } else if self.start_code.is_none() {
-            (false, "Not offered: its configuration could not be read.")
+            (false, "drivers.unload.unreadable")
         } else if self.start_code <= Some(1) {
             (false, words().started_at_boot)
         } else if !admin {
             (true, words().unload_asks_rights)
         } else {
-            (true, "Offered: most drivers refuse the request while the system runs.")
-        }
+            (true, "drivers.unload.mostRefuse")
+        };
+        (offered, tr(key))
     }
 }
 
@@ -230,15 +243,21 @@ impl KernelScope {
         Self::ALL.into_iter().find(|s| s.name().eq_ignore_ascii_case(name.trim()))
     }
 
-    pub fn label(self) -> &'static str {
+    /// Its label's catalog key.
+    pub fn key(self) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Loaded => "Loaded",
-            Self::NotLoaded => "Not loaded",
-            Self::ThirdParty => "Third-party",
-            Self::FileSystem => "File system",
-            Self::Unsigned => "Unsigned",
+            Self::All => "drivers.scope.all",
+            Self::Loaded => "drivers.scope.loaded",
+            Self::NotLoaded => "drivers.scope.notLoaded",
+            Self::ThirdParty => "drivers.scope.thirdParty",
+            Self::FileSystem => FILE_SYSTEM,
+            Self::Unsigned => "drivers.scope.unsigned",
         }
+    }
+
+    /// Its label, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
     }
 
     /// `signature` is what the signature check found for this driver's file.
@@ -288,21 +307,30 @@ pub enum KernelKind {
     #[default]
     Kernel,
     FileSystem,
-    /// A kind only one system has, by its label (such as a file system
-    /// recognizer or adapter driver).
+    /// A kind only one system has, by its label's catalog key (such as a
+    /// file system recognizer or adapter driver).
     #[cfg_attr(not(windows), allow(dead_code))] // only one system's adapter reports such kinds today
     Other(&'static str),
 }
 
 impl KernelKind {
-    pub fn label(self) -> &'static str {
+    /// Its label's catalog key.
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Kernel => "Kernel",
-            Self::FileSystem => "File system",
+            Self::Kernel => "drivers.kind.kernel",
+            Self::FileSystem => FILE_SYSTEM,
             Self::Other(label) => label,
         }
     }
+
+    /// Its label, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
+    }
 }
+
+/// "File system": a kernel scope and a kind.
+const FILE_SYSTEM: &str = "drivers.kind.fileSystem";
 
 /// The four figures above the kernel module list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -525,22 +553,37 @@ pub enum DeviceAction {
 }
 
 impl DeviceAction {
-    /// The button and menu label.
-    pub fn label(self) -> &'static str {
+    /// The button and menu label's catalog key.
+    pub fn key(self) -> &'static str {
         match self {
-            DeviceAction::Disable => "Disable device",
-            DeviceAction::Enable => "Enable device",
-            DeviceAction::Restart => "Restart device",
-            DeviceAction::Rollback => "Roll back driver",
+            DeviceAction::Disable => "drivers.device.disable",
+            DeviceAction::Enable => "drivers.device.enable",
+            DeviceAction::Restart => "drivers.device.restart",
+            DeviceAction::Rollback => "drivers.device.rollback",
         }
     }
 
-    /// What the confirm dialog says will happen.
+    /// Its label, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
+    }
+
+    /// The confirm dialog's title's catalog key (`{name}`: the device).
+    pub fn ask_key(self) -> &'static str {
+        match self {
+            DeviceAction::Disable => "drivers.device.askDisable",
+            DeviceAction::Enable => "drivers.device.askEnable",
+            DeviceAction::Restart => "drivers.device.askRestart",
+            DeviceAction::Rollback => "drivers.device.askRollback",
+        }
+    }
+
+    /// What the confirm dialog says will happen: its catalog key.
     pub fn consequence(self) -> &'static str {
         match self {
-            DeviceAction::Disable => "The device stops working until you enable it again.",
+            DeviceAction::Disable => "drivers.device.disableConsequence",
             DeviceAction::Enable => words().enable_consequence,
-            DeviceAction::Restart => "The device stops for a moment and starts again.",
+            DeviceAction::Restart => "drivers.device.restartConsequence",
             DeviceAction::Rollback => words().rollback_consequence,
         }
     }
@@ -560,14 +603,14 @@ impl DeviceAction {
     }
 }
 
-/// The kind of protected device a class belongs to: disk drives and storage
+/// The kind of protected device a class belongs to (its catalog key): disk drives and storage
 /// controllers, display adapters and system devices. These get the stronger
 /// warning (the boot disk and its controller are in the storage group).
 pub fn protected_kind(class: &str) -> Option<&'static str> {
     match class.to_ascii_lowercase().as_str() {
-        "diskdrive" | "scmdisk" | "scsiadapter" | "hdc" | "volume" | "volumesnapshot" => Some("storage device"),
-        "display" => Some("display adapter"),
-        "system" | "processor" | "computer" | "firmware" => Some("system device"),
+        "diskdrive" | "scmdisk" | "scsiadapter" | "hdc" | "volume" | "volumesnapshot" => Some("drivers.device.storage"),
+        "display" => Some("drivers.device.display"),
+        "system" | "processor" | "computer" | "firmware" => Some("drivers.device.system"),
         _ => None,
     }
 }
@@ -576,7 +619,7 @@ pub fn protected_kind(class: &str) -> Option<&'static str> {
 /// of `class`; `None` when the action needs no more than the ordinary question.
 pub fn strong_warning(action: DeviceAction, class: &str) -> Option<String> {
     let kind = protected_kind(class).filter(|_| action.needs_strong_warning())?;
-    Some(format!("This is a {kind}: you may lose your screen or your boot disk until {}.", words().system_restarts))
+    Some(tf("drivers.device.strongWarning", &[("kind", &tr(kind)), ("restart", &tr(words().system_restarts))]))
 }
 
 #[derive(Clone)]
@@ -666,11 +709,11 @@ pub fn words() -> &'static EngineWords {
 
 /// A change's busy text: `what`, then the wait for the system's prompt.
 fn confirming(what: &str) -> String {
-    format!("{what} \u{2014} {}\u{2026}", words().confirm_prompt)
+    format!("{what} \u{2014} {}\u{2026}", tr(words().confirm_prompt))
 }
 
 /// Said when a job is asked for while another one runs (one job at a time).
-pub const BUSY_TEXT: &str = "Another driver job is running. Wait for it to finish.";
+pub const BUSY_TEXT: &str = "drivers.engine.busy";
 
 impl Hub {
     pub fn new(ctx: AddonContext, adapter: Arc<dyn DriversAdapter>) -> Self {
@@ -885,7 +928,7 @@ impl Hub {
 
     fn check(&self, by_hand: bool) {
         // A search the page starts by itself never tells the user it was refused.
-        self.start_job(Some(words().searching.into()), false, by_hand, move |hub, run| {
+        self.start_job(Some(tr(words().searching).into()), false, by_hand, move |hub, run| {
             // Turning the add-on off sets `halt`, which ends the search at once.
             let found = match hub.adapter.search_updates(&hub.halt) {
                 Search::Found(list) => Some(Ok(list)),
@@ -912,7 +955,7 @@ impl Hub {
         if ids.is_empty() {
             return;
         }
-        let busy = confirming(&format!("Installing {}", plural(ids.len(), super::system::WORDS.updates.update_noun)));
+        let busy = confirming(&crate::i18n::tn(super::system::WORDS.installing, ids.len() as u64, &[]));
         let items = update_queue_items(&ids);
         let job = ActionJob { busy, uninterruptible: true, queue: Some(items), redo: Some(Redo::Updates(ids.clone())) };
         self.act(job, move |adapter| adapter.install_updates(&ids, restore_point), |done: UpdatesInstalled| {
@@ -940,7 +983,7 @@ impl Hub {
     /// restore point first. It waits for its install-queue turn and ends
     /// before the add-on turns off.
     pub fn install_inf_with(&self, path: String, restore_point: bool) {
-        let busy = confirming("Installing the driver package");
+        let busy = confirming(tr("drivers.engine.installingPackage"));
         let job = ActionJob { busy, uninterruptible: true, queue: Some(vec![("inf".to_string(), path.clone())]), redo: Some(Redo::Inf(path.clone())) };
         self.act(job, move |adapter| adapter.install_package(&path, restore_point), told);
     }
@@ -982,14 +1025,14 @@ impl Hub {
             st.message = Some(store::removal_outcome(&plan.refused, &[], |_| None).message);
             return;
         }
-        let busy = confirming(&format!("Removing {}", plural(plan.run.len(), "driver package")));
+        let busy = confirming(&tn("drivers.engine.removing", plan.run.len() as u64, &[]));
         // The change is uninterruptible: it ends before the add-on turns off.
         let job = ActionJob { busy, uninterruptible: true, queue: None, redo: Some(Redo::Remove { names, force }) };
         let store::RemovalPlan { run, refused } = plan;
         self.act(job, move |adapter| adapter.remove_packages(&run, force, restore_point), move |runs: PackageRuns| {
             let outcome = match runs {
                 Ok(runs) => store::removal_outcome(&refused, &runs, |n| sizes.get(n).copied().flatten()),
-                Err(e) => store::RemovalOutcome { message: (format!("Removal failed: {e}"), true), removed: 0 },
+                Err(e) => store::RemovalOutcome { message: (tf("drivers.engine.removalFailed", &[("error", &e)]), true), removed: 0 },
             };
             // Only a removal that happened changes what the store holds.
             Finish { message: outcome.message, reboot: false, output: None, refresh: outcome.removed > 0, edit: None }
@@ -1010,17 +1053,17 @@ impl Hub {
         };
         if names.is_empty() {
             if let Some(mut st) = self.live() {
-                st.message = Some(("There is no third-party driver package to back up.".into(), true));
+                st.message = Some((tr("drivers.engine.nothingToBackUp").into(), true));
             }
             return;
         }
-        let busy = confirming(&format!("Backing up {}", plural(names.len(), "driver package")));
+        let busy = confirming(&tn("drivers.engine.backingUp", names.len() as u64, &[]));
         let job = ActionJob { busy, uninterruptible: true, queue: None, redo: None };
         let into = folder.clone();
         self.act(job, move |adapter| adapter.export_packages(&names, &into), move |runs: PackageRuns| {
             let message = match runs {
                 Ok(runs) => store::backup_outcome(&folder, &runs),
-                Err(e) => (format!("Backup failed: {e}"), true),
+                Err(e) => (tf("drivers.engine.backupFailed", &[("error", &e)]), true),
             };
             Finish { message, reboot: false, output: None, refresh: false, edit: None }
         });
@@ -1056,7 +1099,7 @@ impl Hub {
                 Outcome::RestoreRefused(reason) => return hub.restore_refused(run, uninterruptible, reason, redo),
                 Outcome::Failed(why) => Finish::unchanged((why, true)),
                 Outcome::Cancelled(text) => Finish::unchanged((text, false)),
-                Outcome::Unsupported => Finish::unchanged((UNSUPPORTED_TEXT.into(), true)),
+                Outcome::Unsupported => Finish::unchanged((tr(UNSUPPORTED_TEXT).into(), true)),
             };
             hub.publish(run, uninterruptible, done);
         });
@@ -1123,7 +1166,7 @@ impl Hub {
     pub fn cancel_restore(&self) {
         let mut st = self.follow();
         if st.restore_prompt.take().is_some() {
-            st.message = Some(("Cancelled: nothing was changed.".into(), false));
+            st.message = Some((tr("drivers.engine.cancelled").into(), false));
         }
     }
 
@@ -1133,10 +1176,10 @@ impl Hub {
     /// add-on turns off.
     pub fn device_action_with(&self, action: DeviceAction, instance_id: String, restore_point: bool) {
         let busy = match action {
-            DeviceAction::Disable => "Disabling the device",
-            DeviceAction::Enable => "Enabling the device",
-            DeviceAction::Restart => "Restarting the device",
-            DeviceAction::Rollback => "Rolling back the driver",
+            DeviceAction::Disable => tr("drivers.engine.disabling"),
+            DeviceAction::Enable => tr("drivers.engine.enabling"),
+            DeviceAction::Restart => tr("drivers.engine.restarting"),
+            DeviceAction::Rollback => tr("drivers.engine.rollingBack"),
         };
         let job = ActionJob { busy: confirming(busy), uninterruptible: true, queue: None, redo: Some(Redo::Device(action, instance_id.clone())) };
         self.act(job, move |adapter| adapter.device_action(action, &instance_id, restore_point), told);
@@ -1145,14 +1188,14 @@ impl Hub {
     /// Asks the adapter to look for new or removed hardware. Its outcome is
     /// dropped when the add-on is turned off meanwhile.
     pub fn scan(&self) {
-        let job = ActionJob { busy: confirming("Scanning for hardware changes"), uninterruptible: false, queue: None, redo: None };
+        let job = ActionJob { busy: confirming(tr("drivers.engine.scanning")), uninterruptible: false, queue: None, redo: None };
         self.act(job, |adapter| adapter.scan_hardware(), told);
     }
 
     /// Asks the adapter to unload (stop) a kernel driver service. Its
     /// outcome is dropped when the add-on is turned off meanwhile.
     pub fn unload(&self, service: String) {
-        let job = ActionJob { busy: confirming("Asking the driver to unload"), uninterruptible: false, queue: None, redo: None };
+        let job = ActionJob { busy: confirming(tr("drivers.engine.unloading")), uninterruptible: false, queue: None, redo: None };
         self.act(job, move |adapter| adapter.unload(&service), told);
     }
 
@@ -1176,7 +1219,7 @@ impl Hub {
     /// The SHA-256 of the file, streamed; `None` once the hub was stopped.
     fn sha256_of(&self, path: &str) -> Option<Result<String, String>> {
         use std::io::Read;
-        let cannot = |e: std::io::Error| format!("Could not read {path}: {e}");
+        let cannot = |e: std::io::Error| tf("drivers.engine.cannotRead", &[("path", &path), ("error", &e)]);
         let mut file = match std::fs::File::open(path) {
             Ok(file) => file,
             Err(e) => return Some(Err(cannot(e))),
@@ -1266,11 +1309,11 @@ pub(super) fn update_queue_items(ids: &[String]) -> Vec<(String, String)> {
 
 /// This add-on's install request for the app's install queue.
 fn queue_request(items: Vec<(String, String)>) -> Request {
-    Request { addon: super::ID, name: super::NAME, work: Work::Install, items }
+    Request { addon: super::ID, name: crate::addons::shown_name(super::ID), work: Work::Install, items }
 }
 
 /// Said when this system's adapter has no such action.
-const UNSUPPORTED_TEXT: &str = "This system cannot do this.";
+const UNSUPPORTED_TEXT: &str = "drivers.engine.unsupported";
 
 fn match_updates(devices: &[DeviceDriver], updates: &mut [DriverUpdate]) {
     for u in updates {
@@ -1349,12 +1392,12 @@ pub enum Setting {
 }
 
 impl Setting {
-    /// The word shown after the setting's name.
+    /// The word shown after the setting's name: its catalog key.
     pub fn text(self) -> &'static str {
         match self {
-            Setting::On => "On",
-            Setting::Off => "Off",
-            Setting::Unreadable => "could not be read",
+            Setting::On => "drivers.setting.on",
+            Setting::Off => "drivers.setting.off",
+            Setting::Unreadable => "drivers.setting.unreadable",
         }
     }
 }
@@ -1413,12 +1456,12 @@ pub fn security_view(reading: Option<&SecurityReading>) -> SecurityView {
 /// The band for a reading, in the words `w`.
 fn security_view_with(w: &SecurityWords, reading: Option<&SecurityReading>) -> SecurityView {
     let Some(r) = reading else {
-        return SecurityView { items: [(w.first, None), (w.second, None)], note: "Reading the security settings\u{2026}".into() };
+        return SecurityView { items: [(tr(w.first), None), (tr(w.second), None)], note: tr("drivers.engine.readingSecurity").into() };
     };
     // A value left missing is filled in by the system's adapter with that
     // system's default before it gets here.
     let (first, second) = (setting_of(&r.kernel_isolation), setting_of(&r.signing_policy));
-    let mut notes: Vec<&str> = Vec::new();
+    let mut notes: Vec<&'static str> = Vec::new();
     match (first, second) {
         (Setting::Unreadable, Setting::Unreadable) => notes.push(w.both_unreadable),
         (Setting::Unreadable, _) => notes.push(w.first_unreadable),
@@ -1431,7 +1474,7 @@ fn security_view_with(w: &SecurityWords, reading: Option<&SecurityReading>) -> S
     if second == Setting::Off {
         notes.push(w.second_off);
     }
-    SecurityView { items: [(w.first, Some(first)), (w.second, Some(second))], note: notes.join(" ") }
+    SecurityView { items: [(tr(w.first), Some(first)), (tr(w.second), Some(second))], note: notes.into_iter().map(tr).collect::<Vec<_>>().join(" ") }
 }
 
 /// Puts the outcome of a read of devices and driver services into `st`: a
@@ -1480,7 +1523,7 @@ fn publish_check(st: &mut State, found: Result<Vec<DriverUpdate>, String>, by_ha
             }
             st.updates = Some(list.into());
         }
-        Err(e) => st.message = Some((format!("{}: {e}", words().search_failed), true)),
+        Err(e) => st.message = Some((format!("{}: {e}", tr(words().search_failed)), true)),
     }
 }
 
@@ -1617,8 +1660,8 @@ mod tests {
     fn a_tool_action_that_could_not_start_a_dismissed_prompt_or_no_such_action_changes_nothing() {
         for (outcome, message) in [
             (Outcome::Failed("PowerShell finished without a result.".into()), ("PowerShell finished without a result.", true)),
-            (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
-            (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
+            (Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()), (crate::i18n::t(CANCELLED_TEXT), false)),
+            (Outcome::Unsupported, (crate::i18n::t(UNSUPPORTED_TEXT), true)),
         ] {
             for (name, start, _) in every_tool_action() {
                 let (hub, _, adapter) = install_hub();
@@ -1722,16 +1765,16 @@ mod tests {
         for (name, start, elevated) in every_job().into_iter().filter(|j| j.2) {
             let (hub, runner, adapter) = store_hub();
             let before = reads(&adapter);
-            runner.answer(crate::platform::ELEVATION_CANCELLED);
-            adapter.actions.answer_install_updates(Outcome::Cancelled(CANCELLED_TEXT.into()));
-            adapter.actions.answer_remove_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
-            adapter.actions.answer_export_packages(Outcome::Cancelled(CANCELLED_TEXT.into()));
-            answer_every_tool(&adapter, Outcome::Cancelled(CANCELLED_TEXT.into()));
+            runner.answer(crate::platform::elevation_cancelled());
+            adapter.actions.answer_install_updates(Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()));
+            adapter.actions.answer_remove_packages(Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()));
+            adapter.actions.answer_export_packages(Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()));
+            answer_every_tool(&adapter, Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()));
             start(&hub);
             wait_until_idle(&hub);
             assert!(elevated && started(&runner, &adapter), "{name}: it asked for the prompt");
             assert_eq!(reads(&adapter), before, "{name}: the list is not read again");
-            assert_eq!(hub.lock().message, Some((CANCELLED_TEXT.to_string(), false)), "{name}: told as cancelled, not as a failure");
+            assert_eq!(hub.lock().message, Some((crate::i18n::t(CANCELLED_TEXT).to_string(), false)), "{name}: told as cancelled, not as a failure");
         }
     }
 
@@ -1760,7 +1803,7 @@ mod tests {
             assert_eq!(st.message, None, "{name}: the last outcome is kept");
             assert_eq!(st.busy.as_deref(), Some("Installing\u{2026}"), "{name}: the running job is not affected");
         }
-        assert_eq!(BUSY_TEXT, "Another driver job is running. Wait for it to finish.");
+        assert_eq!(crate::i18n::t(BUSY_TEXT), "Another driver job is running. Wait for it to finish.");
     }
 
     /// A file of `size` zero bytes in the temp folder, and its SHA-256.
@@ -1859,7 +1902,7 @@ mod tests {
     fn the_stronger_warning_covers_disable_and_restart_but_not_enable() {
         assert_eq!(
             strong_warning(DeviceAction::Disable, "Display").as_deref(),
-            Some(format!("This is a display adapter: you may lose your screen or your boot disk until {}.", words().system_restarts)).as_deref()
+            Some(format!("This is a display adapter: you may lose your screen or your boot disk until {}.", crate::i18n::t(words().system_restarts))).as_deref()
         );
         assert!(strong_warning(DeviceAction::Restart, "DiskDrive").unwrap().contains("storage device"));
         assert!(strong_warning(DeviceAction::Restart, "System").unwrap().contains("system device"));
@@ -1987,8 +2030,8 @@ mod tests {
     fn an_install_that_could_not_start_a_dismissed_prompt_or_no_such_action_changes_nothing() {
         for (outcome, message) in [
             (Outcome::Failed("PowerShell finished without a result.".into()), ("PowerShell finished without a result.", true)),
-            (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
-            (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
+            (Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()), (crate::i18n::t(CANCELLED_TEXT), false)),
+            (Outcome::Unsupported, (crate::i18n::t(UNSUPPORTED_TEXT), true)),
         ] {
             let (hub, _, adapter) = install_hub();
             hub.lock().updates = offers(&["id-1"]);
@@ -2115,7 +2158,7 @@ mod tests {
         assert!(adapter.actions.asked().is_empty(), "nothing to remove, so nothing is asked");
         let (text, error) = hub.lock().message.clone().unwrap();
         assert!(error);
-        let system = words().ships_with_system;
+        let system = crate::i18n::t(words().ships_with_system);
         assert_eq!(text, format!("Not removed: oem3.inf (a device uses it)\nNot removed: oem4.inf ({system})\nNot removed: oem9.inf (it is not in the driver store)"));
         assert_eq!(reads(&adapter), before);
     }
@@ -2127,7 +2170,7 @@ mod tests {
         hub.remove_packages(vec!["oem1.inf".into(), "oem3.inf".into(), "oem4.inf".into()], false);
         wait_until_idle(&hub);
         assert_eq!(adapter.actions.asked(), [asked_remove(&["oem1.inf"], false, false)]);
-        let system = words().ships_with_system;
+        let system = crate::i18n::t(words().ships_with_system);
         assert_eq!(hub.lock().message, Some((format!("Removed 1 package, freed 1.0 MB.\nNot removed: oem3.inf (a device uses it)\nNot removed: oem4.inf ({system})"), false)));
     }
 
@@ -2180,9 +2223,9 @@ mod tests {
     fn a_removal_whose_result_is_unreadable_a_cancelled_one_a_failed_one_and_an_unsupported_one_change_nothing() {
         let cases = [
             (Outcome::Ran(Ran { restore_note: None, restart: false, value: Err("Unknown mode".into()) }), ("Removal failed: Unknown mode", true)),
-            (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
+            (Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()), (crate::i18n::t(CANCELLED_TEXT), false)),
             (Outcome::Failed("Could not start PowerShell.".into()), ("Could not start PowerShell.", true)),
-            (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
+            (Outcome::Unsupported, (crate::i18n::t(UNSUPPORTED_TEXT), true)),
         ];
         for (outcome, (text, error)) in cases {
             let (hub, _, adapter) = store_hub();
@@ -2259,9 +2302,9 @@ mod tests {
     fn a_backup_that_could_not_run_says_why_and_a_dismissed_prompt_is_a_cancel() {
         let cases = [
             (Outcome::Ran(Ran { restore_note: None, restart: false, value: Err("Access to the path is denied.".into()) }), ("Backup failed: Access to the path is denied.", true)),
-            (Outcome::Cancelled(CANCELLED_TEXT.into()), (CANCELLED_TEXT, false)),
+            (Outcome::Cancelled(crate::i18n::t(CANCELLED_TEXT).into()), (crate::i18n::t(CANCELLED_TEXT), false)),
             (Outcome::Failed("Could not start PowerShell.".into()), ("Could not start PowerShell.", true)),
-            (Outcome::Unsupported, (UNSUPPORTED_TEXT, true)),
+            (Outcome::Unsupported, (crate::i18n::t(UNSUPPORTED_TEXT), true)),
         ];
         for (outcome, (text, error)) in cases {
             let (hub, _, adapter) = store_hub();
@@ -2712,7 +2755,7 @@ mod search_tests {
         hub.check_updates();
         idle(&hub);
         let st = hub.lock();
-        assert_eq!(st.message, Some((format!("{}: 0x8024402c", words().search_failed), true)));
+        assert_eq!(st.message, Some((format!("{}: 0x8024402c", crate::i18n::t(words().search_failed)), true)));
         assert_eq!(st.updates.as_ref().map(|u| u.len()), Some(1), "the last updates stay");
         assert_eq!(st.hand_check.as_ref().map(|c| c.newer), Some(1), "Summary keeps the last check");
     }
@@ -2816,7 +2859,7 @@ mod check_tests {
         publish_check(&mut st, found(&[""]), true, "14:03");
         publish_check(&mut st, Err("offline".into()), true, "14:10");
         assert_eq!(st.hand_check, Some(HandCheck { newer: 1, at: "14:03".into() }));
-        assert_eq!(st.message, Some((format!("{}: offline", words().search_failed), true)));
+        assert_eq!(st.message, Some((format!("{}: offline", crate::i18n::t(words().search_failed)), true)));
     }
 }
 
@@ -2878,13 +2921,13 @@ mod outcome_tests {
 
     #[test]
     fn every_service_state_has_its_own_label() {
-        let names: Vec<_> = (1..=7).map(|c| service_state_name(Some(c)).unwrap()).collect();
+        let names: Vec<_> = (1..=7).map(|c| crate::i18n::t(service_state_name(Some(c)).unwrap())).collect();
         assert_eq!(names, ["Stopped", "Start pending", "Stop pending", "Running", "Continue pending", "Pause pending", "Paused"]);
         assert_eq!(service_state_name(None), None);
         assert_eq!(service_state_name(Some(0)), None);
-        assert_eq!(KernelDriver { running: true, ..Default::default() }.state_label(), "Running");
-        assert_eq!(KernelDriver { running: false, ..Default::default() }.state_label(), "Stopped");
-        assert_eq!(KernelDriver { running: false, state_code: Some(3), ..Default::default() }.state_label(), "Stop pending");
+        assert_eq!(crate::i18n::t(KernelDriver { running: true, ..Default::default() }.state_label()), "Running");
+        assert_eq!(crate::i18n::t(KernelDriver { running: false, ..Default::default() }.state_label()), "Stopped");
+        assert_eq!(crate::i18n::t(KernelDriver { running: false, state_code: Some(3), ..Default::default() }.state_label()), "Stop pending");
     }
 
     #[test]
@@ -2896,14 +2939,14 @@ mod outcome_tests {
 
     #[test]
     fn unload_is_not_offered_for_a_boot_or_system_start_driver() {
-        let note = words().started_at_boot;
+        let note = crate::i18n::t(words().started_at_boot);
         assert_eq!(kernel(true, 0).unload_note(true), (false, note));
         assert_eq!(kernel(true, 1).unload_note(false), (false, note));
     }
 
     #[test]
     fn unload_without_administrator_rights_says_the_system_will_ask() {
-        assert_eq!(kernel(true, 3).unload_note(false), (true, words().unload_asks_rights));
+        assert_eq!(kernel(true, 3).unload_note(false), (true, crate::i18n::t(words().unload_asks_rights)));
     }
 
     #[test]
@@ -2933,7 +2976,7 @@ mod security_tests {
     #[test]
     fn every_state_has_its_own_text() {
         let texts = [Setting::On, Setting::Off, Setting::Unreadable].map(Setting::text);
-        assert_eq!(texts, ["On", "Off", "could not be read"]);
+        assert_eq!(texts.map(crate::i18n::t), ["On", "Off", "could not be read"]);
     }
 
     fn reading(memory: Reading, blocklist: Reading) -> SecurityReading {
@@ -3113,7 +3156,7 @@ mod security_tests {
         println!("{read:?}");
         match read {
             FilterRead::Filters(list) => assert!(list.iter().any(|f| !f.name.is_empty() && f.altitude.parse::<f64>().is_ok()), "{list:?}"),
-            FilterRead::NeedsAdmin => println!("{NEEDS_ADMIN}"),
+            FilterRead::NeedsAdmin => println!("{}", crate::i18n::t(NEEDS_ADMIN)),
             FilterRead::Failed(why) => panic!("the read failed: {why}"),
         }
     }

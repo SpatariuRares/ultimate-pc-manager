@@ -295,7 +295,7 @@ use macos as imp;
 pub use imp::FACILITIES;
 /// The reasons it names for a missing system facility, the same on every
 /// system.
-pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[(crate::availability::SystemFacility::ProcessNetworkUsage, "the app does not read each process's network use")];
+pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[(crate::availability::SystemFacility::ProcessNetworkUsage, "availability.reasons.processNetworkUsage")];
 
 #[cfg(test)]
 mod tests {

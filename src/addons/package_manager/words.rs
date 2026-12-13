@@ -13,7 +13,9 @@ use macos as system;
 #[cfg(windows)]
 use windows as system;
 
-/// What it is for, in the words of the running system's package source.
+/// What it is for, in the words of the running system's package source
+/// (a catalog key, as are the note and the worded programs of
+/// [`requirements`]).
 pub const DESCRIPTION: &str = system::DESCRIPTION;
 
 /// The facility its page needs: without it the page shows the app's "not
@@ -25,15 +27,9 @@ pub const SOURCE: SystemFacility = system::SOURCE;
 /// Flatpak on Linux). Installed Apps' updates need winget too.
 pub const FACILITIES: &[SystemFacility] = system::FACILITIES;
 
-/// Why Homebrew is missing, as "Not available on this system" names it.
-pub const HOMEBREW_MISSING: &str = "needs Homebrew";
-
-/// Why Flatpak is missing, as "Not available on this system" names it.
-pub const FLATPAK_MISSING: &str = "needs Flatpak";
-
-/// The reasons the Package Manager names for its system facilities: why
-/// Homebrew and Flatpak are missing on every system, and why winget is on
-/// Windows.
+/// The reasons the Package Manager names for its system facilities, as
+/// catalog keys: why Homebrew and Flatpak are missing on every system, and
+/// why winget is on Windows.
 pub const REASONS: &[(SystemFacility, &str)] = system::REASONS;
 
 /// What it needs on the running system: the tools of its package source.
@@ -43,27 +39,26 @@ pub fn requirements() -> Requirements {
 
 #[cfg(windows)]
 mod windows {
-    use super::{SystemFacility, Requirements, FLATPAK_MISSING, HOMEBREW_MISSING};
+    use super::{SystemFacility, Requirements};
 
-    pub const DESCRIPTION: &str = "Install, update and remove programs from the winget catalogs.";
+    pub const DESCRIPTION: &str = "packageManager.words.description.windows";
 
     pub const SOURCE: SystemFacility = SystemFacility::Winget;
 
     /// winget: the source's tool, which Installed Apps' updates use too.
     pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Winget];
 
-    /// Why winget is missing, as "Not available on this system" names it.
-    const WINGET_MISSING: &str = "needs winget";
-
-    pub const REASONS: &[(SystemFacility, &str)] =
-        &[(SystemFacility::Winget, WINGET_MISSING), (SystemFacility::Homebrew, HOMEBREW_MISSING), (SystemFacility::Flatpak, FLATPAK_MISSING)];
+    pub const REASONS: &[(SystemFacility, &str)] = &[
+        (SystemFacility::Winget, "packageManager.words.reasons.winget.windows"),
+        (SystemFacility::Homebrew, "packageManager.words.reasons.homebrew.windows"),
+        (SystemFacility::Flatpak, "packageManager.words.reasons.flatpak.windows"),
+    ];
 
     /// The note under its requirements.
-    const NEEDS: &str = "Installing needs the internet and winget (App Installer). Some installers ask for administrator \
-rights through their own UAC prompt; this app does not start as administrator.";
+    const NEEDS: &str = "packageManager.words.needs.windows";
 
     pub fn requirements() -> Requirements {
-        Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(NEEDS), ..Requirements::default() }
+        Requirements { admin: true, network: true, programs: &["winget (App Installer)", "PowerShell"], note: Some(crate::i18n::t(NEEDS)), ..Requirements::default() }
     }
 }
 
@@ -74,47 +69,44 @@ rights through their own UAC prompt; this app does not start as administrator.";
 /// yay.
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::{SystemFacility, Requirements, FLATPAK_MISSING, HOMEBREW_MISSING};
+    use super::{SystemFacility, Requirements};
 
-    pub const DESCRIPTION: &str = "Install, update and remove Flatpak apps, Snap apps, your distribution's packages and AUR packages.";
+    pub const DESCRIPTION: &str = "packageManager.words.description.linux";
 
     pub const SOURCE: SystemFacility = SystemFacility::Flatpak;
 
     /// Flatpak: the source's command.
     pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Flatpak];
 
-    pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Homebrew, HOMEBREW_MISSING), (SystemFacility::Flatpak, FLATPAK_MISSING)];
+    pub const REASONS: &[(SystemFacility, &str)] =
+        &[(SystemFacility::Homebrew, "packageManager.words.reasons.homebrew.linux"), (SystemFacility::Flatpak, "packageManager.words.reasons.flatpak.linux")];
 
     /// The note under its requirements.
-    const NEEDS: &str = "Searching and installing needs the internet and Flatpak. Apps of your own Flatpak installation \
-install without a prompt; changes to the system's installation ask for permission through pkexec. Your distribution's \
-packages come through PackageKit, when it is installed: for their changes the system asks for permission itself. \
-Snap apps come through snapd, when it is installed. AUR packages are offered when paru or yay is installed: each is \
-built as you only after you confirm you have read its PKGBUILD, and installed through pkexec.";
+    const NEEDS: &str = "packageManager.words.needs.linux";
 
     pub fn requirements() -> Requirements {
-        Requirements { admin: true, network: true, programs: &["Flatpak", "PackageKit", "Snap", "paru or yay (AUR)", "pkexec"], note: Some(NEEDS), ..Requirements::default() }
+        Requirements { admin: true, network: true, programs: &["Flatpak", "PackageKit", "Snap", "packageManager.words.programs.aur.linux", "pkexec"], note: Some(crate::i18n::t(NEEDS)), ..Requirements::default() }
     }
 }
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{SystemFacility, Requirements, FLATPAK_MISSING, HOMEBREW_MISSING};
+    use super::{SystemFacility, Requirements};
 
-    pub const DESCRIPTION: &str = "Install, update and remove Homebrew formulae and casks.";
+    pub const DESCRIPTION: &str = "packageManager.words.description.macos";
 
     pub const SOURCE: SystemFacility = SystemFacility::Homebrew;
 
     pub const FACILITIES: &[SystemFacility] = &[SystemFacility::Homebrew];
 
-    pub const REASONS: &[(SystemFacility, &str)] = &[(SystemFacility::Homebrew, HOMEBREW_MISSING), (SystemFacility::Flatpak, FLATPAK_MISSING)];
+    pub const REASONS: &[(SystemFacility, &str)] =
+        &[(SystemFacility::Homebrew, "packageManager.words.reasons.homebrew.macos"), (SystemFacility::Flatpak, "packageManager.words.reasons.flatpak.macos")];
 
     /// The note under its requirements.
-    const NEEDS: &str = "Searching and installing needs the internet and Homebrew (brew.sh). Homebrew runs \
-with your own rights; an app's installer may ask for your password itself.";
+    const NEEDS: &str = "packageManager.words.needs.macos";
 
     pub fn requirements() -> Requirements {
-        Requirements { admin: false, network: true, programs: &["Homebrew"], note: Some(NEEDS), ..Requirements::default() }
+        Requirements { admin: false, network: true, programs: &["Homebrew"], note: Some(crate::i18n::t(NEEDS)), ..Requirements::default() }
     }
 }
 
@@ -125,7 +117,6 @@ mod tests {
 
     #[test]
     fn without_homebrew_the_reason_reads_as_before() {
-        assert_eq!(HOMEBREW_MISSING, "needs Homebrew");
         assert_eq!(unavailable_error(SystemFacility::Homebrew), "Not available on this system: needs Homebrew.");
     }
 

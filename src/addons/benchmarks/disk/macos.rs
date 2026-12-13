@@ -31,7 +31,7 @@ pub fn bypass_cache(file: &std::fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
-pub const NO_DEFAULT_FOLDER: &str = "Could not locate the temporary folder.";
+pub const NO_DEFAULT_FOLDER: &str = "benchmarks.errors.disk.noDefaultFolder.macos";
 
 /// The temp folder.
 pub fn default_folder() -> Option<std::path::PathBuf> {

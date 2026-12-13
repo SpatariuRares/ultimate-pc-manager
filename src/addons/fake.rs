@@ -3,7 +3,7 @@
 //! implements just what every add-on must, so the defaults of every
 //! optional hook (icon included) are used.
 
-use crate::addons::{Addon, Consumption, Entry, Requirements, System, Tier};
+use crate::addons::{Addon, Consumption, Declared, Entry, Requirements, System, Tier};
 use crate::platform::PageContext;
 
 /// The pretend add-on: only the required methods.
@@ -24,7 +24,7 @@ impl Addon for Fake {
         Requirements::default()
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+        Consumption { cpu: Declared::NONE, network: Declared::NONE, disk: Declared::NONE, when: "Never" }
     }
     fn tier(&self) -> Tier {
         Tier::Free
@@ -55,7 +55,7 @@ impl Addon for LinuxOnly {
         Requirements { systems: &[System::Linux], ..Requirements::default() }
     }
     fn consumption(&self) -> Consumption {
-        Consumption { cpu: "None", network: "None", disk: "None", when: "Never" }
+        Consumption { cpu: Declared::NONE, network: Declared::NONE, disk: Declared::NONE, when: "Never" }
     }
     fn tier(&self) -> Tier {
         Tier::Free

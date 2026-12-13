@@ -6,16 +6,25 @@ use std::time::Duration;
 
 use egui::{vec2, RichText, Ui};
 
+use crate::i18n::t as tr;
 use crate::proc_info::Missing;
 use crate::sampler::ProcRow;
 use crate::theme;
 
-/// The window's title, before the process's name.
-pub const TITLE: &str = "Analyze wait chain";
+/// The window's title, before the process's name (a catalog key, as the
+/// texts below).
+pub const TITLE: &str = "processes.waitChain.title";
 /// Shown while the threads are walked.
-pub const LOADING: &str = "Loading";
+pub const LOADING: &str = "processes.waitChain.loading";
 /// The six counts, in the order the window lists them.
-pub const LABELS: [&str; 6] = ["Threads analyzed", "Threads refused", "Threads skipped", "Blocked wait chains", "Deadlock cycles", "Chains truncated"];
+pub const LABELS: [&str; 6] = [
+    "processes.waitChain.analyzed",
+    "processes.waitChain.refused",
+    "processes.waitChain.skipped",
+    "processes.waitChain.blocked",
+    "processes.waitChain.deadlocks",
+    "processes.waitChain.truncated",
+];
 
 /// One node of a wait chain, as far as the counts need it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -52,10 +61,11 @@ pub struct Counts {
 }
 
 impl Counts {
-    /// The counts under their labels, in [`LABELS`]' order.
+    /// The counts under their labels (in the active language), in
+    /// [`LABELS`]' order.
     pub fn rows(&self) -> [(&'static str, u32); 6] {
         let values = [self.analyzed, self.refused, self.skipped, self.blocked, self.deadlocks, self.truncated];
-        [0, 1, 2, 3, 4, 5].map(|i| (LABELS[i], values[i]))
+        [0, 1, 2, 3, 4, 5].map(|i| (tr(LABELS[i]), values[i]))
     }
 }
 
@@ -180,7 +190,7 @@ impl WaitChain {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         let mut open = true;
-        let title = if self.name.is_empty() { TITLE.to_string() } else { format!("{TITLE} \u{b7} {}", self.name) };
+        let title = if self.name.is_empty() { tr(TITLE).to_string() } else { format!("{} \u{b7} {}", tr(TITLE), self.name) };
         egui::Window::new(title).id(window_id(self.pid)).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| self.body(ui));
         open
     }
@@ -191,7 +201,7 @@ impl WaitChain {
         let soft = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).font(t.fonts.row.clone()).color(t.soft));
         match &self.result {
             None => {
-                soft(ui, LOADING);
+                soft(ui, tr(LOADING));
             }
             Some(Err(m)) => {
                 soft(ui, crate::inspector::missing_text(*m));
@@ -306,12 +316,12 @@ mod tests {
         let drawn = texts(&ctx, &mut w);
         assert!(started.elapsed() < Duration::from_secs(2), "a frame never waits for the analysis");
         assert!(drawn.contains(&"Analyze wait chain \u{b7} steam.exe".to_string()), "{drawn:?}");
-        assert!(drawn.contains(&LOADING.to_string()), "{drawn:?}");
+        assert!(drawn.contains(&tr(LOADING).to_string()), "{drawn:?}");
         go.send(()).unwrap();
         let mut drawn = Vec::new();
         for _ in 0..200 {
             drawn = texts(&ctx, &mut w);
-            if !drawn.contains(&LOADING.to_string()) {
+            if !drawn.contains(&tr(LOADING).to_string()) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -320,7 +330,7 @@ mod tests {
         for (label, value) in [("Threads analyzed", "49"), ("Threads refused", "1"), ("Threads skipped", "2"), ("Blocked wait chains", "3"), ("Deadlock cycles", "0"), ("Chains truncated", "5")] {
             assert_eq!(drawn[at(label) + 1], value, "{label} {drawn:?}");
         }
-        let order: Vec<usize> = LABELS.iter().map(|l| at(l)).collect();
+        let order: Vec<usize> = LABELS.iter().map(|l| at(tr(l))).collect();
         assert!(order.windows(2).all(|p| p[0] < p[1]), "in the listed order: {drawn:?}");
     }
 
@@ -329,7 +339,7 @@ mod tests {
         let ctx = crate::test_ui::context(Mode::Dark);
         let mut w = WaitChain { pid: 5120, name: "steam.exe".into(), result: Some(Err(Missing::Exited)), running: None };
         let drawn = texts(&ctx, &mut w);
-        assert!(drawn.contains(&crate::inspector::EXITED.to_string()), "{drawn:?}");
+        assert!(drawn.contains(&tr(crate::inspector::EXITED).to_string()), "{drawn:?}");
         assert!(!drawn.contains(&"Threads analyzed".to_string()), "{drawn:?}");
     }
 }

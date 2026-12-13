@@ -3,6 +3,10 @@
 //! system reported no app, and the link to the system's own list of apps.
 //! Each supported system states them in its own submodule, selected at
 //! compile time; a system without them does not compile.
+//!
+//! Every text is a catalog key (`installedApps.words.<name>.<system>`),
+//! translated where it is shown; a program name that is not a key (pacman,
+//! PowerShell) is shown as written.
 
 use crate::addons::Requirements;
 
@@ -20,7 +24,7 @@ pub struct Words {
     /// PC at all; none where the system always has its list.
     pub no_source: Option<&'static str>,
     /// Why a package its own source will not remove (one the system needs
-    /// to run) is not uninstalled, `%1` standing for its name; none where
+    /// to run) is not uninstalled, `{name}` standing for its name; none where
     /// no source marks a package so.
     pub essential_package: Option<&'static str>,
     /// What the side panel says of a package its source holds at its

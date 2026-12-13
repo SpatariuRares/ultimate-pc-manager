@@ -18,7 +18,7 @@ pub(super) fn read(reading: &Reading) -> Read {
     }
     let status = match std::fs::read(root.path(STATUS)) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(e) => return Read::failed(format!("its status file could not be read ({e})")),
+        Err(e) => return Read::failed(crate::i18n::tf("installedApps.linux.dpkgUnread", &[("error", &e)])),
     };
     let entries = SystemEntries::read(reading);
     let mut apps = Vec::new();

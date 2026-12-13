@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 
+use crate::i18n::{t as tr, tf};
 use crate::platform::install_queue::Work;
 
 use super::catalog::{Found, Pin, Sources};
@@ -25,32 +26,16 @@ impl Kind {
     /// "Installing", "Updating".
     pub fn doing(self) -> &'static str {
         match self {
-            Kind::Install => "Installing",
-            Kind::Update => "Updating",
+            Kind::Install => tr("packageManager.kind.installing"),
+            Kind::Update => tr("packageManager.kind.updating"),
         }
     }
 
-    /// "installed", "updated".
-    pub fn done(self) -> &'static str {
-        match self {
-            Kind::Install => "installed",
-            Kind::Update => "updated",
-        }
-    }
-
-    /// [`Kind::done`] starting with a capital: "Installed", "Updated".
+    /// A package's status once done: "Installed", "Updated".
     pub fn done_title(self) -> &'static str {
         match self {
-            Kind::Install => "Installed",
-            Kind::Update => "Updated",
-        }
-    }
-
-    /// The series as a whole: "installs", "updates".
-    pub fn works(self) -> &'static str {
-        match self {
-            Kind::Install => "installs",
-            Kind::Update => "updates",
+            Kind::Install => tr("packageManager.kind.installed"),
+            Kind::Update => tr("packageManager.kind.updated"),
         }
     }
 
@@ -114,15 +99,15 @@ impl Status {
     /// runs.
     pub fn text(&self, kind: Kind) -> String {
         match self {
-            Status::Pending => "Waiting".into(),
-            Status::Running => format!("{}\u{2026}", kind.doing()),
+            Status::Pending => tr("packageManager.status.waiting").into(),
+            Status::Running => tf("packageManager.status.running", &[("doing", &kind.doing())]),
             Status::Ok => kind.done_title().into(),
-            Status::OkRestart => format!("{}; restart Windows to finish", kind.done_title()),
-            Status::Skipped(why) => format!("Skipped: {why}"),
-            Status::Cancelled => "Cancelled".into(),
-            Status::Failed(why) => format!("Failed: {why}"),
-            Status::NotStarted(why) => format!("Not started: {why}"),
-            Status::Manual(url) => format!("To install by hand: {url}"),
+            Status::OkRestart => tf("packageManager.status.okRestart", &[("done", &kind.done_title())]),
+            Status::Skipped(why) => tf("packageManager.status.skipped", &[("why", why)]),
+            Status::Cancelled => tr("packageManager.status.cancelled").into(),
+            Status::Failed(why) => tf("packageManager.status.failed", &[("why", why)]),
+            Status::NotStarted(why) => tf("packageManager.status.notStarted", &[("why", why)]),
+            Status::Manual(url) => tf("packageManager.status.manual", &[("url", url)]),
         }
     }
 }
@@ -185,22 +170,25 @@ pub fn without_repeated_aur(items: Vec<Item>) -> Vec<Item> {
 /// outcome (one sentence for a single package), names joined in the words
 /// of the primary source among `sources`.
 pub fn summary(items: &[Item], kind: Kind, sources: Sources) -> Vec<String> {
-    let (done, title) = (kind.done(), kind.done_title());
+    let install = kind == Kind::Install;
     if let [one] = items {
-        let name = &one.package.name;
+        let name: &dyn std::fmt::Display = &one.package.name;
         return vec![match &one.status {
-            Status::Pending | Status::Running => format!("{name} is not done yet."),
-            Status::Ok => format!("{name} was {done}."),
-            Status::OkRestart => format!("{name} was {done}; restart Windows to finish."),
-            Status::Skipped(why) => format!("{name} was skipped: {why}."),
-            Status::Cancelled => format!("{name} was cancelled."),
-            Status::Failed(why) => format!("{name} failed: {why}."),
-            Status::NotStarted(why) => format!("{name} was not started: {why}."),
-            Status::Manual(url) => format!("{name} is to be installed by hand: {url}"),
+            Status::Pending | Status::Running => tf("packageManager.summary.notDone", &[("name", name)]),
+            Status::Ok if install => tf("packageManager.summary.installed", &[("name", name)]),
+            Status::Ok => tf("packageManager.summary.updated", &[("name", name)]),
+            Status::OkRestart if install => tf("packageManager.summary.installedRestart", &[("name", name)]),
+            Status::OkRestart => tf("packageManager.summary.updatedRestart", &[("name", name)]),
+            Status::Skipped(why) => tf("packageManager.summary.skipped", &[("name", name), ("why", why)]),
+            Status::Cancelled => tf("packageManager.summary.cancelled", &[("name", name)]),
+            Status::Failed(why) => tf("packageManager.summary.failed", &[("name", name), ("why", why)]),
+            Status::NotStarted(why) => tf("packageManager.summary.notStarted", &[("name", name), ("why", why)]),
+            Status::Manual(url) => tf("packageManager.summary.manual", &[("name", name), ("url", url)]),
         }];
     }
     if items.len() > 1 && items.iter().all(|i| i.status == Status::Ok) {
-        return vec![format!("All {} packages were {done}.", items.len())];
+        let count = items.len();
+        return vec![if install { tf("packageManager.summary.allInstalled", &[("count", &count)]) } else { tf("packageManager.summary.allUpdated", &[("count", &count)]) }];
     }
     let names = |pick: fn(&Status) -> bool| -> Vec<String> { items.iter().filter(|i| pick(&i.status)).map(|i| i.package.name.clone()).collect() };
     let reasons = |pick: fn(&Status) -> Option<&String>| -> Vec<String> {
@@ -208,16 +196,21 @@ pub fn summary(items: &[Item], kind: Kind, sources: Sources) -> Vec<String> {
     };
     // A series mixes catalogs, so names are joined in the primary source's words.
     let source = sources.primary();
+    let (title, title_restart) = if install {
+        (tr("packageManager.summary.classInstalled"), tr("packageManager.summary.classInstalledRestart"))
+    } else {
+        (tr("packageManager.summary.classUpdated"), tr("packageManager.summary.classUpdatedRestart"))
+    };
     let classes = [
-        (title.to_string(), source.join_names(&names(|s| *s == Status::Ok))),
-        (format!("{title}, restart Windows to finish"), source.join_names(&names(|s| *s == Status::OkRestart))),
-        ("Skipped".to_string(), reasons(|s| if let Status::Skipped(w) = s { Some(w) } else { None }).join("; ")),
-        ("Cancelled".to_string(), source.join_names(&names(|s| *s == Status::Cancelled))),
-        ("Failed".to_string(), reasons(|s| if let Status::Failed(w) = s { Some(w) } else { None }).join("; ")),
-        ("Not started".to_string(), reasons(|s| if let Status::NotStarted(w) = s { Some(w) } else { None }).join("; ")),
-        ("To install by hand".to_string(), reasons(|s| if let Status::Manual(u) = s { Some(u) } else { None }).join("; ")),
+        (title, source.join_names(&names(|s| *s == Status::Ok))),
+        (title_restart, source.join_names(&names(|s| *s == Status::OkRestart))),
+        (tr("packageManager.summary.classSkipped"), reasons(|s| if let Status::Skipped(w) = s { Some(w) } else { None }).join("; ")),
+        (tr("packageManager.summary.classCancelled"), source.join_names(&names(|s| *s == Status::Cancelled))),
+        (tr("packageManager.summary.classFailed"), reasons(|s| if let Status::Failed(w) = s { Some(w) } else { None }).join("; ")),
+        (tr("packageManager.summary.classNotStarted"), reasons(|s| if let Status::NotStarted(w) = s { Some(w) } else { None }).join("; ")),
+        (tr("packageManager.summary.classManual"), reasons(|s| if let Status::Manual(u) = s { Some(u) } else { None }).join("; ")),
     ];
-    classes.into_iter().filter(|(_, list)| !list.is_empty()).map(|(class, list)| format!("{class}: {list}.")).collect()
+    classes.into_iter().filter(|(_, list)| !list.is_empty()).map(|(class, list)| tf("packageManager.summary.class", &[("class", &class), ("list", &list)])).collect()
 }
 
 /// The packages "Retry the failed ones" installs again: those that failed

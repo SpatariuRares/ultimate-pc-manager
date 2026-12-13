@@ -18,7 +18,7 @@ fn sources() -> Vec<Box<dyn StartupSource>> {
 
 /// Where the list comes from, as the page's band says it.
 pub fn sources_note() -> &'static str {
-    "From the autostart folders of the user and the system, and the user's systemd services"
+    crate::i18n::t("startup.sources.linux")
 }
 
 /// The entries of every source that can be read, and a notice ("source:
@@ -30,8 +30,8 @@ pub fn list_startup_noticed() -> (Vec<StartupEntry>, Vec<String>) {
 /// What a source is called in a notice.
 fn label(id: &str) -> &str {
     match id {
-        xdg_autostart::ID => "autostart folders",
-        systemd_user::ID => "systemd user services",
+        xdg_autostart::ID => crate::i18n::t("startup.notice.autostartFolders"),
+        systemd_user::ID => crate::i18n::t("startup.notice.systemdUserServices"),
         other => other,
     }
 }

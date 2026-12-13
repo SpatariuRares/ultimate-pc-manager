@@ -11,6 +11,9 @@ mod system;
 mod system_info;
 mod disks;
 mod fs_root;
+mod cjk_font;
+mod i18n;
+mod locale_format;
 #[cfg(target_os = "linux")]
 mod proc_fast;
 // Property lists: the launchd job files (read on macOS, tested everywhere).

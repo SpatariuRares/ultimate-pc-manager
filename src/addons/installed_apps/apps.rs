@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::addons::plural;
+use crate::i18n::{t as tr, tf, tn};
 use crate::availability::SystemFacility;
 use crate::platform::uninstaller::expand_env;
 use crate::platform::uninstaller::{not_registered, Installation, PackageSource, Target, Uninstaller};
@@ -114,7 +114,20 @@ impl Source {
         matches!(self, Source::Registry | Source::Msi)
     }
 
+    /// Its label on the page: [`Source::english_label`], with the words that are
+    /// not a program's name in the active language.
     pub fn label(self) -> &'static str {
+        match self {
+            Source::Registry => tr("installedApps.source.registry"),
+            Source::Bundle => tr("installedApps.source.bundle"),
+            Source::Cask => tr("installedApps.source.cask"),
+            Source::DesktopEntry => tr("installedApps.source.desktopEntry"),
+            other => other.english_label(),
+        }
+    }
+
+    /// Its label in English, for the system report and the CSV export.
+    pub fn english_label(self) -> &'static str {
         match self {
             Source::Registry => "Registry",
             Source::Msi => "MSI",
@@ -211,6 +224,7 @@ impl App {
         self.size_measured.unwrap_or(self.size_reported)
     }
 
+    /// The Scope column of the CSV export, in English.
     pub fn scope_label(&self) -> &'static str {
         if self.user_scope {
             "Current user"
@@ -222,10 +236,7 @@ impl App {
     /// The side panel's Scope row: [`App::scope_label`], plus "32-bit" when the entry comes from the 32-bit registry
     /// view.
     pub fn scope_text(&self) -> String {
-        let mut text = self.scope_label().to_string();
-        if !self.user_scope {
-            text.push_str(": everyone on this PC");
-        }
+        let mut text = String::from(if self.user_scope { tr("installedApps.scope.user") } else { tr("installedApps.scope.machine") });
         if self.bits32 {
             text.push_str(" \u{00b7} 32-bit");
         }
@@ -268,10 +279,10 @@ impl App {
             return Some(why.clone());
         }
         if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
-            return Some(why.replace("%1", &self.name));
+            return Some(tf(why, &[("name", &self.name)]));
         }
         if self.no_remove {
-            return Some(format!("Windows marks {} as an application that cannot be uninstalled.", self.name));
+            return Some(tf("installedApps.blocker.noRemove", &[("name", &self.name)]));
         }
         if self.source.is_registered() && self.uninstall.trim().is_empty() && self.msi_code.is_empty() {
             return Some(not_registered(&self.name));
@@ -729,7 +740,7 @@ impl Hub {
     }
 
     fn check(&self, by_hand: bool) {
-        self.spawn("Asking winget for newer versions\u{2026}".into(), false, move |hub, _| hub.check_now(by_hand));
+        self.spawn(tr("installedApps.busy.checking").into(), false, move |hub, _| hub.check_now(by_hand));
     }
 
     fn check_now(&self, by_hand: bool) {
@@ -739,7 +750,7 @@ impl Hub {
             Ok((_, text)) => {
                 let rows = parse_winget_table(&text);
                 if rows.is_empty() {
-                    st.message = Some(("winget did not return a list of apps. See the output below.".into(), true));
+                    st.message = Some((tr("installedApps.message.wingetNoList").into(), true));
                     st.output = text;
                     return;
                 }
@@ -768,12 +779,12 @@ impl Hub {
             return;
         }
         let n = targets.len();
-        self.spawn(format!("Updating {} \u{2014} installers may ask for permission\u{2026}", plural(n, "app")), true, move |hub, run| {
+        self.spawn(tn("installedApps.busy.updating", n as u64, &[]), true, move |hub, run| {
             let label = |a: &App, i: usize| {
                 if n == 1 {
-                    format!("Updating {} to {} \u{2014} its installer may ask for permission\u{2026}", a.name, a.available)
+                    tf("installedApps.busy.updatingOne", &[("name", &a.name), ("version", &a.available)])
                 } else {
-                    format!("Updating {} ({} of {n}) \u{2014} installers may ask for permission\u{2026}", a.name, i + 1)
+                    tf("installedApps.busy.updatingOf", &[("name", &a.name), ("index", &(i + 1)), ("count", &n)])
                 }
             };
             let items = targets.iter().map(|a| ("winget".to_string(), a.winget_id.clone())).collect();
@@ -828,8 +839,8 @@ impl Hub {
     fn update_packages(&self, targets: Vec<App>) {
         let n = targets.len();
         self.uninstaller.wait_again();
-        self.spawn(format!("Updating {}\u{2026}", plural(n, "app")), true, move |hub, run| {
-            let label = |b: &Vec<App>, _: usize| format!("Updating {} with {}\u{2026}", batch_name(b), package_source(b).unwrap_or_default());
+        self.spawn(tn("installedApps.busy.updatingPackages", n as u64, &[]), true, move |hub, run| {
+            let label = |b: &Vec<App>, _: usize| tf("installedApps.busy.updatingWith", &[("names", &batch_name(b)), ("source", &package_source(b).unwrap_or_default())]);
             let items = targets.iter().map(App::queue_item).collect();
             let Some(turn) = run.queue(hub.ctx.install_queue(), queue_request(Work::Update, items)) else { return };
             let batches = batches(&targets);
@@ -872,15 +883,15 @@ impl Hub {
         }
         let n = targets.len();
         self.uninstaller.wait_again();
-        self.spawn(format!("Uninstalling {}\u{2026}", plural(n, "app")), true, move |hub, run| {
+        self.spawn(tn("installedApps.busy.uninstalling", n as u64, &[]), true, move |hub, run| {
             let label = |b: &Vec<App>, i: usize| {
                 let a = &b[0];
                 if let Some(source) = package_source(b) {
-                    format!("Uninstalling {} with {source}\u{2026}", batch_name(b))
+                    tf("installedApps.busy.uninstallingWith", &[("names", &batch_name(b)), ("source", &source)])
                 } else if n == 1 {
-                    format!("Waiting for the uninstaller of {} \u{2014} answer its questions in its own window\u{2026}", a.name)
+                    tf("installedApps.busy.waitingUninstaller", &[("name", &a.name)])
                 } else {
-                    format!("Uninstalling {} ({} of {n}) \u{2014} answer its questions in its own window\u{2026}", a.name, i + 1)
+                    tf("installedApps.busy.uninstallingOf", &[("name", &a.name), ("index", &(i + 1)), ("count", &n)])
                 }
             };
             let items = targets.iter().map(App::queue_item).collect();
@@ -913,9 +924,9 @@ impl Hub {
     /// the app's install queue, waits for it, then re-reads the list.
     pub fn modify(&self, key: String, repair: bool) {
         let Some(a) = self.lock().apps.iter().find(|a| a.key == key).cloned() else { return };
-        let what = if repair { "repair" } else { "setup" };
+        let waiting = if repair { tf("installedApps.busy.waitingRepair", &[("name", &a.name)]) } else { tf("installedApps.busy.waitingSetup", &[("name", &a.name)]) };
         self.uninstaller.wait_again();
-        self.spawn(format!("Waiting for the {what} of {} to finish\u{2026}", a.name), true, move |hub, run| {
+        self.spawn(waiting, true, move |hub, run| {
             let work = if repair { Work::Repair } else { Work::Change };
             let Some(turn) = run.queue(hub.ctx.install_queue(), queue_request(work, vec![a.queue_item()])) else { return };
             let cmd = if repair {
@@ -931,11 +942,14 @@ impl Hub {
             {
                 let mut st = hub.follow();
                 st.waiting = false;
-                st.message = Some(match result {
-                    Ok(Waited::Finished(_)) => (format!("The {what} of {} closed.", a.name), false),
-                    Ok(Waited::Stopped) => (format!("Stopped waiting; the {what} of {} may still be open.", a.name), false),
-                    Ok(Waited::TimedOut) => (format!("The {what} of {} was still running after an hour.", a.name), true),
-                    Err(e) => (e, true),
+                st.message = Some(match (result, repair) {
+                    (Ok(Waited::Finished(_)), false) => (tf("installedApps.message.setupClosed", &[("name", &a.name)]), false),
+                    (Ok(Waited::Finished(_)), true) => (tf("installedApps.message.repairClosed", &[("name", &a.name)]), false),
+                    (Ok(Waited::Stopped), false) => (tf("installedApps.message.setupStopped", &[("name", &a.name)]), false),
+                    (Ok(Waited::Stopped), true) => (tf("installedApps.message.repairStopped", &[("name", &a.name)]), false),
+                    (Ok(Waited::TimedOut), false) => (tf("installedApps.message.setupTimedOut", &[("name", &a.name)]), true),
+                    (Ok(Waited::TimedOut), true) => (tf("installedApps.message.repairTimedOut", &[("name", &a.name)]), true),
+                    (Err(e), _) => (e, true),
                 });
             }
             hub.relist();
@@ -945,7 +959,7 @@ impl Hub {
 
 /// This add-on's request for the app's install queue.
 fn queue_request(work: Work, items: Vec<(String, String)>) -> Request {
-    Request { addon: super::ID, name: super::NAME, work, items }
+    Request { addon: super::ID, name: crate::addons::shown_name(super::ID), work, items }
 }
 
 /// The apps to work on in turn: the rows of one Linux source and
@@ -967,7 +981,7 @@ fn batches(apps: &[App]) -> Vec<Vec<App>> {
 
 /// The label of the Linux source of a batch of its rows ("pacman").
 fn package_source(batch: &[App]) -> Option<&'static str> {
-    batch.first().filter(|a| a.source.catalog().is_some()).map(|a| a.source.label())
+    batch.first().filter(|a| a.source.catalog().is_some()).map(|a| a.source.english_label())
 }
 
 /// The names of a batch's apps: "A", "A and B".
@@ -1020,7 +1034,7 @@ fn trash_bundle(hub: &Hub, a: &App) -> Result<(), String> {
     let path = std::path::Path::new(&a.location);
     crate::addons::disk_space::actions::move_to_trash(&hub.ctx, path)?;
     if path.exists() {
-        return Err(format!("{} is still in {}.", a.name, a.location));
+        return Err(tf("installedApps.message.stillIn", &[("name", &a.name), ("folder", &a.location)]));
     }
     Ok(())
 }
@@ -1043,10 +1057,10 @@ fn uninstall_cask(hub: &Hub, a: &App) -> Result<(), String> {
         crate::platform::Ran::Exited(0) => Ok(()),
         crate::platform::Ran::Exited(code) => {
             let why = said.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
-            Err(format!("Homebrew could not uninstall {} (exit code {code}). {why}", a.name).trim_end().to_string())
+            Err(tf("installedApps.message.brewFailed", &[("name", &a.name), ("code", &code), ("why", &why)]).trim_end().to_string())
         }
-        crate::platform::Ran::NotStarted(_) => Err(format!("{} could not be uninstalled: Homebrew did not start.", a.name)),
-        crate::platform::Ran::Stopped => Err(format!("Stopped uninstalling {}.", a.name)),
+        crate::platform::Ran::NotStarted(_) => Err(tf("installedApps.message.brewNotStarted", &[("name", &a.name)])),
+        crate::platform::Ran::Stopped => Err(tf("installedApps.message.stoppedUninstalling", &[("name", &a.name)])),
     }
 }
 
@@ -1421,11 +1435,11 @@ mod tests {
         assert_eq!(msi.scope_text(), "Machine: everyone on this PC");
         assert_eq!(msix.scope_text(), "Current user");
 
-        assert_eq!(machine64.source.label(), "Registry");
-        assert_eq!(machine32.source.label(), "Registry");
-        assert_eq!(user.source.label(), "Registry");
-        assert_eq!(msi.source.label(), "MSI");
-        assert_eq!(msix.source.label(), "MSIX");
+        assert_eq!(machine64.source.english_label(), "Registry");
+        assert_eq!(machine32.source.english_label(), "Registry");
+        assert_eq!(user.source.english_label(), "Registry");
+        assert_eq!(msi.source.english_label(), "MSI");
+        assert_eq!(msix.source.english_label(), "MSIX");
 
         assert_eq!(machine64.registry_key(), "Audacity_is1");
         assert_eq!(machine32.registry_key(), "7-Zip");
@@ -1590,7 +1604,7 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
                     serde_json::json!({
                         "name": a.name, "publisher": a.publisher, "version": a.version, "available": a.available,
                         "installed": a.installed, "last_used": a.last_used.map(ymd), "size": a.size(),
-                        "measured": a.size_measured.is_some(), "scope": a.scope_label(), "source": a.source.label(),
+                        "measured": a.size_measured.is_some(), "scope": a.scope_label(), "source": a.source.english_label(),
                         "winget": a.winget_id, "folder": a.folder(), "modify": a.can_modify(), "repair": a.can_repair(),
                         "blocker": a.uninstall_blocker(),
                     })
@@ -1601,7 +1615,7 @@ Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
         let no_folder = apps.iter().filter(|a| a.folder().is_none()).count();
         println!("without a folder: {no_folder}");
         for a in apps.iter().take(400) {
-            println!("{:<55} | {:<8} | {:<14} | {:<10} | used {:<10} | {} | {}", a.name.chars().take(55).collect::<String>(), a.source.label(), a.version.chars().take(14).collect::<String>(), a.installed, a.last_used.map(ymd).unwrap_or_default(), a.available, a.folder().unwrap_or_default());
+            println!("{:<55} | {:<8} | {:<14} | {:<10} | used {:<10} | {} | {}", a.name.chars().take(55).collect::<String>(), a.source.english_label(), a.version.chars().take(14).collect::<String>(), a.installed, a.last_used.map(ymd).unwrap_or_default(), a.available, a.folder().unwrap_or_default());
         }
     }
 }

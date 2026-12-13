@@ -12,6 +12,7 @@ use super::nav::{chain, Crumb, Key, Move, Piece};
 use super::nest::{self, Disc, Kind};
 use super::actions::Verb;
 use super::{text, Chip, Drawing, View};
+use crate::i18n::{t as tr, tf, tn};
 use crate::theme::{self, Mode, Theme};
 use crate::widgets::{dashed_circle, dashed_rect, fit_path, icon_button, shaded_ball, Glyph};
 
@@ -36,8 +37,8 @@ fn height(width: f32, room: f32) -> f32 {
 /// (a single file says its own type).
 pub fn hover_text(p: &Piece) -> String {
     let kind = match p.key {
-        Key::File(_) => p.category.name().to_string(),
-        _ => format!("mostly {}", p.category.name()),
+        Key::File(_) => p.category.label().to_string(),
+        _ => tf("diskSpace.mostly", &[("category", &p.category.label())]),
     };
     format!("{}\n{} \u{00b7} {kind}", p.label, text::size(p.bytes))
 }
@@ -208,7 +209,7 @@ fn corner(t: Tile, look: &Look) -> u8 {
 
 /// What hovering "files here" says.
 fn rest_text(bytes: u64, of: &str) -> String {
-    format!("files here \u{00b7} {} \u{00b7} loose files of {of} and items too small to draw", text::size(bytes))
+    tf("diskSpace.canvas.restTip", &[("size", &text::size(bytes)), ("of", &of)])
 }
 
 /// The size of the words on the blocks, never smaller.
@@ -288,7 +289,7 @@ fn draw_block(painter: &egui::Painter, origin: Pos2, b: &Block, piece: &Piece, d
             let fill = if b.depth > 0 { frame_tone(b.depth - 1) } else { dark.canvas_bg };
             painter.rect_filled(rect, CornerRadius::same(round), fill);
             dashed_rect(painter, rect.shrink(0.5), Stroke::new(1.0, dark.pieces.rest_line));
-            if let Some(l) = label("files here", &text::size(*bytes), t.w, t.h) {
+            if let Some(l) = label(tr("diskSpace.canvas.filesHere"), &text::size(*bytes), t.w, t.h) {
                 draw_label(painter, rect, l, dark.label, dark.label);
             }
         }
@@ -323,7 +324,7 @@ fn disc_of<'a>(pieces: &[Piece], discs: &'a [Disc], key: &Key) -> Option<&'a Dis
 
 /// What hovering a folder's "small items" says.
 fn small_text(bytes: u64, of: &str) -> String {
-    format!("small items \u{00b7} {} \u{00b7} loose files of {of} and items too small to draw. Double click to look closer.", text::size(bytes))
+    tf("diskSpace.canvas.smallTip", &[("size", &text::size(bytes)), ("of", &of)])
 }
 
 /// Draws `d` (whose piece is `piece`; `lit` under the pointer) on the
@@ -370,7 +371,7 @@ fn draw_disc(painter: &egui::Painter, origin: Pos2, d: &Disc, piece: &Piece, lit
             dashed_circle(painter, c, r - 0.5, Stroke::new(1.0, dark.pieces.rest_line), 0.0);
             if r >= 30.0 {
                 // A folder's own small items; the level's "this folder" and "N other items" keep their names.
-                let name = if matches!(piece.key, Key::Folder(_)) { "small items" } else { piece.label.as_str() };
+                let name = if matches!(piece.key, Key::Folder(_)) { tr("diskSpace.canvas.smallItems") } else { piece.label.as_str() };
                 draw_label(painter, Rect::from_center_size(c, vec2(r * 1.6, 36.0)), Label::Two(cut(name, r * 1.6 - 8.0), text::size(d.bytes)), dark.label, dark.label);
             }
         }
@@ -620,7 +621,7 @@ impl Canvas {
             outline_selection(&painter, area.min, b.tile, corner(b.tile, &b.look), &dark);
         }
         if v.pieces.is_empty() {
-            painter.text(rect.center(), Align2::CENTER_CENTER, "Nothing in this folder yet.", FontId::proportional(13.0), dark.label);
+            painter.text(rect.center(), Align2::CENTER_CENTER, tr("diskSpace.canvas.empty"), FontId::proportional(13.0), dark.label);
         }
         // Enter shows the chip's item in File Explorer; Shift+F10 (the
         // context-menu key) opens the chip's menu.
@@ -672,7 +673,7 @@ impl Canvas {
             let tip = match (deep.map(|b| &b.look), deep_disc) {
                 (Some(Look::Rest { bytes, of }), _) => rest_text(*bytes, of),
                 (_, Some(d)) if d.kind == Kind::Small && matches!(p.key, Key::Folder(_)) => small_text(d.bytes, &p.label),
-                (_, Some(d)) if d.kind == Kind::Closed => format!("{}\nclosed: double click to see inside", hover_text(p)),
+                (_, Some(d)) if d.kind == Kind::Closed => tf("diskSpace.canvas.closedTip", &[("tip", &hover_text(p))]),
                 _ => hover_text(p),
             };
             // A click opens the piece's chip where it was clicked; a
@@ -688,7 +689,7 @@ impl Canvas {
         }
         self.kind_rects.clear();
         if strip {
-            let of = v.crumbs.last().map_or("this level", |c| c.label.as_str());
+            let of = v.crumbs.last().map_or(tr("diskSpace.canvas.thisLevel"), |c| super::target::shown_root(&c.label));
             let top = ui.cursor().top();
             let (pointed, clicked, rects) = draw_strip(ui, of, total, shown, self.pinned);
             // The canvas keeps room for the strip as it was last drawn.
@@ -753,11 +754,13 @@ fn shown_rows(s: nest::Shown, total: u64) -> [(Kind, String, String, String); 3]
         let size = if bytes == 0 { "0 B".to_string() } else { text::size(bytes) };
         format!("{size} \u{00b7} {share}%")
     };
-    let balls = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let balls = |n: usize| tn("diskSpace.canvas.balls", n as u64, &[]);
+    let dashed = |n: usize| tn("diskSpace.canvas.dashedBalls", n as u64, &[]);
+    let what = if s.files.1 == 1 { tr("diskSpace.canvas.oneFile") } else { tr("diskSpace.canvas.onePerFile") };
     [
-        (Kind::File, "Files".into(), size(s.files.0), format!("{}, {}", balls(s.files.1, "ball"), if s.files.1 == 1 { "one file" } else { "one per file" })),
-        (Kind::Closed, "Folders, closed".into(), size(s.closed.0), format!("{} \u{00b7} double click one to see inside", balls(s.closed.1, "ball"))),
-        (Kind::Small, "Small items, grouped".into(), size(s.small.0), format!("{} \u{00b7} loose files and items too small to draw", balls(s.small.1, "dashed ball"))),
+        (Kind::File, tr("diskSpace.canvas.files").into(), size(s.files.0), tf("diskSpace.canvas.filesSub", &[("balls", &balls(s.files.1)), ("what", &what)])),
+        (Kind::Closed, tr("diskSpace.canvas.closed").into(), size(s.closed.0), tf("diskSpace.canvas.closedSub", &[("balls", &balls(s.closed.1))])),
+        (Kind::Small, tr("diskSpace.canvas.small").into(), size(s.small.0), tf("diskSpace.canvas.smallSub", &[("balls", &dashed(s.small.1))])),
     ]
 }
 
@@ -772,8 +775,8 @@ fn draw_strip(ui: &mut Ui, of: &str, total: u64, s: nest::Shown, pinned: Option<
         _ => pal.control_line,
     };
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(format!("What the balls show of {of}")).size(13.0).strong());
-        ui.label(RichText::new(format!("{} \u{00b7} every byte is in one of these three", text::size(total))).size(12.0).color(pal.label));
+        ui.label(RichText::new(tf("diskSpace.canvas.stripTitle", &[("of", &of)])).size(13.0).strong());
+        ui.label(RichText::new(tf("diskSpace.canvas.stripTotal", &[("size", &text::size(total))])).size(12.0).color(pal.label));
     });
     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 10.0), Sense::hover());
     let mut x = bar.left();
@@ -822,7 +825,7 @@ fn draw_strip(ui: &mut Ui, of: &str, total: u64, s: nest::Shown, pinned: Option<
             let resp = ui
                 .interact(inner.response.rect, focus_id().with(("kind", i)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("Point at a kind to light up its balls on the canvas; a click keeps it lit.");
+                .on_hover_text(tr("diskSpace.canvas.kindHint"));
             if resp.hovered() {
                 pointed = Some(k);
             }
@@ -859,7 +862,7 @@ fn draw_chip(ui: &Ui, painter: &egui::Painter, canvas: Rect, anchor: Pos2, chip:
     // The trash button and the hint of the chip's own click (Enter does the same).
     let row = path.map(|_| {
         let button = painter.layout_no_wrap(format!("{}\u{2026}", Verb::MoveToTrash.label()), line_font.clone(), dark.red);
-        let hint = painter.layout_no_wrap(format!("Enter: {}", Verb::ShowInExplorer.label()), line_font.clone(), dark.label);
+        let hint = painter.layout_no_wrap(tf("diskSpace.canvas.enterHint", &[("action", &Verb::ShowInExplorer.label())]), line_font.clone(), dark.label);
         (button, hint)
     });
     let row_size = row.as_ref().map(|(b, h)| vec2(b.size().x + 20.0 + 8.0 + h.size().x, 6.0 + CHIP_BUTTON));
@@ -908,7 +911,7 @@ pub fn veil(ui: &mut Ui, invite: &str) -> bool {
     painter.rect(rect, CornerRadius::same(6), dark.canvas_bg, Stroke::new(1.0, dark.canvas_line), StrokeKind::Inside);
     let ink = dark.text;
     let title = painter.layout_no_wrap(invite.to_string(), FontId::proportional(22.0), ink);
-    let hint = painter.layout_no_wrap("Click or press Enter to start".into(), FontId::proportional(13.0), dark.label);
+    let hint = painter.layout_no_wrap(tr("diskSpace.canvas.veilHint").into(), FontId::proportional(13.0), dark.label);
     let size = vec2(title.size().x.max(hint.size().x) + 80.0, title.size().y + hint.size().y + 62.0);
     let card = Rect::from_center_size(rect.center(), size.min(rect.size() - vec2(32.0, 32.0)));
     painter.rect_filled(card, CornerRadius::same(12), dark.panel);
@@ -994,7 +997,7 @@ fn nav_bar(ui: &mut Ui, v: &View) -> Option<Move> {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         let can_go_up = v.crumbs.len() > 1 || v.this_folder_only;
-        if ui.add_enabled_ui(can_go_up, |ui| icon_button(ui, Glyph::Up, "Parent", None)).inner.clicked() {
+        if ui.add_enabled_ui(can_go_up, |ui| icon_button(ui, Glyph::Up, tr("diskSpace.canvas.parent"), None)).inner.clicked() {
             asked = Some(Move::Parent);
         }
         ui.add_space(6.0);
@@ -1002,7 +1005,7 @@ fn nav_bar(ui: &mut Ui, v: &View) -> Option<Move> {
         let shown: Vec<Option<usize>> = if n > 4 { vec![Some(0), None, Some(n - 2), Some(n - 1)] } else { (0..n).map(Some).collect() };
         let full = v.crumbs.last().map(|c| c.path.display().to_string()).unwrap_or_default();
         // What the crumbs may take, leaving room for "This Folder Only".
-        let mut room = ui.available_width() - 150.0 - 18.0 * shown.len() as f32;
+        let mut room = ui.available_width() - 170.0 - 18.0 * shown.len() as f32;
         let mut left = shown.iter().filter(|i| i.is_some()).count();
         for (j, i) in shown.into_iter().enumerate() {
             if j > 0 {
@@ -1013,7 +1016,7 @@ fn nav_bar(ui: &mut Ui, v: &View) -> Option<Move> {
                 continue;
             };
             let c = &v.crumbs[i];
-            let (label, _) = fit_path(ui, &c.label, &FontId::proportional(13.0), (room / left.max(1) as f32).max(60.0));
+            let (label, _) = fit_path(ui, if i == 0 { super::target::shown_root(&c.label) } else { c.label.as_str() }, &FontId::proportional(13.0), (room / left.max(1) as f32).max(60.0));
             left = left.saturating_sub(1);
             let last = i + 1 == n && !v.this_folder_only;
             let resp = if last {
@@ -1029,7 +1032,7 @@ fn nav_bar(ui: &mut Ui, v: &View) -> Option<Move> {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let mut only = v.this_folder_only;
-            if ui.checkbox(&mut only, "This Folder Only").changed() {
+            if ui.checkbox(&mut only, tr("diskSpace.canvas.thisFolderOnly")).changed() {
                 asked = Some(Move::ThisFolderOnly(only));
             }
         });

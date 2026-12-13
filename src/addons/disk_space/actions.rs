@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::nav::Key;
 use crate::availability::{unavailable_error, Availability, SystemFacility};
+use crate::i18n::{t as tr, tf};
 use crate::platform::{AddonContext, Owner, Ran};
 
 #[cfg(target_os = "linux")]
@@ -32,10 +33,19 @@ use windows as system;
 /// reasons it names, next to its per-system code.
 pub use system::{FACILITIES, REASONS};
 
+/// The words of the actions that differ per system, as catalog keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Words {
+    /// Shows an item in the system's file manager.
+    pub reveal: &'static str,
+    /// Moves an item to the trash.
+    pub trash: &'static str,
+}
+
 /// Said when the item is no longer where the scan found it.
-pub const MOVED: &str = "This item may have moved or been deleted since the scan.";
+pub const MOVED: &str = "diskSpace.actions.moved";
 /// Said for a piece that is no single item ("N other items").
-pub const UNAVAILABLE: &str = "Item unavailable";
+pub const UNAVAILABLE: &str = "diskSpace.actions.unavailable";
 
 /// One action on an item, in the order the panel and menus list them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,10 +74,10 @@ impl Verb {
     /// Its words on the button and in the context menu on this system.
     pub fn label(self) -> &'static str {
         match self {
-            Verb::ShowInExplorer => system::reveal_label(),
-            Verb::OpenFolder => "Open the folder",
-            Verb::CopyPath => "Copy path",
-            Verb::MoveToTrash => system::trash_label(),
+            Verb::ShowInExplorer => tr(system::WORDS.reveal),
+            Verb::OpenFolder => tr("diskSpace.actions.openFolder"),
+            Verb::CopyPath => tr("diskSpace.actions.copyPath"),
+            Verb::MoveToTrash => tr(system::WORDS.trash),
         }
     }
 }
@@ -102,10 +112,10 @@ pub fn item(key: &Key, level: &Path) -> Option<PathBuf> {
 /// inside the scan's results, which keep it either way.
 pub fn outcome(verb: Verb, item: Option<&Path>, exists: impl Fn(&Path) -> bool) -> Outcome {
     let Some(path) = item else {
-        return Outcome::Say(UNAVAILABLE);
+        return Outcome::Say(tr(UNAVAILABLE));
     };
     if verb != Verb::OpenFolder && !exists(path) {
-        return Outcome::Say(MOVED);
+        return Outcome::Say(tr(MOVED));
     }
     match verb {
         Verb::ShowInExplorer => Outcome::Reveal(path.to_path_buf()),
@@ -116,13 +126,13 @@ pub fn outcome(verb: Verb, item: Option<&Path>, exists: impl Fn(&Path) -> bool) 
 }
 
 /// Said for the scan's folder and a drive, which are never moved to the trash.
-pub const NOT_TRASHABLE: &str = "The scanned folder and the drives can't be moved to the trash.";
+pub const NOT_TRASHABLE: &str = "diskSpace.actions.notTrashable";
 
 /// Said when the trash command ended before it was done (its run was stopped).
-pub const TRASH_CANCELLED: &str = "Couldn't move the item to the trash: it was cancelled.";
+pub const TRASH_CANCELLED: &str = "diskSpace.actions.trashCancelled";
 
 /// Said when the trash can't be reached at all (no add-on context to run it).
-pub const TRASH_FAILED: &str = "Couldn't move the item to the trash.";
+pub const TRASH_FAILED: &str = "diskSpace.actions.trashFailed";
 
 /// Whether `path` may be moved to the trash: not one of `protected` (the
 /// scan's folder and the drives' roots) and not the root of a filesystem.
@@ -143,7 +153,7 @@ pub fn trash_command(path: &Path) -> Option<(&'static str, Vec<String>)> {
 /// nothing is run and the reason is the [`SystemFacility::MoveToTrash`] one.
 pub fn move_to_trash(context: &AddonContext, path: &Path) -> Result<String, String> {
     let Some((program, args)) = system::trash_command(path) else {
-        return Err(format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash)));
+        return Err(tf("diskSpace.actions.trashFailedWhy", &[("why", &unavailable_error(SystemFacility::MoveToTrash))]));
     };
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // The runner takes a file for the program's output (it has no capture without one); the lines it
@@ -161,13 +171,13 @@ pub fn move_to_trash(context: &AddonContext, path: &Path) -> Result<String, Stri
 /// updated and the message says to rescan.
 fn trash_result(path: &Path, ran: Ran, said: &[String]) -> Result<String, String> {
     match ran {
-        Ran::Exited(0) => Ok(format!("Moved to the trash: {}. Rescan to update the sizes.", path.display())),
+        Ran::Exited(0) => Ok(tf("diskSpace.actions.trashed", &[("path", &path.display())])),
         Ran::Exited(_) => {
             let why = said.iter().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
-            Err(format!("Couldn't move the item to the trash. {why}").trim_end().to_string())
+            Err(tf("diskSpace.actions.trashFailedWhy", &[("why", &why)]).trim_end().to_string())
         }
-        Ran::NotStarted(_) => Err(format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash))),
-        Ran::Stopped => Err(TRASH_CANCELLED.to_string()),
+        Ran::NotStarted(_) => Err(tf("diskSpace.actions.trashFailedWhy", &[("why", &unavailable_error(SystemFacility::MoveToTrash))])),
+        Ran::Stopped => Err(tr(TRASH_CANCELLED).to_string()),
     }
 }
 
@@ -322,8 +332,8 @@ mod tests {
     #[test]
     fn a_cancelled_trash_is_not_a_missing_tool_and_a_missing_tool_says_so_through_availability() {
         let path = Path::new("/home/a/movie.mkv");
-        assert_eq!(trash_result(path, Ran::Stopped, &[]), Err(TRASH_CANCELLED.to_string()));
-        assert!(!TRASH_CANCELLED.contains("gio"));
+        assert_eq!(trash_result(path, Ran::Stopped, &[]), Err(crate::i18n::t(TRASH_CANCELLED).to_string()));
+        assert!(!crate::i18n::t(TRASH_CANCELLED).contains("gio"));
         let missing = trash_result(path, Ran::NotStarted("no such file".into()), &[]).unwrap_err();
         assert_eq!(missing, format!("Couldn't move the item to the trash. {}", unavailable_error(SystemFacility::MoveToTrash)));
     }
@@ -332,7 +342,7 @@ mod tests {
     fn trashing_an_item_that_is_there_or_gone() {
         let p = Path::new("/home/a/movie.mkv");
         assert_eq!(outcome(Verb::MoveToTrash, Some(p), there), Outcome::Trash(p.to_path_buf()));
-        assert_eq!(outcome(Verb::MoveToTrash, Some(p), gone), Outcome::Say(MOVED));
+        assert_eq!(outcome(Verb::MoveToTrash, Some(p), gone), Outcome::Say(crate::i18n::t(MOVED)));
     }
 
     #[cfg(target_os = "linux")]

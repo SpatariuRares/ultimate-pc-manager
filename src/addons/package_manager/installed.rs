@@ -23,6 +23,8 @@ use std::sync::atomic::AtomicBool;
 
 use egui::{RichText, Ui};
 
+use crate::i18n::{t as tr, tf, tn};
+
 use crate::platform::install_queue::{Request, Work};
 use crate::platform::uninstaller::{self, Uninstaller};
 use super::catalog::ExitClass;
@@ -133,7 +135,7 @@ impl Default for Fallback {
 
 /// Added to winget's failure when a machine-wide uninstall needs
 /// administrator rights this app cannot ask for.
-pub const ADMIN_HINT: &str = "Uninstalling it needs administrator rights: restart the app as administrator and try again.";
+pub const ADMIN_HINT: &str = "packageManager.installed.adminHint";
 
 /// The shared uninstaller's target for an entry no catalog handles:
 /// `MSIX\{full name}` is a Store package; `ARP\{Machine|User}\{X64|X86}\{key}`
@@ -176,7 +178,7 @@ fn read_list(sources: catalog::Sources, context: &AddonContext, accept: bool, st
         Err(why) => return Some(Listing::Failed(why)),
     };
     catalog::one_row_per_aur_package(&mut packages, |p| (p.catalog.as_str(), p.name.as_str()));
-    let left_out = (shortened > 0).then(|| format!("{shortened} packages are not shown: winget shortened their id."));
+    let left_out = (shortened > 0).then(|| tn("packageManager.installed.shortened", shortened as u64, &[]));
     let note = match (failed, left_out) {
         (Some(failed), Some(left_out)) => Some(format!("{failed}\n{left_out}")),
         (failed, left_out) => failed.or(left_out),
@@ -192,12 +194,12 @@ pub(super) fn update_package(context: &AddonContext, source: &dyn PackageSource,
     let never = AtomicBool::new(false);
     let target = Target { catalog: &package.catalog, id: &package.id, log, accept_agreements: accept, pin: &super::catalog::Pin::default() };
     let ran = match std::fs::create_dir_all(logs) {
-        Err(e) => Ran::NotStarted(format!("the log folder {} could not be made ({e}).", logs.display())),
+        Err(e) => Ran::NotStarted(super::log_folder_failed(logs, &e)),
         Ok(()) => source.update(context, &target, &never, on_line),
     };
     match ran {
         Ran::NotStarted(why) => Outcome::NotStarted(why),
-        Ran::Stopped => Outcome::NotStarted("it was stopped.".into()),
+        Ran::Stopped => Outcome::NotStarted(tr("packageManager.errors.stopped").into()),
         Ran::Exited(code) => {
             let updated = source.classify(code).is_success();
             let found = if updated { source.installed_version(context, &package.catalog, &package.id, accept, &never) } else { None };
@@ -218,8 +220,12 @@ fn known_version(version: &str) -> bool {
 pub fn update_status(source: &dyn PackageSource, outcome: &Outcome, version: &str) -> Status {
     match outcome {
         Outcome::Exited { code, found: Some(false) } if source.classify(*code).is_success() => {
-            let what = if known_version(version) { format!("version {version} is") } else { "it is".to_string() };
-            Status::Failed(format!("updated according to winget ({}), but {what} not found among the installed packages", code_text(source, *code)))
+            let code = code_text(source, *code);
+            Status::Failed(if known_version(version) {
+                tf("packageManager.installed.updatedVersionNotFound", &[("version", &version), ("code", &code)])
+            } else {
+                tf("packageManager.installed.updatedNotFound", &[("code", &code)])
+            })
         }
         _ => outcome.status(source),
     }
@@ -244,34 +250,34 @@ fn uninstall_with(context: &AddonContext, source: &dyn PackageSource, package: &
     let never = AtomicBool::new(false);
     let name = &package.name;
     let log = log_path(logs, "uninstall", &package.catalog, &package.id);
-    std::fs::create_dir_all(logs).map_err(|e| format!("{name} was not started: the log folder {} could not be made ({e}).", logs.display()))?;
+    std::fs::create_dir_all(logs).map_err(|e| tf("packageManager.outcome.notStarted", &[("name", &name), ("why", &super::log_folder_failed(logs, &e))]))?;
     let target = Target { catalog: &package.catalog, id: &package.id, log: &log, accept_agreements: accept, pin: &super::catalog::Pin::default() };
     let code = match source.uninstall(context, &target, &never, &mut |_| {}) {
-        Ran::NotStarted(why) => return Err(format!("{name} was not started: {}", why.trim())),
-        Ran::Stopped => return Err(format!("{name} was not started: it was stopped.")),
+        Ran::NotStarted(why) => return Err(tf("packageManager.outcome.notStarted", &[("name", &name), ("why", &why.trim())])),
+        Ran::Stopped => return Err(tf("packageManager.outcome.notStarted", &[("name", &name), ("why", &tr("packageManager.errors.stopped"))])),
         Ran::Exited(code) => code,
     };
     if let (true, Some(elevating)) = (source.uninstall_needs_admin(code), elevating) {
         let local = source.local_id(context, &package.catalog, &package.id, accept, &never);
         let entry = local.filter(|l| l.starts_with("ARP\\Machine\\")).and_then(|l| registry_key(&l)).and_then(|key| (elevating.entry_of)(&key));
         let Some(entry) = entry else {
-            return Err(format!("{name} could not be uninstalled: {}. {ADMIN_HINT}", source.describe(code)));
+            return Err(tf("packageManager.installed.needsAdmin", &[("name", &name), ("words", &source.describe(code)), ("hint", &tr(ADMIN_HINT))]));
         };
         (elevating.uninstall)(&entry)?;
         return match source.is_installed(context, &package.catalog, &package.id, accept, &never) {
-            Some(true) => Err(format!("{name} is still installed after its uninstaller closed.")),
-            _ => Ok(format!("{name} was uninstalled.")),
+            Some(true) => Err(tf("packageManager.installed.stillAfterUninstaller", &[("name", &name)])),
+            _ => Ok(tf("packageManager.installed.uninstalled", &[("name", &name)])),
         };
     }
     let class = source.classify(code);
     match class {
         _ if class.is_success() && source.is_installed(context, &package.catalog, &package.id, accept, &never) == Some(true) => {
-            Err(format!("{name} is still installed after winget uninstalled it ({}).", code_text(source, code)))
+            Err(tf("packageManager.installed.stillAfterWinget", &[("name", &name), ("code", &code_text(source, code))]))
         }
-        ExitClass::Installed => Ok(format!("{name} was uninstalled.")),
-        ExitClass::InstalledRestart => Ok(format!("{name} was uninstalled; {}.", source.describe(code))),
-        ExitClass::Cancelled => Err(format!("{name} was not uninstalled: {}.", source.describe(code))),
-        ExitClass::Skipped | ExitClass::Failed => Err(format!("{name} could not be uninstalled: {}.", source.describe(code))),
+        ExitClass::Installed => Ok(tf("packageManager.installed.uninstalled", &[("name", &name)])),
+        ExitClass::InstalledRestart => Ok(tf("packageManager.installed.uninstalledRestart", &[("name", &name), ("words", &source.describe(code))])),
+        ExitClass::Cancelled => Err(tf("packageManager.installed.notUninstalled", &[("name", &name), ("words", &source.describe(code))])),
+        ExitClass::Skipped | ExitClass::Failed => Err(tf("packageManager.installed.couldNotUninstall", &[("name", &name), ("words", &source.describe(code))])),
     }
 }
 
@@ -316,10 +322,10 @@ impl PackageManager {
         let admin = (self.fallback.admin)(&context);
         let uninstaller = Uninstaller::new(context.clone());
         self.fallback.uninstaller = Some(uninstaller.clone());
-        let busy = format!("Uninstalling {}\u{2026}", package.name);
+        let busy = tf("packageManager.busy.uninstalling", &[("name", &package.name)]);
         let sources = self.sources();
         series.start(Some(busy), true, move |run| {
-            let request = Request { addon: ID, name: "Package Manager", work: Work::Uninstall, items: vec![package.queue_item()] };
+            let request = Request { addon: ID, name: crate::addons::shown_name(ID), work: Work::Uninstall, items: vec![package.queue_item()] };
             let Some(turn) = run.queue(context.install_queue(), request) else { return };
             run.follow().installed.removal = Some(Removal { package: package.clone(), waiting: false, outcome: None });
             let mut shared = |target: &uninstaller::Target| {
@@ -338,7 +344,7 @@ impl PackageManager {
                     None => Err(uninstaller::not_registered(&package.name)),
                     Some(target) => shared(&target),
                 }
-                .map(|()| format!("{} was uninstalled.", package.name)),
+                .map(|()| tf("packageManager.installed.uninstalled", &[("name", &package.name)])),
             };
             drop(turn);
             if let Some(r) = run.follow().installed.removal.as_mut() {
@@ -364,16 +370,16 @@ impl PackageManager {
         let idle = st.busy.is_none();
         let mut asked = Vec::new();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Installed packages").size(14.0).strong().color(pal.text));
+            ui.label(RichText::new(tr("packageManager.scopes.installed")).size(14.0).strong().color(pal.text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match &st.installed.listing {
                 Listing::NotRead => {
-                    if crate::widgets::parts::primary_button(ui, "Check for updates", true).clicked() {
+                    if crate::widgets::parts::primary_button(ui, tr("packageManager.installed.checkUpdates"), true).clicked() {
                         asked.push(Command::ListInstalled);
                     }
                 }
                 listing => {
                     let reading = *listing == Listing::Reading;
-                    if ui.add_enabled(!reading, egui::Button::new(RichText::new("Check again").size(13.0)).min_size(egui::vec2(0.0, 30.0))).clicked() {
+                    if ui.add_enabled(!reading, egui::Button::new(RichText::new(tr("packageManager.band.checkAgain")).size(13.0)).min_size(egui::vec2(0.0, 30.0))).clicked() {
                         asked.push(Command::ListInstalled);
                     }
                 }
@@ -384,13 +390,13 @@ impl PackageManager {
                 None if r.waiting => note(ui, Tone::Warm, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.spinner();
-                        ui.label(RichText::new(format!("Waiting for the uninstaller of {} \u{2014} answer its questions in its own window\u{2026}", r.package.name)).size(13.0));
-                        if ui.add(egui::Button::new(RichText::new("Stop waiting").size(12.5)).min_size(egui::vec2(0.0, 26.0))).clicked() {
+                        ui.label(RichText::new(tf("packageManager.installed.waitingUninstaller", &[("name", &r.package.name)])).size(13.0));
+                        if ui.add(egui::Button::new(RichText::new(tr("packageManager.installed.stopWaiting")).size(12.5)).min_size(egui::vec2(0.0, 26.0))).clicked() {
                             asked.push(Command::StopWaiting);
                         }
                     });
                 }),
-                None => note(ui, Tone::Neutral, |ui| busy_line(ui, &format!("Uninstalling {}\u{2026}", r.package.name))),
+                None => note(ui, Tone::Neutral, |ui| busy_line(ui, &tf("packageManager.busy.uninstalling", &[("name", &r.package.name)]))),
                 Some(Ok(text)) => note(ui, Tone::Neutral, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         dot(ui, pal.green);
@@ -401,27 +407,26 @@ impl PackageManager {
             }
         }
         match &st.installed.listing {
-            Listing::NotRead => note_text(ui, Tone::Neutral, "Lists what winget sees on this PC and which packages have a newer version."),
-            Listing::Reading => busy_line(ui, "Listing the installed packages\u{2026}"),
+            Listing::NotRead => note_text(ui, Tone::Neutral, tr("packageManager.installed.notRead")),
+            Listing::Reading => busy_line(ui, tr("packageManager.installed.reading")),
             Listing::Failed(why) => note_text(ui, Tone::Bad, why),
             Listing::Read { packages, note: left_out } => {
                 let updates = st.installed.updates();
                 list_bar(ui, &pal, |ui| {
                     if updates.is_empty() {
                         dot(ui, pal.green);
-                        ui.label(RichText::new("Every package is up to date.").size(13.0).color(pal.text));
+                        ui.label(RichText::new(tr("packageManager.installed.allCurrent")).size(13.0).color(pal.text));
                     } else {
-                        let have = if updates.len() == 1 { "has" } else { "have" };
-                        ui.label(RichText::new(format!("{} {have} a newer version", crate::addons::plural(updates.len(), "package"))).size(13.0).color(pal.text));
+                        ui.label(RichText::new(tn("packageManager.installed.newer", updates.len() as u64, &[])).size(13.0).color(pal.text));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::parts::primary_button(ui, &format!("Update all ({})", updates.len()), idle).clicked() {
+                            if crate::widgets::parts::primary_button(ui, &tf("packageManager.installed.updateAll", &[("count", &updates.len())]), idle).clicked() {
                                 asked.push(Command::UpdateAll(updates.iter().map(Package::update).collect()));
                             }
                         });
                     }
                 });
                 table_line(ui, &INSTALLED_COLS, 26.0, true, false, |i, ui| {
-                    if let Some(heading) = ["Name", "Id", "Version", "Available"].get(i) {
+                    if let Some(heading) = [tr("packageManager.columns.name"), tr("packageManager.columns.id"), tr("packageManager.columns.version"), tr("packageManager.columns.available")].get(i) {
                         ui.label(RichText::new(*heading).size(12.0).color(pal.label));
                     }
                 });
@@ -436,10 +441,10 @@ impl PackageManager {
                         3 => cell_text(ui, if p.has_update() { p.available.as_str() } else { "" }, pal.amber, false),
                         _ => {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if crate::widgets::row_danger_button(ui, "Uninstall", idle).clicked() {
+                                if crate::widgets::row_danger_button(ui, tr("packageManager.installed.uninstall"), idle).clicked() {
                                     asked.push(Command::Uninstall(p.clone()));
                                 }
-                                if p.has_update() && row_button(ui, "Update", idle).clicked() {
+                                if p.has_update() && row_button(ui, tr("packageManager.installed.update"), idle).clicked() {
                                     asked.push(Command::Update(p.update()));
                                 }
                             });
@@ -450,12 +455,12 @@ impl PackageManager {
                     }
                 };
                 if !newer.is_empty() {
-                    group_title(ui, "Newer version available", &newer.len().to_string());
+                    group_title(ui, tr("packageManager.installed.newerGroup"), &newer.len().to_string());
                     for p in &newer {
                         row(ui, p);
                     }
                 }
-                group_title(ui, "Up to date", &current.len().to_string());
+                group_title(ui, tr("packageManager.installed.currentGroup"), &current.len().to_string());
                 let shown = if self.view.show_all { current.len() } else { current.len().min(FOLDED) };
                 for p in &current[..shown] {
                     row(ui, p);
@@ -463,7 +468,7 @@ impl PackageManager {
                 if current.len() > FOLDED {
                     ui.horizontal(|ui| {
                         ui.add_space(12.0);
-                        let words = if self.view.show_all { "Show fewer".to_string() } else { format!("Show all {}", current.len()) };
+                        let words = if self.view.show_all { tr("packageManager.installed.showFewer").to_string() } else { tf("packageManager.installed.showAll", &[("count", &current.len())]) };
                         if ui.link(RichText::new(words).size(12.5)).clicked() {
                             self.view.show_all = !self.view.show_all;
                         }
@@ -968,7 +973,7 @@ mod tests {
 
     #[test]
     fn without_a_machine_wide_entry_the_failure_says_administrator_rights_are_needed() {
-        let failed = Some(Err(format!("fzf could not be uninstalled: {}. {ADMIN_HINT}", describe(UNINSTALL_COMMAND_FAILED))));
+        let failed = Some(Err(format!("fzf could not be uninstalled: {}. {}", describe(UNINSTALL_COMMAND_FAILED), tr(ADMIN_HINT))));
 
         let mut page = Page::new("msi-noentry", no_entry);
         winget_fails_fzf(&page, UNINSTALL_COMMAND_FAILED);

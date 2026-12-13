@@ -7,6 +7,7 @@
 
 use egui::{vec2, Align, Layout, RichText, Ui};
 
+use crate::i18n::{t as tr, tf, tn};
 use crate::platform::lock_state;
 use crate::theme::Theme;
 use crate::widgets::parts;
@@ -140,10 +141,11 @@ fn job<'a>(st: &'a State, view: &View) -> Option<Job<'a>> {
 /// started for `why`: only an AUR package stopped for review, with the
 /// review asked for it.
 pub(super) fn review_offer(package: &super::catalog::Found, why: &str) -> Option<super::aur::Review> {
-    if package.catalog != super::aur::CATALOG || !why.trim_start().starts_with("needs review") {
+    if package.catalog != super::aur::CATALOG {
         return None;
     }
-    super::aur::pending_review(&package.id)
+    // Told apart by the PKGBUILD link it names, whatever the language.
+    super::aur::pending_review(&package.id).filter(|r| why.contains(&r.pkgbuild_link()))
 }
 
 /// The confirmation of `review` for `package`: its PKGBUILD and page, what
@@ -151,15 +153,12 @@ pub(super) fn review_offer(package: &super::catalog::Found, why: &str) -> Option
 /// other job runs).
 fn review_confirmation(ui: &mut Ui, pal: &Theme, package: &super::catalog::Found, review: &super::aur::Review, enabled: bool, asked: &mut Vec<Command>) {
     ui.horizontal_wrapped(|ui| {
-        ui.hyperlink_to(RichText::new("Read the PKGBUILD").size(12.5), review.pkgbuild_link());
-        ui.hyperlink_to(RichText::new("AUR page").size(12.5), review.page_link());
+        ui.hyperlink_to(RichText::new(tr("packageManager.aur.readPkgbuild")).size(12.5), review.pkgbuild_link());
+        ui.hyperlink_to(RichText::new(tr("packageManager.aur.page")).size(12.5), review.page_link());
     });
     ui.add(
         egui::Label::new(
-            RichText::new(format!(
-                "Version {}, last changed {}. Building runs its script as you and imports the PGP keys it names.",
-                review.version, review.last_modified
-            ))
+            RichText::new(tf("packageManager.aur.reviewDetail", &[("version", &review.version), ("changed", &review.last_modified)]))
             .size(12.0)
             .color(pal.label),
         )
@@ -232,14 +231,18 @@ fn status_parts(text: &str) -> (&str, &str) {
 fn series_headline(b: &Batch) -> String {
     let count = |pick: fn(&Status) -> bool| b.items.iter().filter(|i| pick(&i.status)).count();
     let done = count(|s| matches!(s, Status::Ok | Status::OkRestart));
-    let mut text = format!("{done} of {} {}", b.items.len(), b.kind.done());
+    let total = b.items.len();
+    let mut text = match b.kind {
+        super::batch::Kind::Install => tf("packageManager.series.headlineInstall", &[("done", &done), ("total", &total)]),
+        super::batch::Kind::Update => tf("packageManager.series.headlineUpdate", &[("done", &done), ("total", &total)]),
+    };
     let failed = count(|s| matches!(s, Status::Failed(_)));
     let not_started = count(|s| matches!(s, Status::NotStarted(_)));
     if failed > 0 {
-        text.push_str(&format!(" \u{b7} {failed} failed"));
+        text.push_str(&tf("packageManager.series.failed", &[("count", &failed)]));
     }
     if not_started > 0 {
-        text.push_str(&format!(" \u{b7} {not_started} not started"));
+        text.push_str(&tf("packageManager.series.notStarted", &[("count", &not_started)]));
     }
     text
 }
@@ -260,8 +263,8 @@ impl PackageManager {
                 if self.prefs.accept_agreements && !self.prefs.agreements_noted {
                     note(ui, Tone::Neutral, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new(AGREEMENTS_NOTE).size(13.0));
-                            ui.label(RichText::new("(shown until the first install)").size(13.0).color(crate::theme::of_ui(ui).label));
+                            ui.label(RichText::new(tr(AGREEMENTS_NOTE)).size(13.0));
+                            ui.label(RichText::new(tr("packageManager.notice.agreementsShown")).size(13.0).color(crate::theme::of_ui(ui).label));
                         });
                     });
                 }
@@ -326,12 +329,12 @@ impl PackageManager {
     fn readiness_band(&mut self, ui: &mut Ui, pal: &Theme, st: &State, asked: &mut Vec<Command>) {
         match &st.check {
             Check::NotChecked | Check::Checking => {
-                busy_headline(ui, pal, &format!("Checking {}\u{2026}", st.sources.primary().name()));
-                band_line(ui, pal.soft, "The check runs when this page opens, never when the app starts.");
+                busy_headline(ui, pal, &tf("packageManager.band.checking", &[("source", &st.sources.primary().name())]));
+                band_line(ui, pal.soft, tr("packageManager.band.checkingNote"));
             }
             Check::Repairing => {
-                busy_headline(ui, pal, "Registering App Installer\u{2026}");
-                band_line(ui, pal.soft, "Runs Add-AppxPackage for your account through PowerShell. This takes a few seconds.");
+                busy_headline(ui, pal, tr("packageManager.band.registering"));
+                band_line(ui, pal.soft, tr("packageManager.band.registeringNote"));
             }
             Check::Known(r) => {
                 let ready = r.is_ready();
@@ -344,7 +347,7 @@ impl PackageManager {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if let Some((_, label)) = r.repair() {
-                            if crate::widgets::parts::outline_button(ui, "Check again", true).clicked() {
+                            if crate::widgets::parts::outline_button(ui, tr("packageManager.band.checkAgain"), true).clicked() {
                                 self.begin_check();
                             }
                             if crate::widgets::parts::primary_button(ui, label, true).clicked() {
@@ -352,7 +355,7 @@ impl PackageManager {
                             }
                         } else {
                             let reading = st.installed.listing == Listing::Reading;
-                            if crate::widgets::parts::outline_button(ui, "Check for updates", !reading).clicked() {
+                            if crate::widgets::parts::outline_button(ui, tr("packageManager.installed.checkUpdates"), !reading).clicked() {
                                 asked.push(Command::ListInstalled);
                             }
                         }
@@ -396,8 +399,8 @@ impl PackageManager {
             Job::Series(b) if !b.done => {
                 let running = b.items.iter().position(|i| i.status == Status::Running);
                 let title = match running {
-                    Some(i) => format!("{} {} of {}: {}", b.kind.doing(), i + 1, b.items.len(), b.items[i].package.name),
-                    None => st.busy.clone().unwrap_or_else(|| format!("{} {}\u{2026}", b.kind.doing(), crate::addons::plural(b.items.len(), "package"))),
+                    Some(i) => tf("packageManager.series.running", &[("doing", &b.kind.doing()), ("index", &(i + 1)), ("total", &b.items.len()), ("name", &b.items[i].package.name)]),
+                    None => st.busy.clone().unwrap_or_else(|| tn("packageManager.busy.doingMany", b.items.len() as u64, &[("doing", &b.kind.doing())])),
                 };
                 let done = b.items.iter().filter(|i| i.status.finished()).count();
                 let waiting = b.items.iter().filter(|i| i.status == Status::Pending).count();
@@ -405,17 +408,17 @@ impl PackageManager {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     ui.spinner();
                     headline(ui, pal, &title);
-                    ui.label(RichText::new(format!("{done} done \u{b7} {waiting} waiting")).size(12.0).color(pal.label));
+                    ui.label(RichText::new(tf("packageManager.series.progress", &[("done", &done), ("waiting", &waiting)])).size(12.0).color(pal.label));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if b.stopping {
-                            busy_line(ui, "Stopping after the current package\u{2026}");
-                        } else if ui.add(egui::Button::new(RichText::new("Stop after this one").size(13.0)).min_size(vec2(0.0, 34.0))).clicked() {
+                            busy_line(ui, tr("packageManager.series.stopping"));
+                        } else if ui.add(egui::Button::new(RichText::new(tr("packageManager.series.stopAfter")).size(13.0)).min_size(vec2(0.0, 34.0))).clicked() {
                             asked.push(Command::StopAfterCurrent);
                         }
                     });
                 });
                 if self.context.is_none() {
-                    note_text(ui, Tone::Warm, "Package Manager turns off when the current package ends. The rest will not start.");
+                    note_text(ui, Tone::Warm, tr("packageManager.series.turningOff"));
                 }
             }
             Job::Series(b) => {
@@ -427,20 +430,20 @@ impl PackageManager {
                     headline(ui, pal, &series_headline(b));
                     if retry {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if crate::widgets::parts::primary_button(ui, "Retry the failed ones", st.busy.is_none()).clicked() {
+                            if crate::widgets::parts::primary_button(ui, tr("packageManager.series.retry"), st.busy.is_none()).clicked() {
                                 asked.push(Command::RetryFailed);
                             }
                         });
                     }
                 });
                 if retry {
-                    band_line(ui, pal.soft, "Retry runs the failed and the not-started packages again, in the same order.");
+                    band_line(ui, pal.soft, tr("packageManager.series.retryNote"));
                 }
             }
             Job::Single(install) => match &install.outcome {
                 None => {
-                    busy_headline(ui, pal, st.busy.as_deref().unwrap_or("Installing\u{2026}"));
-                    band_line(ui, pal.soft, "Install buttons wait until this one ends.");
+                    busy_headline(ui, pal, st.busy.as_deref().unwrap_or(tr("packageManager.busy.installingAny")));
+                    band_line(ui, pal.soft, tr("packageManager.band.installWait"));
                 }
                 Some(outcome) => {
                     let source = st.sources.serving(&install.package.catalog);
@@ -465,7 +468,7 @@ impl PackageManager {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let width = (ui.available_width() - 470.0).clamp(240.0, 560.0);
-            let edit = search_field(ui, &mut self.query, "Search the catalogs and press Enter", width);
+            let edit = search_field(ui, &mut self.query, tr("packageManager.search.hint"), width);
             if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 lock_state(&self.commands).push(Command::Search(self.query.clone()));
                 ui.ctx().request_repaint();
@@ -482,7 +485,7 @@ impl PackageManager {
                 _ => 0,
             };
             let bundle = usize::from(matches!(&st.bundle, Some(BundleView::Draft { .. } | BundleView::Opened { .. })));
-            let items = [(Scope::Results, "Search results", results), (Scope::Installed, "Installed packages", installed), (Scope::Bundles, "Bundles", bundle)];
+            let items = [(Scope::Results, tr("packageManager.scopes.results"), results), (Scope::Installed, tr("packageManager.scopes.installed"), installed), (Scope::Bundles, tr("packageManager.scopes.bundles"), bundle)];
             let mut group = parts::ScopeGroup::new(self.view.scope, &items);
             if updates > 0 {
                 group = group.alert(Scope::Installed);
@@ -500,7 +503,7 @@ impl PackageManager {
         let pal = crate::theme::of_ui(ui);
         let text = search_text(&st.search);
         let packages = match &st.search {
-            Search::NotSearched => return note_text(ui, Tone::Neutral, "Type a name and press Enter. Nothing is searched until you do."),
+            Search::NotSearched => return note_text(ui, Tone::Neutral, tr("packageManager.search.prompt")),
             Search::Searching(_) => return busy_line(ui, &text.unwrap_or_default()),
             Search::Failed(_) => return note_text(ui, Tone::Bad, &text.unwrap_or_default()),
             Search::Found { packages, .. } if packages.is_empty() => return note_text(ui, Tone::Neutral, &text.unwrap_or_default()),
@@ -512,9 +515,9 @@ impl PackageManager {
         let ticked: Vec<_> = packages.iter().filter(|p| self.selected.iter().any(|(c, id)| &p.catalog == c && &p.id == id)).cloned().collect();
         let mut asked = Vec::new();
         list_bar(ui, &pal, |ui| {
-            ui.label(RichText::new("Tick several packages to install them one after another. Packages that need administrator go first.").size(12.0).color(pal.label));
+            ui.label(RichText::new(tr("packageManager.search.tickNote")).size(12.0).color(pal.label));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if crate::widgets::parts::primary_button(ui, &format!("Install selected ({})", ticked.len()), !installing && !ticked.is_empty()).clicked() {
+                if crate::widgets::parts::primary_button(ui, &tf("packageManager.installSelected", &[("count", &ticked.len())]), !installing && !ticked.is_empty()).clicked() {
                     asked.push(Command::InstallAll(ticked.clone()));
                     self.selected.clear();
                 }
@@ -564,10 +567,10 @@ impl PackageManager {
                 _ => {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if p.installed {
-                            ui.label(RichText::new("Installed").size(12.0).color(pal.green));
+                            ui.label(RichText::new(tr("packageManager.result.installed")).size(12.0).color(pal.green));
                             let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), egui::Sense::hover());
                             tick(ui.painter(), r.center());
-                        } else if row_button(ui, "Install", !installing).clicked() {
+                        } else if row_button(ui, tr("packageManager.result.install"), !installing).clicked() {
                             asked.push(Command::Install(p.clone()));
                         }
                     });
@@ -596,8 +599,8 @@ impl PackageManager {
         match job {
             Job::Series(b) => {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(if b.done { "This run" } else { "This series" }).size(14.0).strong().color(pal.text));
-                    ui.label(RichText::new(crate::addons::plural(b.items.len(), "package")).size(14.0).color(pal.label));
+                    ui.label(RichText::new(if b.done { tr("packageManager.series.thisRun") } else { tr("packageManager.series.thisSeries") }).size(14.0).strong().color(pal.text));
+                    ui.label(RichText::new(tn("packageManager.series.packages", b.items.len() as u64, &[])).size(14.0).color(pal.label));
                 });
                 for (i, item) in b.items.iter().enumerate() {
                     let status = item.status.text(b.kind);
@@ -612,10 +615,10 @@ impl PackageManager {
                             ui.horizontal(|ui| {
                                 ui.add(egui::Label::new(RichText::new(&item.package.name).color(pal.text)).truncate());
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if b.done && item.log.is_some() && matches!(item.status, Status::Failed(_) | Status::Cancelled) && ui.link(RichText::new("Open log").size(12.0)).clicked() {
+                                    if b.done && item.log.is_some() && matches!(item.status, Status::Failed(_) | Status::Cancelled) && ui.link(RichText::new(tr("packageManager.openLog")).size(12.0)).clicked() {
                                         asked.push(Command::OpenItemLog(i));
                                     }
-                                    if matches!(item.status, Status::Manual(_)) && ui.link(RichText::new("Open the site").size(12.0)).clicked() {
+                                    if matches!(item.status, Status::Manual(_)) && ui.link(RichText::new(tr("packageManager.series.openSite")).size(12.0)).clicked() {
                                         asked.push(Command::OpenItemSite(i));
                                     }
                                     ui.label(RichText::new(word).size(12.0).color(status_color(&item.status, &pal)));
@@ -628,7 +631,7 @@ impl PackageManager {
                                 ui.add(egui::Label::new(RichText::new(why).size(12.0).color(pal.label)).wrap());
                             }
                             if item.admin {
-                                ui.label(RichText::new("needs administrator").size(12.0).color(pal.label));
+                                ui.label(RichText::new(tr("packageManager.series.needsAdmin")).size(12.0).color(pal.label));
                             }
                             // A series never builds an AUR package: each one
                             // waiting for review is confirmed on its own.
@@ -645,8 +648,8 @@ impl PackageManager {
                     let running = b.items.iter().find(|i| i.status == Status::Running);
                     let lines = running.map_or_else(|| st.sources.primary(), |i| st.sources.serving(&i.package.catalog)).last_lines(&b.lines.join("\n"), 5);
                     if !lines.is_empty() {
-                        let name = b.items.iter().find(|i| i.status == Status::Running).map(|i| i.package.name.as_str()).unwrap_or("the package");
-                        ui.label(RichText::new(format!("Last lines from {name}")).size(12.0).color(pal.label));
+                        let name = b.items.iter().find(|i| i.status == Status::Running).map(|i| i.package.name.as_str()).unwrap_or(tr("packageManager.series.thePackage"));
+                        ui.label(RichText::new(tf("packageManager.lastLinesFrom", &[("name", &name)])).size(12.0).color(pal.label));
                         output_box(ui, &lines);
                     }
                 } else {
@@ -654,7 +657,7 @@ impl PackageManager {
                         ui.add(egui::Label::new(RichText::new(line).color(pal.text)).wrap());
                     }
                     crate::widgets::separator(ui);
-                    if ui.link(RichText::new("Open the log folder").size(12.5)).clicked() {
+                    if ui.link(RichText::new(tr("packageManager.series.openLogs")).size(12.5)).clicked() {
                         asked.push(Command::OpenLogs);
                     }
                 }
@@ -664,7 +667,7 @@ impl PackageManager {
                 ui.label(RichText::new(format!("{} \u{b7} {}", install.package.id, install.package.catalog)).size(12.0).color(pal.label));
                 let lines = install.last_lines(st.sources);
                 if !lines.is_empty() {
-                    ui.label(RichText::new("Last lines").size(12.0).color(pal.label));
+                    ui.label(RichText::new(tr("packageManager.lastLines")).size(12.0).color(pal.label));
                     output_box(ui, &lines);
                 }
                 if let Some(super::Outcome::NotStarted(why)) = &install.outcome {
@@ -675,7 +678,7 @@ impl PackageManager {
                 }
                 if install.outcome.is_some() {
                     crate::widgets::separator(ui);
-                    if ui.link(RichText::new("Open log").size(12.5)).clicked() {
+                    if ui.link(RichText::new(tr("packageManager.openLog")).size(12.5)).clicked() {
                         asked.push(Command::OpenLog);
                     }
                 }
@@ -692,7 +695,7 @@ impl PackageManager {
         let idle = st.busy.is_none();
         let mut asked = Vec::new();
         let placeholder = |ui: &mut Ui| {
-            ui.label(RichText::new("Select a single entry for detail information.").color(pal.label));
+            ui.label(RichText::new(tr("packageManager.panel.placeholder")).color(pal.label));
         };
         match self.view.scope {
             Scope::Results => {
@@ -701,7 +704,7 @@ impl PackageManager {
                 if ticked.len() > 1 {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(ticked.len().to_string()).font(display_font(ui, 20.0)).color(pal.text));
-                        ui.label(RichText::new("packages ticked").size(14.0).strong().color(pal.text));
+                        ui.label(RichText::new(tr("packageManager.panel.ticked")).size(14.0).strong().color(pal.text));
                     });
                     for p in &ticked {
                         ui.horizontal(|ui| {
@@ -709,14 +712,14 @@ impl PackageManager {
                             ui.label(RichText::new(&p.version).color(pal.label));
                         });
                     }
-                    ui.add(egui::Label::new(RichText::new("They install one after another. You can stop after any one; the rest are listed as not started.").size(12.0).color(pal.label)).wrap());
+                    ui.add(egui::Label::new(RichText::new(tr("packageManager.panel.tickedNote")).size(12.0).color(pal.label)).wrap());
                     crate::widgets::separator(ui);
                     ui.horizontal_wrapped(|ui| {
-                        if crate::widgets::parts::primary_button(ui, &format!("Install selected ({})", ticked.len()), idle).clicked() {
+                        if crate::widgets::parts::primary_button(ui, &tf("packageManager.installSelected", &[("count", &ticked.len())]), idle).clicked() {
                             asked.push(Command::InstallAll(ticked.clone()));
                             self.selected.clear();
                         }
-                        if crate::widgets::parts::outline_button(ui, "Clear ticks", true).clicked() {
+                        if crate::widgets::parts::outline_button(ui, tr("packageManager.panel.clearTicks"), true).clicked() {
                             self.selected.clear();
                         }
                     });
@@ -727,15 +730,15 @@ impl PackageManager {
                     };
                     let Some(p) = found else { return placeholder(ui) };
                     ui.add(egui::Label::new(RichText::new(&p.name).font(display_font(ui, 20.0)).color(pal.text)).wrap());
-                    ui.label(RichText::new(format!("from the {} catalog", p.catalog)).color(pal.label));
-                    ui.label(RichText::new("Version").size(12.0).color(pal.label));
+                    ui.label(RichText::new(tf("packageManager.panel.fromCatalog", &[("catalog", &p.catalog)])).color(pal.label));
+                    ui.label(RichText::new(tr("packageManager.columns.version")).size(12.0).color(pal.label));
                     ui.label(RichText::new(&p.version).font(display_font(ui, 20.0)).color(pal.text));
-                    let on_pc = if p.installed { RichText::new("Installed").color(pal.green) } else { RichText::new("Not installed").color(pal.text) };
-                    key_values(ui, "package-manager-result", vec![("Id", RichText::new(&p.id).monospace()), ("Catalog", RichText::new(p.origin())), ("On this PC", on_pc)]);
+                    let on_pc = if p.installed { RichText::new(tr("packageManager.result.installed")).color(pal.green) } else { RichText::new(tr("packageManager.panel.notInstalled")).color(pal.text) };
+                    key_values(ui, "package-manager-result", vec![(tr("packageManager.columns.id"), RichText::new(&p.id).monospace()), (tr("packageManager.columns.catalog"), RichText::new(p.origin())), (tr("packageManager.panel.onThisPc"), on_pc)]);
                     crate::widgets::separator(ui);
                     if p.installed {
-                        ui.label(RichText::new("Already installed").color(pal.green));
-                    } else if crate::widgets::parts::primary_button(ui, &format!("Install {}", p.name), idle).clicked() {
+                        ui.label(RichText::new(tr("packageManager.panel.alreadyInstalled")).color(pal.green));
+                    } else if crate::widgets::parts::primary_button(ui, &tf("packageManager.panel.install", &[("name", &p.name)]), idle).clicked() {
                         asked.push(Command::Install(p.clone()));
                     }
                 }
@@ -750,8 +753,8 @@ impl PackageManager {
                 ui.add(egui::Label::new(RichText::new(&p.name).font(display_font(ui, 20.0)).color(pal.text)).wrap());
                 ui.label(RichText::new(&p.id).monospace().color(pal.label));
                 egui::Grid::new("package-manager-installed-versions").num_columns(2).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
-                    ui.label(RichText::new("Installed").size(12.0).color(pal.label));
-                    ui.label(RichText::new(if p.has_update() { "Available" } else { "" }).size(12.0).color(pal.amber));
+                    ui.label(RichText::new(tr("packageManager.result.installed")).size(12.0).color(pal.label));
+                    ui.label(RichText::new(if p.has_update() { tr("packageManager.columns.available") } else { "" }).size(12.0).color(pal.amber));
                     ui.end_row();
                     ui.label(RichText::new(&p.version).font(display_font(ui, 18.0)).color(pal.text));
                     ui.label(RichText::new(if p.has_update() { p.available.as_str() } else { "" }).font(display_font(ui, 18.0)).color(pal.amber));
@@ -759,10 +762,10 @@ impl PackageManager {
                 });
                 crate::widgets::separator(ui);
                 ui.horizontal_wrapped(|ui| {
-                    if p.has_update() && crate::widgets::parts::primary_button(ui, &format!("Update to {}", p.available), idle).clicked() {
+                    if p.has_update() && crate::widgets::parts::primary_button(ui, &tf("packageManager.panel.updateTo", &[("version", &p.available)]), idle).clicked() {
                         asked.push(Command::Update(p.update()));
                     }
-                    if crate::widgets::parts::destructive_button(ui, "Uninstall", idle).clicked() {
+                    if crate::widgets::parts::destructive_button(ui, tr("packageManager.installed.uninstall"), idle).clicked() {
                         asked.push(Command::Uninstall(p.clone()));
                     }
                 });
@@ -772,17 +775,17 @@ impl PackageManager {
                 let ticked = rows.iter().filter(|r| r.ticked).count();
                 let manual = rows.iter().filter(|r| matches!(r.entry, super::bundle::Entry::Manual { .. })).count();
                 let problems = rows.iter().filter(|r| r.entry.problem(st.sources, &st.inactive_catalogs).is_some()).count();
-                ui.label(RichText::new("About this bundle").size(14.0).strong().color(pal.text));
+                ui.label(RichText::new(tr("packageManager.panel.aboutBundle")).size(14.0).strong().color(pal.text));
                 let mut lines = vec![
-                    ("Entries", RichText::new(format!("{} \u{b7} {ticked} ticked", rows.len()))),
-                    ("By hand", RichText::new(format!("{manual} with a link"))),
+                    (tr("packageManager.panel.entries"), RichText::new(tf("packageManager.panel.entriesValue", &[("count", &rows.len()), ("ticked", &ticked)]))),
+                    (tr("packageManager.panel.byHand"), RichText::new(tf("packageManager.panel.byHandValue", &[("count", &manual)]))),
                 ];
                 if problems > 0 {
-                    lines.push(("Problems", RichText::new(format!("{problems} cannot install here")).color(pal.amber)));
+                    lines.push((tr("packageManager.panel.problems"), RichText::new(tf("packageManager.panel.problemsValue", &[("count", &problems)])).color(pal.amber)));
                 }
-                lines.push(("Folder", RichText::new(self.bundle_folder().display().to_string()).size(12.0)));
+                lines.push((tr("packageManager.panel.folder"), RichText::new(self.bundle_folder().display().to_string()).size(12.0)));
                 key_values(ui, "package-manager-bundle-about", lines);
-                ui.add(egui::Label::new(RichText::new("Version empty means the latest. The default scope lets the installer decide.").size(12.0).color(pal.label)).wrap());
+                ui.add(egui::Label::new(RichText::new(tr("packageManager.panel.bundleNote")).size(12.0).color(pal.label)).wrap());
             }
         }
         self.ask(ui, asked);
@@ -817,7 +820,7 @@ pub(super) fn list_bar(ui: &mut Ui, pal: &Theme, add: impl FnOnce(&mut Ui)) {
 
 /// Under the band until the source is ready: what appears then, and when.
 pub(super) fn waiting_note(source: &str) -> String {
-    format!("Search, bundles and the installed list appear when {source} is ready.")
+    tf("packageManager.waitingNote", &[("source", &source)])
 }
 
 #[cfg(test)]

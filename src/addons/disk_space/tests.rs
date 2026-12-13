@@ -227,7 +227,7 @@ fn a_confirmed_trash_runs_the_trash_command_on_the_item_and_says_the_result() {
     // A vanished item is not even asked about.
     let gone = nav::Key::File(t.0.join("gone.bin"));
     let said = said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &gone, page));
-    assert!(matches!(&said[..], [Action::Say(s)] if s == actions::MOVED), "{said:?}");
+    assert!(matches!(&said[..], [Action::Say(s)] if s == crate::i18n::t(actions::MOVED)), "{said:?}");
     assert!(d.trash_question().is_none());
     assert_eq!(runner.launches().len(), 2, "nothing more was run");
 }
@@ -237,7 +237,7 @@ fn the_scanned_folder_is_never_moved_to_the_trash() {
     let (t, mut d, runner, _) = trash_fixture("addon-trash-root");
     d.navigate(nav::Move::Open(t.0.clone()));
     let said = said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &nav::Key::ThisFolder, page));
-    assert!(matches!(&said[..], [Action::Say(s)] if s == actions::NOT_TRASHABLE), "{said:?}");
+    assert!(matches!(&said[..], [Action::Say(s)] if s == crate::i18n::t(actions::NOT_TRASHABLE)), "{said:?}");
     assert!(d.trash_question().is_none() && runner.launches().is_empty());
     let said = said_by(&mut d, |d, page| d.act(actions::Verb::MoveToTrash, &nav::Key::Folder(PathBuf::from("/")), page));
     assert!(matches!(&said[..], [Action::Say(_)]), "a filesystem root: said, not asked: {said:?}");
@@ -288,14 +288,14 @@ fn while_a_scan_runs_the_status_strip_does_not_say_not_scanned() {
 
 #[test]
 fn the_history_note_is_in_the_past_tense_once_the_scan_is_saved() {
-    assert_eq!(history::SAVED, "Saved to History");
-    assert_eq!(View::default().history_note(), Some(history::SAVED_NOTE), "before any scan: what will happen");
+    assert_eq!(crate::i18n::t(history::SAVED), "Saved to History");
+    assert_eq!(View::default().history_note(), Some(crate::i18n::t(history::SAVED_NOTE)), "before any scan: what will happen");
     let running = View { running: Some(host_owned("R:\\")), phase: Phase::Running, ..View::default() };
     assert_eq!(running.history_note(), None, "while measuring the strip says the scan keeps running instead");
     let saving = View { root: Some(host_owned("R:\\")), phase: Phase::Finished, ..View::default() };
     assert_eq!(saving.history_note(), None, "finished, not saved yet: no promise in the future tense");
     let saved = View { saved: true, ..saving };
-    assert_eq!(saved.history_note(), Some(history::SAVED));
+    assert_eq!(saved.history_note(), Some(crate::i18n::t(history::SAVED)));
     let stopped = View { root: Some(host_owned("R:\\")), phase: Phase::Stopped, ..View::default() };
     assert_eq!(stopped.history_note(), None);
 
@@ -305,7 +305,7 @@ fn the_history_note_is_in_the_past_tense_once_the_scan_is_saved() {
     wait_saved(&d, 1);
     let v = d.view();
     assert!(v.saved, "the finished scan is in History");
-    assert_eq!(v.history_note(), Some(history::SAVED));
+    assert_eq!(v.history_note(), Some(crate::i18n::t(history::SAVED)));
     let id = d.history().entries[0].id.clone();
     d.scan_with(host("Q:\\"), None, |job| deliver(job, vec![file(host("Q:\\x"), 1)]));
     wait_idle(&d);
@@ -1599,7 +1599,7 @@ fn clear_history_asks_first_and_removes_every_saved_scan() {
     d.scan_with(host("R:\\"), None, r_scan);
     wait_saved(&d, 1);
     d.ask_clear();
-    assert_eq!(d.clear_question(), Some((history::CLEAR_TITLE, "One saved scan will be removed. This cannot be undone.".to_string())));
+    assert_eq!(d.clear_question(), Some((crate::i18n::t(history::CLEAR_TITLE), "One saved scan will be removed. This cannot be undone.".to_string())));
     d.answer_clear(false);
     assert_eq!((d.clear_question(), d.history().entries.len()), (None, 1), "Cancel keeps it");
     d.ask_clear();
@@ -1962,4 +1962,24 @@ fn the_chips_show_in_file_explorer_and_copy_path_are_the_item_actions() {
         assert!(matches!(gone, Action::Say(s) if s == "This item may have moved or been deleted since the scan."), "{gone:?}");
     }
     assert_eq!(said.len(), 4);
+}
+
+#[test]
+fn the_page_and_its_settings_speak_italian_when_italian_is_chosen() {
+    let t = TempTree::new("addon-italian");
+    t.file("games/big.pak", 4000);
+    let mut d = DiskSpace::default();
+    let events = vec![Event::File(t.0.join("games").join("big.pak"), 4000)];
+    d.scan_with(t.0.clone(), None, move |job| deliver(job, events));
+    wait_idle(&d);
+    crate::i18n::apply_choice("it");
+    let page = crate::test_ui::drawn_lines_in(egui::vec2(1400.0, 1000.0), |ui, page| d.ui(ui, page));
+    let settings = crate::test_ui::drawn_lines(|ui, page| d.settings_section(ui, page));
+    crate::i18n::apply_choice("");
+    for italian in ["Raggruppa: Dimensione file", "Vista: Sfere", "Tipo di file", "Cronologia", "Cartella più grande", "Multimediali", "Completata"] {
+        assert!(page.iter().any(|w| w == italian), "{italian} in {page:?}");
+    }
+    for italian in ["ANALISI", "Chiedi prima di interrompere un'analisi", "Cartella della cronologia", "Mostra un riquadro nel Riepilogo"] {
+        assert!(settings.iter().any(|w| w == italian), "{italian} in {settings:?}");
+    }
 }

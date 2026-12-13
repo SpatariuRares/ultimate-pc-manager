@@ -2,6 +2,8 @@
 
 use std::sync::atomic::AtomicBool;
 
+use crate::i18n::{t as tr, tf, tn};
+
 use super::action::{Offered, Outcome, PackageRuns, Ran, Search, Told, UpdatesInstalled};
 use crate::action_elevation::PkexecRefusal;
 use crate::addons::package_manager::readiness::{run_reading, Locale};
@@ -70,7 +72,7 @@ impl SystemAdapter {
 }
 
 /// What the kernel list says when `/proc/modules` cannot be read.
-const MODULES_UNREAD: &str = "The kernel's list of loaded modules could not be read.";
+const MODULES_UNREAD: &str = "drivers.linux.modulesUnread";
 
 /// One line of `/proc/modules` (`name size refcount users state address
 /// [taint]`, the users comma-ended or `-`), with the module's version and
@@ -93,7 +95,7 @@ fn loaded_module(root: &FsRoot, mounted: &[String], line: &str) -> Option<Kernel
     Some(KernelDriver {
         display: name.clone(),
         running: true,
-        start_type: "Loaded",
+        start_type: "drivers.startType.loaded",
         version: attribute("version").unwrap_or_default(),
         image_size: size.filter(|s| *s > 0),
         used_by,
@@ -105,14 +107,14 @@ fn loaded_module(root: &FsRoot, mounted: &[String], line: &str) -> Option<Kernel
 }
 
 // Why a module is not offered for unloading (#326).
-const OTHER_MODULES_USE_IT: &str = "Not offered: other modules use it.";
-const IN_USE: &str = "Not offered: it is in use.";
-const CANNOT_UNLOAD: &str = "Not offered: the kernel cannot unload it.";
-const NOT_SETTLED: &str = "Not offered: it is loading or unloading.";
-const MOUNTED: &str = "Not offered: a mounted file system uses it.";
-const STORAGE: &str = "Not offered: it drives a storage device.";
-const GRAPHICS: &str = "Not offered: it drives a graphics card in use.";
-const NETWORK: &str = "Not offered: it drives a network connection in use.";
+const OTHER_MODULES_USE_IT: &str = "drivers.linux.otherModulesUseIt";
+const IN_USE: &str = "drivers.linux.inUse";
+const CANNOT_UNLOAD: &str = "drivers.linux.cannotUnload";
+const NOT_SETTLED: &str = "drivers.linux.notSettled";
+const MOUNTED: &str = "drivers.linux.mounted";
+const STORAGE: &str = "drivers.linux.storage";
+const GRAPHICS: &str = "drivers.linux.graphics";
+const NETWORK: &str = "drivers.linux.network";
 
 /// The owner's rule for unloading a module (#326): offered only when no
 /// one uses it (use count 0, no dependent module), it is settled (`Live`)
@@ -242,7 +244,7 @@ fn is_storage(root: &FsRoot, bus: &str, dir: &str) -> bool {
 
 /// What the firmware update check and install say when fwupd's command is
 /// not on the PC.
-const FWUPD_MISSING: &str = "Firmware updates need fwupd, which is not installed: install the \"fwupd\" package.";
+const FWUPD_MISSING: &str = "drivers.linux.fwupdMissing";
 
 // fwupd's error codes (FwupdError) and fwupdmgr's exit code the adapter
 // tells apart.
@@ -295,10 +297,10 @@ fn fwupd_end(ran: RunEnd, said: &str) -> Result<bool, String> {
         RunEnd::Exited(EXIT_NOTHING_TO_DO) => Ok(false),
         RunEnd::Exited(_) if fwupd_error(said).is_some_and(|(code, _)| code == Some(FWUPD_NOTHING_TO_DO)) => Ok(false),
         RunEnd::Exited(code) => {
-            Err(fwupd_message(said).unwrap_or_else(|| format!("fwupdmgr exit code {code}.")))
+            Err(fwupd_message(said).unwrap_or_else(|| tf("drivers.linux.exitCode", &[("code", &code)])))
         }
-        RunEnd::NotStarted(why) => Err(format!("fwupdmgr did not start ({why}).")),
-        RunEnd::Stopped => Err("it was stopped.".into()),
+        RunEnd::NotStarted(why) => Err(tf("drivers.linux.didNotStart", &[("why", &why)])),
+        RunEnd::Stopped => Err(tr("drivers.linux.stopped").into()),
     }
 }
 
@@ -346,22 +348,22 @@ fn fwupd_devices(said: &str) -> Vec<serde_json::Value> {
 /// FwupdDeviceProblem names), which keeps its update from installing now.
 fn problem_reason(problem: &str) -> String {
     let why = match problem {
-        "require-ac-power" => "connect the computer to AC power",
-        "system-power-too-low" | "power-too-low" => "charge the battery first",
-        "lid-is-closed" => "open the laptop's lid",
-        "update-pending" => "an update already waits for the computer to restart",
-        "update-in-progress" => "another update of it is in progress",
-        "in-use" => "the device is in use",
-        "display-required" => "connect a display",
-        "unreachable" => "the device cannot be reached",
-        "firmware-locked" => "its firmware is locked",
-        "insecure-platform" => "the system's firmware settings are not secure",
-        "lower-priority" => "another device installs this update",
-        "missing-license" => "the device has no license for it",
-        "is-emulated" => "the device is emulated",
-        other => return format!("Not offered now: fwupd reports \"{other}\"."),
+        "require-ac-power" => "drivers.linux.problem.acPower",
+        "system-power-too-low" | "power-too-low" => "drivers.linux.problem.battery",
+        "lid-is-closed" => "drivers.linux.problem.lid",
+        "update-pending" => "drivers.linux.problem.pending",
+        "update-in-progress" => "drivers.linux.problem.inProgress",
+        "in-use" => "drivers.linux.problem.inUse",
+        "display-required" => "drivers.linux.problem.display",
+        "unreachable" => "drivers.linux.problem.unreachable",
+        "firmware-locked" => "drivers.linux.problem.locked",
+        "insecure-platform" => "drivers.linux.problem.insecure",
+        "lower-priority" => "drivers.linux.problem.lowerPriority",
+        "missing-license" => "drivers.linux.problem.license",
+        "is-emulated" => "drivers.linux.problem.emulated",
+        other => return tf("drivers.linux.problem.other", &[("problem", &other)]),
     };
-    format!("Not offered now: {why}.")
+    tf("drivers.linux.problem.notNow", &[("why", &tr(why))])
 }
 
 /// The devices with a firmware update in `fwupdmgr get-updates --json`'s
@@ -429,7 +431,7 @@ fn plain_notes(markup: &str) -> String {
 
 /// What the device list says when the kernel's device model (`/sys/bus`)
 /// cannot be read.
-const DEVICES_UNREAD: &str = "The kernel's list of devices could not be read.";
+const DEVICES_UNREAD: &str = "drivers.linux.devicesUnread";
 
 /// A hardware bus of the kernel's device model whose devices are listed:
 /// its folder under `/sys/bus` and the name the page shows.
@@ -532,7 +534,7 @@ impl DriversAdapter for SystemAdapter {
     }
     fn devices(&self) -> Result<Vec<DeviceDriver>, String> {
         if !self.root.probe("sys/bus") {
-            return Err(DEVICES_UNREAD.to_string());
+            return Err(tr(DEVICES_UNREAD).to_string());
         }
         let ids = IdLists::new(&self.root);
         let mut devices = Vec::new();
@@ -543,7 +545,7 @@ impl DriversAdapter for SystemAdapter {
         Ok(devices)
     }
     fn kernel(&self) -> Result<Vec<KernelDriver>, String> {
-        let text = self.root.read("proc/modules").ok_or_else(|| MODULES_UNREAD.to_string())?;
+        let text = self.root.read("proc/modules").ok_or_else(|| tr(MODULES_UNREAD).to_string())?;
         let mounted = mounted_types(&self.root);
         Ok(text.lines().filter_map(|line| loaded_module(&self.root, &mounted, line)).collect())
     }
@@ -562,29 +564,29 @@ impl DriversAdapter for SystemAdapter {
     // The driver updates on Linux are firmware updates from fwupd (#326).
     fn search_updates(&self, halt: &AtomicBool) -> Search {
         let Some(fwupdmgr) = self.fwupdmgr() else {
-            return Search::Failed(FWUPD_MISSING.into());
+            return Search::Failed(tr(FWUPD_MISSING).into());
         };
         // The check is made only when the user asks (the Check button, or
         // the check on opening the page they turned on), so it refreshes
         // the daemon's list from the internet first.
         let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["refresh", "--json"], halt, Locale::Fixed);
         if let Err(why) = fwupd_end(ran, &said) {
-            return Search::Failed(format!("Could not refresh the list of firmware updates: {why}"));
+            return Search::Failed(tf("drivers.linux.refreshFailed", &[("why", &why)]));
         }
         let (ran, said) = run_reading(&self.ctx, &fwupdmgr, &["get-updates", "--json"], halt, Locale::Fixed);
         match fwupd_end(ran, &said) {
             Ok(true) => Search::Found(firmware_updates(&said)),
             Ok(false) => Search::Found(Vec::new()),
-            Err(why) => Search::Failed(format!("Could not check for firmware updates: {why}")),
+            Err(why) => Search::Failed(tf("drivers.linux.checkFailed", &[("why", &why)])),
         }
     }
     fn install_updates(&self, ids: &[String], _restore_point: bool) -> Outcome<UpdatesInstalled> {
         // Linux keeps no restore point: `_restore_point` is never offered here.
         let Some(fwupdmgr) = self.fwupdmgr() else {
-            return Outcome::Failed(FWUPD_MISSING.into());
+            return Outcome::Failed(tr(FWUPD_MISSING).into());
         };
         if let Some(bad) = ids.iter().find(|id| !is_device_id(id)) {
-            return Outcome::Failed(format!("\"{bad}\" is no firmware device id: nothing was installed."));
+            return Outcome::Failed(tf("drivers.linux.badId", &[("id", &bad)]));
         }
         // The offers read again name each device, tell what it needs to
         // finish, whether it can install now, and its update state before.
@@ -593,7 +595,7 @@ impl DriversAdapter for SystemAdapter {
         let offers = match fwupd_end(ran, &said) {
             Ok(true) => firmware_updates(&said),
             Ok(false) => Vec::new(),
-            Err(why) => return Outcome::Failed(format!("The firmware updates could not be read again: {why} Nothing was installed.")),
+            Err(why) => return Outcome::Failed(tf("drivers.linux.rereadFailed", &[("why", &why)])),
         };
         let states_before = update_states(&said);
         // Ran without error, to confirm; and what kept the others back.
@@ -601,13 +603,13 @@ impl DriversAdapter for SystemAdapter {
         let mut problems: Vec<String> = Vec::new();
         for id in ids {
             let Some(offer) = offers.iter().find(|u| &u.id == id) else {
-                problems.push(format!("Device {id} was not updated: fwupd no longer offers an update for it."));
+                problems.push(tf("drivers.linux.noLongerOffered", &[("id", &id)]));
                 continue;
             };
             let name = &offer.model;
             // `fwupdmgr update` skips a device with a problem and still ends well.
             if let Some(why) = &offer.blocked {
-                problems.push(format!("{name} was not updated. {why}"));
+                problems.push(tf("drivers.linux.notUpdatedWhy", &[("name", &name), ("why", &why)]));
                 continue;
             }
             // The daemon asks for permission (polkit) itself; `--json`
@@ -620,13 +622,16 @@ impl DriversAdapter for SystemAdapter {
                 }
                 RunEnd::Exited(_) if permission_dismissed(&said) => {
                     if ran_ok.is_empty() {
-                        return Outcome::Cancelled("The permission prompt was closed: nothing was installed.".into());
+                        return Outcome::Cancelled(tr("drivers.linux.promptClosedNothing").into());
                     }
-                    format!("The permission prompt was closed for {name}: it was not updated.")
+                    tf("drivers.linux.promptClosedFor", &[("name", &name)])
                 }
-                RunEnd::Exited(code) => format!("{name} was not updated: {}", fwupd_message(&said).unwrap_or_else(|| format!("fwupdmgr exit code {code}."))),
-                RunEnd::NotStarted(why) => format!("{name} was not updated: fwupdmgr did not start ({why})."),
-                RunEnd::Stopped => format!("{name} was not updated: it was stopped."),
+                RunEnd::Exited(code) => {
+                    let why = fwupd_message(&said).unwrap_or_else(|| tf("drivers.linux.exitCode", &[("code", &code)]));
+                    tf("drivers.linux.notUpdated", &[("name", &name), ("why", &why)])
+                }
+                RunEnd::NotStarted(why) => tf("drivers.linux.notUpdated", &[("name", &name), ("why", &tf("drivers.linux.didNotStart", &[("why", &why)]))]),
+                RunEnd::Stopped => tf("drivers.linux.notUpdated", &[("name", &name), ("why", &tr("drivers.linux.stopped"))]),
             };
             problems.push(failure);
             break;
@@ -639,7 +644,7 @@ impl DriversAdapter for SystemAdapter {
             let now = if matches!(ran, RunEnd::Exited(0)) { fwupd_devices(&said) } else { Vec::new() };
             for offer in ran_ok {
                 let Some(device) = now.iter().find(|d| d.get("DeviceId").and_then(|i| i.as_str()) == Some(offer.id.as_str())) else {
-                    problems.push(format!("{} may not be updated: fwupd's devices could not be read again.", offer.model));
+                    problems.push(tf("drivers.linux.mayNotBeUpdated", &[("name", &offer.model)]));
                     continue;
                 };
                 let version = device.get("Version").and_then(|v| v.as_str()).unwrap_or_default().trim();
@@ -648,13 +653,13 @@ impl DriversAdapter for SystemAdapter {
                 if version == offer.version || state_set {
                     confirmed.push(offer);
                 } else {
-                    problems.push(format!("{} was not updated: fwupd left it at version {version}.", offer.model));
+                    problems.push(tf("drivers.linux.leftAt", &[("name", &offer.model), ("version", &version)]));
                 }
             }
         }
-        let mut message = if confirmed.is_empty() { String::new() } else { format!("Installed {}.", crate::addons::plural(confirmed.len(), "firmware update")) };
+        let mut message = if confirmed.is_empty() { String::new() } else { tn("drivers.linux.installed", confirmed.len() as u64, &[]) };
         for offer in confirmed.iter().filter(|u| u.after == AfterInstall::Shutdown) {
-            message = format!("{message} Shut the computer down and start it again to finish {}.", offer.model);
+            message = format!("{message} {}", tf("drivers.linux.shutDown", &[("name", &offer.model)]));
         }
         for problem in &problems {
             message = format!("{message} {problem}");
@@ -679,19 +684,19 @@ impl DriversAdapter for SystemAdapter {
         Outcome::Unsupported
     }
     fn unload(&self, service: &str) -> Outcome<Told> {
-        let not = |why: &str| Outcome::Failed(format!("\"{service}\" was not unloaded{why}"));
+        let not = |why: &str| Outcome::Failed(tf("drivers.linux.notUnloaded", &[("service", &service), ("why", &why)]));
         // The rule is checked again on a fresh read: the list may be old.
         let Some(module) = self.kernel().ok().and_then(|list| list.into_iter().find(|m| m.service == service)) else {
-            return not(": it is not loaded.");
+            return not(tr("drivers.linux.notLoaded"));
         };
         if let Some(Err(why)) = module.unload_verdict {
-            return not(&format!(". {why}"));
+            return Outcome::Failed(tf("drivers.linux.notUnloadedBecause", &[("service", &service), ("why", &tr(why))]));
         }
         // Both by their full path in folders only root writes, as Installed
         // Apps finds them: never ones the user's PATH finds first.
         let mut command = match uninstaller::root_command_in(&self.programs, "modprobe", &|_| None) {
             Ok(argv) => argv,
-            Err(why) => return not(&format!(": {why}.")),
+            Err(why) => return not(&format!("{why}.")),
         };
         // pkexec runs modprobe; each word is one argument (no shell), and
         // "--" ends modprobe's options before the module's name.
@@ -700,22 +705,22 @@ impl DriversAdapter for SystemAdapter {
         let (ran, said) = run_reading(&self.ctx, &command[0], &args, &AtomicBool::new(false), Locale::Fixed);
         let told = |message: String, error: bool| Outcome::Ran(Ran { restore_note: None, restart: false, value: Told { message, error, output: said.clone() } });
         match ran {
-            RunEnd::Exited(0) => told(format!("\"{service}\" was unloaded."), false),
+            RunEnd::Exited(0) => told(tf("drivers.linux.unloaded", &[("service", &service)]), false),
             // pkexec's own codes: the prompt was dismissed; permission was
             // not granted (or no authentication agent could ask).
             RunEnd::Exited(code) if PkexecRefusal::of(code, &said).is_some() => match PkexecRefusal::of(code, &said) {
-                Some(PkexecRefusal::PromptClosed) => Outcome::Cancelled("The password prompt was closed: nothing was changed.".into()),
-                refusal => not(&format!(": {}.", refusal.map_or("", PkexecRefusal::words))),
+                Some(PkexecRefusal::PromptClosed) => Outcome::Cancelled(tr("drivers.linux.passwordClosed").into()),
+                refusal => not(&format!("{}.", refusal.map_or("", PkexecRefusal::words))),
             },
             RunEnd::Exited(code) => {
                 let last = said.lines().map(str::trim).rev().find(|l| !l.is_empty()).map(|l| l.trim_start_matches("modprobe:").trim().trim_start_matches("FATAL:").trim().trim_end_matches('.').to_string());
                 match last {
-                    Some(why) => told(format!("\"{service}\" was not unloaded: {why}."), true),
-                    None => told(format!("\"{service}\" was not unloaded (modprobe exit code {code})."), true),
+                    Some(why) => told(tf("drivers.linux.notUnloaded", &[("service", &service), ("why", &format!("{why}."))]), true),
+                    None => told(tf("drivers.linux.notUnloadedCode", &[("service", &service), ("code", &code)]), true),
                 }
             }
-            RunEnd::NotStarted(why) => not(&format!(": pkexec did not start ({why}).")),
-            RunEnd::Stopped => not(": it was stopped."),
+            RunEnd::NotStarted(why) => not(&tf("drivers.linux.pkexecDidNotStart", &[("why", &why)])),
+            RunEnd::Stopped => not(tr("drivers.linux.stopped")),
         }
     }
 }
@@ -724,8 +729,11 @@ impl DriversAdapter for SystemAdapter {
 // the words name no system's facility and promise no updates; the other
 // lists say "not on this system" through the availability wording.
 
-/// What the add-on does.
+/// What the add-on does, in English (the catalog's text of [`DESCRIPTION_KEY`]).
+#[cfg(test)]
 pub const DESCRIPTION: &str = "Installed drivers and their versions.";
+/// What the add-on does: its catalog key.
+pub const DESCRIPTION_KEY: &str = "drivers.description.linux";
 
 /// Unloading a module asks for administrator rights through pkexec;
 /// firmware updates come from fwupd, whose list is refreshed from the
@@ -735,81 +743,79 @@ pub fn requirements() -> crate::addons::Requirements {
     crate::addons::Requirements { admin: true, network: true, programs: &["fwupdmgr", "pkexec", "modprobe"], ..crate::addons::Requirements::default() }
 }
 
-/// The tab of the drivers that come with the system.
-pub const BUILTIN_TAB: &str = "Built into the system";
-
 /// The Drivers page's words on Linux: they name no system's facility. The
 /// driver updates here are firmware updates from fwupd, which match no
 /// listed driver. Linux has no driver store and no placeholder date: those
 /// words are never drawn.
 pub const WORDS: super::page::PageWords = super::page::PageWords {
-    kernel_drivers_tile: "Kernel modules known to the system",
-    kernel_third_party_tile: "Not shipped with the system",
-    kernel_reading: "Reading the kernel modules\u{2026}",
-    nothing_reported: "The system reported no drivers.",
-    store_nothing_reported: "The system reported no driver packages.",
-    store_inbox_note: "Package of the system: not offered for removal.",
-    store_strip_note: "Read without administrator rights. Packages of the system are never offered for removal.",
+    builtin_tab: "drivers.sys.builtinTab.linux",
+    ready_headline: "drivers.sys.readyHeadline.linux",
+    install_confirm: "drivers.sys.installConfirm.linux",
+    installing: "drivers.sys.installing.linux",
+    kernel_drivers_tile: "drivers.sys.kernelDriversTile.linux",
+    kernel_third_party_tile: "drivers.sys.kernelThirdPartyTile.linux",
+    kernel_reading: "drivers.sys.kernelReading.linux",
+    nothing_reported: "drivers.sys.nothingReported.linux",
+    store_nothing_reported: "drivers.sys.storeNothingReported.linux",
+    store_inbox_note: "drivers.sys.storeInboxNote.linux",
+    store_strip_note: "drivers.sys.storeStripNote.linux",
     shipped_with_system: None,
-    driver_row: "Driver",
-    no_driver: Some("None: no driver is bound to it"),
-    update_column: "Updates",
-    restart_to_finish: "Restart the computer to finish installing firmware updates.",
-    admin_prompt: "The system asks for permission",
-    unload_asked: "The system will be asked to stop \"{0}\".",
+    driver_row: "drivers.sys.driverRow.linux",
+    no_driver: Some("drivers.sys.noDriver.linux"),
+    update_column: "drivers.sys.updateColumn.linux",
+    restart_to_finish: "drivers.sys.restartToFinish.linux",
+    admin_prompt: "drivers.sys.adminPrompt.linux",
+    unload_asked: "drivers.sys.unloadAsked.linux",
     updates: super::page::UpdateWords {
-        check_on_open: "Check for firmware updates when the page opens",
-        select_hint: "Select a driver to see its details.",
-        all_up_to_date: "All devices have the latest firmware",
-        check_explained: "Checking asks fwupd for firmware updates for this PC's devices, after fetching its latest list from the internet. It needs no administrator rights.",
-        searches: "Searches for firmware updates",
-        download_from: "From {0}, released {1}. {2} download.",
-        also_offers: "Also offered: {0} {1}, {2}",
-        older_offer: "An older {0} is offered",
-        not_compared: "Not checked for updates yet.",
-        newer_available: "A newer driver is offered",
-        older_than_this: "The update offered, {0}, is older than this one.",
-        nothing_newer: "Nothing newer is offered",
-        offered_column: "Offered",
-        maker_first: "Graphics drivers usually reach {0}'s site before the system's updates.",
-        maker_may: "This driver is from {0}. Nothing newer is offered; the maker's site may.",
-        older_confirm: "Offered: {0} ({1}).",
-        install_confirm: "{0} will be downloaded and installed.",
-        details_line: "Update offered: {0} ({1}, {2})",
-        not_checked: "Firmware has not been checked for updates yet",
-        ready_noun: "firmware update",
-        update_noun: "firmware update",
-        install_title: "Install firmware updates?",
-        install_warning: Some("Do not disconnect the device or the power while it installs."),
+        check_on_open: "drivers.sys.checkOnOpen.linux",
+        select_hint: "drivers.sys.selectHint.linux",
+        all_up_to_date: "drivers.sys.allUpToDate.linux",
+        check_explained: "drivers.sys.checkExplained.linux",
+        searches: "drivers.sys.searches.linux",
+        download_from: "drivers.sys.downloadFrom.linux",
+        also_offers: "drivers.sys.alsoOffers.linux",
+        older_offer: "drivers.sys.olderOffer.linux",
+        not_compared: "drivers.sys.notCompared.linux",
+        newer_available: "drivers.sys.newerAvailable.linux",
+        older_than_this: "drivers.sys.olderThanThis.linux",
+        nothing_newer: "drivers.sys.nothingNewer.linux",
+        offered_column: "drivers.sys.offeredColumn.linux",
+        maker_first: "drivers.sys.makerFirst.linux",
+        maker_may: "drivers.sys.makerMay.linux",
+        older_confirm: "drivers.sys.olderConfirm.linux",
+        details_line: "drivers.sys.detailsLine.linux",
+        not_checked: "drivers.sys.notChecked.linux",
+        install_title: "drivers.sys.installTitle.linux",
+        install_warning: Some("drivers.sys.installWarning.linux"),
     },
 };
 
 /// The engine's words on Linux: they name no system's facility. Linux
 /// offers only Unload and firmware updates here, so most are never shown.
 pub const ENGINE: super::engine::EngineWords = super::engine::EngineWords {
-    searching: "Checking for firmware updates\u{2026}",
-    search_failed: "Could not check for firmware updates",
-    confirm_prompt: "confirm the permission prompt",
-    started_at_boot: "Not offered: the system loaded it at boot, and the kernel refuses to stop a driver it started itself.",
-    unload_asks_rights: "Needs administrator rights (the system will ask).",
-    enable_consequence: "The system starts the device again.",
-    rollback_consequence: "The system goes back to the previous driver it kept for this device.",
-    system_restarts: "the computer restarts",
-    ships_with_system: "it ships with the system",
+    searching: "drivers.sys.searching.linux",
+    search_failed: "drivers.sys.searchFailed.linux",
+    confirm_prompt: "drivers.sys.confirmPrompt.linux",
+    started_at_boot: "drivers.sys.startedAtBoot.linux",
+    unload_asks_rights: "drivers.sys.unloadAsksRights.linux",
+    enable_consequence: "drivers.sys.enableConsequence.linux",
+    rollback_consequence: "drivers.sys.rollbackConsequence.linux",
+    system_restarts: "drivers.sys.systemRestarts.linux",
+    ships_with_system: "drivers.sys.shipsWithSystem.linux",
 };
 
 /// The Security band: nothing is read yet and there is no settings page to
 /// open, so it has no link.
 pub const SECURITY: super::engine::SecurityWords = super::engine::SecurityWords {
-    first: "Driver signature checks",
-    second: "Kernel protection",
-    both_unreadable: "These settings are not read on this system, so we do not guess.",
-    first_unreadable: "Driver signature checks could not be read, so we do not guess.",
-    second_unreadable: "Kernel protection could not be read, so we do not guess.",
-    first_off: "Driver signature checks are off: drivers without a valid signature can load.",
-    second_off: "Kernel protection is off: the running kernel can be changed.",
+    first: "drivers.sys.first.linux",
+    second: "drivers.sys.second.linux",
+    both_unreadable: "drivers.sys.bothUnreadable.linux",
+    first_unreadable: "drivers.sys.firstUnreadable.linux",
+    second_unreadable: "drivers.sys.secondUnreadable.linux",
+    first_off: "drivers.sys.firstOff.linux",
+    second_off: "drivers.sys.secondOff.linux",
     link: None,
-    read_only: "Read-only: this page never changes them.",
+    read_only: "drivers.sys.readOnly.linux",
 };
 
 #[cfg(test)]
@@ -881,13 +887,14 @@ mod tests {
 
     #[test]
     fn the_page_words_name_no_windows_facility() {
-        assert_eq!((WORDS.kernel_drivers_tile, WORDS.kernel_third_party_tile), ("Kernel modules known to the system", "Not shipped with the system"));
+        assert_eq!((tr(WORDS.kernel_drivers_tile), tr(WORDS.kernel_third_party_tile)), ("Kernel modules known to the system", "Not shipped with the system"));
         assert_eq!(WORDS.shipped_with_system, None, "the system's own drivers keep their date");
         let w = WORDS;
         let u = w.updates;
-        let update_words = [u.check_on_open, u.select_hint, u.all_up_to_date, u.check_explained, u.searches, u.download_from, u.also_offers, u.older_offer, u.not_compared, u.newer_available, u.older_than_this, u.nothing_newer, u.offered_column, u.maker_first, u.maker_may, u.older_confirm, u.install_confirm, u.details_line];
-        let page_words = [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish, w.admin_prompt, w.unload_asked];
-        for text in page_words.into_iter().chain(update_words) {
+        let update_words = [u.check_on_open, u.select_hint, u.all_up_to_date, u.check_explained, u.searches, u.download_from, u.also_offers, u.older_offer, u.not_compared, u.newer_available, u.older_than_this, u.nothing_newer, u.offered_column, u.maker_first, u.maker_may, u.older_confirm, u.details_line].map(tr);
+        let page_words = [w.kernel_drivers_tile, w.kernel_third_party_tile, w.kernel_reading, w.nothing_reported, w.store_nothing_reported, w.store_inbox_note, w.store_strip_note, w.update_column, w.restart_to_finish, w.admin_prompt, w.unload_asked].map(tr);
+        let counted = [w.ready_headline, w.install_confirm, w.installing].map(|key| crate::i18n::tn(key, 2, &[]));
+        for text in page_words.into_iter().chain(update_words).chain(counted.iter().map(String::as_str)) {
             for windows in ["Windows", "Microsoft", "service control manager"] {
                 assert!(!text.contains(windows), "no {windows:?} on Linux: {text}");
             }
@@ -897,7 +904,7 @@ mod tests {
     #[test]
     fn the_engine_words_name_no_windows_facility() {
         let e = ENGINE;
-        for text in [e.searching, e.search_failed, e.confirm_prompt, e.started_at_boot, e.unload_asks_rights, e.enable_consequence, e.rollback_consequence, e.system_restarts, e.ships_with_system] {
+        for text in [e.searching, e.search_failed, e.confirm_prompt, e.started_at_boot, e.unload_asks_rights, e.enable_consequence, e.rollback_consequence, e.system_restarts, e.ships_with_system].map(tr) {
             for windows in ["Windows", "Microsoft", "UAC", "PowerShell"] {
                 assert!(!text.contains(windows), "no {windows:?} on Linux: {text}");
             }
@@ -1320,9 +1327,9 @@ mod tests {
     fn without_fwupd_the_check_names_what_to_install_and_nothing_is_run() {
         let (_tree, adapter, runner) = firmware(false);
         let Search::Failed(why) = adapter.search_updates(&AtomicBool::new(false)) else { panic!("failed") };
-        assert_eq!(why, FWUPD_MISSING);
+        assert_eq!(why, tr(FWUPD_MISSING));
         assert!(why.contains("\"fwupd\" package"), "{why}");
-        assert_eq!(adapter.install_updates(&[SSD.to_string()], false), Outcome::Failed(FWUPD_MISSING.into()));
+        assert_eq!(adapter.install_updates(&[SSD.to_string()], false), Outcome::Failed(tr(FWUPD_MISSING).into()));
         assert!(runner.launches().is_empty());
     }
 
