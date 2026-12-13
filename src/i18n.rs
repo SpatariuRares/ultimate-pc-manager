@@ -15,6 +15,9 @@
 //! Italian: `one` for 1, `other` otherwise), falls back to `_other`, then to
 //! English, and fills `{count}`.
 
+#[cfg(test)]
+mod audit;
+
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::sync::OnceLock;

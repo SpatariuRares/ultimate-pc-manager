@@ -1,0 +1,39 @@
+# Translating the app
+
+Every interface text lives in a catalog, one JSON file per language, in
+`src/i18n/locales/`. `en.json` is the reference: complete, and the fallback of
+every other language, key by key.
+
+## Adding or finishing a language
+
+1. Copy `en.json` to `<code>.json` (`fr.json`, `pt-BR.json`); the file name is
+   the language code. Nothing else changes: the build embeds every file it finds.
+2. Translate the texts, never the keys. Keys are stable: the code names them.
+3. Set `language.name` to the language's name in its own words (shown in
+   Settings > Appearance > Language).
+4. Keep every `{placeholder}` of the English text, with the same name.
+5. Plurals are sibling keys with a CLDR category suffix (`rows_one`,
+   `rows_other`). A language whose rule is not "one for 1, other otherwise"
+   needs its rule in `i18n::plural_category`.
+
+A key you leave out shows the English text for that key only.
+
+## The checks
+
+```sh
+# What is left to do: per language, the keys missing compared with English
+# and the keys no code uses.
+cargo test i18n_report -- --ignored --nocapture
+
+# The checks CI runs (part of `cargo test`).
+cargo test i18n
+```
+
+`cargo test` fails, naming the file and line, when:
+
+- the code uses a key `en.json` does not have (removing an English key the code
+  still uses fails too);
+- a translation has a key English does not have, other placeholders, or an
+  empty text;
+- a call fills other placeholders than the English text has;
+- an English key is used by no code (delete it, from every language).
