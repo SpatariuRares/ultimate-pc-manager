@@ -16,7 +16,7 @@ use crate::theme::{self, Theme};
 use crate::widgets::parts::{
     category_heading, facts, group_heading, link_button, neutral_note, outline_button, panel, primary_button, row_fill, segmented,
     set_settings_query, setting_combo, setting_row, setting_switch, settings_card, settings_category, settings_searching, sub_colour, switch,
-    tag, warm_note, BandArea, Mark, SidePanel, StatusBand,
+    tag, warm_note, code_well, status_word, BandArea, Mark, SidePanel, StatusBand,
 };
 use crate::widgets::{need_icon, tick};
 
@@ -108,6 +108,8 @@ pub struct SettingsPage {
     addon_selected: Option<&'static str>,
     /// What General's AI clients rows show; the app sets it each frame.
     pub ai_clients: AiClients,
+    /// When Copy was last clicked (the app's input time).
+    copied_at: Option<f64>,
 }
 
 /// The endpoint's status and the command line an AI client starts, for
@@ -522,7 +524,7 @@ impl SettingsPage {
         let mut counts = HashMap::new();
         for cat in cats {
             let shown = match cat {
-                SettingsCat::General => settings_card(ui, "General", "How the app starts and refreshes.", None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability, &self.ai_clients, actions)),
+                SettingsCat::General => settings_card(ui, "General", "How the app starts and refreshes.", None, |ui| general_rows(ui, s, host.as_deref(), ctx.availability, (&self.ai_clients, &mut self.copied_at), actions)),
                 SettingsCat::Appearance => settings_card(ui, "Appearance", "The theme and the units figures are shown in.", None, |ui| appearance_rows(ui, s)),
                 SettingsCat::Addon(id) => {
                     let (_, name, blurb) = addons.iter().copied().find(|a| a.0 == id).unwrap_or((id, id, ""));
@@ -579,7 +581,7 @@ fn appearance_rows(ui: &mut Ui, s: &mut Settings) {
 
 /// General: update speed and start page, the Processes switches, then
 /// the window. The start page needs the add-on host for the page names.
-fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability, ai: &AiClients, actions: &mut Vec<Action>) {
+fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availability: crate::availability::Availability, (ai, copied_at): (&AiClients, &mut Option<f64>), actions: &mut Vec<Action>) {
     group_heading(ui, "Start and refresh");
     let current = SPEEDS.get(s.speed).map(|s| s.0).unwrap_or("");
     setting_combo(ui, "speed", "Real-time update speed", Some("How often graphs and lists read the PC"), current, |ui| {
@@ -613,7 +615,7 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availab
     if availability.is_available(SystemFacility::ProcessEfficiency) {
         setting_switch(ui, "Ask before applying Efficiency mode", None, &mut s.ask_efficiency);
     }
-    ai_client_rows(ui, s, ai, actions);
+    ai_client_rows(ui, s, ai, copied_at, actions);
     group_heading(ui, "Window");
     setting_switch(ui, "Always on top", Some("Keep the app above other windows"), &mut s.always_on_top);
 }
@@ -621,34 +623,63 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availab
 /// AI clients: the switch, what the endpoint is doing and the command
 /// line to give an AI client, with its copy button. Hidden when the system
 /// gives no place for the endpoint.
-fn ai_client_rows(ui: &mut Ui, s: &mut Settings, ai: &AiClients, actions: &mut Vec<Action>) {
+fn ai_client_rows(ui: &mut Ui, s: &mut Settings, ai: &AiClients, copied_at: &mut Option<f64>, actions: &mut Vec<Action>) {
     if ai.status == Status::Unavailable {
         return;
     }
+    let t = theme::of_ui(ui);
     group_heading(ui, "AI clients");
     setting_switch(ui, "Answer AI clients (MCP)", Some(MCP_NOTE), &mut s.mcp);
-    let said = status_text(&ai.status);
-    setting_row(ui, "Status", None, |ui| ui.label(said));
+    let (word, dot, ink) = status_look(&ai.status, &t);
+    if setting_row(ui, "Status", None, |ui| status_word(ui, &word, dot, ink)).is_some() {
+        if let Status::Failed(why) = &ai.status {
+            warm_note(ui, &format!("{why}. {FAILED_HINT}"));
+            ui.add_space(8.0);
+        }
+    }
     if let Some(command) = &ai.command {
-        setting_row(ui, "Command line", Some(COMMAND_NOTE), |ui| {
-            if outline_button(ui, "Copy", true).clicked() {
+        let now = ui.input(|i| i.time);
+        let label = copy_word(*copied_at, now);
+        let shown = setting_row(ui, "Command line", Some(COMMAND_NOTE), |ui| {
+            if outline_button(ui, label, true).clicked() {
                 actions.push(Action::Copy(command.clone()));
+                *copied_at = Some(now);
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FOR));
             }
-            ui.label(RichText::new(command).monospace());
         });
+        if shown.is_some() {
+            code_well(ui, command);
+            ui.add_space(8.0);
+        }
     }
 }
 
-/// What the endpoint is doing, in words.
-fn status_text(status: &Status) -> String {
-    match status {
-        Status::Unavailable | Status::Off => "Not answering".into(),
-        Status::Listening(0) => "Waiting for an AI client".into(),
-        Status::Listening(1) => "1 AI client connected".into(),
-        Status::Listening(n) => format!("{n} AI clients connected"),
-        Status::Failed(why) => why.clone(),
+/// How long Copy reads "Copied" after a click, in seconds.
+const COPIED_FOR: f64 = 1.6;
+
+/// The Copy button's word: "Copied" for [`COPIED_FOR`] after a click at
+/// `copied_at`, else "Copy".
+fn copy_word(copied_at: Option<f64>, now: f64) -> &'static str {
+    match copied_at {
+        Some(at) if now - at < COPIED_FOR => "Copied",
+        _ => "Copy",
     }
 }
+
+/// What the endpoint is doing: the word, its dot and the word's ink
+/// (grey off, amber waiting, green connected, red failed).
+fn status_look(status: &Status, t: &Theme) -> (String, Color32, Color32) {
+    match status {
+        Status::Unavailable | Status::Off => ("Not answering".into(), t.faint, t.label),
+        Status::Listening(0) => ("Waiting for an AI client".into(), t.amber, t.text),
+        Status::Listening(1) => ("1 AI client connected".into(), t.green, t.text),
+        Status::Listening(n) => (format!("{n} AI clients connected"), t.green, t.text),
+        Status::Failed(_) => ("Could not start".into(), t.red, t.red),
+    }
+}
+
+/// After why the endpoint could not start: how to try again.
+const FAILED_HINT: &str = "Turn the switch off and on to try again.";
 
 /// Under "Command line": where it goes.
 const COMMAND_NOTE: &str = "The command to add to your AI client's MCP servers";
@@ -820,20 +851,59 @@ mod tests {
         let words = b.words();
         assert!(words.iter().any(|w| w == COMMAND), "{words:?}");
         assert_eq!(b.click("Copy"), [Action::Copy(COMMAND.into())]);
+        let words = b.words();
+        assert!(words.iter().any(|w| w == "Copied") && !words.iter().any(|w| w == "Copy"), "the button says it copied: {words:?}");
     }
 
     #[test]
-    fn settings_general_says_what_the_endpoint_is_doing() {
-        for (status, said) in [
-            (Status::Off, "Not answering"),
-            (Status::Listening(0), "Waiting for an AI client"),
-            (Status::Listening(1), "1 AI client connected"),
-            (Status::Listening(3), "3 AI clients connected"),
-            (Status::Failed("AI clients (MCP) could not be answered: busy".into()), "AI clients (MCP) could not be answered: busy"),
+    fn the_copy_button_says_copied_for_a_moment_after_a_click() {
+        assert_eq!(copy_word(None, 5.0), "Copy");
+        assert_eq!(copy_word(Some(5.0), 5.0), "Copied");
+        assert_eq!(copy_word(Some(5.0), 5.0 + COPIED_FOR - 0.01), "Copied");
+        assert_eq!(copy_word(Some(5.0), 5.0 + COPIED_FOR + 0.01), "Copy");
+    }
+
+    #[test]
+    fn settings_general_says_what_the_endpoint_is_doing_with_a_coloured_dot() {
+        let t = Theme::of(Mode::Dark);
+        for (status, said, dot) in [
+            (Status::Off, "Not answering", t.faint),
+            (Status::Listening(0), "Waiting for an AI client", t.amber),
+            (Status::Listening(1), "1 AI client connected", t.green),
+            (Status::Listening(3), "3 AI clients connected", t.green),
+            (Status::Failed("AI clients (MCP) could not be answered: busy".into()), "Could not start", t.red),
         ] {
+            assert_eq!(status_look(&status, &t).1, dot, "{status:?}");
             let words = ai_bench(status.clone()).words();
             assert!(words.iter().any(|w| w == said), "{status:?} says {said:?}: {words:?}");
         }
+    }
+
+    #[test]
+    fn a_start_failure_is_explained_in_a_warm_note() {
+        let mut b = ai_bench(Status::Failed("AI clients (MCP) could not be answered: busy".into()));
+        b.words();
+        let out = b.frame(vec![]).0;
+        let note = texts(&out).into_iter().find(|w| w.starts_with("AI clients (MCP) could not be answered: busy")).expect("the reason is shown");
+        assert!(note.ends_with(FAILED_HINT), "{note:?}");
+        let warm = Theme::of(Mode::Dark).warm_note;
+        let fills = crate::test_ui::flat_shapes(&out).into_iter().filter_map(|s| match s {
+            egui::Shape::Rect(r) => Some(r.fill),
+            _ => None,
+        });
+        assert!(fills.into_iter().any(|f| f == warm), "on the warm note's fill");
+    }
+
+    #[test]
+    fn the_command_line_sits_in_the_text_well() {
+        let mut b = ai_bench(Status::Off);
+        b.words();
+        let well = Theme::of(Mode::Dark).well;
+        let fills: Vec<_> = crate::test_ui::flat_shapes(&b.frame(vec![]).0).into_iter().filter_map(|s| match s {
+            egui::Shape::Rect(r) => Some(r.fill),
+            _ => None,
+        }).collect();
+        assert!(fills.contains(&well), "{fills:?}");
     }
 
     #[test]

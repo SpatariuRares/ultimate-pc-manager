@@ -1766,6 +1766,49 @@ pub fn check_row(ui: &mut Ui, on: &mut bool, name: &str, sub: &str, sub_ink: Col
     resp.on_hover_cursor(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::Default })
 }
 
+/// A status word after its coloured dot: `dot` says the state, `ink` the
+/// word (Settings › AI clients' Status).
+pub fn status_word(ui: &mut Ui, word: &str, dot: Color32, ink: Color32) -> Response {
+    let t = theme::of_ui(ui);
+    // In a right-to-left row (a setting's control) the word is placed
+    // first so the dot still reads before it.
+    let backwards = ui.layout().prefer_right_to_left();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let word = |ui: &mut Ui| ui.label(RichText::new(word).font(t.fonts.row.clone()).color(ink));
+        let dot = |ui: &mut Ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(8.0, 16.0), egui::Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.0, dot);
+        };
+        if backwards {
+            let said = word(ui);
+            dot(ui);
+            said
+        } else {
+            dot(ui);
+            word(ui)
+        }
+    })
+    .inner
+}
+
+/// Raw text the user may copy, in the text well (DESIGN.md): well fill,
+/// 8 px corners, 16 x 12 px padding, monospace 12 px in ink-soft, as tall
+/// as the text.
+pub fn code_well(ui: &mut Ui, text: &str) -> Response {
+    let t = theme::of_ui(ui);
+    egui::Frame::new()
+        .fill(t.well)
+        .stroke(Stroke::new(1.0, t.well_line))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(RichText::new(text).monospace().size(12.0).color(t.soft)).wrap().selectable(true))
+        })
+        .inner
+}
+
 /// Monospaced text in the theme's well, `height` tall, scrolling inside
 /// (a preview of a file's text).
 pub fn text_well(ui: &mut Ui, id: &str, text: &str, height: f32) {
@@ -1792,6 +1835,26 @@ mod tests {
     /// One frame of a 900x700 page, with `events`.
     fn frame(ctx: &egui::Context, events: Vec<Event>, draw: impl FnMut(&mut Ui)) -> egui::FullOutput {
         crate::test_ui::run(ctx, (900.0, 700.0), events, draw)
+    }
+
+    #[test]
+    fn a_status_words_dot_comes_before_it_in_either_direction() {
+        let ctx = crate::test_ui::context(Mode::Dark);
+        for layout in [egui::Layout::left_to_right(egui::Align::Center), egui::Layout::right_to_left(egui::Align::Center)] {
+            let out = frame(&ctx, vec![], |ui| {
+                ui.with_layout(layout, |ui| status_word(ui, "Waiting", Color32::RED, Color32::WHITE));
+            });
+            let shapes = crate::test_ui::flat_shapes(&out);
+            let dot = shapes.iter().find_map(|s| match s {
+                egui::Shape::Circle(c) if c.fill == Color32::RED => Some(c.center.x),
+                _ => None,
+            });
+            let word = shapes.iter().find_map(|s| match s {
+                egui::Shape::Text(t) if t.galley.text() == "Waiting" => Some(t.pos.x),
+                _ => None,
+            });
+            assert!(dot.expect("a dot") < word.expect("the word"), "{layout:?}");
+        }
     }
 
     use crate::test_ui::context;
