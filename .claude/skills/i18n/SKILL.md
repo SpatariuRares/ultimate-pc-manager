@@ -21,6 +21,8 @@ cargo command.
 
 Report: `cargo test i18n_report -- --ignored --nocapture` prints, per language,
 the keys missing compared with `en.json` and the keys no code uses.
+Without a build: `sh scripts/translations-status.sh` (missing keys only, exits 1
+while any language lacks keys). To fill them, use the `translate` skill.
 
 ## Rules
 

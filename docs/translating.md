@@ -37,3 +37,21 @@ cargo test i18n
   empty text;
 - a call fills other placeholders than the English text has;
 - an English key is used by no code (delete it, from every language).
+
+## Before a release
+
+```sh
+# Per language, the keys of en.json it lacks; exits 1 while any is missing.
+# Needs only jq (no build). --json adds the English text of each key.
+sh scripts/translations-status.sh
+```
+
+In Claude Code, the `translate` skill (`/translate`, or `/translate commit`)
+fills the missing keys of every language with one Haiku subagent per language,
+runs `cargo test i18n`, and with `commit` commits only `src/i18n/locales/`.
+A project hook (`.claude/hooks/require-translations.sh`, wired in
+`.claude/settings.json`) blocks the release commit (`chore(release): X.Y.Z`)
+and the version-tag push while a language lacks keys.
+
+A new language needs its catalog file and a line in the language table of
+`.claude/skills/translate/SKILL.md`.
