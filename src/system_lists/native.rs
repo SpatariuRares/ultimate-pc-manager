@@ -1,7 +1,7 @@
 //! The Windows adapter: the Service Control Manager and the startup
 //! locations, through the per-concern modules (`crate::services`, `crate::startup_entries`).
 
-use super::{ServiceKey, ServiceList, StartupList, StartupRow, SystemLists, STARTUP_GONE};
+use super::{ScheduledList, ScheduledRow, ServiceKey, ServiceList, StartupList, StartupRow, SystemLists, STARTUP_GONE};
 
 /// The machine this app runs on.
 pub struct NativeSystem;
@@ -31,6 +31,15 @@ impl SystemLists for NativeSystem {
             Some(entry) => crate::startup_entries::set_startup_enabled(entry, enable),
             None => Err(STARTUP_GONE.into()),
         }
+    }
+
+    fn list_scheduled(&self) -> ScheduledList {
+        let (tasks, notices) = crate::scheduled_tasks::list_scheduled_noticed();
+        let rows = tasks
+            .into_iter()
+            .map(|t| ScheduledRow { name: t.name, starts: t.program, last_run: t.last_run, next_run: t.next_run, enabled: t.enabled })
+            .collect();
+        ScheduledList { rows, notices }
     }
 }
 

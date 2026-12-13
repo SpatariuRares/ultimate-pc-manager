@@ -25,26 +25,46 @@ pub trait StartupSource {
 /// could not be read with why (they contribute nothing).
 #[cfg_attr(windows, allow(dead_code))]
 pub fn list_all(sources: &[Box<dyn StartupSource>]) -> (Vec<StartupEntry>, Vec<(&'static str, String)>) {
-    let mut entries = Vec::new();
+    gather(sources, |s| s.id(), |s| s.list(), |e, id| e.source = id.to_string())
+}
+
+/// The rules every kind of source shares (startup entries, scheduled
+/// tasks): the items of every source, in the sources' order, each `mark`ed
+/// with its source's id, and the sources that could not be read with why
+/// (they contribute nothing; the others still list).
+#[cfg_attr(windows, allow(dead_code))]
+pub fn gather<S: ?Sized, T>(
+    sources: &[Box<S>],
+    id: impl Fn(&S) -> &'static str,
+    list: impl Fn(&S) -> Result<Vec<T>, String>,
+    mark: impl Fn(&mut T, &'static str),
+) -> (Vec<T>, Vec<(&'static str, String)>) {
+    let mut items = Vec::new();
     let mut failures = Vec::new();
     for source in sources {
-        match source.list() {
+        match list(source) {
             Ok(mut found) => {
-                for e in &mut found {
-                    e.source = source.id().to_string();
+                for item in &mut found {
+                    mark(item, id(source));
                 }
-                entries.append(&mut found);
+                items.append(&mut found);
             }
-            Err(why) => failures.push((source.id(), why)),
+            Err(why) => failures.push((id(source), why)),
         }
     }
-    (entries, failures)
+    (items, failures)
+}
+
+/// The source called `named`: the one a change to an item it read goes back to.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn source_named<'a, S: ?Sized>(sources: &'a [Box<S>], id: impl Fn(&S) -> &'static str, named: &str) -> Option<&'a S> {
+    sources.iter().map(|s| &**s).find(|s| id(s) == named)
 }
 
 /// Gives the change to the source that read `entry`.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn set_enabled_in(sources: &[Box<dyn StartupSource>], entry: &StartupEntry, enable: bool) -> Result<(), String> {
-    match sources.iter().find(|s| s.id() == entry.source) {
+    match source_named(sources, |s| s.id(), &entry.source) {
         Some(source) => source.set_enabled(entry, enable),
         None => Err(GONE.to_string()),
     }

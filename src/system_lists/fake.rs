@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use super::{ServiceKey, ServiceList, ServiceRow, StartupList, StartupRow, SystemLists};
+use super::{ScheduledList, ScheduledRow, ServiceKey, ServiceList, ServiceRow, StartupList, StartupRow, SystemLists};
 
 struct State {
     services: Result<Vec<ServiceRow>, String>,
@@ -19,6 +19,10 @@ struct State {
     startup_reads: usize,
     startup_outcome: Result<(), String>,
     startup_requests: Vec<(String, bool)>,
+
+    scheduled: Vec<ScheduledRow>,
+    scheduled_notices: Vec<String>,
+    scheduled_reads: usize,
 }
 
 pub struct FakeSystem {
@@ -41,6 +45,9 @@ impl Default for FakeSystem {
                 startup_reads: 0,
                 startup_outcome: Ok(()),
                 startup_requests: Vec::new(),
+                scheduled: Vec::new(),
+                scheduled_notices: Vec::new(),
+                scheduled_reads: 0,
             }),
         }
     }
@@ -106,6 +113,21 @@ impl FakeSystem {
     pub fn startup_requests(&self) -> Vec<(String, bool)> {
         self.state.lock().unwrap().startup_requests.clone()
     }
+
+    /// The tasks the next scheduled reads return.
+    pub fn script_scheduled(&self, rows: Vec<ScheduledRow>) {
+        self.state.lock().unwrap().scheduled = rows;
+    }
+
+    /// The notices the next scheduled reads carry.
+    pub fn script_scheduled_notices(&self, notices: Vec<String>) {
+        self.state.lock().unwrap().scheduled_notices = notices;
+    }
+
+    /// How many times the scheduled tasks were read.
+    pub fn scheduled_reads(&self) -> usize {
+        self.state.lock().unwrap().scheduled_reads
+    }
 }
 
 impl SystemLists for FakeSystem {
@@ -132,5 +154,11 @@ impl SystemLists for FakeSystem {
         let mut s = self.state.lock().unwrap();
         s.startup_requests.push((id.to_string(), enable));
         s.startup_outcome.clone()
+    }
+
+    fn list_scheduled(&self) -> ScheduledList {
+        let mut s = self.state.lock().unwrap();
+        s.scheduled_reads += 1;
+        ScheduledList { rows: s.scheduled.clone(), notices: s.scheduled_notices.clone() }
     }
 }

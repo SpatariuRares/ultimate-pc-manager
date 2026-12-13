@@ -1,0 +1,200 @@
+//! Scheduled tasks: what the system runs on a schedule, as the Scheduled tab
+//! of Startup apps lists them.
+//!
+//! Tasks come from sources shaped like the startup sources
+//! ([`crate::startup_entries::StartupSource`]): an id, a list that can fail
+//! on its own, and a change sent back to the source that read the task; a
+//! scheduled source can also run a task now, and says per task whether it
+//! can be changed and run. The lists of every source are shown together
+//! through the same rules as the startup entries
+//! ([`crate::startup_entries::gather`]).
+//!
+//! Linux reads the user's systemd timers; the other systems have no source
+//! yet and do not offer the system facility.
+
+use crate::availability::SystemFacility;
+use crate::startup_entries::{gather, source_named};
+
+// The user's systemd timers (Linux; tested on every system).
+#[cfg(any(target_os = "linux", test))]
+mod systemd_timers;
+
+/// The system facilities the scheduled tasks implement: the user's systemd
+/// timers on Linux, nothing yet elsewhere.
+#[cfg(target_os = "linux")]
+pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ScheduledTasks];
+#[cfg(not(target_os = "linux"))]
+pub const FACILITIES: &[SystemFacility] = &[];
+/// The reasons it names for a missing system facility: none, on any system.
+pub const REASONS: &[(SystemFacility, &str)] = &[];
+
+/// Said when a change names a task no source knows.
+#[allow(dead_code)] // The tab's changes come with the next tickets.
+const GONE: &str = "That scheduled task is no longer in the list";
+
+/// One task as a source reads it. A field the system does not give stays
+/// empty.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScheduledTask {
+    /// The task's name (a systemd timer: its unit).
+    pub name: String,
+    /// What the task starts (a systemd timer: the unit it activates).
+    pub program: String,
+    /// When it last ran, as shown ("2026-12-13 00:00").
+    pub last_run: String,
+    /// When it runs next, as shown.
+    pub next_run: String,
+    /// Whether it is on; `None` when the system did not say.
+    pub enabled: Option<bool>,
+    /// The source that read this task, so a change goes back to it.
+    pub source: String,
+    /// Whether its source can turn it off and on.
+    pub can_change: bool,
+    /// Whether its source can run it now.
+    pub can_run: bool,
+}
+
+/// One way the system runs tasks on a schedule.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub trait ScheduledSource {
+    /// Names this source in [`ScheduledTask::source`].
+    fn id(&self) -> &'static str;
+    /// The source's tasks, or why it could not be read.
+    fn list(&self) -> Result<Vec<ScheduledTask>, String>;
+    /// Turns one of this source's tasks off or on.
+    #[allow(dead_code)] // The tab's changes come with the next tickets.
+    fn set_enabled(&self, task: &ScheduledTask, enable: bool) -> Result<(), String>;
+    /// Runs one of this source's tasks now.
+    #[allow(dead_code)] // The tab's changes come with the next tickets.
+    fn run_now(&self, task: &ScheduledTask) -> Result<(), String>;
+}
+
+/// The tasks of every source, in the sources' order, and the sources that
+/// could not be read with why (they contribute nothing).
+pub fn list_all(sources: &[Box<dyn ScheduledSource>]) -> (Vec<ScheduledTask>, Vec<(&'static str, String)>) {
+    gather(sources, |s| s.id(), |s| s.list(), |t, id| t.source = id.to_string())
+}
+
+/// Gives the change to the source that read `task`, unless that source said
+/// the task cannot be changed.
+#[allow(dead_code)] // The tab's changes come with the next tickets.
+pub fn set_enabled_in(sources: &[Box<dyn ScheduledSource>], task: &ScheduledTask, enable: bool) -> Result<(), String> {
+    let source = source_named(sources, |s| s.id(), &task.source).ok_or_else(|| GONE.to_string())?;
+    if !task.can_change {
+        return Err(format!("{} cannot be turned off or on", task.name));
+    }
+    source.set_enabled(task, enable)
+}
+
+/// Asks the source that read `task` to run it now, unless that source said
+/// it cannot.
+#[allow(dead_code)] // The tab's changes come with the next tickets.
+pub fn run_now_in(sources: &[Box<dyn ScheduledSource>], task: &ScheduledTask) -> Result<(), String> {
+    let source = source_named(sources, |s| s.id(), &task.source).ok_or_else(|| GONE.to_string())?;
+    if !task.can_run {
+        return Err(format!("{} cannot be run now", task.name));
+    }
+    source.run_now(task)
+}
+
+/// The sources of this system, in the order their tasks are shown.
+fn sources() -> Vec<Box<dyn ScheduledSource>> {
+    #[cfg(target_os = "linux")]
+    let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::system())];
+    #[cfg(not(target_os = "linux"))]
+    let sources = Vec::new();
+    sources
+}
+
+/// Where the list comes from, as the tab's band says it.
+pub fn sources_note() -> &'static str {
+    "From the user's systemd timers"
+}
+
+/// What a source is called in a notice.
+fn label(id: &str) -> &str {
+    match id {
+        #[cfg(any(target_os = "linux", test))]
+        systemd_timers::ID => "systemd user timers",
+        other => other,
+    }
+}
+
+/// The tasks of every source that can be read, and a notice ("source:
+/// why") for each one that cannot (it lists nothing; the others still show).
+pub fn list_scheduled_noticed() -> (Vec<ScheduledTask>, Vec<String>) {
+    noticed(&sources())
+}
+
+fn noticed(sources: &[Box<dyn ScheduledSource>]) -> (Vec<ScheduledTask>, Vec<String>) {
+    let (tasks, failures) = list_all(sources);
+    (tasks, failures.into_iter().map(|(id, why)| format!("{}: {why}", label(id))).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::{RecordingRunner, When};
+    use std::sync::Arc;
+
+    struct Fake {
+        id: &'static str,
+        result: Result<Vec<&'static str>, &'static str>,
+    }
+
+    fn boxed(id: &'static str, result: Result<Vec<&'static str>, &'static str>) -> Box<dyn ScheduledSource> {
+        Box::new(Fake { id, result })
+    }
+
+    impl ScheduledSource for Fake {
+        fn id(&self) -> &'static str {
+            self.id
+        }
+        fn list(&self) -> Result<Vec<ScheduledTask>, String> {
+            match &self.result {
+                Ok(names) => Ok(names.iter().map(|n| ScheduledTask { name: n.to_string(), ..Default::default() }).collect()),
+                Err(why) => Err(why.to_string()),
+            }
+        }
+        fn set_enabled(&self, task: &ScheduledTask, enable: bool) -> Result<(), String> {
+            Err(format!("{} set {} {enable}", self.id, task.name))
+        }
+        fn run_now(&self, task: &ScheduledTask) -> Result<(), String> {
+            Err(format!("{} ran {}", self.id, task.name))
+        }
+    }
+
+    #[test]
+    fn every_task_carries_its_source_and_a_failing_source_does_not_hide_the_others() {
+        let sources = vec![boxed("a", Err("no bus")), boxed("b", Ok(vec!["one", "two"]))];
+        let (tasks, notices) = noticed(&sources);
+        let seen: Vec<_> = tasks.iter().map(|t| (t.source.as_str(), t.name.as_str())).collect();
+        assert_eq!(seen, [("b", "one"), ("b", "two")]);
+        assert_eq!(notices, ["a: no bus"]);
+    }
+
+    #[test]
+    fn a_change_or_a_run_goes_to_the_source_that_read_the_task_only_when_it_can() {
+        let sources = vec![boxed("a", Ok(vec![])), boxed("b", Ok(vec![]))];
+        let able = ScheduledTask { name: "x".into(), source: "b".into(), can_change: true, can_run: true, ..Default::default() };
+        assert_eq!(set_enabled_in(&sources, &able, false), Err("b set x false".to_string()));
+        assert_eq!(run_now_in(&sources, &able), Err("b ran x".to_string()));
+        let fixed = ScheduledTask { name: "x".into(), source: "b".into(), ..Default::default() };
+        assert_eq!(set_enabled_in(&sources, &fixed, true), Err("x cannot be turned off or on".to_string()));
+        assert_eq!(run_now_in(&sources, &fixed), Err("x cannot be run now".to_string()));
+        let gone = ScheduledTask { source: "c".into(), can_change: true, can_run: true, ..Default::default() };
+        assert_eq!(set_enabled_in(&sources, &gone, true), Err(GONE.to_string()));
+        assert_eq!(run_now_in(&sources, &gone), Err(GONE.to_string()));
+    }
+
+    #[test]
+    fn a_timer_source_that_cannot_be_read_is_named_in_its_notice() {
+        let runner = Arc::new(RecordingRunner::default());
+        runner.prepare(When::Nth(0), 1, "boom");
+        runner.prepare(When::Nth(1), 1, "boom");
+        let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::over(runner, 0))];
+        let (tasks, notices) = noticed(&sources);
+        assert!(tasks.is_empty());
+        assert_eq!(notices, ["systemd user timers: boom"]);
+    }
+}

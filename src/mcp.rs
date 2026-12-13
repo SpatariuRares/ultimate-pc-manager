@@ -108,6 +108,7 @@ pub fn facility_name(facility: SystemFacility) -> &'static str {
         MicrosoftSignatures => "microsoft_signatures",
         FileVersionInfo => "file_version_info",
         StartupEntries => "startup_entries",
+        ScheduledTasks => "scheduled_tasks",
         PowerOptionsPanel => "power_options_panel",
         DriverStore => "driver_store",
         FilterDrivers => "filter_drivers",

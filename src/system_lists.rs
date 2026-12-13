@@ -106,6 +106,31 @@ pub trait SystemLists {
     /// Enables or disables the startup entry named by `id` (a
     /// [`StartupRow::id`]), or says why it could not.
     fn set_startup_enabled(&self, id: &str, enable: bool) -> Result<(), String>;
+
+    /// Every scheduled task (Startup apps' Scheduled tab). Like startup, a
+    /// source that cannot be read lists nothing and is told in a notice.
+    fn list_scheduled(&self) -> ScheduledList;
+}
+
+/// The scheduled tasks read, and a notice for each source that could not be
+/// read (the tasks of the others are still here).
+#[derive(Clone, Debug, Default)]
+pub struct ScheduledList {
+    pub rows: Vec<ScheduledRow>,
+    pub notices: Vec<String>,
+}
+
+/// One scheduled task as the Scheduled tab shows it; a field the system
+/// does not give is empty.
+#[derive(Clone, Debug, Default)]
+pub struct ScheduledRow {
+    pub name: String,
+    /// What the task starts (a systemd timer: the unit it activates).
+    pub starts: String,
+    pub last_run: String,
+    pub next_run: String,
+    /// Whether it is on; `None` when the system did not say.
+    pub enabled: Option<bool>,
 }
 
 /// One startup entry as the Startup apps page shows it.

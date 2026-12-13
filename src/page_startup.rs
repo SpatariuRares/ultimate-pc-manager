@@ -1,5 +1,6 @@
-//! Startup apps: the entries that start with Windows, with Enable / Disable.
-//! The page owns its list and its selection.
+//! Startup apps: the entries that start with the system, with Enable /
+//! Disable (the Apps tab), and the tasks it runs on a schedule, read-only
+//! (the Scheduled tab). The page owns both lists and one selection per tab.
 
 use egui::{Align, Layout, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
@@ -11,23 +12,54 @@ use crate::list_pages::{by_words, fact_values, panel_title, summary_band, GAP};
 use crate::platform::Action;
 use crate::settings::SettingsChange;
 use crate::theme;
-use crate::system_lists::{StartupRow, SystemLists};
+use crate::system_lists::{ScheduledRow, StartupRow, SystemLists};
 use crate::widgets::parts::{
     self, cell_text, design_table, facts, list_with_panel, CellInk, Mark, SidePanel, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
 };
 use crate::widgets::{first_path, refresh_button};
 
+/// The page's tabs: the startup entries first, the scheduled tasks second.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Tab {
+    #[default]
+    Apps,
+    Scheduled,
+}
+
 #[derive(Default)]
 pub struct StartupPage {
+    /// The tab shown.
+    tab: Tab,
     /// The list as last read; `None` until the page is first shown.
     list: Option<Vec<StartupRow>>,
     /// The sources that could not be read at the last read, and why.
     notices: Vec<String>,
     /// The chosen entry, by position in the list.
     selected: Option<usize>,
+    /// The scheduled tasks as last read; `None` until the tab is first shown.
+    scheduled: Option<Vec<ScheduledRow>>,
+    /// The scheduled sources that could not be read at the last read, and why.
+    scheduled_notices: Vec<String>,
+    /// The chosen scheduled task, by position in its list.
+    scheduled_selected: Option<usize>,
 }
 
 impl StartupPage {
+    /// Reads the scheduled tasks again; nothing on a system without them.
+    fn reload_scheduled(&mut self, system: &dyn SystemLists, availability: Availability) {
+        let read = if availability.is_available(SystemFacility::ScheduledTasks) { system.list_scheduled() } else { Default::default() };
+        self.scheduled = Some(read.rows);
+        self.scheduled_notices = read.notices;
+    }
+
+    /// Reads the tab shown again.
+    fn reload_tab(&mut self, ctx: &PageCtx) {
+        match self.tab {
+            Tab::Apps => self.reload(ctx.system, ctx.availability),
+            Tab::Scheduled => self.reload_scheduled(ctx.system, ctx.availability),
+        }
+    }
+
     /// The one place the startup list is read: every reader (first draw,
     /// Refresh, F5, the sidebar, an Enable or Disable) comes here.
     pub fn reload(&mut self, system: &dyn SystemLists, availability: Availability) {
@@ -50,21 +82,23 @@ impl StartupPage {
 
 impl CorePage for StartupPage {
     fn refresh(&mut self, ctx: &PageCtx) {
-        self.reload(ctx.system, ctx.availability);
+        self.reload_tab(ctx);
     }
 
     fn draw(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
-        if self.list.is_none() {
-            self.reload(ctx.system, ctx.availability);
+        match self.tab {
+            Tab::Apps if self.list.is_none() => self.reload(ctx.system, ctx.availability),
+            Tab::Scheduled if self.scheduled.is_none() => self.reload_scheduled(ctx.system, ctx.availability),
+            _ => {}
         }
         let list = self.list.clone().unwrap_or_default();
         ui.horizontal(|ui| {
             page_title(ui, Core::Startup.id(), "Startup apps");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if refresh_button(ui).clicked() {
-                    self.reload(ctx.system, ctx.availability);
+                    self.reload_tab(ctx);
                 }
-                if let Some(i) = self.selected.filter(|i| *i < list.len()) {
+                if let Some(i) = self.selected.filter(|i| *i < list.len() && self.tab == Tab::Apps) {
                     if parts::header_button(ui, toggle_word(&list[i]), true).clicked() {
                         actions.push(Action::Startup(list[i].id.clone(), !list[i].enabled));
                     }
@@ -72,6 +106,91 @@ impl CorePage for StartupPage {
             });
         });
         ui.add_space(GAP);
+        if let Some(tab) = parts::segmented(ui, self.tab, &[(Tab::Apps, "Apps"), (Tab::Scheduled, "Scheduled")]).clicked {
+            self.tab = tab;
+        }
+        ui.add_space(GAP);
+        match self.tab {
+            Tab::Apps => self.draw_apps(ui, ctx, actions),
+            Tab::Scheduled => self.draw_scheduled(ui, ctx),
+        }
+    }
+}
+
+impl StartupPage {
+    /// The Scheduled tab: every scheduled task, read-only, with its side panel.
+    fn draw_scheduled(&mut self, ui: &mut Ui, ctx: &PageCtx) {
+        // A tab opened this frame is read before it is drawn.
+        if self.scheduled.is_none() {
+            self.reload_scheduled(ctx.system, ctx.availability);
+        }
+        if let Some(why) = ctx.availability.unavailable_text(SystemFacility::ScheduledTasks) {
+            summary_band(ui, Mark::None, "Scheduled tasks are not listed on this system", &why);
+            return;
+        }
+        let list = self.scheduled.clone().unwrap_or_default();
+        let sub = format!("{}, read when the tab opens and on Refresh.", crate::scheduled_tasks::sources_note());
+        summary_band(ui, Mark::None, &scheduled_headline(&list), &sub);
+        for notice in &self.scheduled_notices {
+            let t = theme::of_ui(ui);
+            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).font(t.fonts.label.clone()));
+        }
+        let selected = self.scheduled_selected;
+        let new_sel = list_with_panel(
+            ui,
+            |ui, _| {
+                let mut new_sel = None;
+                design_table(ui, |ui| {
+                    TableBuilder::new(ui)
+                        .resizable(true)
+                        .sense(Sense::click())
+                        .cell_layout(Layout::left_to_right(Align::Center))
+                        .column(Column::initial(220.0).clip(true))
+                        .column(Column::initial(220.0).clip(true))
+                        .column(Column::initial(140.0))
+                        .column(Column::remainder())
+                        .header(TABLE_HEADER_HEIGHT, |mut h| {
+                            for t in SCHEDULED_HEADINGS {
+                                h.col(|ui| parts::column_heading(ui, t));
+                            }
+                        })
+                        .body(|body| {
+                            body.rows(TABLE_ROW_HEIGHT, list.len(), |mut row| {
+                                let i = row.index();
+                                let r = &list[i];
+                                let on = selected == Some(i);
+                                row.set_selected(on);
+                                for (text, ink) in [(&r.name, CellInk::Main), (&r.starts, CellInk::Soft), (&r.last_run, CellInk::Soft), (&r.next_run, CellInk::Soft)] {
+                                    row.col(|ui| {
+                                        cell_text(ui, text, ink, on);
+                                    });
+                                }
+                                let resp = row.response();
+                                if resp.clicked() || resp.secondary_clicked() {
+                                    new_sel = Some(i);
+                                }
+                            });
+                        });
+                });
+                new_sel
+            },
+            |ui, new_sel| {
+                let i = new_sel.or(selected).filter(|i| *i < list.len());
+                SidePanel::new("scheduled-detail").show(ui, i.map(|i| (i, &list[i])), |ui, (_, r)| scheduled_detail(ui, r));
+            },
+        );
+        if new_sel.is_some() {
+            self.scheduled_selected = new_sel;
+        }
+    }
+
+    /// The Apps tab: the startup entries, as before the tabs.
+    fn draw_apps(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
+        // A tab opened this frame is read before it is drawn.
+        if self.list.is_none() {
+            self.reload(ctx.system, ctx.availability);
+        }
+        let list = self.list.clone().unwrap_or_default();
         // A system without startup apps is not an error: no red mark.
         if let Some(why) = ctx.availability.unavailable_text(SystemFacility::StartupEntries) {
             summary_band(ui, Mark::None, "Startup apps are not listed on this system", &why);
@@ -237,6 +356,34 @@ fn location_target(r: &StartupRow) -> String {
     } else {
         r.file.clone()
     }
+}
+
+/// The Scheduled tab's columns.
+const SCHEDULED_HEADINGS: [&str; 4] = ["Name", "Unit started", "Last run", "Next run"];
+
+/// The Scheduled tab's side panel: the chosen task's fields, those it has.
+fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow) {
+    panel_title(ui, &r.name);
+    let status = match r.enabled {
+        Some(true) => "On",
+        Some(false) => "Off",
+        None => "",
+    };
+    let (labels, values): (Vec<&str>, Vec<&str>) = [("Status", status), ("Unit started", r.starts.as_str()), ("Last run", r.last_run.as_str()), ("Next run", r.next_run.as_str())]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .unzip();
+    facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
+}
+
+/// "3 of 5 timers are on"; "No timers were found" for an empty list.
+fn scheduled_headline(rows: &[ScheduledRow]) -> String {
+    if rows.is_empty() {
+        return "No timers were found".to_string();
+    }
+    let on = rows.iter().filter(|r| r.enabled == Some(true)).count();
+    let verb = if on == 1 { "is" } else { "are" };
+    format!("{on} of {} timers {verb} on", rows.len())
 }
 
 /// "9 of 32 startup apps are enabled"; "No startup apps were found" for
@@ -505,6 +652,129 @@ mod tests {
         let back = texts(&ui, &mut page, &env.ctx());
         assert!(!has(&back, EMPTY_DETAIL), "{back:?}");
         assert_eq!(back.iter().filter(|w| *w == "Enable").count(), 2, "the actions of the chosen entry");
+    }
+
+    fn timer(name: &str, last_run: &str, next_run: &str, enabled: Option<bool>) -> ScheduledRow {
+        let starts = name.replace(".timer", ".service");
+        ScheduledRow { name: name.into(), starts, last_run: last_run.into(), next_run: next_run.into(), enabled }
+    }
+
+    fn two_timers() -> Vec<ScheduledRow> {
+        vec![timer("backup.timer", "2026-12-13 00:00", "2026-12-14 00:00", Some(true)), timer("mail-sync.timer", "", "2026-12-14 08:00", Some(false))]
+    }
+
+    /// Where `word` first shows in `shown`.
+    fn place(shown: &[String], word: &str) -> usize {
+        shown.iter().position(|w| w.trim() == word).unwrap_or_else(|| panic!("{word} in {shown:?}"))
+    }
+
+    #[test]
+    fn startup_apps_shows_the_current_list_first_and_the_scheduled_tab_second() {
+        let env = Env::new();
+        env.system.script_startup(vec![entry("a", "Steam", true)]);
+        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
+        assert!(place(&shown, "Apps") < place(&shown, "Scheduled"), "{shown:?}");
+        assert!(has(&shown, "Steam"), "the current list is the first tab, shown first: {shown:?}");
+        assert_eq!(env.system.scheduled_reads(), 0, "the Scheduled tab is read when it is opened");
+    }
+
+    #[test]
+    fn a_scheduled_row_shows_its_name_the_unit_it_starts_and_its_last_and_next_run() {
+        let env = Env::new();
+        env.system.script_scheduled(two_timers());
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        for w in ["Name", "Unit started", "Last run", "Next run", "backup.timer", "backup.service", "2026-12-13 00:00", "2026-12-14 00:00", "mail-sync.timer", "2026-12-14 08:00"] {
+            assert!(has(&shown, w), "{w} in {shown:?}");
+        }
+        assert!(!["n/a", "-", "Never"].iter().any(|w| has(&shown, w)), "a missing time stays empty: {shown:?}");
+        assert_eq!(env.system.scheduled_reads(), 1);
+    }
+
+    #[test]
+    fn the_scheduled_band_names_where_the_list_comes_from_and_how_many_timers_are_on() {
+        let env = Env::new();
+        env.system.script_scheduled(two_timers());
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&shown, "1 of 2 timers is on"), "{shown:?}");
+        let note = crate::scheduled_tasks::sources_note();
+        assert!(shown.iter().any(|w| w.contains(note)), "{note} in {shown:?}");
+        env.system.script_scheduled(vec![]);
+        click(&ui, &mut page, &env.ctx(), "Refresh");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&shown, "No timers were found"), "{shown:?}");
+    }
+
+    #[test]
+    fn a_failing_timer_source_is_named_on_the_scheduled_tab() {
+        let env = Env::new();
+        env.system.script_scheduled(two_timers());
+        env.system.script_scheduled_notices(vec!["systemd user timers: boom".into()]);
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        let apps = texts(&ui, &mut page, &env.ctx());
+        assert!(!apps.iter().any(|w| w.starts_with("Could not read")), "the Apps tab has its own notices: {apps:?}");
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&shown, "Could not read systemd user timers: boom"), "{shown:?}");
+        assert!(has(&shown, "backup.timer"), "the others still list: {shown:?}");
+    }
+
+    #[test]
+    fn refresh_on_the_scheduled_tab_rereads_the_tab() {
+        let env = Env::new();
+        env.system.script_scheduled(two_timers());
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let startup_reads = env.system.startup_reads();
+        click(&ui, &mut page, &env.ctx(), "Refresh");
+        assert_eq!(env.system.scheduled_reads(), 2, "the opening and the click");
+        page.refresh(&env.ctx());
+        assert_eq!(env.system.scheduled_reads(), 3, "a refresh asked of the page rereads the tab shown");
+        assert_eq!(env.system.startup_reads(), startup_reads, "the Apps tab is not reread");
+    }
+
+    #[test]
+    fn switching_tabs_keeps_each_tabs_selection() {
+        let env = Env::new();
+        env.system.script_startup(vec![entry("a", "Steam", true), entry("b", "Discord", false)]);
+        env.system.script_scheduled(two_timers());
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Discord");
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let scheduled = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&scheduled, EMPTY_DETAIL), "nothing chosen yet on this tab: {scheduled:?}");
+        click(&ui, &mut page, &env.ctx(), "mail-sync.timer");
+        click(&ui, &mut page, &env.ctx(), "Apps");
+        let apps = texts(&ui, &mut page, &env.ctx());
+        assert_eq!(apps.iter().filter(|w| *w == "Enable").count(), 2, "Discord is still chosen: {apps:?}");
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        let back = texts(&ui, &mut page, &env.ctx());
+        assert_eq!(back.iter().filter(|w| *w == "mail-sync.timer").count(), 2, "in the list and in the panel: {back:?}");
+        assert!(!has(&back, "Enable"), "no Apps action on the Scheduled tab: {back:?}");
+    }
+
+    #[test]
+    fn an_unavailable_scheduled_tab_shows_the_unavailable_state_and_reads_nothing() {
+        let mut env = Env::new();
+        env.availability = crate::availability::Availability::everything_without(&[SystemFacility::ScheduledTasks]);
+        env.system.script_scheduled(two_timers());
+        let mut page = StartupPage::default();
+        let ui = ui_ctx();
+        click(&ui, &mut page, &env.ctx(), "Scheduled");
+        click(&ui, &mut page, &env.ctx(), "Refresh");
+        page.refresh(&env.ctx());
+        let shown = texts(&ui, &mut page, &env.ctx());
+        assert!(has(&shown, "Not available on this system."), "{shown:?}");
+        assert!(!has(&shown, "backup.timer") && !shown.iter().any(|w| w.contains("timers")), "not an empty or a real list: {shown:?}");
+        assert_eq!(env.system.scheduled_reads(), 0, "nothing is read");
     }
 
     #[test]

@@ -1,0 +1,315 @@
+//! The user's systemd timers: what the user's service manager starts on a
+//! schedule.
+//!
+//! Read with `systemctl --user list-timers --all`, JSON when this systemd
+//! has it, plain text when not (the reader the Services page and the
+//! startup sources use). Each JSON item carries `unit`, `activates`, `next`
+//! and `last`, the times in microseconds since 1970 (UTC), shown as local
+//! dates; the plain text gives the same times as local dates already.
+//! Whether a timer is on comes from one batched `systemctl --user show` of
+//! the timers' `UnitFileState`. The tab is read-only for now: a timer can
+//! be neither changed nor run from here.
+
+use super::{ScheduledSource, ScheduledTask};
+use crate::platform::{iso_text, ProcessRunner};
+use crate::services::sources::{run_text, Output, SourceError};
+use crate::services::systemd::ask;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Names this source in [`ScheduledTask::source`].
+pub const ID: &str = "systemd-user-timers";
+/// Said by a change asked of this read-only source.
+const READ_ONLY: &str = "The systemd timers cannot be changed from here yet";
+
+pub struct SystemdTimers {
+    runner: Arc<dyn ProcessRunner>,
+    /// The local time's distance from UTC, in seconds: what a JSON time is
+    /// shifted by to be shown.
+    offset: i64,
+}
+
+/// A time as `list-timers` gives it: microseconds since 1970 (JSON), or
+/// the local date it prints (plain text).
+#[derive(Debug, PartialEq)]
+enum Time {
+    None,
+    Micros(i64),
+    Shown(String),
+}
+
+/// One `list-timers` item.
+#[derive(Debug, PartialEq)]
+struct Timer {
+    unit: String,
+    activates: String,
+    next: Time,
+    last: Time,
+}
+
+impl SystemdTimers {
+    /// The user timers `runner` lists, their times shown `offset` seconds from UTC.
+    pub fn over(runner: Arc<dyn ProcessRunner>, offset: i64) -> Self {
+        SystemdTimers { runner, offset }
+    }
+
+    /// The running system's user timers.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn system() -> Self {
+        let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        Self::over(Arc::new(crate::platform::SystemRunner), crate::platform::local_secs() - utc)
+    }
+
+    /// A time as the tab shows it ("2026-12-13 00:00"); empty when missing.
+    fn shown(&self, time: &Time) -> String {
+        match time {
+            Time::None => String::new(),
+            Time::Micros(us) => iso_text(us.div_euclid(1_000_000) + self.offset)[..16].replacen('T', " ", 1),
+            Time::Shown(text) => text.clone(),
+        }
+    }
+
+    /// Whether each of `units` is on, by its unit file state; empty when
+    /// the manager could not tell.
+    fn states(&self, units: &[&str]) -> HashMap<String, bool> {
+        if units.is_empty() {
+            return HashMap::new();
+        }
+        let mut args = vec!["--user", "show", "--no-pager", "--property=Id,UnitFileState"];
+        args.extend(units.iter().copied());
+        match run_text(&*self.runner, "systemctl", &args) {
+            Output::Exited(0, text) => parse_states(&text),
+            _ => HashMap::new(),
+        }
+    }
+}
+
+impl ScheduledSource for SystemdTimers {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn list(&self) -> Result<Vec<ScheduledTask>, String> {
+        let timers = match ask(
+            &*self.runner,
+            &["--user", "list-timers", "--all", "--no-pager", "--output=json"],
+            &["--user", "list-timers", "--all", "--no-pager"],
+            parse_json,
+            parse_text,
+        ) {
+            Ok(timers) => timers,
+            // No user manager (a container, another init): no timers, not a failure.
+            Err(SourceError::Absent) => return Ok(Vec::new()),
+            Err(SourceError::Failed(why)) => return Err(why),
+        };
+        let states = self.states(&timers.iter().map(|t| t.unit.as_str()).collect::<Vec<_>>());
+        Ok(timers
+            .iter()
+            .map(|t| ScheduledTask {
+                name: t.unit.clone(),
+                program: t.activates.clone(),
+                last_run: self.shown(&t.last),
+                next_run: self.shown(&t.next),
+                enabled: states.get(&t.unit).copied(),
+                ..Default::default()
+            })
+            .collect())
+    }
+
+    fn set_enabled(&self, _task: &ScheduledTask, _enable: bool) -> Result<(), String> {
+        Err(READ_ONLY.to_string())
+    }
+
+    fn run_now(&self, _task: &ScheduledTask) -> Result<(), String> {
+        Err(READ_ONLY.to_string())
+    }
+}
+
+fn parse_json(text: &str) -> Option<Vec<Timer>> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let field = |v: &serde_json::Value, key: &str| v.get(key).and_then(|s| s.as_str()).unwrap_or("").to_string();
+    // A time the timer has not (never ran, not scheduled) is null or 0.
+    let time = |v: &serde_json::Value, key: &str| match v.get(key).and_then(|t| t.as_i64()) {
+        Some(us) if us > 0 => Time::Micros(us),
+        _ => Time::None,
+    };
+    Some(
+        value
+            .as_array()?
+            .iter()
+            .map(|v| Timer { unit: field(v, "unit"), activates: field(v, "activates"), next: time(v, "next"), last: time(v, "last") })
+            .filter(|t| t.unit.ends_with(".timer"))
+            .collect(),
+    )
+}
+
+/// The `NEXT LEFT LAST PASSED UNIT ACTIVATES` table. The dates hold spaces
+/// and a missing one is "n/a" or "-", so a line is cut where the header puts
+/// `LAST` (dates are left-aligned under their heading): a date before that
+/// is the next run, one after it the last.
+fn parse_text(text: &str) -> Vec<Timer> {
+    let mut lines = text.lines();
+    let Some(last_at) = lines.by_ref().find_map(|l| l.find("LAST").filter(|_| l.contains("UNIT"))) else { return Vec::new() };
+    lines
+        .filter_map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let at = words.iter().position(|w| w.ends_with(".timer"))?;
+            let cut = line.char_indices().nth(last_at).map_or(line.len(), |(i, _)| i);
+            let (before, after) = line.split_at(cut);
+            Some(Timer {
+                unit: words[at].to_string(),
+                activates: words.get(at + 1).map(|w| w.to_string()).unwrap_or_default(),
+                next: date_in(before),
+                last: date_in(after),
+            })
+        })
+        .collect()
+}
+
+/// The first "YYYY-MM-DD HH:MM" in `text`.
+fn date_in(text: &str) -> Time {
+    let b = text.as_bytes();
+    let digit = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
+    let shape = "dddd-dd-dd dd:dd";
+    (0..b.len())
+        .find(|&i| shape.bytes().enumerate().all(|(k, c)| if c == b'd' { digit(i + k) } else { b.get(i + k) == Some(&c) }))
+        .map_or(Time::None, |i| Time::Shown(text[i..i + shape.len()].to_string()))
+}
+
+/// `systemctl show` blocks of `Id=` and `UnitFileState=`: a timer is on when
+/// its unit file is enabled.
+fn parse_states(text: &str) -> HashMap<String, bool> {
+    let mut states = HashMap::new();
+    let mut id = None;
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("Id=") {
+            id = Some(name.trim().to_string());
+        } else if let Some(state) = line.strip_prefix("UnitFileState=") {
+            if let Some(name) = id.take() {
+                states.insert(name, matches!(state.trim(), "enabled" | "enabled-runtime"));
+            }
+        }
+    }
+    states
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::{Launch, RecordingRunner, When};
+
+    /// systemd 262's answer: one timer that ran and runs again, one that
+    /// never ran, one inactive with neither time.
+    const TIMERS_JSON: &str = r#"[
+      {"next":1765670400000000,"left":1765652400000000,"last":1765584001000000,"passed":1765584001000000,"unit":"backup.timer","activates":"backup.service"},
+      {"next":1765699200000000,"left":null,"last":null,"passed":null,"unit":"mail-sync.timer","activates":"mail-sync.service"},
+      {"next":0,"left":null,"last":0,"passed":null,"unit":"stale.timer","activates":"stale.service"}
+    ]"#;
+
+    /// The same timers as an older systemd prints them (UTC here).
+    const TIMERS_TEXT: &str = "\
+NEXT                        LEFT LAST                        PASSED UNIT            ACTIVATES
+Sun 2025-12-14 00:00:00 UTC   5h Sat 2025-12-13 00:00:01 UTC 18h ago backup.timer    backup.service
+Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.timer mail-sync.service
+-                              - -                                - stale.timer     stale.service
+
+3 timers listed.
+";
+
+    const STATES: &str = "Id=backup.timer\nUnitFileState=enabled\n\nId=mail-sync.timer\nUnitFileState=disabled\n\nId=stale.timer\nUnitFileState=enabled\n";
+
+    fn source() -> (Arc<RecordingRunner>, SystemdTimers) {
+        let runner = Arc::new(RecordingRunner::default());
+        (runner.clone(), SystemdTimers::over(runner, 0))
+    }
+
+    fn asked(runner: &RecordingRunner) -> Vec<String> {
+        runner
+            .launches()
+            .into_iter()
+            .map(|l| match l {
+                Launch::Run { program, args, .. } => format!("{program} {}", args.join(" ")),
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect()
+    }
+
+    fn seen(tasks: &[ScheduledTask]) -> Vec<(&str, &str, &str, &str, Option<bool>)> {
+        tasks.iter().map(|t| (t.name.as_str(), t.program.as_str(), t.last_run.as_str(), t.next_run.as_str(), t.enabled)).collect()
+    }
+
+    const EXPECTED: [(&str, &str, &str, &str, Option<bool>); 3] = [
+        ("backup.timer", "backup.service", "2025-12-13 00:00", "2025-12-14 00:00", Some(true)),
+        ("mail-sync.timer", "mail-sync.service", "", "2025-12-14 08:00", Some(false)),
+        ("stale.timer", "stale.service", "", "", Some(true)),
+    ];
+
+    #[test]
+    fn the_user_timers_are_read_as_json_with_the_unit_each_starts_and_its_runs_as_dates() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 0, TIMERS_JSON);
+        runner.prepare(When::Nth(1), 0, STATES);
+        let tasks = source.list().unwrap();
+        assert_eq!(seen(&tasks), EXPECTED, "a missing time stays empty");
+        assert!(tasks.iter().all(|t| !t.can_change && !t.can_run), "read-only for now: {tasks:?}");
+        assert_eq!(
+            asked(&runner),
+            [
+                "systemctl --user list-timers --all --no-pager --output=json",
+                "systemctl --user show --no-pager --property=Id,UnitFileState backup.timer mail-sync.timer stale.timer",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_systemd_without_json_output_is_read_as_plain_text_and_reads_the_same() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 1, "unknown option --output");
+        runner.prepare(When::Nth(1), 0, TIMERS_TEXT);
+        runner.prepare(When::Nth(2), 0, STATES);
+        let tasks = source.list().unwrap();
+        assert_eq!(seen(&tasks), EXPECTED);
+        assert_eq!(asked(&runner)[1], "systemctl --user list-timers --all --no-pager");
+    }
+
+    #[test]
+    fn a_json_time_is_shown_in_local_time() {
+        let runner = Arc::new(RecordingRunner::default());
+        runner.prepare(When::Nth(0), 0, TIMERS_JSON);
+        let tasks = SystemdTimers::over(runner, 3600).list().unwrap();
+        assert_eq!(tasks[0].next_run, "2025-12-14 01:00");
+    }
+
+    #[test]
+    fn a_timer_whose_state_the_manager_does_not_tell_is_neither_on_nor_off() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 0, TIMERS_JSON);
+        runner.prepare(When::Nth(1), 1, "Failed to get properties");
+        assert!(source.list().unwrap().iter().all(|t| t.enabled.is_none()));
+    }
+
+    #[test]
+    fn no_user_manager_lists_nothing_and_is_not_a_failure() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 1, "Failed to connect to bus: No medium found");
+        runner.prepare(When::Nth(1), 1, "Failed to connect to bus: No medium found");
+        assert!(source.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_manager_that_cannot_list_the_timers_is_a_failure_with_what_it_said() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 1, "boom");
+        runner.prepare(When::Nth(1), 1, "boom");
+        assert_eq!(source.list(), Err("boom".to_string()));
+    }
+
+    #[test]
+    fn a_change_or_a_run_of_a_timer_is_refused_without_running_anything() {
+        let (runner, source) = source();
+        let task = ScheduledTask { name: "backup.timer".into(), source: ID.into(), ..Default::default() };
+        assert_eq!(source.set_enabled(&task, false), Err(READ_ONLY.to_string()));
+        assert_eq!(source.run_now(&task), Err(READ_ONLY.to_string()));
+        assert!(runner.launches().is_empty());
+    }
+}

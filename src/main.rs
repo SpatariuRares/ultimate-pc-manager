@@ -64,6 +64,7 @@ mod long_path;
 mod process_actions;
 mod process_icons;
 mod run_open;
+mod scheduled_tasks;
 mod services;
 mod startup_entries;
 #[cfg(windows)]

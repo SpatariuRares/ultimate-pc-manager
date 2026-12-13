@@ -35,7 +35,7 @@ mod launch_jobs;
 mod login_items;
 mod sources;
 #[cfg_attr(windows, allow(unused_imports))]
-pub use sources::{list_all, set_enabled_in, StartupSource};
+pub use sources::{gather, list_all, set_enabled_in, source_named, StartupSource};
 
 pub use system::{set_startup_enabled, sources_note};
 #[cfg(windows)]
