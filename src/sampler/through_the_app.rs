@@ -707,7 +707,7 @@ fn real_mac_the_band_is_healthy_and_the_gpu_is_shown_over_the_native_providers()
 /// (0: paused), calling `on_sample` after each sample it sends, with an
 /// empty fill; its first sample (taken at start) is already received.
 fn sampler_every(script: &Arc<Script>, interval_ms: u64, on_sample: crate::sampler::OnSample) -> crate::sampler::Sampler {
-    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), on_sample, || Box::new(|_: &mut Snapshot| {}));
+    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), on_sample, || Box::new(|_: &mut Snapshot, _| {}));
     let first = sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the sample taken at start");
     assert_eq!(first.seq, 1);
     sampler
@@ -762,4 +762,36 @@ fn pausing_during_an_interval_takes_no_more_samples() {
     let sampler = sampler_every(&script, 200, Box::new(|| {}));
     sampler.set_interval_ms(0);
     assert!(sampler.rx.recv_timeout(Duration::from_millis(500)).is_err(), "paused before the next tick: no sample");
+}
+
+#[test]
+fn each_tick_fills_the_parts_the_app_last_wanted() {
+    use crate::sampler::Wanted;
+    let script = Script::new(counted(110.0));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = seen.clone();
+    let sampler = crate::sampler::Sampler::start_with(0, counters_over(&script), Box::new(|| {}), move || Box::new(move |_: &mut Snapshot, wanted| record.lock().unwrap().push(wanted)));
+    sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the sample taken at start");
+    sampler.set_wanted(Wanted::NONE);
+    sampler.refresh();
+    sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
+    sampler.set_wanted(Wanted { facts: true, services: false });
+    sampler.refresh();
+    sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
+    assert_eq!(*seen.lock().unwrap(), [Wanted::ALL, Wanted::NONE, Wanted { facts: true, services: false }], "everything until the app says otherwise, then what it said");
+}
+
+#[test]
+fn turning_a_part_on_takes_a_sample_at_once_also_while_paused() {
+    use crate::sampler::Wanted;
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, 0, Box::new(|| {}));
+    sampler.set_wanted(Wanted::NONE);
+    sampler.set_wanted(Wanted::NONE);
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "turning parts off takes no sample");
+    sampler.set_wanted(Wanted { facts: true, services: false });
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("a part turned on samples at once");
+    assert_eq!((snap.seq, snap.forced), (2, true), "as Refresh does, so it counts while paused");
+    sampler.set_wanted(Wanted { facts: true, services: false });
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "the same parts again take no sample");
 }

@@ -11,7 +11,7 @@ use crate::core_page::{Histories, PageCtx, SampleSlot};
 use crate::i18n::{t as tr, tf, tn};
 use crate::page_processes::{ProcView, ProcessInputs, ProcessesChange};
 use crate::platform::PageContext;
-use crate::sampler::{Sampler, Snapshot};
+use crate::sampler::{Sampler, Snapshot, Wanted};
 use crate::settings::{Settings, SPEEDS};
 use crate::widgets::{local_ip, logo, nav_entry_back, nav_heading, push, refresh_button};
 use crate::system_lists::SystemLists;
@@ -140,6 +140,18 @@ pub fn next_repaint(interval_ms: u64, held_or_pending: bool) -> Duration {
         0 => PAUSED_REPAINT,
         ms => Duration::from_millis(ms),
     }
+}
+
+/// The parts of a sample something on screen reads, from what is shown:
+/// the `proc_info` facts and the services while Processes or a Process
+/// Inspector is shown (the inspectors float over every page), and none
+/// while the window is `hidden` (minimized or not visible).
+pub fn wanted_parts(page: Page, inspector_open: bool, hidden: bool) -> Wanted {
+    if hidden {
+        return Wanted::NONE;
+    }
+    let processes = page == Page::Core(Core::Processes) || inspector_open;
+    Wanted { facts: processes, services: processes }
 }
 
 /// What the sampler calls after each sample it sends: a frame at once, so
@@ -416,8 +428,8 @@ impl TaskApp {
     /// snapshot, `fill`, is the test's) and the add-ons read the same
     /// service. Samples reach the app when the test calls `pull_samples`.
     #[cfg(test)]
-    pub fn headless_over(settings: Settings, sensors: crate::sensors::SensorService, fill: impl FnMut(&mut Snapshot) + Send + 'static) -> Self {
-        let sampler = Sampler::start_with(settings.interval_ms(), sensors.clone(), Box::new(|| {}), move || Box::new(fill));
+    pub fn headless_over(settings: Settings, sensors: crate::sensors::SensorService, mut fill: impl FnMut(&mut Snapshot) + Send + 'static) -> Self {
+        let sampler = Sampler::start_with(settings.interval_ms(), sensors.clone(), Box::new(|| {}), move || Box::new(move |snap: &mut Snapshot, _: Wanted| fill(snap)));
         let addons = AddonHost::over_sensors(sensors);
         Self::recording_build(settings, sampler, addons)
     }
@@ -675,6 +687,14 @@ impl TaskApp {
     /// Ends a frame after the page is drawn: the add-on host drops what is no
     /// longer shown, and Summary's sensor frame goes with it when Summary was
     /// not drawn (coming back never shows an old one).
+    /// Tells the sampler the parts of a sample something on screen reads
+    /// (see [`wanted_parts`]); `hidden`: the window is minimized or not
+    /// visible.
+    pub(crate) fn want_sample_parts(&self, hidden: bool) {
+        let inspector_open = !self.pages.processes.inspectors.is_empty();
+        self.sampler.set_wanted(wanted_parts(self.page, inspector_open, hidden));
+    }
+
     pub(crate) fn end_frame(&mut self) {
         let dropped = self.addons.end_frame();
         if dropped.contains(&crate::addons::leases::Surface::Summary) {
@@ -760,7 +780,9 @@ impl eframe::App for TaskApp {
         // repaint is asked. Restoring draws what was recorded meanwhile.
         // A screenshot run always draws: its picture is the frame itself.
         let egui_minimized = ctx.input(|i| i.viewport().minimized);
-        if self.screenshot.is_none() && crate::window_state::hidden(egui_minimized, crate::window_state::native_hidden(frame)) {
+        let hidden = self.screenshot.is_none() && crate::window_state::hidden(egui_minimized, crate::window_state::native_hidden(frame));
+        self.want_sample_parts(hidden);
+        if hidden {
             return;
         }
         self.shortcuts(ctx);
@@ -1707,6 +1729,20 @@ mod tests {
     use crate::addons::fake::test_registry;
     use serde_json::json;
 
+    #[test]
+    fn facts_and_services_are_wanted_while_processes_or_an_inspector_is_shown_and_the_window_is_not_hidden() {
+        let processes = Page::Core(Core::Processes);
+        let summary = Page::Core(Core::Summary);
+        let both = Wanted { facts: true, services: true };
+        assert_eq!(wanted_parts(processes, false, false), both, "Processes");
+        assert_eq!(wanted_parts(summary, true, false), both, "an inspector over Summary");
+        assert_eq!(wanted_parts(processes, true, false), both, "both");
+        assert_eq!(wanted_parts(summary, false, false), Wanted::NONE, "a page that shows no process facts");
+        assert_eq!(wanted_parts(Page::Core(Core::Users), false, false), Wanted::NONE, "Users");
+        assert_eq!(wanted_parts(processes, false, true), Wanted::NONE, "Processes, hidden");
+        assert_eq!(wanted_parts(summary, true, true), Wanted::NONE, "an inspector, hidden");
+    }
+
     /// One frame of `app`'s page in a Settings-sized window; the actions
     /// it queued are run as the app runs them.
     fn page_frame(ctx: &egui::Context, app: &mut TaskApp, events: Vec<egui::Event>) -> egui::FullOutput {
@@ -2084,6 +2120,24 @@ mod tests {
         assert_eq!(app.pages.processes.selected.single(), Some(B), "the selection survives the other page");
         assert_eq!(app.pages.processes.search, "bet", "so does the search");
         assert!(shown.iter().any(|t| t == "beta.exe") && !shown.iter().any(|t| t == "alpha.exe"), "and the page shows them again: {shown:?}");
+    }
+
+    #[test]
+    fn each_frame_tells_the_sampler_the_parts_the_shown_page_and_inspectors_read() {
+        let me = crate::sampler::ProcRow { pid: std::process::id(), name: "tests.exe".into(), ..Default::default() };
+        let mut app = TaskApp::headless(Settings::default(), Snapshot { procs: vec![me], ..Default::default() });
+        app.page = Page::Core(Core::Summary);
+        app.want_sample_parts(false);
+        assert_eq!(app.sampler.wanted(), Wanted::NONE, "Summary");
+        app.page = Page::Core(Core::Processes);
+        app.want_sample_parts(false);
+        assert_eq!(app.sampler.wanted(), Wanted::ALL, "Processes");
+        app.want_sample_parts(true);
+        assert_eq!(app.sampler.wanted(), Wanted::NONE, "Processes, window hidden");
+        app.page = Page::Core(Core::Summary);
+        app.run_action(&egui::Context::default(), Action::Inspect(std::process::id()));
+        app.want_sample_parts(false);
+        assert_eq!(app.sampler.wanted(), Wanted::ALL, "an inspector over Summary");
     }
 
     #[test]

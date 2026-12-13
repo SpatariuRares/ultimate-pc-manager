@@ -173,6 +173,11 @@ fn read_all(buf: &mut Vec<u64>) -> bool {
     }
 }
 
+/// The Memory column keeps sysinfo's working set.
+pub fn memory(_pid: u32) -> Option<u64> {
+    None
+}
+
 /// The IDs of the threads of `pid`, from the thread array that follows
 /// its entry in one NtQuerySystemInformation call; `None` when the
 /// process is not listed.
@@ -254,8 +259,6 @@ pub fn counts(buf: &mut Vec<u64>) -> HashMap<u32, Counts> {
                 working_set: e.working_set as u64,
                 commit: e.pagefile as u64,
                 private_ws: e.working_set_private.max(0) as u64,
-                // The Memory column keeps sysinfo's working set.
-                memory: None,
                 io_read: e.read_bytes.max(0) as u64,
                 io_write: e.write_bytes.max(0) as u64,
                 io_other: e.other_bytes.max(0) as u64,

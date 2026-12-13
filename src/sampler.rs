@@ -2,7 +2,7 @@
 //! chosen update speed and hands snapshots to the UI.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -183,9 +183,43 @@ impl LatestSnapshot {
     }
 }
 
+/// The parts of a sample that something on screen reads, besides what is
+/// always collected (system totals, network, the counters, and each
+/// process's name, CPU, memory and disk). The app sets them on each frame
+/// ([`Sampler::set_wanted`]); the sampler reads them on each tick and skips
+/// the parts nobody wants.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wanted {
+    /// The `proc_info` facts: the extra columns and statuses of the
+    /// processes.
+    pub facts: bool,
+    /// The running services under their host processes.
+    pub services: bool,
+}
+
+impl Wanted {
+    /// Every part (what the sampler takes until the app says otherwise).
+    pub const ALL: Wanted = Wanted { facts: true, services: true };
+    /// Only what is always collected.
+    pub const NONE: Wanted = Wanted { facts: false, services: false };
+
+    const FACTS: u8 = 1;
+    const SERVICES: u8 = 1 << 1;
+
+    /// The parts as bit flags, to share through an atomic.
+    fn bits(self) -> u8 {
+        (if self.facts { Self::FACTS } else { 0 }) | (if self.services { Self::SERVICES } else { 0 })
+    }
+
+    fn from_bits(bits: u8) -> Wanted {
+        Wanted { facts: bits & Self::FACTS != 0, services: bits & Self::SERVICES != 0 }
+    }
+}
+
 /// What fills a snapshot with everything the sensor service does not give
-/// it: processes, memory, networks, disks. It runs on the sampler's thread.
-pub type Fill = Box<dyn FnMut(&mut Snapshot)>;
+/// it: processes, memory, networks, disks, given the parts wanted this tick.
+/// It runs on the sampler's thread.
+pub type Fill = Box<dyn FnMut(&mut Snapshot, Wanted)>;
 
 /// Called by the sampler after each sample it sends (the app asks egui for
 /// a frame, so the sample is drawn at once).
@@ -205,6 +239,9 @@ pub struct Sampler {
     /// sampler clears it when it takes one. Set with [`Sampler::refresh`],
     /// which wakes the sampler.
     refresh_requested: Arc<AtomicBool>,
+    /// The parts of a sample wanted, as [`Wanted`]'s bits. Changed with
+    /// [`Sampler::set_wanted`], read once per tick.
+    wanted: Arc<AtomicU8>,
     /// The sampler's thread, unparked when a setter changes what it waits
     /// for (none for a detached sampler).
     thread: Option<thread::Thread>,
@@ -224,21 +261,22 @@ impl Sampler {
         let (tx, rx) = channel();
         let interval = Arc::new(AtomicU64::new(interval_ms));
         let refresh_requested = Arc::new(AtomicBool::new(true));
+        let wanted = Arc::new(AtomicU8::new(Wanted::ALL.bits()));
         // Taken now, so the counters start reading while the rest warms up;
         // held by the sampler's thread for as long as the app runs.
         let interest = service.interest_in(ProviderGroup::Counters);
-        let (i2, r2) = (interval.clone(), refresh_requested.clone());
+        let shared = Shared { interval: interval.clone(), refresh_requested: refresh_requested.clone(), wanted: wanted.clone() };
         let handle = thread::Builder::new()
             .name("sampler".into())
-            .spawn(move || run(tx, on_sample, i2, r2, interest, make_fill()))
+            .spawn(move || run(tx, on_sample, shared, interest, make_fill()))
             .expect("start sampler thread");
-        Sampler { rx, interval_ms: interval, refresh_requested, thread: Some(handle.thread().clone()) }
+        Sampler { rx, interval_ms: interval, refresh_requested, wanted, thread: Some(handle.thread().clone()) }
     }
 
     /// A sampler that never samples (tests feed `rx` themselves).
     #[cfg(test)]
     pub fn detached(rx: Receiver<Snapshot>) -> Self {
-        Sampler { rx, interval_ms: Default::default(), refresh_requested: Default::default(), thread: None }
+        Sampler { rx, interval_ms: Default::default(), refresh_requested: Default::default(), wanted: Default::default(), thread: None }
     }
 
     /// "Refresh": takes a sample now (also while paused). Like every sample
@@ -253,6 +291,24 @@ impl Sampler {
     pub fn set_interval_ms(&self, ms: u64) {
         self.interval_ms.store(ms, Ordering::Relaxed);
         self.unpark_thread();
+    }
+
+    /// Sets the parts of a sample that something on screen reads; the next
+    /// tick fills only those (see [`Wanted`]). A part just turned on takes
+    /// a sample at once, as Refresh does (also while paused), so a page
+    /// opened shows it without waiting; otherwise it wakes nothing.
+    pub fn set_wanted(&self, wanted: Wanted) {
+        let before = self.wanted.swap(wanted.bits(), Ordering::Relaxed);
+        if wanted.bits() & !before != 0 {
+            self.refresh();
+        }
+    }
+
+    /// The parts last wanted. Only tests read it back: the app sets it on
+    /// each frame.
+    #[cfg(test)]
+    pub(crate) fn wanted(&self) -> Wanted {
+        Wanted::from_bits(self.wanted.load(Ordering::Relaxed))
     }
 
     /// Milliseconds between samples (0: paused). Only tests read it back:
@@ -500,7 +556,7 @@ fn system_fill() -> Fill {
     let mut descriptions: HashMap<String, String> = HashMap::new();
     // A short first wait so CPU usage has two points to compare.
     thread::sleep(Duration::from_millis(250));
-    Box::new(move |snap: &mut Snapshot| {
+    Box::new(move |snap: &mut Snapshot, wanted: Wanted| {
             sys.refresh_cpu_all();
             sys.refresh_memory();
             sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
@@ -551,16 +607,24 @@ fn system_fill() -> Fill {
                     ..Default::default()
                 });
             }
-            facts.fill(&mut snap.procs);
+            // Always read, unlike the facts below.
+            crate::proc_info::fill_memory(&mut snap.procs);
+            // The rows are new each tick: facts turned back on fill every
+            // process, also the ones listed while they were off.
+            if wanted.facts {
+                facts.fill(&mut snap.procs);
+            }
             // The services under their hosts; a description is read once per
             // service.
-            let running = crate::services::running_services();
-            for s in &running {
-                if !descriptions.contains_key(&s.name) {
-                    descriptions.insert(s.name.clone(), crate::services::service_description(&s.name));
+            if wanted.services {
+                let running = crate::services::running_services();
+                for s in &running {
+                    if !descriptions.contains_key(&s.name) {
+                        descriptions.insert(s.name.clone(), crate::services::service_description(&s.name));
+                    }
                 }
+                snap.services = Arc::new(services_by_host(&running, &snap.procs, &descriptions));
             }
-            snap.services = Arc::new(services_by_host(&running, &snap.procs, &descriptions));
             snap.cpu_total = sys.global_cpu_usage();
             snap.cpu_per_core = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
             snap.cpu_freq_mhz = sys.cpus().first().map(|c| c.frequency()).unwrap_or(0);
@@ -639,11 +703,20 @@ fn counted_frame(interest: &Interest, ticket: Option<&Ticket>) -> Option<Arc<cra
     }
 }
 
+/// What the [`Sampler`] shares with its thread: the update speed, the
+/// Refresh asked, the parts wanted.
+struct Shared {
+    interval: Arc<AtomicU64>,
+    refresh_requested: Arc<AtomicBool>,
+    wanted: Arc<AtomicU8>,
+}
+
 /// The sampler's thread: one snapshot per tick, at the app's update speed
 /// (and on Refresh, also while paused), until the app drops the receiver.
 /// `counters` is its interest in the counter providers, held for as long as
 /// it runs.
-fn run(tx: Sender<Snapshot>, on_sample: OnSample, interval: Arc<AtomicU64>, refresh_requested: Arc<AtomicBool>, counters: Interest, mut fill: Fill) {
+fn run(tx: Sender<Snapshot>, on_sample: OnSample, shared: Shared, counters: Interest, mut fill: Fill) {
+    let Shared { interval, refresh_requested, wanted } = shared;
     let mut seq = 0u64;
     let mut machine = None;
     loop {
@@ -660,7 +733,7 @@ fn run(tx: Sender<Snapshot>, on_sample: OnSample, interval: Arc<AtomicU64>, refr
         // first tick takes the read the providers began with at start.
         let ticket = (seq > 0).then(|| counters.read_now());
         let mut snap = Snapshot::default();
-        fill(&mut snap);
+        fill(&mut snap, Wanted::from_bits(wanted.load(Ordering::Relaxed)));
         snap.forced = forced;
         let frame = counted_frame(&counters, ticket.as_ref());
         counters_into(&mut snap.perf, frame.as_deref());
@@ -710,6 +783,49 @@ mod through_the_app;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// This test process's row in `snap`.
+    fn own(snap: &Snapshot) -> &ProcRow {
+        snap.procs.iter().find(|p| p.pid == std::process::id()).expect("this process is listed")
+    }
+
+    /// Keeps a core busy for a moment, so this process has CPU use to show.
+    fn spin() {
+        let end = Instant::now() + Duration::from_millis(300);
+        let mut x = 0u64;
+        while Instant::now() < end {
+            x = std::hint::black_box(x.wrapping_add(1));
+        }
+    }
+
+    #[test]
+    fn a_tick_that_wants_no_facts_or_services_leaves_them_empty_and_fills_the_rest() {
+        let mut fill = system_fill();
+        fill(&mut Snapshot::default(), Wanted::NONE);
+        spin();
+        let mut snap = Snapshot::default();
+        fill(&mut snap, Wanted::NONE);
+        let me = own(&snap);
+        assert_eq!((me.threads, me.peak_mem, me.app_id.clone()), (0, 0, None), "no facts read");
+        assert!(snap.services.is_empty(), "no services listed");
+        assert!(snap.mem_total > 0 && !snap.cpu_per_core.is_empty(), "the system totals");
+        assert!(!snap.net.is_empty(), "the network");
+        assert!(!me.name.is_empty() && me.cpu > 0.0, "each process's name and CPU: {:?} {}", me.name, me.cpu);
+        assert!(me.mem > 0, "and memory");
+    }
+
+    #[test]
+    fn facts_and_services_turned_back_on_are_in_the_next_sample() {
+        let mut fill = system_fill();
+        fill(&mut Snapshot::default(), Wanted::NONE);
+        let mut snap = Snapshot::default();
+        fill(&mut snap, Wanted::ALL);
+        let me = own(&snap);
+        assert!(me.threads > 0 && me.peak_mem > 0, "the facts of a process already listed: {} threads, peak {}", me.threads, me.peak_mem);
+        if cfg!(any(windows, target_os = "macos")) {
+            assert!(!snap.services.is_empty(), "the services under their hosts");
+        }
+    }
 
     #[test]
     fn the_process_list_reads_processes_without_their_threads() {

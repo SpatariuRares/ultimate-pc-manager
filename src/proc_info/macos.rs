@@ -371,6 +371,11 @@ fn p_flag(pid: u32) -> Option<i32> {
     (ok && len >= P_FLAG_AT + 4).then(|| i32::from_ne_bytes(buf[P_FLAG_AT..P_FLAG_AT + 4].try_into().unwrap_or_default()))
 }
 
+/// The Memory column keeps sysinfo's resident set.
+pub fn memory(_pid: u32) -> Option<u64> {
+    None
+}
+
 /// Not available: wait chains are a Windows facility.
 pub fn thread_ids(_pid: u32) -> Option<Vec<u32>> {
     None
