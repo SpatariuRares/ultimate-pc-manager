@@ -9,7 +9,6 @@
 2295 src/addons/benchmarks.rs
 2010 src/addons/disk_space/tests.rs
 1925 src/addons/flight_recorder.rs
-1749 src/page_perf.rs
 1697 src/addons/disk_space/canvas.rs
 1498 src/addons/disk_space.rs
 1491 src/sensors/service.rs
@@ -19,11 +18,8 @@
 1242 src/sampler.rs
 1208 src/addons/flight_recorder/layout.rs
 1196 src/file_activity.rs
-1195 src/page_settings.rs
 1054 src/addons/package_manager/aur.rs
-1011 src/page_system.rs
 997 src/proc_info/linux.rs
-946 src/summary_view.rs
 944 src/addons/package_manager/bundle.rs
 935 src/addons/disk_space/scan.rs
 922 src/proc_info/windows.rs
