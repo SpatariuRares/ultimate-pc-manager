@@ -171,6 +171,238 @@
     "use": {
       "disk": "Alto durante l'analisi",
       "when": "Solo quando avvii un'analisi"
+    },
+    "group": {
+      "fileSize": "Dimensione file",
+      "fileType": "Tipo di file",
+      "folderSize": "Dimensione cartelle"
+    },
+    "drawing": {
+      "balls": "Sfere",
+      "block": "Blocchi"
+    },
+    "category": {
+      "media": "Multimediali",
+      "documents": "Documenti",
+      "code": "Codice",
+      "archives": "Archivi",
+      "applications": "Applicazioni",
+      "system": "Sistema",
+      "other": "Altro"
+    },
+    "phase": {
+      "idle": "Inattiva",
+      "running": "Misurazione…",
+      "pausePending": "Pausa in arrivo",
+      "paused": "In pausa",
+      "stopping": "Interruzione…",
+      "finished": "Completata",
+      "stopped": "Parziale"
+    },
+    "strip": {
+      "done": "Completata {when}",
+      "partial": "Parziale {when}",
+      "notScanned": "Non analizzato",
+      "keepsRunning": "L'analisi continua anche se cambi scheda o nascondi la finestra."
+    },
+    "when": {
+      "dayAt": "{day} alle {time}",
+      "today": "oggi",
+      "yesterday": "ieri",
+      "daysAgo": "{days} giorni fa"
+    },
+    "stop": {
+      "title": "Interrompere l'analisi di {root}?",
+      "textAt": "L'analisi è al {percent}. Se la interrompi, quanto misurato finora resta sullo schermo, ma non viene salvato nella cronologia.",
+      "textPartway": "L'analisi è a metà strada. Se la interrompi, quanto misurato finora resta sullo schermo, ma non viene salvato nella cronologia.",
+      "dontAsk": "Non chiedere più",
+      "stopScanning": "Interrompi analisi",
+      "keepScanning": "Continua analisi"
+    },
+    "actions": {
+      "moved": "Questo elemento potrebbe essere stato spostato o eliminato dopo l'analisi.",
+      "unavailable": "Elemento non disponibile",
+      "openFolder": "Apri la cartella",
+      "copyPath": "Copia percorso",
+      "notTrashable": "La cartella analizzata e le unità non possono essere spostate nel cestino.",
+      "trashCancelled": "Impossibile spostare l'elemento nel cestino: l'operazione è stata annullata.",
+      "trashFailed": "Impossibile spostare l'elemento nel cestino.",
+      "trashFailedWhy": "Impossibile spostare l'elemento nel cestino. {why}",
+      "trashed": "Spostato nel cestino: {path}. Analizza di nuovo per aggiornare le dimensioni.",
+      "seeIn": "Vedi {item} in {page}",
+      "reveal": {
+        "windows": "Mostra in Esplora file",
+        "linux": "Apri posizione",
+        "macos": "Apri posizione"
+      },
+      "trash": {
+        "windows": "Sposta nel cestino",
+        "linux": "Sposta nel cestino",
+        "macos": "Sposta nel cestino"
+      }
+    },
+    "trash": {
+      "title": "Spostare nel cestino?",
+      "text": "Spostare \"{name}\"{size} nel cestino?\n{path}",
+      "confirm": "Sposta nel cestino"
+    },
+    "clear": {
+      "confirm": "Svuota cronologia",
+      "cancel": "Annulla"
+    },
+    "menu": {
+      "start": "Avvia",
+      "pause": "Pausa",
+      "resume": "Riprendi",
+      "stop": "Interrompi",
+      "target": "Destinazione",
+      "chooseFolder": "Scegli cartella…",
+      "group": "Raggruppa",
+      "view": "Vista",
+      "clearHistory": "Svuota cronologia…",
+      "measure": "Avvia: misura {name}",
+      "measureAgain": "Avvia: misura di nuovo {name}",
+      "pickTitle": "Scegli una cartella da misurare",
+      "pickButton": "Scegli"
+    },
+    "notice": "Spazio su disco ha finito di misurare {root}: {size} in {files}.",
+    "mostly": "per lo più {category}",
+    "history": {
+      "tooBig": "Impossibile salvare la cronologia delle analisi: il risultato supera il limite di sicurezza di 16 MiB.",
+      "noFolder": "Impossibile trovare la cartella della cronologia delle analisi.",
+      "unreadableFolder": "Impossibile leggere la cartella della cronologia delle analisi.",
+      "badId": "Impossibile salvare la cronologia delle analisi: l'identificativo dell'analisi non è valido.",
+      "tooMany": "Impossibile salvare la cronologia delle analisi: la sua cartella contiene troppi elementi da gestire in sicurezza.",
+      "notWritten": "Impossibile salvare la cronologia delle analisi: non è stato possibile scrivere il file.",
+      "empty": "Le analisi completate vengono salvate qui.",
+      "savedNote": "Salvata nella cronologia al termine",
+      "saved": "Salvata nella cronologia",
+      "clearTitle": "Svuotare la cronologia delle analisi?",
+      "leftOut_one": "Un'analisi salvata non è leggibile ed è stata esclusa dalla cronologia.",
+      "leftOut_other": "{count} analisi salvate non sono leggibili e sono state escluse dalla cronologia.",
+      "clearText_one": "Verrà rimossa un'analisi salvata. L'operazione non si può annullare.",
+      "clearText_other": "Verranno rimosse {count} analisi salvate. L'operazione non si può annullare."
+    },
+    "nav": {
+      "otherFiles_one": "{count} altro file",
+      "otherFiles_other": "{count} altri file",
+      "otherItems_one": "{count} altro elemento",
+      "otherItems_other": "{count} altri elementi",
+      "thisFolder": "questa cartella"
+    },
+    "page": {
+      "nothingYet": "Ancora nessuna misurazione.",
+      "veil": "Misura {name}",
+      "largestFolders_one": "La cartella più grande",
+      "largestFolders_other": "Le {count} cartelle più grandi",
+      "largestFiles_one": "Il file più grande",
+      "largestFiles_other": "I {count} file più grandi",
+      "clickSelects": "Un clic seleziona la cartella nell'area di disegno; le sue azioni sono nella scheda Selezionato qui sopra.",
+      "noDrive": "Nessuna unità",
+      "groupBy": "Raggruppa: {name}",
+      "viewAs": "Vista: {name}",
+      "history": "Cronologia",
+      "availableAtEnd": "Disponibile al termine dell'analisi",
+      "measuring": "Misurazione di {root}",
+      "stopped": "Interrotta durante la misurazione di {root}: {size} in {files}.",
+      "notSaved": "Le analisi interrotte non vengono salvate nella cronologia.",
+      "largestFolder": "Cartella più grande",
+      "largestFile": "File più grande",
+      "selected": "Selezionato",
+      "hideExamples": "Nascondi gli esempi",
+      "seeExamples": "Vedi fino a {count} esempi",
+      "dismiss": "Ignora",
+      "removable": "rimovibile",
+      "driveSpace": "{free} liberi su {total}  ({used}% in uso)"
+    },
+    "canvas": {
+      "filesHere": "file qui",
+      "restTip": "file qui · {size} · file sparsi di {of} ed elementi troppo piccoli da disegnare",
+      "smallItems": "elementi piccoli",
+      "smallTip": "elementi piccoli · {size} · file sparsi di {of} ed elementi troppo piccoli da disegnare. Fai doppio clic per guardare da vicino.",
+      "empty": "Ancora niente in questa cartella.",
+      "closedTip": "{tip}\nchiusa: fai doppio clic per vedere il contenuto",
+      "thisLevel": "questo livello",
+      "files": "File",
+      "closed": "Cartelle, chiuse",
+      "small": "Elementi piccoli, raggruppati",
+      "balls_one": "{count} sfera",
+      "balls_other": "{count} sfere",
+      "dashedBalls_one": "{count} sfera tratteggiata",
+      "dashedBalls_other": "{count} sfere tratteggiate",
+      "oneFile": "un file",
+      "onePerFile": "una per file",
+      "filesSub": "{balls}, {what}",
+      "closedSub": "{balls} · fai doppio clic su una per vedere il contenuto",
+      "smallSub": "{balls} · file sparsi ed elementi troppo piccoli da disegnare",
+      "stripTitle": "Cosa mostrano le sfere di {of}",
+      "stripTotal": "{size} · ogni byte è in uno di questi tre",
+      "kindHint": "Punta un tipo per illuminare le sue sfere nell'area di disegno; un clic lo tiene acceso.",
+      "enterHint": "Invio: {action}",
+      "veilHint": "Fai clic o premi Invio per iniziare",
+      "parent": "Cartella superiore",
+      "thisFolderOnly": "Solo questa cartella"
+    },
+    "text": {
+      "files_one": "1 file",
+      "files_other": "{files} file",
+      "fileTypes_one": "1 tipo di file",
+      "fileTypes_other": "{types} tipi di file",
+      "progress": "{files} · {size} finora",
+      "finished": "Completata {day} alle {time} dopo {duration}: {size} in {files}.",
+      "where": {
+        "nearlyAll": "{name} occupa {size}, quasi tutto quello che l'analisi ha contato su {root}.",
+        "most": "{name} occupa {size}, la maggior parte di quello che l'analisi ha contato su {root}.",
+        "overHalf": "{name} occupa {size}, più della metà di quello che l'analisi ha contato su {root}.",
+        "almostHalf": "{name} occupa {size}, quasi la metà di quello che l'analisi ha contato su {root}.",
+        "share": "{name} occupa {size}, il {share}% di quello che l'analisi ha contato su {root}."
+      },
+      "unmeasured": "{gap} dei {inUse} in uso su {root} non sono stati misurati: snapshot, dati propri del file system o cartelle che l'analisi non ha potuto leggere.",
+      "unreadable_one": "1 cartella non è leggibile, quindi il totale è un minimo.",
+      "unreadable_other": "{folders} cartelle non sono leggibili, quindi il totale è un minimo.",
+      "unreadableUnknown": "Alcuni elementi non sono leggibili, quindi il totale è un minimo.",
+      "skippedHeading": "Analisi completata con elementi saltati",
+      "skippedCount_one": "1 elemento non è stato misurato",
+      "skippedCount_other": "{items} elementi non sono stati misurati",
+      "skippedSentence": "L'analisi è completata. Questi elementi non sono stati contati, quindi il totale è incompleto.",
+      "left": "circa {duration} rimanenti",
+      "example": "Per esempio {example}.",
+      "exampleOneSystem": "Per esempio {example}. Lo può leggere solo il sistema.",
+      "exampleManySystem": "Per esempio {example}. Li può leggere solo il sistema.",
+      "examplesNote": "Sono mostrati fino a otto esempi. Alcuni elementi protetti dal sistema o non disponibili potrebbero comunque essere saltati.",
+      "hardLinkLimit": "Raggiunto il limite di tracciamento dei collegamenti fisici. Analizza una cartella più piccola."
+    },
+    "target": {
+      "allDisks": "Tutti i dischi",
+      "allDisksLabel_one": "{name}   {count} unità locale",
+      "allDisksLabel_other": "{name}   {count} unità locali",
+      "driveLabel": "{mount}   {used} usati, {free} liberi",
+      "notConnectedLabel": "{mount}   non collegata",
+      "noLocal": "Nessuna unità locale.",
+      "notConnected": "{mount} non è collegata."
+    },
+    "tile": {
+      "drive": "{mount}   {free} liberi su {total}",
+      "reading": "Lettura delle unità…",
+      "last": "Ultima analisi: {root} {when}",
+      "none": "Ancora nessuna analisi"
+    },
+    "settings": {
+      "scans": "Analisi",
+      "askStop": "Chiedi prima di interrompere un'analisi",
+      "listLength": "Elementi negli elenchi dei file e delle cartelle più grandi",
+      "items": "elementi",
+      "history": "Cronologia",
+      "keepLatest": "Tieni solo le analisi più recenti",
+      "keepLatestHint": "Le analisi più vecchie vengono rimosse quando si salva la successiva",
+      "keep": "Analisi da tenere nella cronologia",
+      "scansUnit": "analisi",
+      "folder": "Cartella della cronologia",
+      "reset": "Ripristina predefinita",
+      "pickTitle": "Scegli la cartella per la cronologia delle analisi",
+      "summary": "Riepilogo",
+      "tile": "Mostra un riquadro nel Riepilogo",
+      "tileHint": "Spazio libero e ultima analisi"
     }
   },
   "benchmarks": {

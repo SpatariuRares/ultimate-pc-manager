@@ -10,14 +10,14 @@ pub const FACILITIES: &[SystemFacility] = &[];
 /// No reason to name.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 
-/// The words of the action that shows an item in the system's file manager.
+/// The catalog key of the words of the action that shows an item in the system's file manager.
 pub fn reveal_label() -> &'static str {
-    "Show in File Explorer"
+    "diskSpace.actions.reveal.windows"
 }
 
-/// The words of the action that moves an item to the trash.
+/// The catalog key of the words of the action that moves an item to the trash.
 pub fn trash_label() -> &'static str {
-    "Move to trash"
+    "diskSpace.actions.trash.windows"
 }
 
 /// No trash command: Disk Space does not offer the trash on Windows (its

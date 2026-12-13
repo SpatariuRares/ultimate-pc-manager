@@ -171,6 +171,238 @@
     "use": {
       "disk": "High while scanning",
       "when": "Only when you start a scan"
+    },
+    "group": {
+      "fileSize": "File Size",
+      "fileType": "File Type",
+      "folderSize": "Folder Size"
+    },
+    "drawing": {
+      "balls": "Balls",
+      "block": "Block"
+    },
+    "category": {
+      "media": "Media",
+      "documents": "Documents",
+      "code": "Code",
+      "archives": "Archives",
+      "applications": "Applications",
+      "system": "System",
+      "other": "Other"
+    },
+    "phase": {
+      "idle": "Idle",
+      "running": "Measuring…",
+      "pausePending": "Pause pending",
+      "paused": "Paused",
+      "stopping": "Stopping…",
+      "finished": "Finished",
+      "stopped": "Partial"
+    },
+    "strip": {
+      "done": "Done {when}",
+      "partial": "Partial {when}",
+      "notScanned": "Not scanned",
+      "keepsRunning": "The scan keeps running if you switch tabs or hide the window."
+    },
+    "when": {
+      "dayAt": "{day} at {time}",
+      "today": "today",
+      "yesterday": "yesterday",
+      "daysAgo": "{days} days ago"
+    },
+    "stop": {
+      "title": "Stop scanning {root}?",
+      "textAt": "The scan is {percent} through. Stopping keeps what has been measured so far on screen, but does not save it to history.",
+      "textPartway": "The scan is partway through. Stopping keeps what has been measured so far on screen, but does not save it to history.",
+      "dontAsk": "Don't ask again",
+      "stopScanning": "Stop Scanning",
+      "keepScanning": "Keep Scanning"
+    },
+    "actions": {
+      "moved": "This item may have moved or been deleted since the scan.",
+      "unavailable": "Item unavailable",
+      "openFolder": "Open the folder",
+      "copyPath": "Copy path",
+      "notTrashable": "The scanned folder and the drives can't be moved to the trash.",
+      "trashCancelled": "Couldn't move the item to the trash: it was cancelled.",
+      "trashFailed": "Couldn't move the item to the trash.",
+      "trashFailedWhy": "Couldn't move the item to the trash. {why}",
+      "trashed": "Moved to the trash: {path}. Rescan to update the sizes.",
+      "seeIn": "See {item} in {page}",
+      "reveal": {
+        "windows": "Show in File Explorer",
+        "linux": "Open location",
+        "macos": "Open location"
+      },
+      "trash": {
+        "windows": "Move to trash",
+        "linux": "Move to trash",
+        "macos": "Move to trash"
+      }
+    },
+    "trash": {
+      "title": "Move to trash?",
+      "text": "Move \"{name}\"{size} to the trash?\n{path}",
+      "confirm": "Move to trash"
+    },
+    "clear": {
+      "confirm": "Clear History",
+      "cancel": "Cancel"
+    },
+    "menu": {
+      "start": "Start",
+      "pause": "Pause",
+      "resume": "Resume",
+      "stop": "Stop",
+      "target": "Target",
+      "chooseFolder": "Choose Folder…",
+      "group": "Group",
+      "view": "View",
+      "clearHistory": "Clear History…",
+      "measure": "Start: measure {name}",
+      "measureAgain": "Start: measure {name} again",
+      "pickTitle": "Choose a folder to measure",
+      "pickButton": "Choose"
+    },
+    "notice": "Disk Space finished measuring {root}: {size} in {files}.",
+    "mostly": "mostly {category}",
+    "history": {
+      "tooBig": "Couldn't save scan history because the retained result exceeds the 16 MiB safety limit.",
+      "noFolder": "Couldn't locate the scan history folder.",
+      "unreadableFolder": "The scan history folder could not be read.",
+      "badId": "Couldn't save scan history because the scan id is malformed.",
+      "tooMany": "Couldn't save scan history because its folder contains too many entries to manage safely.",
+      "notWritten": "Couldn't save scan history: the snapshot file could not be written.",
+      "empty": "Finished scans are saved here.",
+      "savedNote": "Saved to History when it finishes",
+      "saved": "Saved to History",
+      "clearTitle": "Clear the scan history?",
+      "leftOut_one": "One saved scan could not be read and was left out of History.",
+      "leftOut_other": "{count} saved scans could not be read and were left out of History.",
+      "clearText_one": "One saved scan will be removed. This cannot be undone.",
+      "clearText_other": "{count} saved scans will be removed. This cannot be undone."
+    },
+    "nav": {
+      "otherFiles_one": "{count} other file",
+      "otherFiles_other": "{count} other files",
+      "otherItems_one": "{count} other item",
+      "otherItems_other": "{count} other items",
+      "thisFolder": "this folder"
+    },
+    "page": {
+      "nothingYet": "Nothing measured yet.",
+      "veil": "Measure {name}",
+      "largestFolders_one": "Largest folder",
+      "largestFolders_other": "Largest {count} folders",
+      "largestFiles_one": "Largest file",
+      "largestFiles_other": "Largest {count} files",
+      "clickSelects": "A click selects the folder on the canvas; its actions are in the Selected card above.",
+      "noDrive": "No drive",
+      "groupBy": "Group: {name}",
+      "viewAs": "View: {name}",
+      "history": "History",
+      "availableAtEnd": "Available when the scan ends",
+      "measuring": "Measuring {root}",
+      "stopped": "Stopped while measuring {root}: {size} in {files}.",
+      "notSaved": "Stopped scans are not saved to History.",
+      "largestFolder": "Largest folder",
+      "largestFile": "Largest file",
+      "selected": "Selected",
+      "hideExamples": "Hide the examples",
+      "seeExamples": "See up to {count} examples",
+      "dismiss": "Dismiss",
+      "removable": "removable",
+      "driveSpace": "{free} free of {total}  ({used}% used)"
+    },
+    "canvas": {
+      "filesHere": "files here",
+      "restTip": "files here · {size} · loose files of {of} and items too small to draw",
+      "smallItems": "small items",
+      "smallTip": "small items · {size} · loose files of {of} and items too small to draw. Double click to look closer.",
+      "empty": "Nothing in this folder yet.",
+      "closedTip": "{tip}\nclosed: double click to see inside",
+      "thisLevel": "this level",
+      "files": "Files",
+      "closed": "Folders, closed",
+      "small": "Small items, grouped",
+      "balls_one": "{count} ball",
+      "balls_other": "{count} balls",
+      "dashedBalls_one": "{count} dashed ball",
+      "dashedBalls_other": "{count} dashed balls",
+      "oneFile": "one file",
+      "onePerFile": "one per file",
+      "filesSub": "{balls}, {what}",
+      "closedSub": "{balls} · double click one to see inside",
+      "smallSub": "{balls} · loose files and items too small to draw",
+      "stripTitle": "What the balls show of {of}",
+      "stripTotal": "{size} · every byte is in one of these three",
+      "kindHint": "Point at a kind to light up its balls on the canvas; a click keeps it lit.",
+      "enterHint": "Enter: {action}",
+      "veilHint": "Click or press Enter to start",
+      "parent": "Parent",
+      "thisFolderOnly": "This Folder Only"
+    },
+    "text": {
+      "files_one": "1 file",
+      "files_other": "{files} files",
+      "fileTypes_one": "1 file type",
+      "fileTypes_other": "{types} file types",
+      "progress": "{files} · {size} so far",
+      "finished": "Finished {day} at {time} after {duration}: {size} in {files}.",
+      "where": {
+        "nearlyAll": "{name} holds {size}, nearly all of what the scan counted on {root}.",
+        "most": "{name} holds {size}, most of what the scan counted on {root}.",
+        "overHalf": "{name} holds {size}, more than half of what the scan counted on {root}.",
+        "almostHalf": "{name} holds {size}, almost half of what the scan counted on {root}.",
+        "share": "{name} holds {size}, {share}% of what the scan counted on {root}."
+      },
+      "unmeasured": "{gap} of the {inUse} in use on {root} was not measured: snapshots, the filesystem's own data, or folders the scan could not read.",
+      "unreadable_one": "1 folder could not be read, so the total is a floor.",
+      "unreadable_other": "{folders} folders could not be read, so the total is a floor.",
+      "unreadableUnknown": "Some items could not be read, so the total is a floor.",
+      "skippedHeading": "Scan finished with skipped items",
+      "skippedCount_one": "1 item could not be measured",
+      "skippedCount_other": "{items} items could not be measured",
+      "skippedSentence": "The scan has finished. These items could not be counted, so the total is incomplete.",
+      "left": "about {duration} left",
+      "example": "For example {example}.",
+      "exampleOneSystem": "For example {example}. It is readable only by the system.",
+      "exampleManySystem": "For example {example}. They are readable only by the system.",
+      "examplesNote": "Up to eight examples are shown. Some system-protected or unavailable items may still be skipped.",
+      "hardLinkLimit": "Hard-link tracking limit reached. Scan a smaller folder."
+    },
+    "target": {
+      "allDisks": "All disks",
+      "allDisksLabel_one": "{name}   {count} local drive",
+      "allDisksLabel_other": "{name}   {count} local drives",
+      "driveLabel": "{mount}   {used} used, {free} free",
+      "notConnectedLabel": "{mount}   not connected",
+      "noLocal": "No local drives.",
+      "notConnected": "{mount} is not connected."
+    },
+    "tile": {
+      "drive": "{mount}   {free} free of {total}",
+      "reading": "Reading drives…",
+      "last": "Last scan: {root} {when}",
+      "none": "No scan yet"
+    },
+    "settings": {
+      "scans": "Scans",
+      "askStop": "Ask before stopping a scan",
+      "listLength": "Items in the largest files and folders lists",
+      "items": "items",
+      "history": "History",
+      "keepLatest": "Keep only the latest scans",
+      "keepLatestHint": "Older scans are removed when the next one is saved",
+      "keep": "Scans to keep in History",
+      "scansUnit": "scans",
+      "folder": "History folder",
+      "reset": "Reset to default",
+      "pickTitle": "Choose the folder for the scan history",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "Free space and the last scan"
     }
   },
   "benchmarks": {
