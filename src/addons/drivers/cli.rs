@@ -31,7 +31,7 @@ pub fn scope_error(args: &[String]) -> Option<String> {
         return None;
     }
     let valid: Vec<&str> = KernelScope::ALL.iter().map(|s| s.name()).collect();
-    Some(format!("{value} (valid scopes: {})", valid.join(", ")))
+    Some(crate::i18n::tf("drivers.cli.invalidScope", &[("value", &value), ("valid", &valid.join(", "))]))
 }
 
 #[cfg(test)]

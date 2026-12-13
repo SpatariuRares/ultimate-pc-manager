@@ -27,13 +27,13 @@ pub enum FilterRead {
 }
 
 /// Said in place of the list when it needs administrator rights.
-pub const NEEDS_ADMIN: &str = "Needs administrator rights to list filters.";
+pub const NEEDS_ADMIN: &str = "drivers.filters.needsAdmin";
 /// Said under the tab's title.
-pub const FILTERS_INTRO: &str = "File-system minifilters loaded now, as fltmc shows them.";
+pub const FILTERS_INTRO: &str = "drivers.filters.intro";
 /// The read-only reminder at the right of the tab's strip.
-pub const FILTERS_READ_ONLY: &str = "Read-only: unloading a filter can disable security software.";
+pub const FILTERS_READ_ONLY: &str = "drivers.filters.readOnly";
 /// Said in the side area of the tab.
-pub const FILTERS_SIDE: &str = "Filter drivers are listed for information only.";
+pub const FILTERS_SIDE: &str = "drivers.filters.side";
 
 /// `FILTER_INFORMATION_CLASS::FilterAggregateStandardInformation`.
 #[cfg(any(windows, test))]
@@ -98,7 +98,7 @@ pub fn failure(hresult: i32) -> FilterRead {
     match hresult as u32 {
         // E_ACCESSDENIED, ERROR_ACCESS_DENIED, ERROR_PRIVILEGE_NOT_HELD
         0x8007_0005 | 0x8007_0522 | 0x8000_4005 => FilterRead::NeedsAdmin,
-        code => FilterRead::Failed(format!("The Filter Manager answered 0x{code:08X}.")),
+        code => FilterRead::Failed(crate::i18n::tf("drivers.filters.answered", &[("code", &format!("0x{code:08X}"))])),
     }
 }
 

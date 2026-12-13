@@ -20,9 +20,9 @@ use super::filters::{self, FilterDriver, FilterRead};
 use super::engine::{self as drivers, AfterInstall, DeviceDriver, DriverUpdate, HashFor, Hub, KernelDriver, KernelFigures, KernelScope};
 use super::engine::{virustotal_url, BUSY_TEXT};
 use super::problems;
-use super::signature::{signature_text, Signature, SignatureBook};
+use super::signature::{english_signature_text, signature_text, Signature, SignatureBook};
 use super::store::{self, Flags, Selection, StoreFigures, StoreList, StorePackage};
-use crate::addons::plural;
+use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{csv_field, csv_text_field, Action, AddonContext};
 use crate::theme;
 use crate::widgets::parts::{self, BandArea, Mark, StatusBand};
@@ -110,20 +110,20 @@ pub struct UpdateWords {
     pub maker_may: &'static str,
     /// The older-install dialog: {0} model, {1} version.
     pub older_confirm: &'static str,
-    /// The install dialog: {0} how many updates.
-    pub install_confirm: &'static str,
     /// The band's headline before the first check.
     pub not_checked: &'static str,
-    /// What the band's headline counts once checked ("newer driver").
-    pub ready_noun: &'static str,
-    /// What the install dialog and its outcome count ("driver update").
-    pub update_noun: &'static str,
     /// The install dialog's title.
     pub install_title: &'static str,
     /// The install dialog's warning, if any (firmware must not be cut off).
     pub install_warning: Option<&'static str>,
     /// The copied details: {0} title, {1} version, {2} newer or not.
     pub details_line: &'static str,
+}
+
+/// The English text of `key`, for what stays English whatever the
+/// language (the CSV export).
+fn english(key: &'static str) -> &'static str {
+    crate::i18n::catalogs().t(crate::i18n::ENGLISH, key)
 }
 
 /// `template` with `{0}`, `{1}`, ... replaced by `args` in order.
@@ -303,15 +303,15 @@ fn years_between(s: &str, today: (i64, u32, u32)) -> Option<i64> {
 /// makes them look ancient, so the date reads "With Windows" (`words`):
 /// what the date reads, where the system dates its own drivers so.
 fn shipped_with_system(d: &DeviceDriver, words: &PageWords) -> Option<&'static str> {
-    words.shipped_with_system.filter(|_| !d.third_party() && parse_date(&d.date).is_some_and(|(y, _, _)| y <= 2006))
+    words.shipped_with_system.filter(|_| !d.third_party() && parse_date(&d.date).is_some_and(|(y, _, _)| y <= 2006)).map(tr)
 }
 
 /// The details row naming the device's driver (`words`): left out for a
 /// device without one, unless the system names that case.
 pub(super) fn driver_row(d: &DeviceDriver, words: &PageWords) -> Option<(&'static str, String)> {
     match (d.service.is_empty(), words.no_driver) {
-        (false, _) => Some((words.driver_row, d.service.clone())),
-        (true, Some(none)) => Some((words.driver_row, none.to_string())),
+        (false, _) => Some((tr(words.driver_row), d.service.clone())),
+        (true, Some(none)) => Some((tr(words.driver_row), tr(none).to_string())),
         (true, None) => None,
     }
 }
@@ -323,30 +323,47 @@ fn check_the_maker(d: &DeviceDriver, today: (i64, u32, u32), threshold: i64) -> 
 }
 
 /// The kind of device, in words people use, for grouping the list.
+/// Its catalog key: translated where drawn.
 fn kind_of(class: &str) -> &'static str {
     match class.to_ascii_lowercase().as_str() {
-        "display" => "Display",
-        "net" | "netservice" | "nettrans" | "netclient" => "Network",
-        "media" | "audioendpoint" | "audioprocessingobject" => "Sound",
-        "hidclass" | "keyboard" | "mouse" | "xnacomposite" | "xboxcomposite" => "Mice, keyboards and controllers",
-        "bluetooth" => "Bluetooth",
-        "camera" | "image" => "Cameras",
-        "printer" | "printqueue" | "wsdprintdevice" => "Printers",
-        "scsiadapter" | "hdc" | "diskdrive" | "volume" | "volumesnapshot" | "scmdisk" => "Storage",
-        "usb" | "usbdevice" => "USB",
-        "system" | "processor" | "computer" | "firmware" => "Chipset and system",
-        "softwarecomponent" | "softwaredevice" => "Software components",
-        "monitor" => "Monitors",
-        "securitydevices" | "smartcardreader" => "Security",
-        "ports" => "Ports",
-        _ => "Other",
+        "display" => DISPLAY_KIND,
+        "net" | "netservice" | "nettrans" | "netclient" => "drivers.kinds.network",
+        "media" | "audioendpoint" | "audioprocessingobject" => "drivers.kinds.sound",
+        "hidclass" | "keyboard" | "mouse" | "xnacomposite" | "xboxcomposite" => "drivers.kinds.input",
+        "bluetooth" => "drivers.kinds.bluetooth",
+        "camera" | "image" => "drivers.kinds.cameras",
+        "printer" | "printqueue" | "wsdprintdevice" => "drivers.kinds.printers",
+        "scsiadapter" | "hdc" | "diskdrive" | "volume" | "volumesnapshot" | "scmdisk" => "drivers.kinds.storage",
+        "usb" | "usbdevice" => "drivers.kinds.usb",
+        "system" | "processor" | "computer" | "firmware" => "drivers.kinds.system",
+        "softwarecomponent" | "softwaredevice" => "drivers.kinds.software",
+        "monitor" => "drivers.kinds.monitors",
+        "securitydevices" | "smartcardreader" => "drivers.kinds.security",
+        "ports" => "drivers.kinds.ports",
+        _ => "drivers.kinds.other",
     }
 }
 
+/// The kind of the graphics cards.
+const DISPLAY_KIND: &str = "drivers.kinds.display";
+
 fn kind_rank(kind: &str) -> usize {
     [
-        "Display", "Network", "Sound", "Mice, keyboards and controllers", "Bluetooth", "Cameras", "Printers", "Storage", "USB",
-        "Monitors", "Ports", "Security", "Chipset and system", "Software components", "Other",
+        DISPLAY_KIND,
+        "drivers.kinds.network",
+        "drivers.kinds.sound",
+        "drivers.kinds.input",
+        "drivers.kinds.bluetooth",
+        "drivers.kinds.cameras",
+        "drivers.kinds.printers",
+        "drivers.kinds.storage",
+        "drivers.kinds.usb",
+        "drivers.kinds.monitors",
+        "drivers.kinds.ports",
+        "drivers.kinds.security",
+        "drivers.kinds.system",
+        "drivers.kinds.software",
+        "drivers.kinds.other",
     ]
     .iter()
     .position(|k| *k == kind)
@@ -376,15 +393,15 @@ impl ListNote {
         }
         let kernel = scope == Scope::Kernel;
         let title = match self {
-            ListNote::Reading if kernel => WORDS.kernel_reading,
-            ListNote::Reading => "Reading the drivers\u{2026}",
-            ListNote::Failed(reason) => return ("Drivers could not be enumerated".into(), Some(reason.clone())),
-            ListNote::NothingReported => return ("No drivers were reported".into(), Some(WORDS.nothing_reported.into())),
-            ListNote::FilteredOut if kernel => "No matching drivers.",
-            ListNote::FilteredOut if scope == Scope::Problems => "No device has a problem.",
-            ListNote::FilteredOut => "No drivers here.",
-            ListNote::NoMatch if kernel => KERNEL_NO_MATCH,
-            ListNote::NoMatch => "No driver or maker matches what you typed.",
+            ListNote::Reading if kernel => tr(WORDS.kernel_reading),
+            ListNote::Reading => tr("drivers.notes.reading"),
+            ListNote::Failed(reason) => return (tr("drivers.notes.failed").into(), Some(reason.clone())),
+            ListNote::NothingReported => return (tr("drivers.notes.nothingReported").into(), Some(tr(WORDS.nothing_reported).into())),
+            ListNote::FilteredOut if kernel => tr("drivers.notes.noMatchingDrivers"),
+            ListNote::FilteredOut if scope == Scope::Problems => tr("drivers.notes.noProblem"),
+            ListNote::FilteredOut => tr("drivers.notes.noDriversHere"),
+            ListNote::NoMatch if kernel => tr(KERNEL_NO_MATCH),
+            ListNote::NoMatch => tr("drivers.notes.noMatch"),
         };
         (title.into(), None)
     }
@@ -394,18 +411,18 @@ impl ListNote {
     /// The title and the detail line on the Driver store tab.
     fn store_texts(&self) -> (String, Option<String>) {
         let title = match self {
-            ListNote::Reading => "Reading the driver store\u{2026}",
-            ListNote::Failed(reason) => return ("The driver store could not be read".into(), Some(reason.clone())),
-            ListNote::NothingReported => return ("The driver store holds no packages".into(), Some(WORDS.store_nothing_reported.into())),
-            ListNote::FilteredOut => "No packages here.",
-            ListNote::NoMatch => STORE_NO_MATCH,
+            ListNote::Reading => tr("drivers.notes.storeReading"),
+            ListNote::Failed(reason) => return (tr("drivers.notes.storeFailed").into(), Some(reason.clone())),
+            ListNote::NothingReported => return (tr("drivers.notes.storeNothingReported").into(), Some(tr(WORDS.store_nothing_reported).into())),
+            ListNote::FilteredOut => tr("drivers.notes.noPackagesHere"),
+            ListNote::NoMatch => tr(STORE_NO_MATCH),
         };
         (title.into(), None)
     }
 }
 
 /// The empty-filter text on the Driver store tab.
-const STORE_NO_MATCH: &str = "No package, INF, provider or device matches what you typed.";
+const STORE_NO_MATCH: &str = "drivers.notes.storeNoMatch";
 
 /// The note a list shows while `shown` of the `total` drivers its read
 /// returned are listed (`total` before scope, filter and search); `error`
@@ -428,11 +445,11 @@ fn list_note(listing: bool, error: Option<&str>, total: usize, shown: usize, sea
 
 /// Draws the note in place of a list's rows.
 /// The filter hints of the two lists.
-const DEVICE_FILTER_HINT: &str = "Find a driver or maker";
-const KERNEL_FILTER_HINT: &str = "Driver name, service or vendor";
+const DEVICE_FILTER_HINT: &str = "drivers.hints.device";
+const KERNEL_FILTER_HINT: &str = "drivers.hints.kernel";
 
 /// The filter hint of the Filter drivers tab.
-const FILTER_NAME_HINT: &str = "Filter name";
+const FILTER_NAME_HINT: &str = "drivers.hints.filter";
 
 /// How many filters a read found (the tab's count).
 fn filters_count(read: &FilterRead) -> usize {
@@ -451,19 +468,19 @@ fn filter_rows<'a>(list: &'a [FilterDriver], q: &str) -> Vec<&'a FilterDriver> {
 /// detail line; None when there are rows to show.
 fn filter_note(read: Option<&FilterRead>, shown: usize, searching: bool) -> Option<(String, Option<String>)> {
     match read {
-        None => Some(("Reading the filters\u{2026}".into(), None)),
-        Some(FilterRead::NeedsAdmin) => Some((filters::NEEDS_ADMIN.into(), None)),
-        Some(FilterRead::Failed(why)) => Some(("Filters could not be listed".into(), Some(why.clone()))),
+        None => Some((tr("drivers.notes.filtersReading").into(), None)),
+        Some(FilterRead::NeedsAdmin) => Some((tr(filters::NEEDS_ADMIN).into(), None)),
+        Some(FilterRead::Failed(why)) => Some((tr("drivers.notes.filtersFailed").into(), Some(why.clone()))),
         Some(FilterRead::Filters(_)) if shown > 0 => None,
-        Some(FilterRead::Filters(_)) if searching => Some(("No filter matches what you typed.".into(), None)),
-        Some(FilterRead::Filters(_)) => Some(("No filters are loaded.".into(), None)),
+        Some(FilterRead::Filters(_)) if searching => Some((tr("drivers.notes.filtersNoMatch").into(), None)),
+        Some(FilterRead::Filters(_)) => Some((tr("drivers.notes.noFilters").into(), None)),
     }
 }
 
 /// What the side panel says while nothing is selected, where there is no
 /// update search (with one: `WORDS.updates.select_hint`).
-const DEVICE_EMPTY_NO_SEARCH: &str = "Select a device to see its details.";
-const KERNEL_EMPTY: &str = "Select a kernel module to see where it lives, how much memory it holds and whether it can be unloaded.";
+const DEVICE_EMPTY_NO_SEARCH: &str = "drivers.panel.selectDevice";
+const KERNEL_EMPTY: &str = "drivers.panel.selectKernel";
 
 /// "N devices have a problem" with its "Show them" link, while no job runs;
 /// true when the link was clicked.
@@ -474,7 +491,7 @@ fn problem_count_line(ui: &mut Ui, problem_count: usize, idle: bool) -> bool {
     let th = theme::of_ui(ui);
     ui.horizontal(|ui| {
         ui.label(RichText::new(problems::band_text(problem_count)).strong().color(th.red));
-        ui.link("Show them").clicked()
+        ui.link(tr("drivers.band.showThem")).clicked()
     })
     .inner
 }
@@ -487,7 +504,7 @@ fn job_lines(ui: &mut Ui, told: Option<(&str, bool)>, reboot: bool) {
         ui.label(RichText::new(m).size(12.5).color(if err { th.red } else { th.green }));
     }
     if reboot {
-        ui.label(RichText::new(WORDS.restart_to_finish).size(12.5).strong().color(th.amber));
+        ui.label(RichText::new(tr(WORDS.restart_to_finish)).size(12.5).strong().color(th.amber));
     }
 }
 
@@ -502,13 +519,13 @@ fn empty_panel(ui: &mut Ui, text: &str) {
 /// file, or the status bar says why it cannot.
 fn reveal(path: &str, exists: impl Fn(&std::path::Path) -> bool) -> Action {
     if path.trim().is_empty() {
-        return Action::Say("The executable path is not available for this item.".into());
+        return Action::Say(tr("drivers.say.noPath").into());
     }
     let file = std::path::PathBuf::from(path);
     if exists(&file) {
         Action::ShowInExplorer(file)
     } else {
-        Action::Say(format!("The file {path} was not found."))
+        Action::Say(tf("drivers.say.fileNotFound", &[("path", &path)]))
     }
 }
 
@@ -524,7 +541,7 @@ fn show_note(ui: &mut Ui, note: &ListNote, scope: Scope) {
 
 /// Graphics makers publish newer drivers on their own site first.
 fn maker_downloads(d: &DeviceDriver) -> Option<(&'static str, &'static str)> {
-    if kind_of(&d.class) != "Display" {
+    if kind_of(&d.class) != DISPLAY_KIND {
         return None;
     }
     let p = d.provider.to_lowercase();
@@ -599,11 +616,11 @@ fn kernel_text_matches(d: &KernelDriver, q: &str) -> bool {
 
 /// Kernel memory as a tile shows it.
 fn kernel_memory_text(memory: Option<u64>) -> String {
-    memory.map(fmt_size).unwrap_or_else(|| "an unknown amount".into())
+    memory.map(fmt_size).unwrap_or_else(|| tr("drivers.kernel.unknownAmount").into())
 }
 
 /// Said under the tiles when kernel memory could not be worked out.
-const KERNEL_MEMORY_NOTE: &str = "The list of loaded kernel modules could not be read, so kernel memory is not known.";
+const KERNEL_MEMORY_NOTE: &str = "drivers.kernel.memoryNote";
 
 /// Everything the page works out from the lists and the filter: scope
 /// counts, the device list's kinds and folded rows, the kernel rows and
@@ -907,7 +924,7 @@ impl DriversPage {
             (Err(why), _) => actions.push(Action::Say(why)),
             (Ok(sha), HashFor::Copy) => {
                 actions.push(Action::Copy(sha));
-                actions.push(Action::Say("SHA-256 copied.".into()));
+                actions.push(Action::Say(tr("drivers.say.shaCopied").into()));
             }
             (Ok(sha), HashFor::VirusTotal) => self.look_up_on_virustotal(sha),
         }
@@ -967,29 +984,29 @@ impl DriversPage {
         // ------------------------------------------------ actions (the app's header has the title and Refresh)
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let more = ui.add(egui::Button::new("More actions      ").min_size(vec2(0.0, 32.0)));
+                let more = ui.add(egui::Button::new(format!("{}      ", tr("drivers.menu.more"))).min_size(vec2(0.0, 32.0)));
                 let c = Pos2::new(more.rect.right() - 16.0, more.rect.center().y);
                 parts::chevron_down(ui.painter(), c);
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(260.0);
-                    if offered.install_package && parts::admin_button(ui, "Install from an INF file\u{2026}", false, idle).clicked() {
+                    if offered.install_package && parts::admin_button(ui, tr("drivers.menu.installInf"), false, idle).clicked() {
                         let picked = self.context.pick_open_file(&[drivers::INF_FILE, crate::platform::ANY_FILE], None);
                         if let Some(p) = self.chosen(picked) {
                             self.drv_ui.confirm_job = Some(drivers::Redo::Inf(p));
                         }
                         ui.close();
                     }
-                    if offered.scan_hardware && parts::admin_button(ui, "Scan for hardware changes", false, idle).clicked() {
+                    if offered.scan_hardware && parts::admin_button(ui, tr("drivers.menu.scan"), false, idle).clicked() {
                         self.drv.scan();
                         ui.close();
                     }
-                    if ui.add(egui::Button::new("      Export the list as CSV\u{2026}").min_size(vec2(0.0, 32.0))).clicked() {
+                    if ui.add(egui::Button::new(format!("      {}", tr("drivers.menu.exportCsv"))).min_size(vec2(0.0, 32.0))).clicked() {
                         self.export_drivers_csv(&devices, &kernel, updates.as_deref(), &signatures, offered.search_updates);
                         ui.close();
                     }
                 });
                 ui.add_space(8.0);
-                if offered.back_up_packages && parts::admin_button(ui, BACKUP_ALL_LABEL, false, idle).clicked() {
+                if offered.back_up_packages && parts::admin_button(ui, tr(BACKUP_ALL_LABEL), false, idle).clicked() {
                     self.drv_ui.confirm_backup = Some(BackupAsk { names: None, folder: self.drv_ui.backup_folder.clone() });
                 }
             });
@@ -1000,14 +1017,14 @@ impl DriversPage {
             self.drivers_band(ui, offered, &devices, updates.as_deref(), busy.as_deref(), message.as_ref(), refused, reboot, &checked_at, idle, view.problem_count);
         } else {
             // No update search, so no band: the problems and the last job's lines stay.
-            let told = if idle { message.as_ref().map(|(m, err)| (m.as_str(), *err)) } else { refused.then_some((BUSY_TEXT, true)) };
+            let told = if idle { message.as_ref().map(|(m, err)| (m.as_str(), *err)) } else { refused.then_some((tr(BUSY_TEXT), true)) };
             if problem_count_line(ui, view.problem_count, idle) {
                 self.show_problems();
             }
             job_lines(ui, told, reboot);
         }
         if !output.is_empty() {
-            egui::CollapsingHeader::new(RichText::new("Output of the last tool").color(th.label)).id_salt("drv-output").show(ui, |ui| {
+            egui::CollapsingHeader::new(RichText::new(tr("drivers.page.lastOutput")).color(th.label)).id_salt("drv-output").show(ui, |ui| {
                 ui.label(RichText::new(&output).monospace().size(11.0));
             });
         }
@@ -1017,15 +1034,15 @@ impl DriversPage {
 
         // ------------------------------------------------ scope row
         ui.horizontal(|ui| {
-            let mut scopes = vec![(Scope::Hardware, "Hardware drivers", view.hardware_count), (Scope::Builtin, BUILTIN_TAB, view.builtin_count)];
+            let mut scopes = vec![(Scope::Hardware, tr("drivers.tabs.hardware"), view.hardware_count), (Scope::Builtin, tr(BUILTIN_TAB), view.builtin_count)];
             // The scope shows only while there is a problem to list (or it is the chosen one).
             if view.problem_count > 0 || self.drv_ui.scope == Scope::Problems {
-                scopes.push((Scope::Problems, "Problems", view.problem_count));
+                scopes.push((Scope::Problems, tr("drivers.tabs.problems"), view.problem_count));
             }
             scopes.extend([
-                (Scope::Kernel, "Kernel modules", kernel.len()),
-                (Scope::Store, "Driver store", store.len()),
-                (Scope::Filters, "Filter drivers", filter_read.as_deref().map_or(0, filters_count)),
+                (Scope::Kernel, tr("drivers.tabs.kernel"), kernel.len()),
+                (Scope::Store, tr("drivers.tabs.store"), store.len()),
+                (Scope::Filters, tr("drivers.tabs.filters"), filter_read.as_deref().map_or(0, filters_count)),
             ]);
             scopes.retain(|(scope, _, _)| scope.shown(offered));
             if let Some(scope) = parts::ScopeGroup::new(self.drv_ui.scope, &scopes).alert(Scope::Problems).show(ui).clicked {
@@ -1033,7 +1050,7 @@ impl DriversPage {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if matches!(self.drv_ui.scope, Scope::Hardware | Scope::Builtin) {
-                    ui.checkbox(&mut self.drv_ui.show_disconnected, "Show disconnected");
+                    ui.checkbox(&mut self.drv_ui.show_disconnected, tr("drivers.page.showDisconnected"));
                     ui.add_space(8.0);
                 }
                 let hint = match self.drv_ui.scope {
@@ -1042,30 +1059,30 @@ impl DriversPage {
                     Scope::Filters => FILTER_NAME_HINT,
                     _ => DEVICE_FILTER_HINT,
                 };
-                crate::widgets::search_field(ui, &mut self.drv_ui.search, hint, 240.0);
+                crate::widgets::search_field(ui, &mut self.drv_ui.search, tr(hint), 240.0);
             });
         });
         if self.drv_ui.scope == Scope::Kernel {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 for (s, n) in &view.kernel_counts {
-                    ui.selectable_value(&mut self.drv_ui.kernel_filter, *s, format!("{}  {}", s.label(), n));
+                    ui.selectable_value(&mut self.drv_ui.kernel_filter, *s, format!("{}  {}", tr(s.label()), n));
                 }
                 ui.add_space(12.0);
                 let shown = view.kernel_rows.len();
-                ui.label(RichText::new(format!("{shown} shown")).color(th.label).size(12.0));
+                ui.label(RichText::new(tn("drivers.kernel.shown", shown as u64, &[])).color(th.label).size(12.0));
                 if !listed_at.is_empty() {
-                    ui.label(RichText::new(format!("Updated {listed_at}")).color(th.faint).size(12.0));
+                    ui.label(RichText::new(tf("drivers.kernel.updated", &[("time", &listed_at)])).color(th.faint).size(12.0));
                 }
             });
         }
         if self.drv_ui.scope == Scope::Filters {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Filter drivers").strong().color(th.soft));
-                ui.label(RichText::new(filters::FILTERS_INTRO).size(12.0).color(th.label));
+                ui.label(RichText::new(tr("drivers.tabs.filters")).strong().color(th.soft));
+                ui.label(RichText::new(tr(filters::FILTERS_INTRO)).size(12.0).color(th.label));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(filters::FILTERS_READ_ONLY).size(12.0).color(th.faint));
+                    ui.label(RichText::new(tr(filters::FILTERS_READ_ONLY)).size(12.0).color(th.faint));
                 });
             });
         }
@@ -1094,7 +1111,7 @@ impl DriversPage {
             }
             Scope::Filters => {
                 self.filter_list(&mut list_ui, filter_read.as_deref());
-                empty_panel(&mut side_ui, filters::FILTERS_SIDE);
+                empty_panel(&mut side_ui, tr(filters::FILTERS_SIDE));
             }
             scope => {
                 let searching = !self.drv_ui.search.trim().is_empty();
@@ -1120,7 +1137,7 @@ impl DriversPage {
         let words = drivers::security_words();
         let mut open = false;
         crate::widgets::strip(ui, |ui| {
-            ui.label(RichText::new("Security").size(12.0).strong().color(th.soft));
+            ui.label(RichText::new(tr("drivers.page.security")).size(12.0).strong().color(th.soft));
             for (name, state) in view.items {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -1132,7 +1149,7 @@ impl DriversPage {
                     crate::widgets::dot(ui, color);
                     ui.label(RichText::new(format!("{name}:")).size(12.0).color(th.soft));
                     if let Some(state) = state {
-                        ui.label(RichText::new(state.text()).size(12.0).strong().color(th.soft));
+                        ui.label(RichText::new(tr(state.text())).size(12.0).strong().color(th.soft));
                     }
                 });
             }
@@ -1140,11 +1157,11 @@ impl DriversPage {
                 ui.label(RichText::new(&view.note).size(12.0).color(th.label));
             }
             if let Some((text, _)) = words.link {
-                if ui.link(RichText::new(text).size(12.0)).clicked() {
+                if ui.link(RichText::new(tr(text)).size(12.0)).clicked() {
                     open = true;
                 }
             }
-            ui.label(RichText::new(words.read_only).size(12.0).color(th.faint));
+            ui.label(RichText::new(tr(words.read_only)).size(12.0).color(th.faint));
         });
         if open {
             self.open_security_settings();
@@ -1189,19 +1206,19 @@ impl DriversPage {
         let (mark, headline) = if let Some(b) = busy {
             (Mark::Busy, b.to_string())
         } else if updates.is_none() {
-            (Mark::None, WORDS.updates.not_checked.to_string())
+            (Mark::None, tr(WORDS.updates.not_checked).to_string())
         } else if newer.is_empty() {
-            (Mark::Tick, WORDS.updates.all_up_to_date.to_string())
+            (Mark::Tick, tr(WORDS.updates.all_up_to_date).to_string())
         } else {
-            (Mark::Dot(th.amber), format!("{} {} ready for this PC", plural(n, WORDS.updates.ready_noun), if n == 1 { "is" } else { "are" }))
+            (Mark::Dot(th.amber), super::system::ready_headline(n))
         };
         let mut band = StatusBand::new(mark, &headline).actions_width(270.0);
         if busy.is_some() {
-            band = band.sub("You can keep using the app while this runs.");
+            band = band.sub(tr("drivers.band.keepUsing"));
         } else if updates.is_none() {
-            band = band.sub(WORDS.updates.check_explained);
+            band = band.sub(tr(WORDS.updates.check_explained));
         } else if newer.is_empty() {
-            band = band.sub("Graphics cards and some other devices can have newer drivers on their maker's site.");
+            band = band.sub(tr("drivers.band.makerSite"));
         }
         band.show(ui, |ui, area| match area {
             BandArea::Body => {
@@ -1214,7 +1231,7 @@ impl DriversPage {
                             let name = dev.map(|d| d.name.clone()).unwrap_or_else(|| u.model.clone());
                             let r = ui.add(egui::Label::new(RichText::new(name).size(14.0).color(th.soft)).sense(Sense::click()));
                             if let Some(d) = dev {
-                                if r.on_hover_text("Show this driver").clicked() {
+                                if r.on_hover_text(tr("drivers.band.showDriver")).clicked() {
                                     select = Some(d.instance_id.clone());
                                 }
                             }
@@ -1233,28 +1250,28 @@ impl DriversPage {
                         match u.after {
                             AfterInstall::Nothing => {}
                             AfterInstall::Restart => {
-                                ui.label(RichText::new("Needs a restart to finish.").size(12.0).color(th.label));
+                                ui.label(RichText::new(tr("drivers.band.needsRestart")).size(12.0).color(th.label));
                             }
                             AfterInstall::Shutdown => {
-                                ui.label(RichText::new("Needs a shutdown to finish: a restart is not enough.").size(12.0).color(th.label));
+                                ui.label(RichText::new(tr("drivers.band.needsShutdown")).size(12.0).color(th.label));
                             }
                         }
                     }
                     if n > 3 {
-                        ui.label(RichText::new(format!("and {} more", n - 3)).color(th.label));
+                        ui.label(RichText::new(tf("drivers.band.andMore", &[("count", &(n - 3))])).color(th.label));
                     }
                     // A firmware release can come without a date or size.
                     if n == 1 && !newer[0].date.is_empty() {
                         let u = newer[0];
                         ui.label(
-                            RichText::new(fill(WORDS.updates.download_from, &[&u.provider, &long_date(&u.date), &fmt_size(u.size as u64)]))
+                            RichText::new(fill(tr(WORDS.updates.download_from), &[&u.provider, &long_date(&u.date), &fmt_size(u.size as u64)]))
                                 .size(12.0)
                                 .color(th.label),
                         );
                     }
                 }
                 // While a job runs only the refusal of another one is told; the last outcome comes back when the page is free.
-                let told = if idle { message.map(|(m, err)| (m.as_str(), *err)) } else { refused.then_some((BUSY_TEXT, true)) };
+                let told = if idle { message.map(|(m, err)| (m.as_str(), *err)) } else { refused.then_some((tr(BUSY_TEXT), true)) };
                 job_lines(ui, told, reboot);
                 // Updates that cannot install now (a firmware device's problem): why, never offered.
                 if idle {
@@ -1273,10 +1290,10 @@ impl DriversPage {
                             ui.spacing_mut().item_spacing.x = 6.0;
                             let name = dev.map(|d| d.name.clone()).unwrap_or_else(|| u.model.clone());
                             let have = dev
-                                .map(|d| format!("which is older than the {} you have, so it is left out.", d.version))
-                                .unwrap_or_else(|| "which is not newer than the installed driver, so it is left out.".into());
-                            ui.label(RichText::new(fill(WORDS.updates.also_offers, &[&name, &u.version, &have])).size(12.5).color(th.soft));
-                            if offered.install_updates && ui.link(RichText::new("Install it anyway").size(12.5)).clicked() {
+                                .map(|d| tf("drivers.band.olderThanYours", &[("version", &d.version)]))
+                                .unwrap_or_else(|| tr("drivers.band.notNewer").into());
+                            ui.label(RichText::new(fill(tr(WORDS.updates.also_offers), &[&name, &u.version, &have])).size(12.5).color(th.soft));
+                            if offered.install_updates && ui.link(RichText::new(tr("drivers.band.installAnyway")).size(12.5)).clicked() {
                                 self.drv_ui.confirm_older = Some((*u).clone());
                             }
                         });
@@ -1285,25 +1302,25 @@ impl DriversPage {
             }
             BandArea::Actions => {
                 if updates.is_none() || !idle {
-                    if parts::primary_button(ui, "Check for updates", idle).clicked() {
+                    if parts::primary_button(ui, tr("drivers.band.check"), idle).clicked() {
                         self.drv.check_updates();
                     }
-                    ui.label(RichText::new(WORDS.updates.searches).size(11.5).color(th.label));
+                    ui.label(RichText::new(tr(WORDS.updates.searches)).size(11.5).color(th.label));
                 } else {
                     if offered.install_updates && !newer.is_empty() {
-                        let label = if newer.len() == 1 { "Install update".to_string() } else { format!("Install {} updates", newer.len()) };
+                        let label = tn("drivers.band.install", newer.len() as u64, &[]);
                         if parts::admin_button(ui, &label, true, idle).clicked() {
                             self.drv_ui.confirm_job = Some(drivers::Redo::Updates(newer.iter().map(|u| u.id.clone()).collect()));
                         }
-                        ui.label(RichText::new(WORDS.admin_prompt).size(11.5).color(th.label));
+                        ui.label(RichText::new(tr(WORDS.admin_prompt)).size(11.5).color(th.label));
                         ui.add_space(6.0);
                     }
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.add_enabled(idle, egui::Button::new(RichText::new("Check again").color(th.link)).min_size(vec2(0.0, 28.0))).clicked() {
+                            if ui.add_enabled(idle, egui::Button::new(RichText::new(tr("drivers.band.checkAgain")).color(th.link)).min_size(vec2(0.0, 28.0))).clicked() {
                                 self.drv.check_updates();
                             }
-                            ui.label(RichText::new(format!("Checked today at {}", short_time(checked_at))).size(12.0).color(th.label));
+                            ui.label(RichText::new(tf("drivers.band.checkedAt", &[("time", &short_time(checked_at))])).size(12.0).color(th.label));
                         });
                     });
                 }
@@ -1354,9 +1371,9 @@ impl DriversPage {
         let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
         let offered = self.drv.offers();
         // The last column compares with the update search where there is one.
-        let last = if offered.search_updates { WORDS.update_column } else { "Class" };
-        for (i, h) in ["Driver", "Maker", "Version", "Date", last].iter().enumerate() {
-            ui.painter().text(Pos2::new(hr.left() + xs[i], hr.center().y), Align2::LEFT_CENTER, *h, text(12.0), th.label);
+        let last = if offered.search_updates { WORDS.update_column } else { "drivers.columns.class" };
+        for (i, h) in ["drivers.columns.driver", "drivers.columns.maker", "drivers.columns.version", "drivers.columns.date", last].iter().enumerate() {
+            ui.painter().text(Pos2::new(hr.left() + xs[i], hr.center().y), Align2::LEFT_CENTER, tr(h), text(12.0), th.label);
         }
         ui.painter().rect_filled(Rect::from_min_size(Pos2::new(hr.left(), hr.bottom() - 1.0), vec2(w, 1.0)), CornerRadius::ZERO, th.line);
 
@@ -1395,7 +1412,7 @@ impl DriversPage {
                 let r = Rect::from_min_size(origin + vec2(0.0, top(i)), vec2(w, item.height()));
                 let row = match item {
                     Item::Kind { name, count } => {
-                        let t = ui.painter().text(Pos2::new(r.left() + 10.0, r.bottom() - 6.0), Align2::LEFT_BOTTOM, *name, FontId::proportional(13.5), th.text);
+                        let t = ui.painter().text(Pos2::new(r.left() + 10.0, r.bottom() - 6.0), Align2::LEFT_BOTTOM, tr(name), FontId::proportional(13.5), th.text);
                         ui.painter().text(Pos2::new(t.right() + 8.0, r.bottom() - 6.0), Align2::LEFT_BOTTOM, count.to_string(), text(12.0), th.faint);
                         continue;
                     }
@@ -1408,11 +1425,11 @@ impl DriversPage {
                 let p = ui.painter();
                 parts::row_fill(p, r, selected, resp.hovered());
                 let sub = row.sub.map(|s| match s {
-                    Sub::OlderOffer => (fill(WORDS.updates.older_offer, &[upd.map(|u| u.version.as_str()).unwrap_or_default()]), th.faint),
-                    Sub::CheckMaker => (format!("{} years old: check the maker", row.check.unwrap_or_default()), th.amber),
-                    Sub::Folded => (format!("{} entries folded into one", row.count), th.faint),
-                    Sub::NotConnected => ("Not connected".to_string(), th.faint),
-                    Sub::Problem => (problems::row_text(d), th.red),
+                    Sub::OlderOffer => (fill(tr(WORDS.updates.older_offer), &[upd.map(|u| u.version.as_str()).unwrap_or_default()]), th.faint),
+                    Sub::CheckMaker => (tn("drivers.list.checkMaker", row.check.unwrap_or_default() as u64, &[]), th.amber),
+                    Sub::Folded => (tn("drivers.list.folded", row.count as u64, &[]), th.faint),
+                    Sub::NotConnected => (tr("drivers.list.notConnected").to_string(), th.faint),
+                    Sub::Problem => (problems::shown_row_text(d), th.red),
                 });
                 let y1 = if sub.is_some() { r.top() + 12.0 } else { r.center().y };
                 let cell = |i: usize, s: &str, col: Color32| {
@@ -1433,8 +1450,8 @@ impl DriversPage {
                 match (updates, upd) {
                     _ if !offered.search_updates => cell(4, &d.class, th.soft),
                     (None, _) => {}
-                    (Some(_), Some(u)) if u.worth_installing() => cell(4, &format!("New: {}", u.version), th.amber),
-                    (Some(_), _) => cell(4, "Up to date", th.green),
+                    (Some(_), Some(u)) if u.worth_installing() => cell(4, &tf("drivers.list.new", &[("version", &u.version)]), th.amber),
+                    (Some(_), _) => cell(4, tr("drivers.list.upToDate"), th.green),
                 }
                 if let Some((s, col)) = &sub {
                     let s = fit(p, s, &text(11.5), cols[0] + cols[1]);
@@ -1450,15 +1467,15 @@ impl DriversPage {
                 let name = d.name.clone();
                 let device_actions = [drivers::DeviceAction::Rollback, drivers::DeviceAction::toggle_for(d), drivers::DeviceAction::Restart];
                 resp.context_menu(|ui| {
-                    if offered.reads_store && ui.button("Open the driver's folder").clicked() {
+                    if offered.reads_store && ui.button(tr("drivers.actions.openFolder")).clicked() {
                         actions.push(Action::OpenLocation(inf.clone()));
                         ui.close();
                     }
-                    if ui.button("Copy details").clicked() {
+                    if ui.button(tr("drivers.actions.copyDetails")).clicked() {
                         actions.push(Action::Copy(details.clone()));
                         ui.close();
                     }
-                    if ui.button("Search online").clicked() {
+                    if ui.button(tr("drivers.actions.searchOnline")).clicked() {
                         actions.push(Action::SearchOnline(format!("{name} driver")));
                         ui.close();
                     }
@@ -1466,9 +1483,9 @@ impl DriversPage {
                         return;
                     }
                     ui.separator();
-                    ui.label(RichText::new("Device").size(11.5).color(th.faint));
+                    ui.label(RichText::new(tr("drivers.actions.device")).size(11.5).color(th.faint));
                     for action in device_actions {
-                        if crate::widgets::admin_menu_item(ui, action.label(), idle).clicked() {
+                        if crate::widgets::admin_menu_item(ui, tr(action.label()), idle).clicked() {
                             device_pick = Some(DeviceConfirm::new(action, d));
                             ui.close();
                         }
@@ -1489,7 +1506,7 @@ impl DriversPage {
         let offered = self.drv.offers();
         let chosen = self.drv_ui.selected_device.clone().and_then(|id| devices.iter().find(|d| d.instance_id == id));
         if chosen.is_none() {
-            empty_panel(ui, if offered.search_updates { WORDS.updates.select_hint } else { DEVICE_EMPTY_NO_SEARCH });
+            empty_panel(ui, tr(if offered.search_updates { WORDS.updates.select_hint } else { DEVICE_EMPTY_NO_SEARCH }));
             return;
         }
         parts::SidePanel::new("drv-side").show(ui, chosen, |ui, d| {
@@ -1498,8 +1515,8 @@ impl DriversPage {
             let copies = devices.iter().filter(|o| o.name == d.name && o.version == d.version && o.provider == d.provider && (o.present || !d.present)).count();
             ui.label(RichText::new(&d.name).font(display(15.0)).color(th.text));
             let signature = device_signature(d, signatures);
-            let state = if d.present { format!("connected, {}", d.status().to_lowercase()) } else { "not connected".into() };
-            ui.label(RichText::new(format!("{}, {state}", kind_of(&d.class))).size(12.0).color(th.label));
+            let state = if d.present { tf("drivers.panel.connected", &[("status", &d.status().to_lowercase())]) } else { tr("drivers.panel.notConnected").into() };
+            ui.label(RichText::new(format!("{}, {state}", tr(kind_of(&d.class)))).size(12.0).color(th.label));
             ui.add_space(6.0);
             egui::Grid::new("drv-side-grid").striped(false).num_columns(2).spacing([14.0, 5.0]).show(ui, |ui| {
                 let mut row = |k: &str, v: String| {
@@ -1507,18 +1524,18 @@ impl DriversPage {
                     ui.add(egui::Label::new(v).wrap());
                     ui.end_row();
                 };
-                row("Maker", or_dash(&d.provider));
-                row("Version", or_dash(&d.version));
+                row(tr("drivers.details.maker"), or_dash(&d.provider));
+                row(tr("drivers.details.version"), or_dash(&d.version));
                 for (k, v) in signature_rows(signature) {
                     row(k, v);
                 }
-                row("Released", shipped_with_system(d, WORDS).map_or_else(|| long_date(&d.date), String::from));
-                row("Package", or_dash(&d.inf));
+                row(tr("drivers.details.released"), shipped_with_system(d, WORDS).map_or_else(|| long_date(&d.date), String::from));
+                row(tr("drivers.details.package"), or_dash(&d.inf));
                 if let Some((k, v)) = driver_row(d, WORDS) {
                     row(k, v);
                 }
                 if copies > 1 {
-                    row("Entries", format!("{copies} identical entries"));
+                    row(tr("drivers.details.entries"), tn("drivers.details.identicalEntries", copies as u64, &[]));
                 }
             });
             if problems::is_problem(d) {
@@ -1531,28 +1548,28 @@ impl DriversPage {
             match (updates, upd) {
                 _ if !offered.search_updates => {}
                 (None, _) => {
-                    ui.label(RichText::new(WORDS.updates.not_compared).color(th.label));
+                    ui.label(RichText::new(tr(WORDS.updates.not_compared)).color(th.label));
                 }
                 (Some(_), Some(u)) if u.worth_installing() => {
-                    ui.label(RichText::new(WORDS.updates.newer_available).strong().color(th.amber));
+                    ui.label(RichText::new(tr(WORDS.updates.newer_available)).strong().color(th.amber));
                     ui.add_space(4.0);
                     compare(ui, d, u);
                     ui.add_space(6.0);
                     if offered.install_updates {
-                        if parts::admin_button(ui, "Install update", true, idle).clicked() {
+                        if parts::admin_button(ui, tr("drivers.panel.installUpdate"), true, idle).clicked() {
                             self.drv_ui.confirm_job = Some(drivers::Redo::Updates(vec![u.id.clone()]));
                         }
-                        ui.label(RichText::new(format!("{}. Some drivers need a restart.", WORDS.admin_prompt)).size(11.5).color(th.label));
+                        ui.label(RichText::new(tf("drivers.panel.someNeedRestart", &[("who", &tr(WORDS.admin_prompt))])).size(11.5).color(th.label));
                     }
                 }
                 (Some(_), Some(u)) => {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                         tick(ui.painter(), r.center());
-                        ui.label(RichText::new("Up to date").strong().color(th.green));
+                        ui.label(RichText::new(tr("drivers.list.upToDate")).strong().color(th.green));
                     });
-                    ui.label(RichText::new(fill(WORDS.updates.older_than_this, &[&u.version])).size(12.0).color(th.label));
-                    if offered.install_updates && parts::admin_button(ui, &format!("Install {} anyway\u{2026}", u.version), false, idle).clicked() {
+                    ui.label(RichText::new(fill(tr(WORDS.updates.older_than_this), &[&u.version])).size(12.0).color(th.label));
+                    if offered.install_updates && parts::admin_button(ui, &tf("drivers.panel.installAnyway", &[("version", &u.version)]), false, idle).clicked() {
                         self.drv_ui.confirm_older = Some(u.clone());
                     }
                 }
@@ -1560,7 +1577,7 @@ impl DriversPage {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
                         tick(ui.painter(), r.center());
-                        ui.label(RichText::new(WORDS.updates.nothing_newer).strong().color(th.green));
+                        ui.label(RichText::new(tr(WORDS.updates.nothing_newer)).strong().color(th.green));
                     });
                 }
             }
@@ -1568,14 +1585,14 @@ impl DriversPage {
                 // Without an update search there is nothing to compare the maker's site with.
             } else if let Some((maker, url)) = maker_downloads(d) {
                 ui.add_space(4.0);
-                ui.label(RichText::new(fill(WORDS.updates.maker_first, &[maker])).size(12.0).color(th.label));
-                if ui.link(format!("Open {maker} driver downloads")).clicked() {
+                ui.label(RichText::new(fill(tr(WORDS.updates.maker_first), &[maker])).size(12.0).color(th.label));
+                if ui.link(tf("drivers.panel.makerDownloads", &[("maker", &maker)])).clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                 }
             } else if check_the_maker(d, today(), self.old_years).is_some() {
                 ui.add_space(4.0);
-                ui.label(RichText::new(fill(WORDS.updates.maker_may, &[&long_date(&d.date)])).size(12.0).color(th.label));
-                if ui.link("Search for a newer driver").clicked() {
+                ui.label(RichText::new(fill(tr(WORDS.updates.maker_may), &[&long_date(&d.date)])).size(12.0).color(th.label));
+                if ui.link(tr("drivers.panel.searchNewer")).clicked() {
                     actions.push(Action::SearchOnline(format!("{} {} driver", d.provider, d.name)));
                 }
             }
@@ -1583,28 +1600,28 @@ impl DriversPage {
                 ui.add_space(8.0);
                 separator(ui);
                 ui.add_space(8.0);
-                ui.label(RichText::new("Device").strong().color(th.soft));
+                ui.label(RichText::new(tr("drivers.actions.device")).strong().color(th.soft));
                 ui.add_space(4.0);
                 ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
                     for action in [drivers::DeviceAction::Rollback, drivers::DeviceAction::toggle_for(d), drivers::DeviceAction::Restart] {
-                        if parts::admin_button(ui, action.label(), false, idle).clicked() {
+                        if parts::admin_button(ui, tr(action.label()), false, idle).clicked() {
                             self.drv_ui.confirm_device = Some(DeviceConfirm::new(action, d));
                         }
                     }
                 });
                 if let Some(kind) = drivers::protected_kind(&d.class) {
-                    ui.label(RichText::new(format!("This is a {kind}: disabling, restarting or rolling it back asks for a stronger confirmation.")).size(11.5).color(th.amber));
+                    ui.label(RichText::new(tf("drivers.panel.protected", &[("kind", &tr(kind))])).size(11.5).color(th.amber));
                 }
             }
             ui.add_space(10.0);
             ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-                if offered.reads_store && parts::outline_button(ui, "Open the driver's folder", true).clicked() {
+                if offered.reads_store && parts::outline_button(ui, tr("drivers.actions.openFolder"), true).clicked() {
                     actions.push(Action::OpenLocation(d.inf_path()));
                 }
-                if offered.device_manager && parts::outline_button(ui, "Open in Device Manager", true).clicked() {
+                if offered.device_manager && parts::outline_button(ui, tr("drivers.actions.openDeviceManager"), true).clicked() {
                     self.open_device_manager();
                 }
-                if parts::outline_button(ui, "Copy details", true).clicked() {
+                if parts::outline_button(ui, tr("drivers.actions.copyDetails"), true).clicked() {
                     actions.push(Action::Copy(device_details(d, upd, signature)));
                 }
             });
@@ -1616,11 +1633,11 @@ impl DriversPage {
     fn problem_section(&mut self, ui: &mut Ui, d: &DeviceDriver, upd: Option<&DriverUpdate>, offered: Offered, idle: bool) {
         let th = theme::of_ui(ui);
         let p = problems::explain(d.problem);
-        ui.label(RichText::new(format!("Code {}: {}", p.code, p.explanation)).strong().color(th.red));
+        ui.label(RichText::new(tf("drivers.problems.code", &[("code", &p.code), ("explanation", &tr(p.explanation))])).strong().color(th.red));
         let Some(fix) = p.fix else { return };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label(RichText::new("Try:").size(12.0).color(th.label));
+            ui.label(RichText::new(tr("drivers.problems.try")).size(12.0).color(th.label));
             // The action the suggestion links to, when this page has it for this device.
             let device_action = match fix {
                 problems::Fix::Restart => Some(drivers::DeviceAction::Restart),
@@ -1630,7 +1647,7 @@ impl DriversPage {
             .filter(|_| offered.device_actions);
             let update = if fix == problems::Fix::Driver && offered.install_updates { upd.filter(|u| u.worth_installing()) } else { None };
             if device_action.is_some() || update.is_some() {
-                if ui.add_enabled(idle, egui::Link::new(RichText::new(fix.text()).size(12.0))).clicked() {
+                if ui.add_enabled(idle, egui::Link::new(RichText::new(tr(fix.text())).size(12.0))).clicked() {
                     if let Some(action) = device_action {
                         self.drv_ui.confirm_device = Some(DeviceConfirm::new(action, d));
                     } else if let Some(u) = update {
@@ -1638,7 +1655,7 @@ impl DriversPage {
                     }
                 }
             } else {
-                ui.label(RichText::new(fix.text()).size(12.0).color(th.soft));
+                ui.label(RichText::new(tr(fix.text())).size(12.0).color(th.soft));
             }
         });
     }
@@ -1656,7 +1673,7 @@ impl DriversPage {
         kernel_tiles(ui, view.figures);
         if view.figures.memory.is_none() {
             ui.add_space(4.0);
-            ui.label(RichText::new(KERNEL_MEMORY_NOTE).size(12.0).color(th.faint));
+            ui.label(RichText::new(tr(KERNEL_MEMORY_NOTE)).size(12.0).color(th.faint));
         }
         ui.add_space(10.0);
         let rows = &view.kernel_rows;
@@ -1665,7 +1682,8 @@ impl DriversPage {
             return;
         }
         let w = ui.available_width();
-        let fixed = [80.0, 85.0, 85.0, 130.0, 130.0];
+        // State is wide enough for "In esecuzione" (Italian "Running").
+        let fixed = [100.0, 85.0, 85.0, 130.0, 130.0];
         let gap = 12.0;
         let flex = (w - fixed.iter().sum::<f32>() - gap * 7.0 - 20.0).max(240.0);
         let cols = [flex * 0.45, flex * 0.2, fixed[0], fixed[1], fixed[2], fixed[3], flex * 0.35, fixed[4]];
@@ -1675,8 +1693,18 @@ impl DriversPage {
             Some(start)
         }).collect();
         let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
-        for (i, h) in ["Driver", "Name", "State", "Start type", "Type", "Version", "Vendor", "Signature"].iter().enumerate() {
-            ui.painter().text(Pos2::new(hr.left() + xs[i], hr.center().y), Align2::LEFT_CENTER, *h, text(12.0), th.label);
+        let heads = [
+            "drivers.columns.driver",
+            "drivers.columns.name",
+            "drivers.columns.state",
+            "drivers.columns.startType",
+            "drivers.columns.type",
+            "drivers.columns.version",
+            "drivers.columns.vendor",
+            "drivers.columns.signature",
+        ];
+        for (i, h) in heads.iter().enumerate() {
+            ui.painter().text(Pos2::new(hr.left() + xs[i], hr.center().y), Align2::LEFT_CENTER, tr(h), text(12.0), th.label);
         }
         ui.painter().rect_filled(Rect::from_min_size(Pos2::new(hr.left(), hr.bottom() - 1.0), vec2(w, 1.0)), CornerRadius::ZERO, th.line);
         let mut clicked = None;
@@ -1694,9 +1722,9 @@ impl DriversPage {
                 let vals = [
                     d.display.as_str(),
                     d.service.as_str(),
-                    d.state_label(),
-                    d.start_type,
-                    d.kind.label(),
+                    tr(d.state_label()),
+                    tr(d.start_type),
+                    tr(d.kind.label()),
                     if d.version.is_empty() { "\u{2014}" } else { d.version.as_str() },
                     if d.vendor.is_empty() { "\u{2014}" } else { d.vendor.as_str() },
                     signature_label.as_str(),
@@ -1721,34 +1749,34 @@ impl DriversPage {
                 let (path, service, details) = (d.path.clone(), d.service.clone(), kernel_details(d, admin, signature, offered.unload));
                 let unloadable = offered.unload && d.unload_note(admin).0;
                 resp.context_menu(|ui| {
-                    if ui.button("Open file location").clicked() {
+                    if ui.button(tr("drivers.actions.openFileLocation")).clicked() {
                         actions.push(reveal(&path, |p| p.exists()));
                         ui.close();
                     }
-                    if offered.device_manager && ui.button("Open Device Manager").clicked() {
+                    if offered.device_manager && ui.button(tr("drivers.actions.openDeviceManagerShort")).clicked() {
                         open_manager = true;
                         ui.close();
                     }
                     ui.separator();
-                    if ui.button("Copy details").clicked() {
+                    if ui.button(tr("drivers.actions.copyDetails")).clicked() {
                         actions.push(Action::Copy(details.clone()));
                         ui.close();
                     }
                     ui.separator();
-                    ui.label(RichText::new("Advanced").size(11.5).color(th.faint));
-                    if ui.button("Copy service name").clicked() {
+                    ui.label(RichText::new(tr("drivers.actions.advanced")).size(11.5).color(th.faint));
+                    if ui.button(tr("drivers.actions.copyService")).clicked() {
                         actions.push(Action::Copy(service.clone()));
                         ui.close();
                     }
-                    if ui.button("Copy SHA-256").clicked() {
+                    if ui.button(tr("drivers.actions.copySha")).clicked() {
                         hash = Some((path.clone(), HashFor::Copy));
                         ui.close();
                     }
-                    if virustotal && ui.button("Look up on VirusTotal").clicked() {
+                    if virustotal && ui.button(tr("drivers.actions.virusTotal")).clicked() {
                         hash = Some((path.clone(), HashFor::VirusTotal));
                         ui.close();
                     }
-                    if unloadable && ui.button("Unload\u{2026}").clicked() {
+                    if unloadable && ui.button(tr("drivers.actions.unload")).clicked() {
                         unload = Some(service.clone());
                         ui.close();
                     }
@@ -1792,9 +1820,9 @@ impl DriversPage {
         let right = [10.0 + name_w + gap + fixed[0], 10.0 + name_w + gap * 2.0 + fixed[0] + fixed[1], 10.0 + name_w + gap * 3.0 + fixed[0] + fixed[1] + fixed[2]];
         let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
         let p = ui.painter();
-        p.text(Pos2::new(hr.left() + 10.0, hr.center().y), Align2::LEFT_CENTER, "Filter", text(12.0), th.label);
-        for (x, h) in right.iter().zip(["Altitude", "Instances", "Frame"]) {
-            p.text(Pos2::new(hr.left() + x, hr.center().y), Align2::RIGHT_CENTER, h, text(12.0), th.label);
+        p.text(Pos2::new(hr.left() + 10.0, hr.center().y), Align2::LEFT_CENTER, tr("drivers.columns.filter"), text(12.0), th.label);
+        for (x, h) in right.iter().zip(["drivers.columns.altitude", "drivers.columns.instances", "drivers.columns.frame"]) {
+            p.text(Pos2::new(hr.left() + x, hr.center().y), Align2::RIGHT_CENTER, tr(h), text(12.0), th.label);
         }
         p.rect_filled(Rect::from_min_size(Pos2::new(hr.left(), hr.bottom() - 1.0), vec2(w, 1.0)), CornerRadius::ZERO, th.line);
         egui::ScrollArea::vertical().id_salt("drv-filter-list").auto_shrink([false, false]).show_rows(ui, 28.0, rows.len(), |ui, range| {
@@ -1814,7 +1842,7 @@ impl DriversPage {
     fn kernel_side(&mut self, ui: &mut Ui, actions: &mut Vec<Action>, kernel: &[KernelDriver], signatures: &SignatureBook, admin: bool, idle: bool) {
         let chosen = self.drv_ui.selected_kernel.clone().and_then(|s| kernel.iter().find(|d| d.service == s));
         if chosen.is_none() {
-            empty_panel(ui, KERNEL_EMPTY);
+            empty_panel(ui, tr(KERNEL_EMPTY));
             return;
         }
         let (virustotal, mut hash) = (self.virustotal, None);
@@ -1837,27 +1865,27 @@ impl DriversPage {
             separator(ui);
             ui.add_space(10.0);
             ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-                if parts::outline_button(ui, "Open file location", true).clicked() {
+                if parts::outline_button(ui, tr("drivers.actions.openFileLocation"), true).clicked() {
                     actions.push(reveal(&d.path, |p| p.exists()));
                 }
-                if offered.device_manager && parts::outline_button(ui, "Open in Device Manager", true).clicked() {
+                if offered.device_manager && parts::outline_button(ui, tr("drivers.actions.openDeviceManager"), true).clicked() {
                     self.open_device_manager();
                 }
-                if parts::outline_button(ui, "Copy service name", true).clicked() {
+                if parts::outline_button(ui, tr("drivers.actions.copyService"), true).clicked() {
                     actions.push(Action::Copy(d.service.clone()));
                 }
-                if parts::outline_button(ui, "Copy details", true).clicked() {
+                if parts::outline_button(ui, tr("drivers.actions.copyDetails"), true).clicked() {
                     actions.push(Action::Copy(kernel_details(d, admin, signature, offered.unload)));
                 }
-                ui.label(RichText::new("Advanced").size(11.5).color(th.faint));
-                if parts::outline_button(ui, "Copy SHA-256", true).clicked() {
+                ui.label(RichText::new(tr("drivers.actions.advanced")).size(11.5).color(th.faint));
+                if parts::outline_button(ui, tr("drivers.actions.copySha"), true).clicked() {
                     hash = Some(HashFor::Copy);
                 }
-                if virustotal && parts::outline_button(ui, "Look up on VirusTotal", true).clicked() {
+                if virustotal && parts::outline_button(ui, tr("drivers.actions.virusTotal"), true).clicked() {
                     hash = Some(HashFor::VirusTotal);
                 }
                 if unloadable {
-                    if parts::admin_button(ui, "Unload\u{2026}", false, idle).clicked() {
+                    if parts::admin_button(ui, tr("drivers.actions.unload"), false, idle).clicked() {
                         self.drv_ui.confirm_unload = Some(d.service.clone());
                     }
                 }
@@ -1901,8 +1929,17 @@ impl DriversPage {
             })
             .collect();
         let (hr, _) = ui.allocate_exact_size(vec2(w, 24.0), Sense::hover());
-        for (i, h) in ["Package", "Provider", "Class", "Version", "Date", "Signer", "Used by"].iter().enumerate() {
-            ui.painter().text(Pos2::new(hr.left() + xs[i], hr.center().y), Align2::LEFT_CENTER, *h, text(12.0), th.label);
+        let heads = [
+            "drivers.columns.package",
+            "drivers.columns.provider",
+            "drivers.columns.class",
+            "drivers.columns.version",
+            "drivers.columns.date",
+            "drivers.columns.signer",
+            "drivers.columns.usedBy",
+        ];
+        for (i, h) in heads.iter().enumerate() {
+            ui.painter().text(Pos2::new(hr.left() + xs[i], hr.center().y), Align2::LEFT_CENTER, tr(h), text(12.0), th.label);
         }
         ui.painter().rect_filled(Rect::from_min_size(Pos2::new(hr.left(), hr.bottom() - 1.0), vec2(w, 1.0)), CornerRadius::ZERO, th.line);
         let mut clicked = None;
@@ -1939,21 +1976,21 @@ impl DriversPage {
                 let mut x = r.left() + xs[6];
                 for word in flags.words() {
                     let colour = match word {
-                        "Old" => th.amber,
-                        "In use" => th.green,
+                        store::OLD_FLAG => th.amber,
+                        store::IN_USE_FLAG => th.green,
                         _ => th.faint,
                     };
-                    x = painter.text(Pos2::new(x, r.top() + 13.0), Align2::LEFT_CENTER, word, text(12.0), colour).right() + 8.0;
+                    x = painter.text(Pos2::new(x, r.top() + 13.0), Align2::LEFT_CENTER, tr(word), text(12.0), colour).right() + 8.0;
                 }
                 if !p.devices.is_empty() {
-                    painter.text(Pos2::new(r.left() + xs[6], r.top() + 30.0), Align2::LEFT_CENTER, plural(p.devices.len(), "device"), text(11.5), faint);
+                    painter.text(Pos2::new(r.left() + xs[6], r.top() + 30.0), Align2::LEFT_CENTER, tn("drivers.store.devices", p.devices.len() as u64, &[]), text(11.5), faint);
                 }
                 if resp.clicked() {
                     clicked = Some(p.published.clone());
                 }
                 let details = store_details(p, flags);
                 resp.context_menu(|ui| {
-                    if ui.button("Copy details").clicked() {
+                    if ui.button(tr("drivers.actions.copyDetails")).clicked() {
                         actions.push(Action::Copy(details.clone()));
                         ui.close();
                     }
@@ -1973,16 +2010,16 @@ impl DriversPage {
     fn store_actions(&mut self, ui: &mut Ui, list: &StoreList, idle: bool) {
         let old: Vec<String> = list.packages.iter().zip(&list.flags).filter(|(_, f)| f.removable_old()).map(|(p, _)| p.published.clone()).collect();
         let n = self.drv_ui.ticked.len();
-        let remove = if n == 0 { STORE_REMOVE_LABEL.to_string() } else { format!("Remove {n}\u{2026}") };
+        let remove = if n == 0 { tr(STORE_REMOVE_LABEL).to_string() } else { tf("drivers.store.removeCount", &[("count", &n)]) };
         let offered = self.drv.offers();
         ui.horizontal(|ui| {
-            if offered.remove_packages && parts::admin_button(ui, REMOVE_OLD_LABEL, false, idle && !old.is_empty()).clicked() {
+            if offered.remove_packages && parts::admin_button(ui, tr(REMOVE_OLD_LABEL), false, idle && !old.is_empty()).clicked() {
                 self.drv_ui.confirm_remove = Some(RemoveAsk { kind: RemoveKind::Old, names: old.clone(), understood: false });
             }
             if offered.remove_packages && parts::admin_button(ui, &remove, false, idle && n > 0).clicked() {
                 self.drv_ui.confirm_remove = Some(RemoveAsk { kind: RemoveKind::Selected, names: self.drv_ui.ticked.names(), understood: false });
             }
-            if offered.back_up_packages && parts::admin_button(ui, BACKUP_SELECTED_LABEL, false, idle && n > 0).clicked() {
+            if offered.back_up_packages && parts::admin_button(ui, tr(BACKUP_SELECTED_LABEL), false, idle && n > 0).clicked() {
                 self.drv_ui.confirm_backup = Some(BackupAsk { names: Some(self.drv_ui.ticked.names()), folder: self.drv_ui.backup_folder.clone() });
             }
         });
@@ -2007,24 +2044,24 @@ impl DriversPage {
             });
             if flags.inbox {
                 ui.add_space(4.0);
-                ui.label(RichText::new(WORDS.store_inbox_note).size(12.0).color(th.faint));
+                ui.label(RichText::new(tr(WORDS.store_inbox_note)).size(12.0).color(th.faint));
             }
             ui.add_space(8.0);
             separator(ui);
             ui.add_space(10.0);
             ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-                if parts::outline_button(ui, "Copy details", true).clicked() {
+                if parts::outline_button(ui, tr("drivers.actions.copyDetails"), true).clicked() {
                     actions.push(Action::Copy(store_details(p, flags)));
                 }
                 // Inbox packages are never offered for removal.
                 if offered.remove_packages && !flags.inbox {
                     let one = vec![p.published.clone()];
-                    if parts::admin_button(ui, STORE_REMOVE_LABEL, false, idle).clicked() {
+                    if parts::admin_button(ui, tr(STORE_REMOVE_LABEL), false, idle).clicked() {
                         ask = Some(RemoveAsk { kind: RemoveKind::Selected, names: one.clone(), understood: false });
                     }
                     if flags.in_use {
-                        ui.label(RichText::new(store::NOT_REMOVED_IN_USE).size(12.0).color(th.faint));
-                        if parts::destructive_button(ui, FORCE_LABEL, idle).clicked() {
+                        ui.label(RichText::new(tr(store::NOT_REMOVED_IN_USE)).size(12.0).color(th.faint));
+                        if parts::destructive_button(ui, tr(FORCE_LABEL), idle).clicked() {
                             ask = Some(RemoveAsk { kind: RemoveKind::Forced, names: one, understood: false });
                         }
                     }
@@ -2047,10 +2084,10 @@ impl DriversPage {
         let ctx = ui.ctx().clone();
         let idle = self.job_free();
         if let Some(sha) = self.drv_ui.confirm_virustotal.clone() {
-            let spec = ConfirmWindow::new("Look up on VirusTotal", "Send SHA-256");
+            let spec = ConfirmWindow::new(tr("drivers.actions.virusTotal"), tr("drivers.dialogs.sendSha"));
             let decided = confirm_window(&ctx, spec, |ui| {
-                ui.label("Send this file's SHA-256 to VirusTotal? The file itself is not uploaded.");
-                ui.label(RichText::new("Asked once. Off by default in Settings \u{203a} Add-ons \u{203a} Drivers.").color(th.label));
+                ui.label(tr("drivers.dialogs.sendShaAsk"));
+                ui.label(RichText::new(tr("drivers.dialogs.askedOnce")).color(th.label));
             });
             if decided == Some(true) {
                 self.virustotal_consent = true;
@@ -2061,10 +2098,10 @@ impl DriversPage {
             }
         }
         if let Some(service) = self.drv_ui.confirm_unload.clone() {
-            let spec = ConfirmWindow { admin: true, busy: Some((BUSY_TEXT, idle)), ..ConfirmWindow::new("Unload this driver?", "Unload") };
+            let spec = ConfirmWindow { admin: true, busy: Some((tr(BUSY_TEXT), idle)), ..ConfirmWindow::new(tr("drivers.dialogs.unloadTitle"), tr("drivers.dialogs.unload")) };
             let decided = confirm_window(&ctx, spec, |ui| {
-                ui.label(fill(WORDS.unload_asked, &[&service]));
-                ui.label(RichText::new(format!("Devices that use it stop working until it loads again or {}.", drivers::words().system_restarts)).color(th.label));
+                ui.label(fill(tr(WORDS.unload_asked), &[&service]));
+                ui.label(RichText::new(tf("drivers.dialogs.unloadEffect", &[("restart", &tr(drivers::words().system_restarts))])).color(th.label));
             });
             if decided == Some(true) {
                 self.drv.unload(service);
@@ -2074,11 +2111,11 @@ impl DriversPage {
             }
         }
         if let Some(u) = self.drv_ui.confirm_older.clone() {
-            let label = format!("Install {}", u.version);
-            let spec = ConfirmWindow { admin: true, restore_point: Some(&mut self.restore_point), busy: Some((BUSY_TEXT, idle)), ..ConfirmWindow::new("Install an older driver?", &label) };
+            let label = tf("drivers.dialogs.installVersion", &[("version", &u.version)]);
+            let spec = ConfirmWindow { admin: true, restore_point: Some(&mut self.restore_point), busy: Some((tr(BUSY_TEXT), idle)), ..ConfirmWindow::new(tr("drivers.dialogs.olderTitle"), &label) };
             let decided = confirm_window(&ctx, spec, |ui| {
-                ui.label(fill(WORDS.updates.older_confirm, &[&u.model, &u.version]));
-                ui.label(RichText::new("It is not newer than the driver you have. Install it only to go back to that version.").color(th.label));
+                ui.label(fill(tr(WORDS.updates.older_confirm), &[&u.model, &u.version]));
+                ui.label(RichText::new(tr("drivers.dialogs.olderNote")).color(th.label));
             });
             if decided == Some(true) {
                 self.drv.install_with(vec![u.id.clone()], self.restore_point);
@@ -2088,15 +2125,15 @@ impl DriversPage {
             }
         }
         if let Some(mut confirm) = self.drv_ui.confirm_device.clone() {
-            let title = format!("{} {}?", confirm.action.label().split(' ').next().unwrap_or_default(), confirm.name);
+            let title = tf(confirm.action.ask(), &[("name", &confirm.name)]);
             let spec = ConfirmWindow {
                 admin: true,
                 restore_point: Some(&mut self.restore_point),
                 strong_warning: confirm.warning.as_deref().map(|w| (w, &mut confirm.understood)),
-                busy: Some((BUSY_TEXT, idle)),
-                ..ConfirmWindow::new(&title, confirm.action.label())
+                busy: Some((tr(BUSY_TEXT), idle)),
+                ..ConfirmWindow::new(&title, tr(confirm.action.label()))
             };
-            let consequence = confirm.action.consequence();
+            let consequence = tr(confirm.action.consequence());
             let decided = confirm_window(&ctx, spec, |ui| {
                 ui.label(RichText::new(consequence).color(th.soft));
             });
@@ -2112,17 +2149,17 @@ impl DriversPage {
         if let Some(job) = self.drv_ui.confirm_job.clone().filter(|j| !matches!(j, drivers::Redo::Remove { .. })) {
             let (title, what, label) = match &job {
                 drivers::Redo::Remove { .. } => ("", String::new(), ""),
-                drivers::Redo::Updates(ids) => (WORDS.updates.install_title, fill(WORDS.updates.install_confirm, &[&plural(ids.len(), WORDS.updates.update_noun)]), "Install"),
-                drivers::Redo::Inf(path) => ("Install this driver package?", format!("{path} will be added and installed on matching devices."), "Install"),
+                drivers::Redo::Updates(ids) => (tr(WORDS.updates.install_title), super::system::install_confirm(ids.len()), tr("drivers.dialogs.install")),
+                drivers::Redo::Inf(path) => (tr("drivers.dialogs.infTitle"), tf("drivers.dialogs.infWhat", &[("path", &path)]), tr("drivers.dialogs.install")),
                 // Device actions have their own dialog (`confirm_device`).
-                drivers::Redo::Device(action, _) => (action.label(), action.consequence().to_string(), action.label()),
+                drivers::Redo::Device(action, _) => (tr(action.label()), tr(action.consequence()).to_string(), tr(action.label())),
             };
             let installs_updates = matches!(job, drivers::Redo::Updates(_));
             // Only Windows makes a restore point before installing updates
             // (Linux's firmware updates through fwupd keep none).
             let restore_point = (cfg!(windows) || !installs_updates).then_some(&mut self.restore_point);
-            let warning = WORDS.updates.install_warning.filter(|_| installs_updates);
-            let spec = ConfirmWindow { admin: true, restore_point, busy: Some((BUSY_TEXT, idle)), ..ConfirmWindow::new(title, label) };
+            let warning = WORDS.updates.install_warning.filter(|_| installs_updates).map(tr);
+            let spec = ConfirmWindow { admin: true, restore_point, busy: Some((tr(BUSY_TEXT), idle)), ..ConfirmWindow::new(title, label) };
             let decided = confirm_window(&ctx, spec, |ui| {
                 ui.label(what);
                 if let Some(warning) = warning {
@@ -2146,10 +2183,10 @@ impl DriversPage {
         // The restore point could not be made, so nothing was changed yet.
         let prompt = self.drv.lock().restore_prompt.clone();
         if let Some(prompt) = prompt {
-            let spec = ConfirmWindow { admin: true, ..ConfirmWindow::new("Restore point not created", "Continue") };
+            let spec = ConfirmWindow { admin: true, ..ConfirmWindow::new(tr("drivers.dialogs.restoreTitle"), tr("drivers.dialogs.continue")) };
             let decided = confirm_window(&ctx, spec, |ui| {
                 ui.label(RichText::new(&prompt.reason).color(th.amber));
-                ui.label("Continue without a new restore point?");
+                ui.label(tr("drivers.dialogs.restoreAsk"));
             });
             match decided {
                 Some(true) => self.drv.continue_without_restore(),
@@ -2174,39 +2211,39 @@ impl DriversPage {
             })
             .collect();
         let title = match (ask.kind, ask.names.as_slice()) {
-            (RemoveKind::Old, names) => format!("Remove {}?", plural(names.len(), "old package")),
-            (RemoveKind::Forced, [one]) => format!("Remove {one} even if in use?"),
-            (_, [one]) => format!("Remove {one}?"),
-            (_, names) => format!("Remove {}?", plural(names.len(), "driver package")),
+            (RemoveKind::Old, names) => tn("drivers.dialogs.removeOld", names.len() as u64, &[]),
+            (RemoveKind::Forced, [one]) => tf("drivers.dialogs.removeForced", &[("name", &one)]),
+            (_, [one]) => tf("drivers.dialogs.removeOne", &[("name", &one)]),
+            (_, names) => tn("drivers.dialogs.removePackages", names.len() as u64, &[]),
         };
         let label = match ask.kind {
-            RemoveKind::Old => REMOVE_OLD_LABEL,
-            RemoveKind::Forced => "Remove even if in use",
-            RemoveKind::Selected => "Remove",
+            RemoveKind::Old => tr(REMOVE_OLD_LABEL),
+            RemoveKind::Forced => tr("drivers.dialogs.removeEvenInUse"),
+            RemoveKind::Selected => tr("drivers.dialogs.remove"),
         };
         let idle = self.job_free();
         let mut understood = ask.understood;
         let name = ask.names.first().map(String::as_str).unwrap_or_default();
         let users: Vec<&str> = packages.iter().find(|p| p.published == name).map(|p| p.devices.iter().map(|d| d.name.as_str()).collect()).unwrap_or_default();
-        let warning = format!("{} stops working and may not come back until you reinstall its driver.", if users.is_empty() { "A device".to_string() } else { users.join(", ") });
+        let warning = if users.is_empty() { tr("drivers.dialogs.aDeviceStops").to_string() } else { tf("drivers.dialogs.devicesStop", &[("devices", &users.join(", "))]) };
         let spec = ConfirmWindow {
             admin: true,
             restore_point: Some(&mut self.restore_point),
             strong_warning: (ask.kind == RemoveKind::Forced).then_some((warning.as_str(), &mut understood)),
-            busy: Some((BUSY_TEXT, idle)),
+            busy: Some((tr(BUSY_TEXT), idle)),
             ..ConfirmWindow::new(&title, label)
         };
         let decided = confirm_window(&ui.ctx().clone(), spec, |ui| {
             for (line, in_use) in &lines {
                 ui.label(line);
                 if *in_use && ask.kind == RemoveKind::Selected {
-                    ui.label(RichText::new("In use: will be refused").size(12.0).color(th.amber));
+                    ui.label(RichText::new(tr("drivers.dialogs.inUseRefused")).size(12.0).color(th.amber));
                 }
             }
             let note = match ask.kind {
-                RemoveKind::Selected => REMOVE_SELECTED_NOTE.to_string(),
-                RemoveKind::Old => REMOVE_OLD_NOTE.to_string(),
-                RemoveKind::Forced => format!("Runs pnputil /delete-driver {name} /uninstall /force."),
+                RemoveKind::Selected => tr(REMOVE_SELECTED_NOTE).to_string(),
+                RemoveKind::Old => tr(REMOVE_OLD_NOTE).to_string(),
+                RemoveKind::Forced => tf("drivers.dialogs.runsPnputil", &[("name", &name)]),
             };
             ui.label(RichText::new(note).size(12.0).color(th.label));
         });
@@ -2241,26 +2278,26 @@ impl DriversPage {
             Some(names) => names.len(),
             None => store::third_party(&self.drv.lock().store).len(),
         };
-        let title = if ask.names.is_none() { "Back up every third-party driver".to_string() } else { format!("Back up {}", plural(n, "selected package")) };
+        let title = if ask.names.is_none() { tr("drivers.dialogs.backUpAll").to_string() } else { tn("drivers.dialogs.backUpSelected", n as u64, &[]) };
         let dated = store::backup_folder(ask.folder.trim(), today());
         let idle = self.job_free();
         let mut browse = false;
-        let label = format!("Back up {}", plural(n, "package"));
-        let spec = ConfirmWindow { admin: true, enabled: !ask.folder.trim().is_empty() && n > 0, busy: Some((BUSY_TEXT, idle)), ..ConfirmWindow::new(&title, &label) };
+        let label = tn("drivers.dialogs.backUp", n as u64, &[]);
+        let spec = ConfirmWindow { admin: true, enabled: !ask.folder.trim().is_empty() && n > 0, busy: Some((tr(BUSY_TEXT), idle)), ..ConfirmWindow::new(&title, &label) };
         let decided = confirm_window(&ui.ctx().clone(), spec, |ui| {
-            ui.label(RichText::new("Folder").size(12.0).color(th.label));
+            ui.label(RichText::new(tr("drivers.dialogs.folder")).size(12.0).color(th.label));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut ask.folder).hint_text("Choose a folder").desired_width(280.0));
-                if ui.button("Browse\u{2026}").clicked() {
+                ui.add(egui::TextEdit::singleline(&mut ask.folder).hint_text(tr("drivers.dialogs.chooseFolder")).desired_width(280.0));
+                if ui.button(tr("drivers.dialogs.browse")).clicked() {
                     browse = true;
                 }
             });
             let sub = dated.rsplit(std::path::MAIN_SEPARATOR).next().unwrap_or_default();
-            ui.label(RichText::new(format!("A dated subfolder is created ({sub}).")).size(12.0).color(th.label));
-            ui.label(RichText::new(store::BACKUP_RESTORE_NOTE).size(12.0).color(th.label));
+            ui.label(RichText::new(tf("drivers.dialogs.datedSubfolder", &[("folder", &sub)])).size(12.0).color(th.label));
+            ui.label(RichText::new(tr(store::BACKUP_RESTORE_NOTE)).size(12.0).color(th.label));
         });
         if browse {
-            let picked = self.context.pick_folder("Back up drivers to", "Choose");
+            let picked = self.context.pick_folder(tr("drivers.dialogs.backUpTo"), tr("drivers.dialogs.choose"));
             if let Some(folder) = self.chosen(picked) {
                 ask.folder = folder;
             }
@@ -2281,8 +2318,8 @@ impl DriversPage {
         let Some(path) = self.chosen(picked) else { return };
         let s = drivers_csv(devices, kernel, updates, signatures, update_column);
         match std::fs::write(&path, format!("\u{feff}{s}")) {
-            Ok(()) => self.say(format!("Saved {path}")),
-            Err(e) => self.say(format!("Could not save: {e}")),
+            Ok(()) => self.say(tf("drivers.say.saved", &[("path", &path)])),
+            Err(e) => self.say(tf("drivers.say.notSaved", &[("error", &e)])),
         }
     }
 }
@@ -2290,7 +2327,7 @@ impl DriversPage {
 /// The export's header line, in this system's words; the update column only
 /// with `update_column` (the update search is offered).
 pub fn csv_header(update_column: bool) -> String {
-    let update_header = if update_column { format!("{},", WORDS.update_column) } else { String::new() };
+    let update_header = if update_column { format!("{},", english(WORDS.update_column)) } else { String::new() };
     format!("Kind,Name,Class/Type,Provider/Vendor,Version,Date,Status,INF/Service,{update_header}Instance ID/Path,Start type,Load index,Kernel memory (bytes),Load order group,Depends on,Signature,Problem code,Problem")
 }
 
@@ -2309,7 +2346,7 @@ fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Optio
             (Some(_), Some(u)) => format!("up to date (offers older {})", u.version),
             (Some(_), None) => "up to date".to_string(),
         };
-        let f = ["Device", &d.name, &d.class, &d.provider, &d.version, &d.date, &d.status(), &d.inf, &up, &d.instance_id];
+        let f = ["Device", &d.name, &d.class, &d.provider, &d.version, &d.date, &d.status_in_english(), &d.inf, &up, &d.instance_id];
         let mut line: Vec<String> = f.iter().map(|x| csv_text_field(x)).collect();
         if !update_column {
             line.remove(8);
@@ -2317,18 +2354,18 @@ fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Optio
         // The kernel-only columns are empty on a device row.
         line.extend(std::iter::repeat(String::new()).take(5));
         // A device with no driver INF has no signature to show.
-        line.push(csv_text_field(&if d.inf.is_empty() { String::new() } else { signature_text(device_signature(d, signatures)) }));
+        line.push(csv_text_field(&if d.inf.is_empty() { String::new() } else { english_signature_text(device_signature(d, signatures)) }));
         let problem = problems::is_problem(d).then(|| problems::explain(d.problem));
         line.push(csv_field(&problem.map(|p| p.code.to_string()).unwrap_or_default()));
-        line.push(csv_text_field(problem.map_or("", |p| p.explanation)));
+        line.push(csv_text_field(problem.map_or("", |p| english(p.explanation))));
         s.push_str(&line.join(","));
         s.push('\n');
     }
     for d in kernel {
         let depends: Vec<String> = d.depends_services.iter().cloned().chain(d.depends_groups.iter().map(|g| format!("group {g}"))).collect();
         let text = [
-            "Kernel driver", &d.display, d.kind.label(), &d.vendor, &d.version, "", d.state_label(),
-            &d.service, "", &d.path, d.start_type,
+            "Kernel driver", &d.display, english(d.kind.label()), &d.vendor, &d.version, "", english(d.state_label()),
+            &d.service, "", &d.path, english(d.start_type),
         ];
         let mut cells: Vec<String> = text.iter().map(|x| csv_text_field(x)).collect();
         if !update_column {
@@ -2338,7 +2375,7 @@ fn drivers_csv(devices: &[DeviceDriver], kernel: &[KernelDriver], updates: Optio
         cells.push(csv_field(&d.image_size.map(|i| i.to_string()).unwrap_or_default()));
         cells.push(csv_text_field(&d.group));
         cells.push(csv_text_field(&depends.join("; ")));
-        cells.push(csv_text_field(&signature_text(signatures.of(&d.path))));
+        cells.push(csv_text_field(&english_signature_text(signatures.of(&d.path))));
         // A driver service has no problem code.
         cells.extend([String::new(), String::new()]);
         s.push_str(&cells.join(","));
@@ -2379,10 +2416,10 @@ fn compare(ui: &mut Ui, d: &DeviceDriver, u: &DriverUpdate) {
     let th = theme::of_ui(ui);
     egui::Grid::new("drv-compare").striped(false).num_columns(3).spacing([12.0, 6.0]).show(ui, |ui| {
         ui.label("");
-        ui.label(RichText::new("Installed").size(12.0).color(th.label));
-        ui.label(RichText::new(WORDS.updates.offered_column).size(12.0).color(th.amber));
+        ui.label(RichText::new(tr("drivers.compare.installed")).size(12.0).color(th.label));
+        ui.label(RichText::new(tr(WORDS.updates.offered_column)).size(12.0).color(th.amber));
         ui.end_row();
-        ui.label(RichText::new("Version").color(th.label));
+        ui.label(RichText::new(tr("drivers.details.version")).color(th.label));
         let version = |ui: &mut Ui, v: &str, other: &str, col: Color32| {
             let (head, tail) = split_version(v, other);
             let mut job = egui::text::LayoutJob::default();
@@ -2393,12 +2430,12 @@ fn compare(ui: &mut Ui, d: &DeviceDriver, u: &DriverUpdate) {
         version(ui, &d.version, &u.version, th.text);
         version(ui, &u.version, &d.version, th.amber);
         ui.end_row();
-        ui.label(RichText::new("Released").color(th.label));
+        ui.label(RichText::new(tr("drivers.details.released")).color(th.label));
         ui.label(long_date(&d.date));
         ui.label(long_date(&u.date));
         ui.end_row();
-        ui.label(RichText::new("Download").color(th.label));
-        ui.label(RichText::new("On this PC").color(th.faint));
+        ui.label(RichText::new(tr("drivers.compare.download")).color(th.label));
+        ui.label(RichText::new(tr("drivers.compare.onThisPc")).color(th.faint));
         ui.label(fmt_size(u.size as u64));
         ui.end_row();
     });
@@ -2420,34 +2457,34 @@ fn device_signature<'a>(d: &DeviceDriver, signatures: &'a SignatureBook) -> Opti
 /// The Signature row (what the check found) and, when there is one, the
 /// Signer row (who signed), as both detail panels show them.
 fn signature_rows(signature: Option<&Signature>) -> Vec<(&'static str, String)> {
-    let mut rows = vec![("Signature", signature_text(signature))];
+    let mut rows = vec![(tr("drivers.columns.signature"), signature_text(signature))];
     if let Some(signer) = signature.and_then(Signature::signer) {
-        rows.push(("Signer", signer.to_string()));
+        rows.push((tr("drivers.columns.signer"), signer.to_string()));
     }
     rows
 }
 
 fn device_details(d: &DeviceDriver, u: Option<&DriverUpdate>, signature: Option<&Signature>) -> String {
-    let mut s = format!(
-        "Device: {}\nClass: {}\nManufacturer: {}\nProvider: {}\nVersion: {}\nDate: {}\nINF: {}\nService: {}\nStatus: {}\nInstance ID: {}\nHardware IDs: {}\n",
-        d.name,
-        d.class,
-        d.manufacturer,
-        d.provider,
-        d.version,
-        d.date,
-        d.inf,
-        d.service,
-        d.status(),
-        d.instance_id,
-        d.hardware_ids.join("; ")
-    );
+    let fields = [
+        (tr("drivers.copy.device"), d.name.clone()),
+        (tr("drivers.copy.class"), d.class.clone()),
+        (tr("drivers.copy.manufacturer"), d.manufacturer.clone()),
+        (tr("drivers.columns.provider"), d.provider.clone()),
+        (tr("drivers.columns.version"), d.version.clone()),
+        (tr("drivers.columns.date"), d.date.clone()),
+        ("INF", d.inf.clone()),
+        (tr("drivers.copy.service"), d.service.clone()),
+        (tr("drivers.copy.status"), d.status()),
+        (tr("drivers.copy.instanceId"), d.instance_id.clone()),
+        (tr("drivers.copy.hardwareIds"), d.hardware_ids.join("; ")),
+    ];
+    let mut s: String = fields.iter().map(|(k, v)| format!("{k}: {v}\n")).collect();
     for (k, v) in signature_rows(signature) {
         s.push_str(&format!("{k}: {v}\n"));
     }
     if let Some(u) = u {
-        let what = if u.worth_installing() { "newer" } else { "not newer" };
-        s.push_str(&format!("{}\n", fill(WORDS.updates.details_line, &[&u.title, &u.version, what])));
+        let what = tr(if u.worth_installing() { "drivers.copy.newer" } else { "drivers.copy.notNewer" });
+        s.push_str(&format!("{}\n", fill(tr(WORDS.updates.details_line), &[&u.title, &u.version, what])));
     }
     s
 }
@@ -2456,18 +2493,19 @@ fn device_details(d: &DeviceDriver, u: Option<&DriverUpdate>, signature: Option<
 const STORE_ROW: f32 = 40.0;
 
 /// The filter box's hint on the Driver store tab.
-const STORE_FILTER_HINT: &str = "Package, INF, provider or device";
+const STORE_FILTER_HINT: &str = "drivers.hints.store";
 
 /// Width of the tick box column of the store's rows.
 const STORE_TICK_W: f32 = 28.0;
 
-const REMOVE_OLD_LABEL: &str = "Remove old packages";
-const STORE_REMOVE_LABEL: &str = "Remove\u{2026}";
-const BACKUP_SELECTED_LABEL: &str = "Back up selected";
-const BACKUP_ALL_LABEL: &str = "Back up drivers\u{2026}";
-const FORCE_LABEL: &str = "Remove even if in use\u{2026}";
-const REMOVE_SELECTED_NOTE: &str = "Never forced. Packages in use are refused.";
-const REMOVE_OLD_NOTE: &str = "Only packages flagged Old and not In use.";
+// The Driver store's buttons and notes: catalog keys.
+const REMOVE_OLD_LABEL: &str = "drivers.store.removeOld";
+const STORE_REMOVE_LABEL: &str = "drivers.store.remove";
+const BACKUP_SELECTED_LABEL: &str = "drivers.store.backUpSelected";
+const BACKUP_ALL_LABEL: &str = "drivers.store.backUpAll";
+const FORCE_LABEL: &str = "drivers.store.force";
+const REMOVE_SELECTED_NOTE: &str = "drivers.store.removeSelectedNote";
+const REMOVE_OLD_NOTE: &str = "drivers.store.removeOldNote";
 #[cfg(test)]
 const FORCE_UNDERSTOOD: &str = "I understand, continue anyway";
 
@@ -2476,15 +2514,15 @@ const FORCE_UNDERSTOOD: &str = "I understand, continue anyway";
 /// words after it, in order. The disk figures say "unknown" when no
 /// package's folder could be measured.
 fn store_figure_words(f: &StoreFigures) -> Vec<(String, &'static str)> {
-    let size = |b: Option<u64>| b.map(fmt_size).unwrap_or_else(|| "unknown".into());
+    let size = |b: Option<u64>| b.map(fmt_size).unwrap_or_else(|| tr("drivers.store.unknown").into());
     let mut words = vec![
-        (f.packages.to_string(), "packages"),
-        (f.third_party.to_string(), "third-party"),
-        (f.old.to_string(), "old"),
-        (size(f.bytes), "used"),
+        (f.packages.to_string(), tr("drivers.store.packages")),
+        (f.third_party.to_string(), tr("drivers.store.thirdParty")),
+        (f.old.to_string(), tr("drivers.store.old")),
+        (size(f.bytes), tr("drivers.store.used")),
     ];
     if f.freeable.is_some() {
-        words.push((size(f.freeable), "can be freed"));
+        words.push((size(f.freeable), tr("drivers.store.canBeFreed")));
     }
     words
 }
@@ -2494,7 +2532,7 @@ fn store_figure_words(f: &StoreFigures) -> Vec<(String, &'static str)> {
 fn store_strip(ui: &mut Ui, f: &StoreFigures) {
     let th = theme::of_ui(ui);
     crate::widgets::strip(ui, |ui| {
-        ui.label(RichText::new("Driver store").size(13.0).strong().color(th.soft));
+        ui.label(RichText::new(tr("drivers.tabs.store")).size(13.0).strong().color(th.soft));
         for (value, what) in store_figure_words(f) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -2502,26 +2540,26 @@ fn store_strip(ui: &mut Ui, f: &StoreFigures) {
                 ui.label(RichText::new(what).size(13.0).color(th.label));
             });
         }
-        ui.label(RichText::new(WORDS.store_strip_note).size(12.0).color(th.faint));
+        ui.label(RichText::new(tr(WORDS.store_strip_note)).size(12.0).color(th.faint));
     });
 }
 
 /// A package's detail fields, labelled and in a fixed order. Shared by the
 /// side panel (which leaves out the first, its title) and "Copy details".
 fn store_detail_rows(p: &StorePackage, flags: Flags) -> Vec<(&'static str, String)> {
-    let used_by = if p.devices.is_empty() { "No device".to_string() } else { p.devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join("; ") };
-    let words = flags.words();
+    let used_by = if p.devices.is_empty() { tr("drivers.store.noDevice").to_string() } else { p.devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join("; ") };
+    let words: Vec<&str> = flags.words().into_iter().map(tr).collect();
     vec![
-        ("Package", p.published.clone()),
-        ("Original INF", p.original.clone()),
-        ("Provider", or_dash(&p.provider)),
-        ("Class", or_dash(&p.class)),
-        ("Version", or_dash(&p.version)),
-        ("Date", or_dash(&p.date)),
-        ("Signer", or_dash(&p.signer)),
-        ("Size", p.size.map(fmt_size).unwrap_or_else(|| "\u{2014}".into())),
-        ("Used by", used_by),
-        ("Flags", if words.is_empty() { "\u{2014}".to_string() } else { words.join(", ") }),
+        (tr("drivers.columns.package"), p.published.clone()),
+        (tr("drivers.store.originalInf"), p.original.clone()),
+        (tr("drivers.columns.provider"), or_dash(&p.provider)),
+        (tr("drivers.columns.class"), or_dash(&p.class)),
+        (tr("drivers.columns.version"), or_dash(&p.version)),
+        (tr("drivers.columns.date"), or_dash(&p.date)),
+        (tr("drivers.columns.signer"), or_dash(&p.signer)),
+        (tr("drivers.store.size"), p.size.map(fmt_size).unwrap_or_else(|| "\u{2014}".into())),
+        (tr("drivers.columns.usedBy"), used_by),
+        (tr("drivers.store.flags"), if words.is_empty() { "\u{2014}".to_string() } else { words.join(", ") }),
     ]
 }
 
@@ -2533,10 +2571,10 @@ fn store_details(p: &StorePackage, flags: Flags) -> String {
 fn kernel_tiles(ui: &mut Ui, f: KernelFigures) {
     let th = theme::of_ui(ui);
     let tiles = [
-        ("Drivers", f.drivers.to_string(), WORDS.kernel_drivers_tile),
-        ("Loaded", f.loaded.to_string(), "Linked into the kernel now"),
-        ("Third-party", f.third_party.to_string(), WORDS.kernel_third_party_tile),
-        ("Kernel memory", kernel_memory_text(f.memory), "Held by loaded driver images"),
+        (tr("drivers.kernel.drivers"), f.drivers.to_string(), tr(WORDS.kernel_drivers_tile)),
+        (tr("drivers.kernel.loaded"), f.loaded.to_string(), tr("drivers.kernel.loadedSub")),
+        (tr("drivers.kernel.thirdParty"), f.third_party.to_string(), tr(WORDS.kernel_third_party_tile)),
+        (tr("drivers.kernel.memory"), kernel_memory_text(f.memory), tr("drivers.kernel.memorySub")),
     ];
     let gap = 10.0;
     let w = ((ui.available_width() - gap * 3.0) / 4.0).max(120.0);
@@ -2554,7 +2592,7 @@ fn kernel_tiles(ui: &mut Ui, f: KernelFigures) {
 }
 
 /// The empty-filter text in the kernel scope.
-const KERNEL_NO_MATCH: &str = "No driver name, display name or vendor matches the filter.";
+const KERNEL_NO_MATCH: &str = "drivers.notes.kernelNoMatch";
 
 /// The kernel module's detail fields, labelled and in a fixed order.
 /// Shared by the side panel and "Copy details".
@@ -2566,34 +2604,34 @@ fn kernel_detail_rows(d: &KernelDriver, admin: bool, signature: Option<&Signatur
         (None, _) => dash(),
     };
     let mut rows = vec![
-        ("Driver", d.display.clone()),
-        ("Service name", d.service.clone()),
-        ("State", d.state_label().into()),
-        ("Kind", d.kind.label().into()),
-        ("Start type", d.start_type.into()),
-        ("Version", or_dash(&d.version)),
-        ("Vendor", or_dash(&d.vendor)),
+        (tr("drivers.columns.driver"), d.display.clone()),
+        (tr("drivers.kernel.serviceName"), d.service.clone()),
+        (tr("drivers.columns.state"), tr(d.state_label()).into()),
+        (tr("drivers.kernel.kind"), tr(d.kind.label()).into()),
+        (tr("drivers.columns.startType"), tr(d.start_type).into()),
+        (tr("drivers.columns.version"), or_dash(&d.version)),
+        (tr("drivers.columns.vendor"), or_dash(&d.vendor)),
     ];
     rows.extend(signature_rows(signature));
-    rows.push(("Load index", load_index));
+    rows.push((tr("drivers.kernel.loadIndex"), load_index));
     // Rows that exist only when the service has the value.
     if !d.group.is_empty() {
-        rows.push(("Load order group", d.group.clone()));
+        rows.push((tr("drivers.kernel.loadOrderGroup"), d.group.clone()));
     }
     let depends = d.depends_on_text();
     if !depends.is_empty() {
-        rows.push(("Depends on", depends));
+        rows.push((tr("drivers.kernel.dependsOn"), depends));
     }
     if !d.used_by.is_empty() {
-        rows.push(("Used by", d.used_by.join(", ")));
+        rows.push((tr("drivers.columns.usedBy"), d.used_by.join(", ")));
     }
     rows.extend([
-        ("Kernel memory", d.image_size.map(fmt_size).unwrap_or_else(dash)),
-        ("Location", d.path.clone()),
+        (tr("drivers.kernel.memory"), d.image_size.map(fmt_size).unwrap_or_else(dash)),
+        (tr("drivers.kernel.location"), d.path.clone()),
     ]);
     // Where unloading is not offered the row is left out.
     if unload {
-        rows.push(("Unload", d.unload_note(admin).1.into()));
+        rows.push((tr("drivers.kernel.unload"), d.unload_note(admin).1.into()));
     }
     rows
 }
@@ -2687,6 +2725,27 @@ mod tests {
     }
 
     #[test]
+    fn the_page_speaks_italian_while_the_csv_export_stays_english() {
+        let k = KernelDriver { service: "disk".into(), display: "Disk".into(), running: true, ..Default::default() };
+        let mut page = page_with(vec![gpu("Alpha GPU")], vec![k.clone()]);
+        crate::i18n::apply_choice("it");
+        let hardware = frame(&mut page);
+        page.drv_ui.scope = Scope::Kernel;
+        let kernel = frame(&mut page);
+        let csv = drivers_csv(&[DeviceDriver { started: true, ..gpu("Alpha GPU") }], &[k], None, &SignatureBook::default(), true);
+        crate::i18n::apply_choice("");
+        for italian in ["Driver hardware", "Moduli del kernel", "Schede video", "Produttore", "Versione", "Mostra non connessi", "Sicurezza"] {
+            // The tabs carry their count ("Driver hardware  1").
+            assert!(hardware.iter().any(|t| t.starts_with(italian)), "{italian:?} in {hardware:?}");
+        }
+        for italian in ["Stato", "Avvio", "Fornitore", "Firma", "In esecuzione", "Memoria del kernel"] {
+            assert!(kernel.iter().any(|t| t == italian), "{italian:?} in {kernel:?}");
+        }
+        assert!(csv.starts_with("Kind,Name,"), "{csv}");
+        assert!(csv.contains(",Running,") && csv.contains(",Working,"), "the export stays English: {csv}");
+    }
+
+    #[test]
     fn counts_and_groups_are_worked_out_once_per_change_of_data_or_filter() {
         let mut page = page_with(vec![gpu("Alpha GPU"), gpu("Beta GPU")], vec![KernelDriver { service: "disk".into(), display: "Disk".into(), ..Default::default() }]);
         for _ in 0..5 {
@@ -2753,7 +2812,7 @@ mod tests {
         page.drv_ui.scope = Scope::Kernel;
         let t = frame(&mut page);
         assert!(t.iter().any(|x| x == "an unknown amount"), "{t:?}");
-        assert!(t.iter().any(|x| x == KERNEL_MEMORY_NOTE));
+        assert!(t.iter().any(|x| x == crate::i18n::t(KERNEL_MEMORY_NOTE)));
     }
 
     #[test]
@@ -2821,9 +2880,9 @@ mod tests {
 
     #[test]
     fn kinds_group_audio_together() {
-        assert_eq!(kind_of("MEDIA"), "Sound");
-        assert_eq!(kind_of("AudioProcessingObject"), "Sound");
-        assert_eq!(kind_of("HIDClass"), "Mice, keyboards and controllers");
+        assert_eq!(crate::i18n::t(kind_of("MEDIA")), "Sound");
+        assert_eq!(crate::i18n::t(kind_of("AudioProcessingObject")), "Sound");
+        assert_eq!(crate::i18n::t(kind_of("HIDClass")), "Mice, keyboards and controllers");
     }
 
     // ---------------------------------------------------- signatures (#25)
@@ -2989,7 +3048,7 @@ mod kernel_detail_tests {
         book.insert(&d.inf_path(), signed.clone());
         let row = drivers_csv(&[d.clone()], &[], None, &book, true).lines().nth(1).unwrap().to_string();
         let explanation = problems::explain(28).explanation;
-        assert!(row.ends_with(&format!(",{},28,{}", csv_text_field(&signature_text(Some(&signed))), csv_text_field(explanation))), "{row}");
+        assert!(row.ends_with(&format!(",{},28,{}", csv_text_field(&signature_text(Some(&signed))), csv_text_field(crate::i18n::t(explanation)))), "{row}");
         let none = DeviceDriver { problem: 0, inf: String::new(), ..d };
         let row = drivers_csv(&[none], &[], None, &SignatureBook::default(), true).lines().nth(1).unwrap().to_string();
         assert!(row.ends_with(",,,"), "no signature, no problem: {row}");
@@ -3000,7 +3059,7 @@ mod kernel_detail_tests {
         for (running, code, label) in [(true, None, "Running"), (false, None, "Stopped"), (false, Some(3), "Stop pending"), (true, Some(2), "Start pending")] {
             let k = KernelDriver { running, state_code: code, ..Default::default() };
             let csv = drivers_csv(&[], &[k.clone()], None, &SignatureBook::default(), true);
-            assert_eq!(k.state_label(), label);
+            assert_eq!(crate::i18n::t(k.state_label()), label);
             assert!(csv.lines().nth(1).unwrap().contains(&format!(",{label},")), "{label}: {csv}");
         }
     }
@@ -3038,7 +3097,7 @@ Load order group: Boot Bus Extender\n\
 Kernel memory: 152.0 KB\n\
 Location: C:\\Windows\\System32\\Drivers\\acpiex.sys\n\
 Unload: ";
-        assert_eq!(kernel_details(&sample(), true, None, true), format!("{expected}{}\n", drivers::words().started_at_boot));
+        assert_eq!(kernel_details(&sample(), true, None, true), format!("{expected}{}\n", crate::i18n::t(drivers::words().started_at_boot)));
     }
 
     #[test]
@@ -3086,7 +3145,7 @@ Unload: ";
 
     #[test]
     fn empty_filter_uses_the_kernel_no_match_text() {
-        assert_eq!(KERNEL_NO_MATCH, "No driver name, display name or vendor matches the filter.");
+        assert_eq!(crate::i18n::t(KERNEL_NO_MATCH), "No driver name, display name or vendor matches the filter.");
     }
 }
 
@@ -3111,7 +3170,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         assert_eq!(note(true, None, 0, false), Some(ListNote::Reading));
         assert_eq!(
             ListNote::Reading.texts(Scope::Kernel),
-            (WORDS.kernel_reading.to_string(), None)
+            (crate::i18n::t(WORDS.kernel_reading).to_string(), None)
         );
         assert_eq!(ListNote::Reading.texts(Scope::Hardware), ("Reading the drivers\u{2026}".to_string(), None));
         assert_eq!(ListNote::Reading.texts(Scope::Builtin), ("Reading the drivers\u{2026}".to_string(), None));
@@ -3135,7 +3194,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         assert_eq!(n, Some(ListNote::NothingReported));
         assert_eq!(
             ListNote::NothingReported.texts(Scope::Kernel),
-            ("No drivers were reported".to_string(), Some(WORDS.nothing_reported.to_string()))
+            ("No drivers were reported".to_string(), Some(crate::i18n::t(WORDS.nothing_reported).to_string()))
         );
     }
 
@@ -3146,7 +3205,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         assert_eq!(ListNote::FilteredOut.texts(Scope::Kernel), ("No matching drivers.".to_string(), None));
         assert_eq!(note(false, None, 40, true), Some(ListNote::NoMatch));
         assert_eq!(ListNote::NoMatch.texts(Scope::Hardware), ("No driver or maker matches what you typed.".to_string(), None));
-        assert_eq!(ListNote::NoMatch.texts(Scope::Kernel), (KERNEL_NO_MATCH.to_string(), None));
+        assert_eq!(ListNote::NoMatch.texts(Scope::Kernel), (crate::i18n::t(KERNEL_NO_MATCH).to_string(), None));
     }
 
     #[test]
@@ -3403,7 +3462,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         let shown = device_menu(&mut screen, &mut page, "Alpha NIC");
         screen.click(&mut page, at_button(&shown, "Roll back driver"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
-        assert!(drawn(&dialog, drivers::words().rollback_consequence), "{dialog:?}");
+        assert!(drawn(&dialog, crate::i18n::t(drivers::words().rollback_consequence)), "{dialog:?}");
         assert!(fake.actions.asked().is_empty(), "nothing starts before the answer");
         screen.click(&mut page, at_button(&dialog, "Roll back driver"), egui::PointerButton::Primary);
         fake.actions.wait_for(1);
@@ -3416,7 +3475,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         let shown = device_menu(&mut screen, &mut page, "Alpha GPU");
         screen.click(&mut page, at_button(&shown, "Roll back driver"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
-        assert!(drawn(&dialog, &format!("This is a display adapter: you may lose your screen or your boot disk until {}.", drivers::words().system_restarts)), "{dialog:?}");
+        assert!(drawn(&dialog, &format!("This is a display adapter: you may lose your screen or your boot disk until {}.", crate::i18n::t(drivers::words().system_restarts))), "{dialog:?}");
         screen.click(&mut page, at_button(&dialog, "Roll back driver"), egui::PointerButton::Primary);
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(fake.actions.asked().is_empty(), "inert before the tick");
@@ -3571,7 +3630,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         screen.click(&mut page, at_button(&shown, "Disable device"), egui::PointerButton::Primary);
         let dialog = screen.settle(&mut page);
         assert!(
-            drawn(&dialog, &format!("This is a display adapter: you may lose your screen or your boot disk until {}.", drivers::words().system_restarts)),
+            drawn(&dialog, &format!("This is a display adapter: you may lose your screen or your boot disk until {}.", crate::i18n::t(drivers::words().system_restarts))),
             "{dialog:?}"
         );
         // The button is off until the box is ticked: a click launches nothing.
@@ -3627,7 +3686,7 @@ use crate::addons::drivers::fake::FakeAdapter;
     fn each_tab_shows_its_own_empty_panel_text() {
         let (mut page, mut screen) = (page_with(vec![gpu("Alpha GPU")], vec![module(r"C:\x\acme.sys")]), Screen::new());
         let shown = |t: &[(Pos2, String)], s: &str| t.iter().any(|(_, x)| x == s);
-        let drivers = WORDS.updates.select_hint;
+        let drivers = crate::i18n::t(WORDS.updates.select_hint);
         let kernel_text = "Select a kernel module to see where it lives, how much memory it holds and whether it can be unloaded.";
         let devices = screen.settle(&mut page);
         assert!(shown(&devices, drivers) && !shown(&devices, kernel_text));
@@ -3727,7 +3786,7 @@ use crate::addons::drivers::fake::FakeAdapter;
         let mut page = page_offering(Offered::ALL, vec![device("Alpha NIC", "Net")], vec![]);
         let mut screen = Screen::new();
         let shown = screen.settle(&mut page);
-        for want in ["Check for updates", BACKUP_ALL_LABEL, WORDS.update_column] {
+        for want in ["Check for updates", crate::i18n::t(BACKUP_ALL_LABEL), crate::i18n::t(WORDS.update_column)] {
             assert!(drawn(&shown, want), "{want:?}: {shown:?}");
         }
         for tab in ["Driver store", "Filter drivers"] {
@@ -3752,13 +3811,13 @@ use crate::addons::drivers::fake::FakeAdapter;
             shown
         };
         let scan = only(Offered { scan_hardware: true, ..Offered::NONE });
-        assert!(drawn(&scan, "Scan for hardware changes") && !drawn(&scan, "Install from an INF file\u{2026}") && !drawn(&scan, BACKUP_ALL_LABEL), "{scan:?}");
+        assert!(drawn(&scan, "Scan for hardware changes") && !drawn(&scan, "Install from an INF file\u{2026}") && !drawn(&scan, crate::i18n::t(BACKUP_ALL_LABEL)), "{scan:?}");
         let package = only(Offered { install_package: true, ..Offered::NONE });
         assert!(drawn(&package, "Install from an INF file\u{2026}") && !drawn(&package, "Scan for hardware changes"), "{package:?}");
         let back_up = only(Offered { back_up_packages: true, ..Offered::NONE });
-        assert!(drawn(&back_up, BACKUP_ALL_LABEL) && !drawn(&back_up, "Check for updates"), "{back_up:?}");
+        assert!(drawn(&back_up, crate::i18n::t(BACKUP_ALL_LABEL)) && !drawn(&back_up, "Check for updates"), "{back_up:?}");
         let search = only(Offered { search_updates: true, ..Offered::NONE });
-        assert!(drawn(&search, "Check for updates") && drawn(&search, WORDS.update_column) && !drawn(&search, "Class"), "{search:?}");
+        assert!(drawn(&search, "Check for updates") && drawn(&search, crate::i18n::t(WORDS.update_column)) && !drawn(&search, "Class"), "{search:?}");
     }
 
     #[test]
@@ -3800,9 +3859,9 @@ use crate::addons::drivers::fake::FakeAdapter;
         let d = DeviceDriver { name: "Dev".into(), instance_id: "PCI-X".into(), ..Default::default() };
         let with = drivers_csv(&[d.clone()], &[], None, &SignatureBook::default(), true);
         let without = drivers_csv(&[d], &[], None, &SignatureBook::default(), false);
-        assert!(with.lines().next().unwrap().contains(&format!(",INF/Service,{},Instance ID/Path,", WORDS.update_column)), "{with}");
+        assert!(with.lines().next().unwrap().contains(&format!(",INF/Service,{},Instance ID/Path,", crate::i18n::t(WORDS.update_column))), "{with}");
         assert!(without.lines().next().unwrap().contains(",INF/Service,Instance ID/Path,"), "{without}");
-        assert!(!without.contains(WORDS.update_column) && !without.contains("not checked"), "{without}");
+        assert!(!without.contains(crate::i18n::t(WORDS.update_column)) && !without.contains("not checked"), "{without}");
         let (header, row) = (without.lines().next().unwrap(), without.lines().nth(1).unwrap());
         assert_eq!(header.split(',').count(), row.split(',').count(), "every row keeps the header's columns: {without}");
     }
@@ -3961,7 +4020,7 @@ mod store_tests {
         let mut page = page();
         page.drv_ui.search = "no such package".into();
         let t = frame(&mut page);
-        assert!(t.iter().any(|x| x == STORE_NO_MATCH));
+        assert!(t.iter().any(|x| x == crate::i18n::t(STORE_NO_MATCH)));
         assert!(t.iter().any(|x| x == "packages"), "the figures still describe the store");
     }
 
@@ -4013,9 +4072,9 @@ mod store_tests {
         let mut page = page();
         page.drv_ui.selected_store = Some("oem10.inf".into());
         let t = frame(&mut page);
-        assert!(t.iter().any(|x| x == WORDS.store_inbox_note), "{t:?}");
+        assert!(t.iter().any(|x| x == crate::i18n::t(WORDS.store_inbox_note)), "{t:?}");
         page.drv_ui.selected_store = Some("oem130.inf".into());
-        assert!(!frame(&mut page).iter().any(|x| x == WORDS.store_inbox_note));
+        assert!(!frame(&mut page).iter().any(|x| x == crate::i18n::t(WORDS.store_inbox_note)));
     }
 
     #[test]
@@ -4038,10 +4097,10 @@ mod store_tests {
     #[test]
     fn the_filter_box_has_the_stores_hint_there_and_its_own_elsewhere() {
         let mut page = page();
-        assert!(frame(&mut page).iter().any(|x| x == STORE_FILTER_HINT));
+        assert!(frame(&mut page).iter().any(|x| x == crate::i18n::t(STORE_FILTER_HINT)));
         page.drv_ui.scope = Scope::Hardware;
         let t = frame(&mut page);
-        assert!(t.iter().any(|x| x == "Find a driver or maker") && !t.iter().any(|x| x == STORE_FILTER_HINT));
+        assert!(t.iter().any(|x| x == "Find a driver or maker") && !t.iter().any(|x| x == crate::i18n::t(STORE_FILTER_HINT)));
     }
 
     #[test]
@@ -4215,11 +4274,11 @@ mod store_tests {
         page.drv.lock().busy_refused = true;
         let mut screen = Screen::new();
         let t = screen.settle(&mut page);
-        assert!(drawn(&t, BUSY_TEXT), "the refusal is told while a job runs");
+        assert!(drawn(&t, crate::i18n::t(BUSY_TEXT)), "the refusal is told while a job runs");
         assert!(!drawn(&t, "Installed 2 driver updates."), "the old outcome waits");
         page.drv.lock().busy = None;
         let t = screen.settle(&mut page);
-        assert!(!drawn(&t, BUSY_TEXT), "nothing to tell once the page is free");
+        assert!(!drawn(&t, crate::i18n::t(BUSY_TEXT)), "nothing to tell once the page is free");
         assert!(drawn(&t, "Installed 2 driver updates."), "the last outcome is back");
     }
 
@@ -4229,7 +4288,7 @@ mod store_tests {
         let open: Vec<(&str, String, fn(&mut DriversPage, &DeviceDriver))> = vec![
             ("install", admin("Install"), |p, _| p.drv_ui.confirm_job = Some(drivers::Redo::Updates(vec!["id-1".into()]))),
             ("install from an INF file", admin("Install"), |p, _| p.drv_ui.confirm_job = Some(drivers::Redo::Inf(r"C:\d\a.inf".into()))),
-            ("remove", admin(REMOVE_OLD_LABEL), |p, _| {
+            ("remove", admin(crate::i18n::t(REMOVE_OLD_LABEL)), |p, _| {
                 let names = store::old_removable(&p.drv.lock().store);
                 p.drv_ui.confirm_remove = Some(RemoveAsk { kind: RemoveKind::Old, names, understood: false });
             }),
@@ -4247,7 +4306,7 @@ mod store_tests {
             show(&mut page, &off);
             let mut screen = Screen::new();
             let t = screen.settle(&mut page);
-            assert!(drawn(&t, BUSY_TEXT), "{name}: the dialog says another job runs");
+            assert!(drawn(&t, crate::i18n::t(BUSY_TEXT)), "{name}: the dialog says another job runs");
             screen.click(&mut page, last(&t, &button));
             std::thread::sleep(std::time::Duration::from_millis(30));
             assert!(!started(), "{name}: the confirm button is off while a job runs");
@@ -4255,7 +4314,7 @@ mod store_tests {
 
             page.drv.lock().busy = None;
             let t = screen.settle(&mut page);
-            assert!(!drawn(&t, BUSY_TEXT), "{name}: nothing to say once idle");
+            assert!(!drawn(&t, crate::i18n::t(BUSY_TEXT)), "{name}: nothing to say once idle");
             screen.click(&mut page, last(&t, &button));
             for _ in 0..100 {
                 if started() {
@@ -4276,13 +4335,13 @@ mod store_tests {
         screen.settle(&mut page);
         page.drv_ui.confirm_remove = Some(RemoveAsk { kind: RemoveKind::Old, names: old.clone(), understood: false });
         let t = screen.settle(&mut page);
-        assert!(drawn(&t, "Remove 5 old packages?") && drawn(&t, REMOVE_OLD_NOTE), "{t:?}");
+        assert!(drawn(&t, "Remove 5 old packages?") && drawn(&t, crate::i18n::t(REMOVE_OLD_NOTE)), "{t:?}");
         for name in &old {
             assert!(t.iter().any(|(_, x)| x.starts_with(name.as_str())), "{name} is listed");
         }
         assert!(drawn(&t, "Create a restore point first"));
         fake.actions.answer_remove_packages(all_done(&old, Some("Restore point created.")));
-        let at = last(&t, &admin(REMOVE_OLD_LABEL));
+        let at = last(&t, &admin(crate::i18n::t(REMOVE_OLD_LABEL)));
         screen.click(&mut page, at);
         wait_for_the_job(&page);
         assert_eq!(fake.actions.asked(), [Asked::RemovePackages { names: old.clone(), force: false, restore_point: true }]);
@@ -4297,7 +4356,7 @@ mod store_tests {
         let mut screen = Screen::new();
         page.drv_ui.confirm_remove = Some(RemoveAsk { kind: RemoveKind::Selected, names: vec!["oem50.inf".into(), store::old_removable(&page.drv.lock().store).remove(0)], understood: false });
         let t = screen.settle(&mut page);
-        assert!(drawn(&t, "Remove 2 driver packages?") && drawn(&t, REMOVE_SELECTED_NOTE), "{t:?}");
+        assert!(drawn(&t, "Remove 2 driver packages?") && drawn(&t, crate::i18n::t(REMOVE_SELECTED_NOTE)), "{t:?}");
         assert!(drawn(&t, "In use: will be refused"), "a ticked package in use is marked in the list");
         let at = last(&t, "Cancel");
         screen.click(&mut page, at);
@@ -4311,14 +4370,14 @@ mod store_tests {
         let mut screen = Screen::new();
         page.drv_ui.selected_store = Some("oem50.inf".into());
         let t = screen.settle(&mut page);
-        assert!(drawn(&t, store::NOT_REMOVED_IN_USE) && drawn(&t, FORCE_LABEL) && drawn(&t, &admin("Remove\u{2026}")), "{t:?}");
+        assert!(drawn(&t, crate::i18n::t(store::NOT_REMOVED_IN_USE)) && drawn(&t, crate::i18n::t(FORCE_LABEL)) && drawn(&t, &admin("Remove\u{2026}")), "{t:?}");
         let free = store::old_removable(&page.drv.lock().store).remove(0);
         page.drv_ui.selected_store = Some(free);
         let t = screen.settle(&mut page);
-        assert!(!drawn(&t, store::NOT_REMOVED_IN_USE) && !drawn(&t, FORCE_LABEL), "a package no device uses has no forced removal");
+        assert!(!drawn(&t, crate::i18n::t(store::NOT_REMOVED_IN_USE)) && !drawn(&t, crate::i18n::t(FORCE_LABEL)), "a package no device uses has no forced removal");
         page.drv_ui.selected_store = Some("oem10.inf".into());
         let t = screen.settle(&mut page);
-        assert!(drawn(&t, WORDS.store_inbox_note) && !drawn(&t, FORCE_LABEL), "an inbox package is not offered");
+        assert!(drawn(&t, crate::i18n::t(WORDS.store_inbox_note)) && !drawn(&t, crate::i18n::t(FORCE_LABEL)), "an inbox package is not offered");
         assert_eq!(t.iter().filter(|(_, x)| *x == admin("Remove\u{2026}")).count(), 1, "only the list's button is left: none in the panel");
     }
 
@@ -4328,7 +4387,7 @@ mod store_tests {
         let mut screen = Screen::new();
         page.drv_ui.selected_store = Some("oem50.inf".into());
         let t = screen.settle(&mut page);
-        let at = last(&t, FORCE_LABEL);
+        let at = last(&t, crate::i18n::t(FORCE_LABEL));
         let t = screen.click(&mut page, at);
         let ask = page.drv_ui.confirm_remove.clone().expect("the stronger confirmation opens");
         assert_eq!((ask.kind, ask.names.as_slice()), (RemoveKind::Forced, ["oem50.inf".to_string()].as_slice()));
@@ -4370,7 +4429,7 @@ mod store_tests {
         let at = last(&t, &admin("Back up drivers\u{2026}"));
         let t = screen.click(&mut page, at);
         assert_eq!(page.drv_ui.confirm_backup.as_ref().map(|a| a.names.clone()), Some(None), "every third-party package");
-        assert!(drawn(&t, "Back up every third-party driver") && drawn(&t, store::BACKUP_RESTORE_NOTE), "{t:?}");
+        assert!(drawn(&t, "Back up every third-party driver") && drawn(&t, crate::i18n::t(store::BACKUP_RESTORE_NOTE)), "{t:?}");
         assert!(drawn(&t, &format!("A dated subfolder is created (Drivers {}).", store::backup_folder("", today()).trim_start_matches(std::path::MAIN_SEPARATOR).trim_start_matches("Drivers "))));
         assert!(drawn(&t, &admin("Back up 12 packages")), "twelve third-party packages: {t:?}");
         // No folder yet: the button does nothing.
@@ -4386,7 +4445,7 @@ mod store_tests {
         let package = page.drv.lock().store.iter().find(|p| p.published == free).unwrap().clone();
         page.drv_ui.ticked.toggle(&package);
         let t = screen.settle(&mut page);
-        let at = last(&t, &admin(BACKUP_SELECTED_LABEL));
+        let at = last(&t, &admin(crate::i18n::t(BACKUP_SELECTED_LABEL)));
         let t = screen.click(&mut page, at);
         assert_eq!(page.drv_ui.confirm_backup.as_ref().and_then(|a| a.names.clone()), Some(vec![free.clone()]));
         assert!(drawn(&t, "Back up 1 selected package") && drawn(&t, &admin("Back up 1 package")), "{t:?}");

@@ -17,7 +17,7 @@ pub fn of(found: CodeSignature) -> Signature {
     match found {
         CodeSignature::Signed { publisher, .. } => Signature::Signed { signer: publisher },
         CodeSignature::AdHoc | CodeSignature::Unsigned => Signature::Unsigned,
-        CodeSignature::Invalid(why) => Signature::CouldNotCheck(format!("the signature does not verify ({why})")),
+        CodeSignature::Invalid(why) => Signature::CouldNotCheck(crate::i18n::tf("drivers.signature.doesNotVerify", &[("why", &why)])),
         CodeSignature::CouldNotCheck(why) => Signature::CouldNotCheck(why),
     }
 }
