@@ -6,6 +6,7 @@ use egui::{RichText, Ui};
 
 use crate::app::Action;
 use crate::availability::{Availability, SystemFacility};
+use crate::i18n::{t as tr, tf};
 use crate::page_processes::ProcView;
 use crate::sampler::ProcRow;
 use crate::process_actions::{self, PRIORITIES};
@@ -20,13 +21,13 @@ pub enum EndItem {
     ForceQuitTree,
 }
 
-/// The end items of a process's menu, in order. The Processes page asks
-/// before Force quit and End process tree run.
+/// The end items of a process's menu, in order, with their labels' catalog
+/// keys. The Processes page asks before Force quit and End process tree run.
 pub const END_ITEMS: [(EndItem, &str); 4] = [
-    (EndItem::Task, "End task"),
-    (EndItem::ForceQuit, "Force quit"),
-    (EndItem::Tree, "End process tree"),
-    (EndItem::ForceQuitTree, "Force quit process tree"),
+    (EndItem::Task, "processes.menu.endTask"),
+    (EndItem::ForceQuit, "processes.menu.forceQuit"),
+    (EndItem::Tree, "processes.menu.endTree"),
+    (EndItem::ForceQuitTree, "processes.menu.forceQuitTree"),
 ];
 
 impl EndItem {
@@ -46,24 +47,24 @@ impl EndItem {
     }
 }
 
-/// The process menu's labels and the plural each takes when several rows
-/// are selected.
+/// The process menu's labels (catalog keys) and the plural each takes when
+/// several rows are selected.
 pub const PLURAL_LABELS: [(&str, &str); 7] = [
-    ("End task", "End selected tasks"),
-    ("Force quit", "Force quit selected tasks"),
-    ("End process tree", "End selected process trees"),
-    ("Force quit process tree", "Force quit selected process trees"),
-    ("Suspend", "Suspend selected tasks"),
-    ("Resume", "Resume selected tasks"),
-    ("Efficiency mode", "Efficiency mode for selected tasks"),
+    ("processes.menu.endTask", "processes.menu.endTaskMany"),
+    ("processes.menu.forceQuit", "processes.menu.forceQuitMany"),
+    ("processes.menu.endTree", "processes.menu.endTreeMany"),
+    ("processes.menu.forceQuitTree", "processes.menu.forceQuitTreeMany"),
+    ("processes.menu.suspend", "processes.menu.suspendMany"),
+    ("processes.menu.resume", "processes.menu.resumeMany"),
+    ("processes.menu.efficiency", "processes.menu.efficiencyMany"),
 ];
 
-/// A menu item's label: its plural when `many` rows are selected and it
-/// has one.
-pub fn menu_label(label: &'static str, many: bool) -> &'static str {
-    match PLURAL_LABELS.iter().find(|(one, _)| *one == label) {
-        Some((_, plural)) if many => plural,
-        _ => label,
+/// A menu item's label in the active language, from its catalog `key`:
+/// its plural when `many` rows are selected and it has one.
+pub fn menu_label(key: &'static str, many: bool) -> &'static str {
+    match PLURAL_LABELS.iter().find(|(one, _)| *one == key) {
+        Some((_, plural)) if many => tr(*plural),
+        _ => tr(key),
     }
 }
 
@@ -83,11 +84,11 @@ pub fn process_links(links: &[(&'static str, &'static str)], p: &ProcRow) -> Vec
 /// The Resource values submenu of a process's menu, in order: whether the
 /// item shows percents, and its label. The current one is ticked; a click
 /// sends [`Action::ResourceValues`].
-pub const RESOURCE_VALUES: [(bool, &str); 2] = [(false, "Values"), (true, "Percents")];
+pub const RESOURCE_VALUES: [(bool, &str); 2] = [(false, "processes.menu.values"), (true, "processes.menu.percents")];
 
 /// The first item of a process's menu, drawn bold as the default (a
 /// double-click on the row does the same).
-pub const INSPECT: &str = "Inspect";
+pub const INSPECT: &str = "processes.menu.inspect";
 
 /// A named place in a process's menu. The item a later ticket brings
 /// (File activity #176) already holds its place here and is not drawn
@@ -243,16 +244,16 @@ pub struct MenuState<'a> {
     pub windowed: Option<bool>,
 }
 
-/// Set affinity's first item, ticked while the mask holds every logical
+/// Set affinity's first item (a catalog key, as the two below), ticked while the mask holds every logical
 /// processor.
-pub const AFFINITY_ALL: &str = "All processors";
+pub const AFFINITY_ALL: &str = "processes.menu.affinityAll";
 
 /// Set affinity's only, greyed item on a system with several processor
 /// groups.
-pub const AFFINITY_GROUPS: &str = "Unavailable for this processor-group topology";
+pub const AFFINITY_GROUPS: &str = "processes.menu.affinityGroups";
 
 /// Said instead of clearing the last processor of an affinity.
-pub const AFFINITY_LAST: &str = "At least one processor must remain selected.";
+pub const AFFINITY_LAST: &str = "processes.menu.affinityLast";
 
 /// The status a process reads while every thread is suspended.
 const SUSPENDED: &str = "Suspended";
@@ -286,7 +287,7 @@ pub fn menu_entries(p: &ProcRow, rows: &[&ProcRow], state: &MenuState) -> Vec<Me
         }
         let entry = match slot {
             MenuSlot::Inspect if single => {
-                MenuEntry::Item { label: INSPECT.into(), bold: true, enabled: true, checked: None, actions: vec![Action::Inspect(p.pid)] }
+                MenuEntry::Item { label: tr(INSPECT).into(), bold: true, enabled: true, checked: None, actions: vec![Action::Inspect(p.pid)] }
             }
             MenuSlot::End(item) => {
                 let at = END_ITEMS.iter().position(|(i, _)| *i == item).unwrap_or(0);
@@ -294,11 +295,11 @@ pub fn menu_entries(p: &ProcRow, rows: &[&ProcRow], state: &MenuState) -> Vec<Me
                 MenuEntry::item(label, action)
             }
             // Only on the shell's Windows Explorer.
-            MenuSlot::Restart if single && p.service.is_none() && state.shell == Some(p.pid) => MenuEntry::item("Restart", Action::RestartExplorer(p.pid)),
+            MenuSlot::Restart if single && p.service.is_none() && state.shell == Some(p.pid) => MenuEntry::item(tr("processes.menu.restart"), Action::RestartExplorer(p.pid)),
             MenuSlot::Follow if single => {
                 let on = state.following == Some(p.pid);
                 MenuEntry::Item {
-                    label: if on { "Stop following" } else { "Follow process" }.into(),
+                    label: if on { tr("processes.menu.stopFollowing") } else { tr("processes.menu.follow") }.into(),
                     bold: false,
                     enabled: true,
                     checked: Some(on),
@@ -311,29 +312,29 @@ pub fn menu_entries(p: &ProcRow, rows: &[&ProcRow], state: &MenuState) -> Vec<Me
                 let own = p.service.as_ref().map(|s| s.name.clone());
                 let hosts = state.services.and_then(|m| m.get(&p.pid)).is_some_and(|v| !v.is_empty());
                 MenuEntry::Item {
-                    label: "Go to service(s)".into(),
+                    label: tr("processes.menu.goToServices").into(),
                     bold: false,
                     enabled: own.is_some() || hosts,
                     checked: None,
                     actions: vec![Action::GoToServices { pid: p.pid, service: own }],
                 }
             }
-            MenuSlot::Suspend => MenuEntry::item(menu_label("Suspend", many), Action::Suspend(pids.clone())),
+            MenuSlot::Suspend => MenuEntry::item(menu_label("processes.menu.suspend", many), Action::Suspend(pids.clone())),
             // Greyed unless a selected process is suspended.
             MenuSlot::Resume => MenuEntry::Item {
-                label: menu_label("Resume", many).into(),
+                label: menu_label("processes.menu.resume", many).into(),
                 bold: false,
                 enabled: rows.iter().any(|r| r.status == SUSPENDED),
                 checked: None,
                 actions: vec![Action::Resume(pids.clone())],
             },
-            MenuSlot::View => MenuEntry::Sub { label: "View", items: view_items(state.view) },
+            MenuSlot::View => MenuEntry::Sub { label: tr("processes.menu.view"), items: view_items(state.view) },
             MenuSlot::ResourceValues => MenuEntry::Sub {
-                label: "Resource values",
+                label: tr("processes.menu.resourceValues"),
                 items: RESOURCE_VALUES
                     .iter()
                     .map(|(choice, label)| MenuEntry::Item {
-                        label: label.to_string(),
+                        label: tr(label).to_string(),
                         bold: false,
                         enabled: true,
                         checked: Some(*choice == state.percents),
@@ -341,13 +342,13 @@ pub fn menu_entries(p: &ProcRow, rows: &[&ProcRow], state: &MenuState) -> Vec<Me
                     })
                     .collect(),
             },
-            MenuSlot::EfficiencyMode => MenuEntry::item(menu_label("Efficiency mode", many), Action::Efficiency(pids.clone())),
+            MenuSlot::EfficiencyMode => MenuEntry::item(menu_label("processes.menu.efficiency", many), Action::Efficiency(pids.clone())),
             MenuSlot::SetPriority => MenuEntry::Sub {
-                label: "Set priority",
+                label: tr("processes.menu.setPriority"),
                 items: PRIORITIES
                     .iter()
                     .map(|pr| MenuEntry::Item {
-                        label: pr.to_string(),
+                        label: process_actions::priority_label(pr).to_string(),
                         bold: false,
                         enabled: true,
                         checked: Some(single && state.priority == Some(*pr)),
@@ -357,29 +358,29 @@ pub fn menu_entries(p: &ProcRow, rows: &[&ProcRow], state: &MenuState) -> Vec<Me
             },
             MenuSlot::SetAffinity => affinity_entry(&pids, state.affinity),
             // Always drawn; it analyses the row right-clicked.
-            MenuSlot::AnalyzeWaitChain => MenuEntry::item("Analyze wait chain", Action::AnalyzeWaitChain(p.pid)),
+            MenuSlot::AnalyzeWaitChain => MenuEntry::item(tr("processes.menu.waitChain"), Action::AnalyzeWaitChain(p.pid)),
             // Never greyed: the administrator check runs on the click.
-            MenuSlot::FileActivity if single => MenuEntry::item("File activity", Action::FileActivity(p.pid)),
-            MenuSlot::UacVirtualization => MenuEntry::item("UAC virtualization", Action::UacVirtualization(pids.clone())),
-            MenuSlot::CreateDump if single => MenuEntry::item("Create memory dump file", Action::Dump { pid: p.pid, name: p.name.clone() }),
+            MenuSlot::FileActivity if single => MenuEntry::item(tr("processes.menu.fileActivity"), Action::FileActivity(p.pid)),
+            MenuSlot::UacVirtualization => MenuEntry::item(tr("processes.menu.uac"), Action::UacVirtualization(pids.clone())),
+            MenuSlot::CreateDump if single => MenuEntry::item(tr("processes.menu.dump"), Action::Dump { pid: p.pid, name: p.name.clone() }),
             // Greyed when the process has no window at all (US58); an App
             // always has one.
             MenuSlot::BringToFront if single => MenuEntry::Item {
-                label: "Bring to front".into(),
+                label: tr("processes.menu.bringToFront").into(),
                 bold: false,
                 enabled: p.app || state.windowed == Some(true),
                 checked: None,
                 actions: vec![Action::BringToFront(p.pid)],
             },
             MenuSlot::OpenFileLocation if single => MenuEntry::Item {
-                label: "Open file location".into(),
+                label: tr("processes.menu.openLocation").into(),
                 bold: false,
                 enabled: !p.exe.is_empty(),
                 checked: None,
                 actions: vec![Action::OpenLocation(p.exe.clone())],
             },
-            MenuSlot::SearchOnline => MenuEntry::item("Search online", Action::SearchOnline(p.name.clone())),
-            MenuSlot::CopyName => MenuEntry::item("Copy process name", Action::Copy(p.name.clone())),
+            MenuSlot::SearchOnline => MenuEntry::item(tr("processes.menu.searchOnline"), Action::SearchOnline(p.name.clone())),
+            MenuSlot::CopyName => MenuEntry::item(tr("processes.menu.copyName"), Action::Copy(p.name.clone())),
             // Single-row items with several rows, and the places of later
             // tickets.
             _ => continue,
@@ -406,21 +407,21 @@ pub fn menu_entries(p: &ProcRow, rows: &[&ProcRow], state: &MenuState) -> Vec<Me
 fn affinity_entry(pids: &[u32], read: Option<process_actions::Affinity>) -> MenuEntry {
     let item = |label: String, enabled: bool, checked: Option<bool>, actions: Vec<Action>| MenuEntry::Item { label, bold: false, enabled, checked, actions };
     let items = match read {
-        None => return item("Set affinity".into(), false, None, Vec::new()),
-        Some(process_actions::Affinity::ManyGroups) => vec![item(AFFINITY_GROUPS.into(), false, None, Vec::new())],
+        None => return item(tr("processes.menu.setAffinity").into(), false, None, Vec::new()),
+        Some(process_actions::Affinity::ManyGroups) => vec![item(tr(AFFINITY_GROUPS).into(), false, None, Vec::new())],
         Some(process_actions::Affinity::Mask { process, system }) => {
             let process = process & system;
-            let mut items = vec![item(AFFINITY_ALL.into(), true, Some(process == system), vec![Action::Affinity(pids.to_vec(), system)]), MenuEntry::Separator];
+            let mut items = vec![item(tr(AFFINITY_ALL).into(), true, Some(process == system), vec![Action::Affinity(pids.to_vec(), system)]), MenuEntry::Separator];
             for n in (0..64).filter(|n| system & (1u64 << n) != 0) {
                 let bit = 1u64 << n;
                 let toggled = process ^ bit;
-                let send = if toggled == 0 { Action::Say(AFFINITY_LAST.into()) } else { Action::Affinity(pids.to_vec(), toggled) };
-                items.push(item(format!("CPU {n}"), true, Some(process & bit != 0), vec![send]));
+                let send = if toggled == 0 { Action::Say(tr(AFFINITY_LAST).into()) } else { Action::Affinity(pids.to_vec(), toggled) };
+                items.push(item(tf("processes.menu.cpu", &[("n", &n)]), true, Some(process & bit != 0), vec![send]));
             }
             items
         }
     };
-    MenuEntry::Sub { label: "Set affinity", items }
+    MenuEntry::Sub { label: tr("processes.menu.setAffinity"), items }
 }
 
 /// The View submenu from the Process View dropdown's items, in

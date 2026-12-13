@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::app::ProcCol;
+use crate::i18n::{t as tr, tf};
 use crate::sampler::{ProcRow, ServiceInfo};
 use crate::settings::Settings;
 
@@ -34,8 +35,8 @@ impl Group {
     /// The group's header: "Apps (15)", "Background processes (49)".
     pub fn title(self, count: usize) -> String {
         match self {
-            Group::Apps => format!("Apps ({count})"),
-            Group::Background => format!("Background processes ({count})"),
+            Group::Apps => tf("processes.groups.apps", &[("count", &count)]),
+            Group::Background => tf("processes.groups.background", &[("count", &count)]),
         }
     }
 }
@@ -132,8 +133,22 @@ impl Hide {
     }
 }
 
-/// The status of a process that has ended and is kept for a while.
+/// The status of a process that has ended and is kept for a while. The
+/// statuses are what the systems' code gives and the page compares;
+/// [`status_label`] gives the words drawn.
 pub const EXITED: &str = "Exited";
+
+/// The words drawn for a process's `status` in the active language; a
+/// status the catalog does not name is drawn as it is.
+pub fn status_label(status: &str) -> &str {
+    match status {
+        "Running" => tr("processes.status.running"),
+        "Suspended" => tr("processes.status.suspended"),
+        "Not responding" => tr("processes.status.notResponding"),
+        EXITED => tr("processes.status.exited"),
+        other => other,
+    }
+}
 
 /// How long an exited process stays in the table (Show exited processes).
 pub const EXITED_FOR: Duration = Duration::from_secs(3);
@@ -419,7 +434,7 @@ fn service_row(host: &ProcRow, s: &ServiceInfo) -> ProcRow {
     ProcRow {
         pid: host.pid,
         parent: Some(host.pid),
-        name: format!("Service: {} ({})", s.name, s.display_name),
+        name: tf("processes.serviceRow", &[("name", &s.name), ("display", &s.display_name)]),
         status: "Running".into(),
         user: host.user.clone(),
         app: host.app,
