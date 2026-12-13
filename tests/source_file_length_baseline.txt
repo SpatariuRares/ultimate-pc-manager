@@ -1,6 +1,4 @@
 4546 src/addons/drivers/page.rs
-3829 src/addons.rs
-3823 src/app.rs
 3365 src/addons/drivers/engine.rs
 3238 src/addons/package_manager.rs
 2819 src/addons/power_freq.rs
