@@ -1,4 +1,4 @@
-//! Power & Freq's words on macOS.
+//! Power & Freq's words on macOS (catalog keys, translated where drawn).
 
 use crate::addons::Requirements;
 
@@ -9,17 +9,16 @@ pub fn requirements() -> Requirements {
         admin: false,
         network: false,
         programs: &["pmset"],
-        note: Some("Clocks, temperatures, fans and CPU and GPU power need root on macOS: they are not shown."),
+        note: Some(crate::i18n::t("powerFreq.words.note.macos")),
         ..Requirements::default()
     }
 }
 
 /// The link that opens the power settings.
-pub const POWER_OPTIONS_LABEL: &str = "Open power settings";
+pub const POWER_OPTIONS_LABEL: &str = "powerFreq.words.powerOptions.macos";
 
 /// The warning shown before the user agrees to the Manual SMART Probe.
-pub const SMART_PROBE_WARNING: &str = "This manually sends read-only storage queries to the disks' drivers and firmware. \
-Some defective storage stacks have frozen the Mac during these queries.";
+pub const SMART_PROBE_WARNING: &str = "powerFreq.words.smartProbeWarning.macos";
 
 /// The Manual SMART Probe needs this app elevated: a copy restarts as
 /// administrator.

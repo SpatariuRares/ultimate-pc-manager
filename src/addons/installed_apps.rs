@@ -110,10 +110,10 @@ impl Addon for InstalledApps {
         ID
     }
     fn description(&self) -> &'static str {
-        words::WORDS.description
+        crate::i18n::t(words::WORDS.description)
     }
     fn requirements(&self) -> Requirements {
-        words::WORDS.requirements
+        Requirements { note: words::WORDS.requirements.note.map(crate::i18n::t), ..words::WORDS.requirements }
     }
     fn consumption(&self) -> Consumption {
         Consumption { cpu: "addons.use.medium", network: "installedApps.use.network", disk: "installedApps.use.disk", when: "addons.use.onOpenAndActions" }
@@ -306,6 +306,23 @@ mod tests {
     use super::*;
     use crate::addons::until;
     use crate::platform::Launch;
+
+    #[test]
+    fn with_italian_active_its_system_words_in_settings_are_italian() {
+        let (host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "installed-apps": { "enabled": false } }));
+        let detail = |code: &str| {
+            crate::i18n::apply_choice(code);
+            let d = crate::addons::overview::Overview::of(&host, Some(ID)).detail.expect("listed in Settings › Add-ons");
+            (d.description.to_string(), d.note.map(str::to_string), d.requirements.clone())
+        };
+        let (english, italian) = (detail("en"), detail("it"));
+        crate::i18n::apply_choice("");
+        assert!(!english.0.contains("installedApps."), "a key leaked: {}", english.0);
+        assert_ne!(english.0, italian.0, "the description follows the language");
+        assert_ne!(english.1, italian.1, "the note follows the language");
+        assert!(italian.1.is_some_and(|n| !n.contains("installedApps.")), "the note is text");
+        assert!(english.2.iter().chain(&italian.2).all(|r| !r.contains("installedApps.")), "{:?}", italian.2);
+    }
 
     fn tool(key: &str) -> App {
         App { key: key.into(), name: key.into(), uninstall: format!("{key}.exe /S"), ..Default::default() }

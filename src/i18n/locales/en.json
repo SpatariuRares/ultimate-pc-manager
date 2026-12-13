@@ -259,6 +259,35 @@
       "triggeredBelow": "Below {threshold} for {duration} (now {value}).",
       "clearedAbove": "No longer above {threshold} for {duration} (now {value}).",
       "clearedBelow": "No longer below {threshold} for {duration} (now {value})."
+    },
+    "words": {
+      "programs": {
+        "makers": {
+          "windows": "the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"
+        },
+        "nvml": {
+          "linux": "NVIDIA's management library (NVML) if installed"
+        },
+        "gdbus": {
+          "linux": "gdbus, to read and switch the power profile"
+        },
+        "smartctl": {
+          "linux": "smartctl (smartmontools) for the disks' health, if installed"
+        }
+      },
+      "note": {
+        "macos": "Clocks, temperatures, fans and CPU and GPU power need root on macOS: they are not shown."
+      },
+      "powerOptions": {
+        "windows": "Open Windows power options",
+        "linux": "Open power settings",
+        "macos": "Open power settings"
+      },
+      "smartProbeWarning": {
+        "windows": "This manually sends read-only storage queries to physical-drive drivers and firmware. Some defective storage stacks have frozen Windows during these queries.",
+        "linux": "This reads each disk's health once with smartctl (from smartmontools), run as administrator: the system asks for your password for each disk. It sends read-only queries to the disks' firmware.",
+        "macos": "This manually sends read-only storage queries to the disks' drivers and firmware. Some defective storage stacks have frozen the Mac during these queries."
+      }
     }
   },
   "flightRecorder": {
@@ -902,6 +931,52 @@
         "uninstallPackageUser": "It is removed from your account by its own source; no password is asked. This can't be undone from here.",
         "uninstallPackage": "It is removed by its own source (pacman, apt, …), which asks for your password first. This can't be undone from here.",
         "trash": "Moved to the trash:"
+      }
+    },
+    "words": {
+      "description": {
+        "windows": "Installed programs, their updates and uninstall, via winget.",
+        "linux": "Installed packages and apps from the system's sources, their updates and uninstall.",
+        "macos": "Installed apps, Mac App Store apps and Homebrew casks, and their uninstall."
+      },
+      "programs": {
+        "apt": {
+          "linux": "apt (dpkg systems)"
+        },
+        "rpm": {
+          "linux": "rpm, dnf, yum or zypper"
+        },
+        "checkupdates": {
+          "linux": "checkupdates (pacman-contrib, for updates)"
+        },
+        "gio": {
+          "linux": "gio (to move hand-installed desktop entries to the trash)"
+        },
+        "homebrew": {
+          "macos": "Homebrew (for casks)"
+        }
+      },
+      "note": {
+        "windows": "Updates need the internet and winget (App Installer); the Store apps are read with PowerShell. Administrator rights are asked through UAC only when an installer or uninstaller needs them: do not start this app as administrator.",
+        "linux": "The list is read from pacman's local database, dpkg's status file (apt removes and updates its packages), the Flatpak installations, snap and rpm's database (dnf, yum or zypper removes and updates its packages). Uninstalling or updating a package installed for the whole system asks for your password through pkexec: do not start this app as root; your own Flatpaks ask nothing. Newer versions are checked with checkupdates, which needs the internet, with snap, in the package lists apt already downloaded, in the metadata dnf, yum or zypper already downloaded, and for Flatpaks in the metadata Flatpak already fetched. Desktop entries no package owns (AppImages and other hand-installed apps) are listed too; uninstalling one moves it, and its AppImage, to your trash (with gio, else directly), or to root's trash with gio for one installed for everyone. On image-based systems (rpm-ostree, or a read-only /usr) the image's packages are listed without Uninstall or Update.",
+        "macos": "The apps are read from /Applications and ~/Applications, the casks from Homebrew's Caskroom, and when each was last opened from Spotlight. Uninstalling moves an app to the Trash through the Finder, which asks for your password when the app is not yours; a cask is uninstalled with Homebrew."
+      },
+      "nothingReported": {
+        "windows": "Windows did not publish any visible uninstall entries.",
+        "linux": "The package sources on this PC list no package.",
+        "macos": "No app bundle or Homebrew cask was found in the application folders."
+      },
+      "noSource": {
+        "linux": "No package source was found on this PC: no pacman, dpkg or rpm database, no Flatpak installation and no snapd."
+      },
+      "essentialPackage": {
+        "linux": "{name} is essential to the system: apt does not remove it."
+      },
+      "heldPackage": {
+        "linux": "apt keeps it at this version: updates leave it as it is (apt-mark hold)."
+      },
+      "settingsLink": {
+        "windows": "Open Windows Settings › Installed apps"
       }
     }
   },
@@ -1758,6 +1833,23 @@
       "searchFailed": "The search failed",
       "notInRepos": "{id} is not in your distribution's repositories.",
       "removalFailed": "PackageKit could not work out the removal"
+    },
+    "words": {
+      "description": {
+        "windows": "Install, update and remove programs from the winget catalogs.",
+        "linux": "Install, update and remove Flatpak apps, Snap apps, your distribution's packages and AUR packages.",
+        "macos": "Install, update and remove Homebrew formulae and casks."
+      },
+      "programs": {
+        "aur": {
+          "linux": "paru or yay (AUR)"
+        }
+      },
+      "needs": {
+        "windows": "Installing needs the internet and winget (App Installer). Some installers ask for administrator rights through their own UAC prompt; this app does not start as administrator.",
+        "linux": "Searching and installing needs the internet and Flatpak. Apps of your own Flatpak installation install without a prompt; changes to the system's installation ask for permission through pkexec. Your distribution's packages come through PackageKit, when it is installed: for their changes the system asks for permission itself. Snap apps come through snapd, when it is installed. AUR packages are offered when paru or yay is installed: each is built as you only after you confirm you have read its PKGBUILD, and installed through pkexec.",
+        "macos": "Searching and installing needs the internet and Homebrew (brew.sh). Homebrew runs with your own rights; an app's installer may ask for your password itself."
+      }
     }
   },
   "systemReport": {

@@ -1176,7 +1176,7 @@ impl Addon for PackageManager {
         ID
     }
     fn description(&self) -> &'static str {
-        words::DESCRIPTION
+        crate::i18n::t(words::DESCRIPTION)
     }
     fn requirements(&self) -> Requirements {
         words::requirements()
@@ -1434,7 +1434,7 @@ mod tests {
             ["Asks for administrator rights for some actions", "Uses the internet", "Runs Flatpak", "Runs PackageKit", "Runs Snap", "Runs paru or yay (AUR)", "Runs pkexec"]
         );
         for words in ["Flatpak", "distribution's packages", "Snap", "AUR"] {
-            assert!(words::DESCRIPTION.contains(words), "{words:?}: {}", words::DESCRIPTION);
+            assert!(crate::i18n::t(words::DESCRIPTION).contains(words), "{words:?}: {}", crate::i18n::t(words::DESCRIPTION));
         }
         let note = d.note.expect("a note under the requirements");
         for words in ["internet", "Flatpak", "pkexec", "your own", "PackageKit", "the system asks", "Snap", "paru or yay", "PKGBUILD"] {

@@ -765,7 +765,7 @@ impl Addon for PowerFreq {
         if setting_switch(ui, tr("powerFreq.settings.allowProbe"), None, &mut self.prefs.smart_probe) {
             self.share_probe_consent();
         }
-        setting_note(ui, SMART_PROBE_WARNING);
+        setting_note(ui, tr(SMART_PROBE_WARNING));
         group_heading(ui, tr("powerFreq.settings.summary"));
         setting_switch(ui, tr("powerFreq.settings.summaryTile"), Some(tr("powerFreq.settings.summaryTileNote")), &mut self.prefs.summary_tile);
         group_heading(ui, tr("powerFreq.settings.graph"));
@@ -1169,7 +1169,7 @@ impl PowerFreq {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 ui.label(RichText::new(tr("powerFreq.probe.title")).font(egui::FontId::new(13.0, theme::semibold())).color(t.text));
                 if self.probe_asking {
-                    ui.label(RichText::new(SMART_PROBE_WARNING).size(12.5).color(t.label));
+                    ui.label(RichText::new(tr(SMART_PROBE_WARNING)).size(12.5).color(t.label));
                     ui.label(RichText::new(tr(SMART_PROBE_QUESTION)).size(12.5).color(t.text));
                     ui.horizontal(|ui| {
                         probe = outline_button(ui, tr("powerFreq.probe.probe"), true).clicked();
@@ -1257,7 +1257,7 @@ impl PowerFreq {
                 if self.pins_offered() && frame.reading(&id).is_some() && ui.link(RichText::new(tr(self.pin_label(&id))).size(12.5)).clicked() {
                     self.toggle_pin(&id);
                 }
-                if self.availability().is_available(SystemFacility::PowerOptionsPanel) && ui.link(RichText::new(words::POWER_OPTIONS_LABEL).size(12.5)).clicked() {
+                if self.availability().is_available(SystemFacility::PowerOptionsPanel) && ui.link(RichText::new(tr(words::POWER_OPTIONS_LABEL)).size(12.5)).clicked() {
                     page.actions.push(Action::OpenPowerOptions);
                 }
             });
@@ -1401,14 +1401,14 @@ mod tests {
         assert!(crate::sensors::disk::probe_requests() > before, "one probe asked for");
         assert!(runner.launches().is_empty(), "the app is not restarted: the disk provider runs smartctl through pkexec");
         assert_eq!(p.settings()["smart_probe"], serde_json::Value::Bool(true), "consent saved");
-        assert!(!SMART_PROBE_WARNING.contains("Windows"), "{SMART_PROBE_WARNING}");
+        assert!(!tr(SMART_PROBE_WARNING).contains("Windows"), "{}", tr(SMART_PROBE_WARNING));
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn on_macos_the_smart_probe_warning_names_the_mac_not_another_system() {
-        assert!(!SMART_PROBE_WARNING.contains("Windows"), "{SMART_PROBE_WARNING}");
-        assert!(SMART_PROBE_WARNING.contains("the Mac"), "{SMART_PROBE_WARNING}");
+        assert!(!tr(SMART_PROBE_WARNING).contains("Windows"), "{}", tr(SMART_PROBE_WARNING));
+        assert!(tr(SMART_PROBE_WARNING).contains("the Mac"), "{}", tr(SMART_PROBE_WARNING));
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -1914,7 +1914,7 @@ mod tests {
 
     #[test]
     fn an_unavailable_feature_is_hidden_while_the_power_and_freq_page_stays() {
-        let link = words::POWER_OPTIONS_LABEL;
+        let link = tr(words::POWER_OPTIONS_LABEL);
         let offers = |words: &[String]| (words.iter().any(|w| w.contains("Restart as administrator")), words.iter().any(|w| w == link));
         let everything = side_and_band_words(Availability::everything());
         assert_eq!(offers(&everything), (true, true), "{everything:?}");

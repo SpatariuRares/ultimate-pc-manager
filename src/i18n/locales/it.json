@@ -259,6 +259,35 @@
       "triggeredBelow": "Sotto {threshold} per {duration} (ora {value}).",
       "clearedAbove": "Non più sopra {threshold} per {duration} (ora {value}).",
       "clearedBelow": "Non più sotto {threshold} per {duration} (ora {value})."
+    },
+    "words": {
+      "programs": {
+        "makers": {
+          "windows": "le librerie dei produttori dell'hardware (NVML, ADLX, IGCL, SDK di AMD, Intel DTT), se installate"
+        },
+        "nvml": {
+          "linux": "la libreria di gestione di NVIDIA (NVML), se installata"
+        },
+        "gdbus": {
+          "linux": "gdbus, per leggere e cambiare il profilo energetico"
+        },
+        "smartctl": {
+          "linux": "smartctl (smartmontools) per lo stato dei dischi, se installato"
+        }
+      },
+      "note": {
+        "macos": "Frequenze, temperature, ventole e potenza di CPU e GPU richiedono root su macOS: non vengono mostrate."
+      },
+      "powerOptions": {
+        "windows": "Apri le opzioni risparmio energia di Windows",
+        "linux": "Apri le impostazioni di alimentazione",
+        "macos": "Apri le impostazioni di alimentazione"
+      },
+      "smartProbeWarning": {
+        "windows": "Invia manualmente interrogazioni di sola lettura ai driver e al firmware delle unità fisiche. Alcuni stack di archiviazione difettosi hanno bloccato Windows durante queste interrogazioni.",
+        "linux": "Legge una volta lo stato di ogni disco con smartctl (di smartmontools), eseguito come amministratore: il sistema chiede la password per ogni disco. Invia interrogazioni di sola lettura al firmware dei dischi.",
+        "macos": "Invia manualmente interrogazioni di sola lettura ai driver e al firmware dei dischi. Alcuni stack di archiviazione difettosi hanno bloccato il Mac durante queste interrogazioni."
+      }
     }
   },
   "flightRecorder": {
@@ -902,6 +931,52 @@
         "uninstallPackageUser": "Viene rimosso dal tuo account dalla sua origine; non viene chiesta alcuna password. Da qui non si può annullare.",
         "uninstallPackage": "Viene rimosso dalla sua origine (pacman, apt, …), che prima chiede la tua password. Da qui non si può annullare.",
         "trash": "Spostati nel cestino:"
+      }
+    },
+    "words": {
+      "description": {
+        "windows": "Programmi installati, i loro aggiornamenti e la disinstallazione, tramite winget.",
+        "linux": "Pacchetti e app installati dalle fonti del sistema, i loro aggiornamenti e la disinstallazione.",
+        "macos": "App installate, app del Mac App Store e cask di Homebrew, e la loro disinstallazione."
+      },
+      "programs": {
+        "apt": {
+          "linux": "apt (sistemi dpkg)"
+        },
+        "rpm": {
+          "linux": "rpm, dnf, yum o zypper"
+        },
+        "checkupdates": {
+          "linux": "checkupdates (pacman-contrib, per gli aggiornamenti)"
+        },
+        "gio": {
+          "linux": "gio (per spostare nel cestino le voci desktop installate a mano)"
+        },
+        "homebrew": {
+          "macos": "Homebrew (per i cask)"
+        }
+      },
+      "note": {
+        "windows": "Gli aggiornamenti richiedono internet e winget (App Installer); le app dello Store si leggono con PowerShell. I diritti di amministratore vengono chiesti tramite UAC solo quando un programma di installazione o disinstallazione ne ha bisogno: non avviare questa app come amministratore.",
+        "linux": "L'elenco si legge dal database locale di pacman, dal file di stato di dpkg (apt rimuove e aggiorna i suoi pacchetti), dalle installazioni Flatpak, da snap e dal database di rpm (dnf, yum o zypper rimuove e aggiorna i suoi pacchetti). Disinstallare o aggiornare un pacchetto installato per tutto il sistema chiede la password tramite pkexec: non avviare questa app come root; i tuoi Flatpak non chiedono nulla. Le versioni più recenti si controllano con checkupdates, che richiede internet, con snap, negli elenchi dei pacchetti già scaricati da apt, nei metadati già scaricati da dnf, yum o zypper e, per i Flatpak, nei metadati già scaricati da Flatpak. Sono elencate anche le voci desktop che nessun pacchetto possiede (AppImage e altre app installate a mano); disinstallarne una la sposta, con la sua AppImage, nel tuo cestino (con gio, altrimenti direttamente), o nel cestino di root con gio se è installata per tutti. Sui sistemi basati su immagine (rpm-ostree o /usr in sola lettura) i pacchetti dell'immagine sono elencati senza Disinstalla né Aggiorna.",
+        "macos": "Le app si leggono da /Applications e ~/Applications, i cask dal Caskroom di Homebrew e l'ultima apertura di ciascuna da Spotlight. Disinstallare sposta un'app nel Cestino tramite il Finder, che chiede la password se l'app non è tua; un cask si disinstalla con Homebrew."
+      },
+      "nothingReported": {
+        "windows": "Windows non ha pubblicato alcuna voce di disinstallazione visibile.",
+        "linux": "Le fonti dei pacchetti di questo PC non elencano alcun pacchetto.",
+        "macos": "Nelle cartelle delle applicazioni non è stato trovato alcun bundle di app né cask di Homebrew."
+      },
+      "noSource": {
+        "linux": "Su questo PC non è stata trovata alcuna fonte di pacchetti: nessun database di pacman, dpkg o rpm, nessuna installazione Flatpak e nessun snapd."
+      },
+      "essentialPackage": {
+        "linux": "{name} è essenziale per il sistema: apt non lo rimuove."
+      },
+      "heldPackage": {
+        "linux": "apt lo mantiene a questa versione: gli aggiornamenti lo lasciano com'è (apt-mark hold)."
+      },
+      "settingsLink": {
+        "windows": "Apri Impostazioni di Windows › App installate"
       }
     }
   },
@@ -1758,6 +1833,23 @@
       "searchFailed": "La ricerca non è riuscita",
       "notInRepos": "{id} non è nei repository della tua distribuzione.",
       "removalFailed": "PackageKit non è riuscito a calcolare la rimozione"
+    },
+    "words": {
+      "description": {
+        "windows": "Installa, aggiorna e rimuovi programmi dai cataloghi di winget.",
+        "linux": "Installa, aggiorna e rimuovi app Flatpak, app Snap, i pacchetti della tua distribuzione e pacchetti AUR.",
+        "macos": "Installa, aggiorna e rimuovi formule e cask di Homebrew."
+      },
+      "programs": {
+        "aur": {
+          "linux": "paru o yay (AUR)"
+        }
+      },
+      "needs": {
+        "windows": "L'installazione richiede internet e winget (App Installer). Alcuni programmi di installazione chiedono i diritti di amministratore con la propria richiesta UAC; questa app non si avvia come amministratore.",
+        "linux": "La ricerca e l'installazione richiedono internet e Flatpak. Le app della tua installazione Flatpak si installano senza richieste; le modifiche all'installazione di sistema chiedono il permesso tramite pkexec. I pacchetti della tua distribuzione arrivano tramite PackageKit, se installato: per le loro modifiche il sistema chiede il permesso da sé. Le app Snap arrivano tramite snapd, se installato. I pacchetti AUR sono offerti se è installato paru o yay: ognuno viene compilato con il tuo utente solo dopo che confermi di aver letto il suo PKGBUILD, e installato tramite pkexec.",
+        "macos": "La ricerca e l'installazione richiedono internet e Homebrew (brew.sh). Homebrew funziona con i tuoi diritti; il programma di installazione di un'app può chiedere la password da sé."
+      }
     }
   },
   "systemReport": {

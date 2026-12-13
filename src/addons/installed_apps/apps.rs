@@ -279,7 +279,7 @@ impl App {
             return Some(why.clone());
         }
         if let Some(why) = super::words::WORDS.essential_package.filter(|_| self.no_remove && self.source.package_source().is_some()) {
-            return Some(why.replace("%1", &self.name));
+            return Some(tf(why, &[("name", &self.name)]));
         }
         if self.no_remove {
             return Some(tf("installedApps.blocker.noRemove", &[("name", &self.name)]));

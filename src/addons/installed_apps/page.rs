@@ -324,7 +324,7 @@ fn list_note(listing: bool, shown: usize, total: usize, search: &str, group: Lis
     } else if shown > 0 {
         return None;
     } else if total == 0 {
-        ListNote::Instead(tr("installedApps.page.list.noneReported"), WORDS.no_source.filter(|_| no_source).or(WORDS.nothing_reported))
+        ListNote::Instead(tr("installedApps.page.list.noneReported"), WORDS.no_source.filter(|_| no_source).or(WORDS.nothing_reported).map(tr))
     } else if !search.trim().is_empty() {
         ListNote::Instead(tr("installedApps.page.list.noMatch"), None)
     } else if group == ListGroup::Updates {
@@ -479,7 +479,7 @@ impl AppsPage {
                         ui.close();
                     }
                     if let Some((label, url)) = WORDS.settings_link {
-                        if ui.add(egui::Button::new(label).min_size(vec2(0.0, 30.0))).clicked() {
+                        if ui.add(egui::Button::new(tr(label)).min_size(vec2(0.0, 30.0))).clicked() {
                             ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                             ui.close();
                         }
@@ -1174,7 +1174,7 @@ impl AppsPage {
             }
             fact(tr("installedApps.page.facts.installation"), a.installation.name().unwrap_or_default().to_string());
             if let Some(held) = WORDS.held_package.filter(|_| a.held) {
-                fact(tr("installedApps.page.facts.held"), held.into());
+                fact(tr("installedApps.page.facts.held"), tr(held).into());
             }
             fact(tr("installedApps.page.facts.desktopEntry"), a.entry.clone());
             fact(tr("installedApps.page.facts.registryKey"), a.registry_key().into());

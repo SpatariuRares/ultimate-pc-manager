@@ -252,7 +252,8 @@ fn needs(addon: &dyn Addon) -> Vec<&'static str> {
     if r.network {
         needs.push("Internet");
     }
-    needs.extend(r.programs.iter().copied());
+    // A program held as a catalog key is translated; a plain name stays as written.
+    needs.extend(r.programs.iter().map(|p| tr(*p)));
     needs
 }
 

@@ -1,4 +1,4 @@
-//! Power & Freq's words on Linux.
+//! Power & Freq's words on Linux (catalog keys, translated where drawn).
 
 use crate::addons::Requirements;
 
@@ -13,18 +13,17 @@ pub fn requirements() -> Requirements {
     Requirements {
         admin: false,
         network: false,
-        programs: &["NVIDIA's management library (NVML) if installed", "gdbus, to read and switch the power profile", "smartctl (smartmontools) for the disks' health, if installed"],
+        programs: &["powerFreq.words.programs.nvml.linux", "powerFreq.words.programs.gdbus.linux", "powerFreq.words.programs.smartctl.linux"],
         note: None,
         ..Requirements::default()
     }
 }
 
 /// The link that opens the power settings.
-pub const POWER_OPTIONS_LABEL: &str = "Open power settings";
+pub const POWER_OPTIONS_LABEL: &str = "powerFreq.words.powerOptions.linux";
 
 /// The warning shown before the user agrees to the Manual SMART Probe.
-pub const SMART_PROBE_WARNING: &str = "This reads each disk's health once with smartctl (from smartmontools), run as administrator: \
-the system asks for your password for each disk. It sends read-only queries to the disks' firmware.";
+pub const SMART_PROBE_WARNING: &str = "powerFreq.words.smartProbeWarning.linux";
 
 /// The Manual SMART Probe runs in place: the disk reader asks for the
 /// password through pkexec, so this app is not restarted elevated.
