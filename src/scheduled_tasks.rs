@@ -9,9 +9,9 @@
 //! through the same rules as the startup entries
 //! ([`crate::startup_entries::gather`]).
 //!
-//! Linux reads the user's systemd timers and, read-only, the cron jobs;
-//! Windows reads Task Scheduler's tasks; macOS has no source yet and does
-//! not offer the system facility.
+//! Linux reads the user's and the system's systemd timers and, read-only,
+//! the cron jobs; Windows reads Task Scheduler's tasks; macOS has no source
+//! yet and does not offer the system facility.
 
 use crate::availability::SystemFacility;
 use crate::startup_entries::{gather, source_named};
@@ -26,8 +26,8 @@ mod cron;
 #[cfg(any(windows, test))]
 mod task_scheduler;
 
-/// The system facilities the scheduled tasks implement: the user's systemd
-/// timers on Linux, Task Scheduler on Windows, nothing yet elsewhere.
+/// The system facilities the scheduled tasks implement: the systemd timers
+/// and cron jobs on Linux, Task Scheduler on Windows, nothing yet elsewhere.
 #[cfg(any(target_os = "linux", windows))]
 pub const FACILITIES: &[SystemFacility] = &[SystemFacility::ScheduledTasks];
 #[cfg(not(any(target_os = "linux", windows)))]
@@ -149,7 +149,11 @@ pub fn run_scheduled(id: &str) -> Result<(), String> {
 /// The sources of this system, in the order their tasks are shown.
 fn sources() -> Vec<Box<dyn ScheduledSource>> {
     #[cfg(target_os = "linux")]
-    let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::system()), Box::new(cron::Cron::system())];
+    let sources: Vec<Box<dyn ScheduledSource>> = vec![
+        Box::new(systemd_timers::SystemdTimers::system()),
+        Box::new(systemd_timers::SystemdTimers::system_wide()),
+        Box::new(cron::Cron::system()),
+    ];
     #[cfg(windows)]
     let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(task_scheduler::TaskScheduler::system())];
     #[cfg(not(any(target_os = "linux", windows)))]
@@ -160,7 +164,7 @@ fn sources() -> Vec<Box<dyn ScheduledSource>> {
 /// Where the list comes from, as the tab's band says it.
 #[cfg(not(windows))]
 pub fn sources_note() -> &'static str {
-    "From the user's systemd timers and the cron tables the user can read"
+    "From the user's and the system's systemd timers and the cron tables the user can read"
 }
 #[cfg(windows)]
 pub fn sources_note() -> &'static str {
@@ -188,6 +192,8 @@ fn label(id: &str) -> &str {
     match id {
         #[cfg(any(target_os = "linux", test))]
         systemd_timers::ID => "systemd user timers",
+        #[cfg(any(target_os = "linux", test))]
+        systemd_timers::SYSTEM_ID => "systemd system timers",
         #[cfg(any(target_os = "linux", test))]
         cron::ID => "cron tables",
         #[cfg(any(windows, test))]
@@ -305,6 +311,30 @@ mod tests {
         let Read { tasks, notices, .. } = noticed(&sources);
         assert!(tasks.is_empty());
         assert_eq!(notices, ["systemd user timers: boom"]);
+    }
+
+    #[test]
+    fn the_user_and_system_timer_sources_fail_apart_and_each_is_named() {
+        let timers = r#"[{"next":0,"last":0,"unit":"backup.timer","activates":"backup.service"}]"#;
+        let failing = || {
+            let runner = Arc::new(RecordingRunner::default());
+            runner.prepare(When::Nth(0), 1, "boom");
+            runner.prepare(When::Nth(1), 1, "boom");
+            runner
+        };
+        let listing = || {
+            let runner = Arc::new(RecordingRunner::default());
+            runner.prepare(When::Nth(0), 0, timers);
+            runner
+        };
+        let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::over(failing(), 0)), Box::new(systemd_timers::SystemdTimers::over_system(listing(), 0))];
+        let Read { tasks, notices, .. } = noticed(&sources);
+        assert_eq!(tasks.iter().map(task_id).collect::<Vec<_>>(), [format!("{}|backup.timer", systemd_timers::SYSTEM_ID)]);
+        assert_eq!(notices, ["systemd user timers: boom"]);
+        let sources: Vec<Box<dyn ScheduledSource>> = vec![Box::new(systemd_timers::SystemdTimers::over(listing(), 0)), Box::new(systemd_timers::SystemdTimers::over_system(failing(), 0))];
+        let Read { tasks, notices, .. } = noticed(&sources);
+        assert_eq!(tasks.iter().map(task_id).collect::<Vec<_>>(), [format!("{}|backup.timer", systemd_timers::ID)]);
+        assert_eq!(notices, ["systemd system timers: boom"]);
     }
 
     #[test]
