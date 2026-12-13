@@ -9,7 +9,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use super::groups::Key;
-use crate::i18n::{t as tr, tf};
+use crate::i18n::{t as tr, tn};
 
 /// The transport of a row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -484,7 +484,7 @@ pub fn status_line(inventory: Option<&Inventory>) -> String {
             Status::Partial if inv.total > ROW_LIMIT => tr("connections.status.partialLimit").into(),
             Status::Partial => tr("connections.status.partial").into(),
             Status::Full => {
-                tf("connections.status.full", &[("rows", &crate::locale_format::Format::active().number(inv.rows.len() as f64, 0))])
+                tn("connections.status.full", inv.rows.len() as u64, &[])
             }
         },
     }

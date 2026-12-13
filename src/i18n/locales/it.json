@@ -127,16 +127,16 @@
       "manyStopping": "{names} si disattivano al termine delle operazioni in corso."
     },
     "queue": {
-      "installing_one": "{name} sta installando {items} elemento",
-      "installing_other": "{name} sta installando {items} elementi",
-      "updating_one": "{name} sta aggiornando {items} elemento",
-      "updating_other": "{name} sta aggiornando {items} elementi",
-      "uninstalling_one": "{name} sta disinstallando {items} elemento",
-      "uninstalling_other": "{name} sta disinstallando {items} elementi",
-      "changing_one": "{name} sta modificando {items} elemento",
-      "changing_other": "{name} sta modificando {items} elementi",
-      "repairing_one": "{name} sta riparando {items} elemento",
-      "repairing_other": "{name} sta riparando {items} elementi",
+      "installing_one": "{name} sta installando {count} elemento",
+      "installing_other": "{name} sta installando {count} elementi",
+      "updating_one": "{name} sta aggiornando {count} elemento",
+      "updating_other": "{name} sta aggiornando {count} elementi",
+      "uninstalling_one": "{name} sta disinstallando {count} elemento",
+      "uninstalling_other": "{name} sta disinstallando {count} elementi",
+      "changing_one": "{name} sta modificando {count} elemento",
+      "changing_other": "{name} sta modificando {count} elementi",
+      "repairing_one": "{name} sta riparando {count} elemento",
+      "repairing_other": "{name} sta riparando {count} elementi",
       "waiting": "{doing}; partirà quando avrà finito…"
     }
   },
@@ -552,7 +552,7 @@
       "unavailable": "L'inventario delle connessioni al momento non è disponibile.",
       "partialLimit": "Inventario parziale · limitato a 20.000 righe",
       "partial": "L'inventario delle connessioni è parziale o limitato a 20.000 righe.",
-      "full": "Inventario completo: {rows} su un massimo di 20.000 righe"
+      "full_other": "Inventario completo: {count} su un massimo di 20.000 righe"
     },
     "settings": {
       "whenOpens": "All'apertura della pagina",
@@ -1990,9 +1990,9 @@
     },
     "text": {
       "files_one": "1 file",
-      "files_other": "{files} file",
+      "files_other": "{count} file",
       "fileTypes_one": "1 tipo di file",
-      "fileTypes_other": "{types} tipi di file",
+      "fileTypes_other": "{count} tipi di file",
       "progress": "{files} · {size} finora",
       "finished": "Completata {day} alle {time} dopo {duration}: {size} in {files}.",
       "where": {
@@ -2004,11 +2004,11 @@
       },
       "unmeasured": "{gap} dei {inUse} in uso su {root} non sono stati misurati: snapshot, dati propri del file system o cartelle che l'analisi non ha potuto leggere.",
       "unreadable_one": "1 cartella non è leggibile, quindi il totale è un minimo.",
-      "unreadable_other": "{folders} cartelle non sono leggibili, quindi il totale è un minimo.",
+      "unreadable_other": "{count} cartelle non sono leggibili, quindi il totale è un minimo.",
       "unreadableUnknown": "Alcuni elementi non sono leggibili, quindi il totale è un minimo.",
       "skippedHeading": "Analisi completata con elementi saltati",
       "skippedCount_one": "1 elemento non è stato misurato",
-      "skippedCount_other": "{items} elementi non sono stati misurati",
+      "skippedCount_other": "{count} elementi non sono stati misurati",
       "skippedSentence": "L'analisi è completata. Questi elementi non sono stati contati, quindi il totale è incompleto.",
       "left": "circa {duration} rimanenti",
       "example": "Per esempio {example}.",

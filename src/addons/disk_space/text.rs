@@ -4,11 +4,6 @@
 use crate::i18n::{t as tr, tf, tn};
 use crate::locale_format::Format;
 
-/// A whole count in the active language ("4,032,654", it: "4.032.654").
-fn thousands(v: f64) -> String {
-    Format::active().number(v, 0)
-}
-
 pub const KIB: u64 = 1024;
 pub const MIB: u64 = 1024 * KIB;
 pub const GIB: u64 = 1024 * MIB;
@@ -21,7 +16,7 @@ pub fn size(bytes: u64) -> String {
     let scaled = |unit: u64, name: &str| {
         let v = b / unit as f64;
         if v >= 100.0 {
-            format!("{} {name}", thousands(v.floor()))
+            format!("{} {name}", Format::active().number(v.floor(), 0))
         } else {
             format!("{} {name}", Format::active().number(v, 1))
         }
@@ -39,12 +34,12 @@ pub fn size(bytes: u64) -> String {
 
 /// "1 file" / "4,032,654 files".
 pub fn files(n: u64) -> String {
-    tn("diskSpace.text.files", n, &[("files", &thousands(n as f64))])
+    tn("diskSpace.text.files", n, &[])
 }
 
 /// "1 file type" / "7 file types".
 pub fn file_types(n: u64) -> String {
-    tn("diskSpace.text.fileTypes", n, &[("types", &thousands(n as f64))])
+    tn("diskSpace.text.fileTypes", n, &[])
 }
 
 /// How long a scan took: "45 s", "2 min 22 s", "3 h 5 min".
@@ -111,7 +106,7 @@ pub fn unmeasured(in_use: u64, counted: u64, root: &str) -> Option<String> {
 
 /// The note when folders could not be read.
 pub fn unreadable(folders: u64) -> String {
-    tn("diskSpace.text.unreadable", folders, &[("folders", &thousands(folders as f64))])
+    tn("diskSpace.text.unreadable", folders, &[])
 }
 
 /// The note when items were skipped but how many is not known (a saved
@@ -142,7 +137,7 @@ pub fn skipped(count: u64, finished: bool) -> Option<Skipped> {
     }
     Some(Skipped {
         heading: Some(tr("diskSpace.text.skippedHeading").into()),
-        count: Some(tn("diskSpace.text.skippedCount", count, &[("items", &thousands(count as f64))])),
+        count: Some(tn("diskSpace.text.skippedCount", count, &[])),
         sentence: tr("diskSpace.text.skippedSentence").into(),
     })
 }

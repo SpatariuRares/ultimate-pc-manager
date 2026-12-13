@@ -28,18 +28,21 @@ pub enum Work {
 }
 
 impl Work {
-    /// What `name` is doing to `count` items ("Drivers is installing 1
-    /// item"), `items` being the count written in the active language.
-    fn doing(self, name: &str, count: usize, items: &str) -> String {
-        use crate::i18n::tn;
-        let (n, params): (u64, &[(&str, &dyn std::fmt::Display)]) = (count as u64, &[("name", &name), ("items", &items)]);
+    /// The catalog key of what a job doing this to its items says.
+    fn key(self) -> &'static str {
         match self {
-            Work::Install => tn("addons.queue.installing", n, params),
-            Work::Update => tn("addons.queue.updating", n, params),
-            Work::Uninstall => tn("addons.queue.uninstalling", n, params),
-            Work::Change => tn("addons.queue.changing", n, params),
-            Work::Repair => tn("addons.queue.repairing", n, params),
+            Work::Install => "addons.queue.installing",
+            Work::Update => "addons.queue.updating",
+            Work::Uninstall => "addons.queue.uninstalling",
+            Work::Change => "addons.queue.changing",
+            Work::Repair => "addons.queue.repairing",
         }
+    }
+
+    /// What `name` is doing to `count` items ("Drivers is installing 1
+    /// item").
+    fn doing(self, name: &str, count: usize) -> String {
+        crate::i18n::tn(self.key(), count as u64, &[("name", &name)])
     }
 }
 
@@ -68,8 +71,7 @@ pub struct Holder {
 impl Holder {
     /// What it does: "Drivers is installing 1 item".
     pub fn doing(&self) -> String {
-        let items = crate::locale_format::Format::active().number(self.items as f64, 0);
-        self.work.doing(self.name, self.items, &items)
+        self.work.doing(self.name, self.items)
     }
 
     /// What an add-on waiting for the queue shows: "Drivers is installing

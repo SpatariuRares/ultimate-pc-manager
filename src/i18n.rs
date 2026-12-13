@@ -94,8 +94,7 @@ impl Catalogs {
     }
 
     /// The plural form of `key` for `count` (see the module notes), with
-    /// `{count}` and `params` filled in.
-    #[allow(dead_code)] // first callers come with the page migrations (#369-#375)
+    /// `{count}` written in `code`'s figures and `params` filled in.
     pub fn tn(&self, code: &str, key: &str, count: u64, params: Params) -> String {
         let suffixed = |code: &str, category: &str| self.own(code, &format!("{key}_{category}"));
         let text = suffixed(code, plural_category(code, count))
@@ -103,13 +102,14 @@ impl Catalogs {
             .or_else(|| suffixed(ENGLISH, plural_category(ENGLISH, count)))
             .or_else(|| suffixed(ENGLISH, "other"))
             .unwrap_or(key);
-        let mut all: Vec<(&str, &dyn Display)> = vec![("count", &count)];
+        let shown = crate::locale_format::Format::of(code).number(count as f64, 0);
+        let mut all: Vec<(&str, &dyn Display)> = vec![("count", &shown)];
         all.extend_from_slice(params);
         interpolate(text, &all)
     }
 
     /// Every key of `code`'s own catalog with its text.
-    #[allow(dead_code)] // the key audit (#366) and tests
+    #[cfg(test)]
     pub fn entries(&self, code: &str) -> Vec<(&str, &str)> {
         let mut entries: Vec<(&str, &str)> = self.language(code).map(|l| l.texts.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()).unwrap_or_default();
         entries.sort();
@@ -184,7 +184,6 @@ pub fn placeholders(text: &str) -> Vec<String> {
 /// The CLDR plural category of `count` in language `code`. English and
 /// Italian (and, until a language needs its own rule, every other one):
 /// `one` for 1, `other` otherwise.
-#[allow(dead_code)] // reached through `tn`, whose first callers come later
 pub fn plural_category(code: &str, count: u64) -> &'static str {
     let _ = code;
     if count == 1 {
@@ -278,6 +277,14 @@ pub fn in_english<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// The English text of `key`, whatever the active language: for words that
+/// must stay English (matched against what a system tool writes, or shown in
+/// a report meant for support). The one English-override lookup; see also
+/// [`in_english`] for whole blocks of output.
+pub fn english(key: &str) -> &str {
+    catalogs().t(ENGLISH, key)
+}
+
 /// Makes the language of the Settings `choice` (empty: the system's, see
 /// [`resolve`]) the active one. Pages drawn after it show its texts.
 pub fn apply_choice(choice: &str) {
@@ -327,8 +334,7 @@ pub fn tf(key: &str, params: Params) -> String {
 }
 
 /// The plural form of `key` for `count` in the active language, with
-/// `{count}` and `params` filled: `tn("rows", 3, &[])`.
-#[allow(dead_code)] // first callers come with the page migrations (#369-#375)
+/// `{count}` (in the language's figures) and `params` filled: `tn("rows", 3, &[])`.
 pub fn tn(key: &str, count: u64, params: Params) -> String {
     catalogs().tn(language(), key, count, params)
 }
@@ -438,6 +444,22 @@ mod tests {
         assert_eq!(c.tn("xx", "files", 1, &[("folder", &"Logs")]), "1 file in Logs");
         assert_eq!(c.tn("zz", "rows", 5, &[]), "5 rows");
         assert_eq!(c.tn("en", "ghost", 5, &[]), "ghost");
+    }
+
+    #[test]
+    fn a_plural_writes_its_count_with_the_figures_of_its_language() {
+        let c = Catalogs::from_sources(&[("en", EN), ("it", XX)]);
+        assert_eq!(c.tn("en", "rows", 1234, &[]), "1,234 rows");
+        assert_eq!(c.tn("it", "rows", 1234, &[]), "1.234 righe");
+        assert_eq!(c.tn("it", "rows", 7, &[]), "7 righe");
+    }
+
+    #[test]
+    fn english_gives_the_english_text_whatever_the_active_language() {
+        apply_choice("it");
+        assert_eq!(english("settings.title"), "Settings");
+        assert_eq!(t("settings.title"), "Impostazioni");
+        apply_choice("en");
     }
 
     #[test]

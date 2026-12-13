@@ -226,6 +226,10 @@ pub fn audit(catalogs: &Catalogs, files: &[(String, String)]) -> Report {
                 forms.iter().flat_map(|t| placeholders(t)).filter(|p| p != "count").collect()
             }
             _ => {
+                // A constant may hold the base of a plural key, for `tn`.
+                if u.form == Form::Literal && english.contains_key(format!("{}_other", u.key).as_str()) {
+                    continue;
+                }
                 let Some(text) = english.get(u.key.as_str()) else {
                     // A one-dot literal outside a call is likely a file name
                     // (`"settings.json"`), not a key.
@@ -414,6 +418,13 @@ mod tests {
     fn a_file_name_under_a_group_is_not_a_missing_key_but_a_deeper_literal_is() {
         let failures = sample_audit(&format!("{GOOD}const P: &str = \"settings.json\";\nconst K: &str = \"settings.speeds.slow\";\n")).failures();
         assert_eq!(failures, vec!["src/page.rs:9: uses \"settings.speeds.slow\", which en.json does not have".to_owned()]);
+    }
+
+    #[test]
+    fn a_constant_naming_a_plural_key_counts_as_using_its_forms() {
+        let catalogs = Catalogs::from_sources(&[("en", r#"{ "queue": { "doing_one": "{count} item", "doing_other": "{count} items" } }"#)]);
+        let report = audit(&catalogs, &[("src/page.rs".to_owned(), "fn key() -> &'static str { \"queue.doing\" }".to_owned())]);
+        assert_eq!(report.failures(), Vec::<String>::new());
     }
 
     #[test]

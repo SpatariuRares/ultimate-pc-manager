@@ -127,16 +127,16 @@
       "manyStopping": "{names} turn off when their current operations end."
     },
     "queue": {
-      "installing_one": "{name} is installing {items} item",
-      "installing_other": "{name} is installing {items} items",
-      "updating_one": "{name} is updating {items} item",
-      "updating_other": "{name} is updating {items} items",
-      "uninstalling_one": "{name} is uninstalling {items} item",
-      "uninstalling_other": "{name} is uninstalling {items} items",
-      "changing_one": "{name} is changing {items} item",
-      "changing_other": "{name} is changing {items} items",
-      "repairing_one": "{name} is repairing {items} item",
-      "repairing_other": "{name} is repairing {items} items",
+      "installing_one": "{name} is installing {count} item",
+      "installing_other": "{name} is installing {count} items",
+      "updating_one": "{name} is updating {count} item",
+      "updating_other": "{name} is updating {count} items",
+      "uninstalling_one": "{name} is uninstalling {count} item",
+      "uninstalling_other": "{name} is uninstalling {count} items",
+      "changing_one": "{name} is changing {count} item",
+      "changing_other": "{name} is changing {count} items",
+      "repairing_one": "{name} is repairing {count} item",
+      "repairing_other": "{name} is repairing {count} items",
       "waiting": "{doing}; this starts when it is done…"
     }
   },
@@ -552,7 +552,7 @@
       "unavailable": "Connection inventory is currently unavailable.",
       "partialLimit": "Partial inventory · limited to 20,000 rows",
       "partial": "Connection inventory is partial or limited to 20,000 rows.",
-      "full": "Full inventory: {rows} of up to 20,000 rows"
+      "full_other": "Full inventory: {count} of up to 20,000 rows"
     },
     "settings": {
       "whenOpens": "When the page opens",
@@ -1990,9 +1990,9 @@
     },
     "text": {
       "files_one": "1 file",
-      "files_other": "{files} files",
+      "files_other": "{count} files",
       "fileTypes_one": "1 file type",
-      "fileTypes_other": "{types} file types",
+      "fileTypes_other": "{count} file types",
       "progress": "{files} · {size} so far",
       "finished": "Finished {day} at {time} after {duration}: {size} in {files}.",
       "where": {
@@ -2004,11 +2004,11 @@
       },
       "unmeasured": "{gap} of the {inUse} in use on {root} was not measured: snapshots, the filesystem's own data, or folders the scan could not read.",
       "unreadable_one": "1 folder could not be read, so the total is a floor.",
-      "unreadable_other": "{folders} folders could not be read, so the total is a floor.",
+      "unreadable_other": "{count} folders could not be read, so the total is a floor.",
       "unreadableUnknown": "Some items could not be read, so the total is a floor.",
       "skippedHeading": "Scan finished with skipped items",
       "skippedCount_one": "1 item could not be measured",
-      "skippedCount_other": "{items} items could not be measured",
+      "skippedCount_other": "{count} items could not be measured",
       "skippedSentence": "The scan has finished. These items could not be counted, so the total is incomplete.",
       "left": "about {duration} left",
       "example": "For example {example}.",
