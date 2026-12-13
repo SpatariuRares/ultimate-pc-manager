@@ -40,6 +40,45 @@ pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 /// The Services page's row (the page owns it; this adapter fills it).
 pub use crate::system_lists::ServiceRow;
 
+/// A row's status, start type or scope (the readers fill them in English,
+/// the words the page and tests reason about) in the active language. A
+/// word no key knows (a service manager's own state) is shown as it is.
+pub fn shown_value(value: &str) -> &str {
+    use crate::i18n::t as tr;
+    match value {
+        "Running" => tr("services.value.running"),
+        "Stopped" => tr("services.value.stopped"),
+        "Failed" => tr("services.value.failed"),
+        "Starting" => tr("services.value.starting"),
+        "Stopping" => tr("services.value.stopping"),
+        "Paused" => tr("services.value.paused"),
+        "Pausing" => tr("services.value.pausing"),
+        "Resuming" => tr("services.value.resuming"),
+        "Activating" => tr("services.value.activating"),
+        "Deactivating" => tr("services.value.deactivating"),
+        "Reloading" => tr("services.value.reloading"),
+        "Exited" => tr("services.value.exited"),
+        "Unknown" => tr("services.value.unknown"),
+        "Automatic" => tr("services.value.automatic"),
+        "Manual" => tr("services.value.manual"),
+        "Enabled" => tr("services.value.enabled"),
+        "Disabled" => tr("services.value.disabled"),
+        "Static" => tr("services.value.static"),
+        "Masked" => tr("services.value.masked"),
+        "Generated" => tr("services.value.generated"),
+        "Indirect" => tr("services.value.indirect"),
+        "Boot" => tr("services.value.boot"),
+        "System" => tr("services.value.system"),
+        "User" => tr("services.value.user"),
+        "At boot" => tr("services.value.atBoot"),
+        "At login" => tr("services.value.atLogin"),
+        "Disabled at boot" => tr("services.value.disabledAtBoot"),
+        "Disabled at login" => tr("services.value.disabledAtLogin"),
+        "On demand" => tr("services.value.onDemand"),
+        other => other,
+    }
+}
+
 pub use system::{control_service, running_services, service_description, SOURCE_NOTE};
 #[cfg(windows)]
 pub use system::list_services;

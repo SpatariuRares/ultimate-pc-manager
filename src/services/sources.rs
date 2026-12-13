@@ -13,6 +13,7 @@ use std::sync::atomic::AtomicBool;
 
 use crate::action_elevation::Spawned;
 use crate::availability::{unavailable_error, SystemFacility};
+use crate::i18n::tf;
 use crate::platform::{ProcessRunner, Ran};
 use crate::system_lists::{ServiceKey, ServiceRow};
 
@@ -55,7 +56,7 @@ pub trait ServiceSource {
     /// or "disable"). A source that cannot control services keeps this
     /// default.
     fn control(&self, _host: &ControlHost, _scope: &str, _name: &str, _action: &str) -> Result<(), String> {
-        Err(format!("Services of {} cannot be started or stopped from here.", self.name()))
+        Err(tf("services.errors.cannotControl", &[("source", &self.name())]))
     }
 
     /// The actions this source can do to a service of `scope`, so the page
@@ -74,7 +75,7 @@ pub const ALL_ACTIONS: &[&str] = &["start", "stop", "restart", "enable", "disabl
 /// is not a service name.
 pub fn check_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.starts_with('-') || name.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\'' || c == '"') {
-        return Err(format!("\"{name}\" is not a service name."));
+        return Err(tf("services.errors.notAName", &[("name", &name)]));
     }
     Ok(())
 }
@@ -91,7 +92,7 @@ pub fn run_elevated(host: &ControlHost, program: &str, words: &[&str]) -> Result
     match (host.launch)(&argv) {
         Spawned::Exited { code, stderr } if code != 0 && code != 126 && code != 127 => {
             let stderr = stderr.trim();
-            Err(if stderr.is_empty() { format!("{program} failed (exit code {code}).") } else { stderr.to_string() })
+            Err(if stderr.is_empty() { tf("services.errors.programFailed", &[("program", &program), ("code", &code)]) } else { stderr.to_string() })
         }
         other => crate::action_elevation::interpret(System::Linux, other),
     }
@@ -101,7 +102,7 @@ pub fn run_elevated(host: &ControlHost, program: &str, words: &[&str]) -> Result
 pub fn control(sources: &[Box<dyn ServiceSource>], host: &ControlHost, service: &ServiceKey, action: &str) -> Result<(), String> {
     match sources.iter().find(|s| s.name() == service.source) {
         Some(source) => source.control(host, &service.scope, &service.name, action),
-        None => Err(format!("\"{}\" belongs to a service manager this app does not know.", service.name)),
+        None => Err(tf("services.errors.unknownManager", &[("name", &service.name)])),
     }
 }
 
@@ -120,7 +121,7 @@ pub fn list_all(sources: &[Box<dyn ServiceSource>], runner: &dyn ProcessRunner) 
             Ok((list, failed_scopes)) => {
                 present += 1;
                 listed += 1;
-                failures.extend(failed_scopes.into_iter().map(|(scope, why)| format!("{} ({scope}): {why}", source.name())));
+                failures.extend(failed_scopes.into_iter().map(|(scope, why)| format!("{} ({}): {why}", source.name(), super::shown_value(scope))));
                 // Each row says which actions its source can do to it (a row
                 // that already names its own keeps them).
                 rows.extend(list.into_iter().map(|row| {
