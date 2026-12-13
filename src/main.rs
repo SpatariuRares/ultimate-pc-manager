@@ -31,6 +31,7 @@ mod addons;
 mod file_activity;
 mod inspector;
 mod list_pages;
+mod mcp;
 mod metrics;
 mod page_perf;
 mod page_processes;
