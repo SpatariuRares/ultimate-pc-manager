@@ -678,14 +678,9 @@ pub fn sort_heading_total(ui: &mut Ui, total: Option<(&str, Color32)>, text: &st
 
 /// The heading of a column that sorts its table, its whole cell the
 /// target, showing `sort`'s arrow while the table is sorted by it. True on
-/// a click.
-pub fn sortable_heading(ui: &mut Ui, text: &str, sort: &crate::settings::TableSort) -> bool {
-    sortable_heading_of(ui, text, text, sort)
-}
-
-/// [`sortable_heading`] showing `label` (the column's words in the active
-/// language) for the column `column` (the name the saved sort keeps, the
-/// same in every language).
+/// a click. It shows `label` (the column's words in the active language)
+/// for the column `column` (the name the saved sort keeps, the same in
+/// every language).
 pub fn sortable_heading_of(ui: &mut Ui, column: &str, label: &str, sort: &crate::settings::TableSort) -> bool {
     let cell = ui.interact(ui.max_rect(), ui.id().with(("sortable-heading", column)), egui::Sense::click());
     let heading = sort_heading(ui, label, sort.shown(column));

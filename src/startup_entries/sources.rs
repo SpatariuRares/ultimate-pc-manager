@@ -7,8 +7,6 @@
 
 use super::StartupEntry;
 
-/// Said when a change names an entry no source knows.
-
 /// One way the system starts programs.
 #[cfg_attr(windows, allow(dead_code))]
 pub trait StartupSource {

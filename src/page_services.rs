@@ -328,20 +328,24 @@ fn service_detail(ui: &mut Ui, s: &ServiceRow, availability: Availability) -> Op
     }
     ui.add_space(8.0);
     let mut clicked = None;
-    // Wrapped: five buttons (or their longer words in another language) do
-    // not fit on one line of the panel.
-    ui.horizontal_wrapped(|ui| {
-        if availability.is_available(SystemFacility::ServiceControl) {
-            for (label, what) in offered_actions(Some(s)).chain(boot_action(s)) {
+    let control = availability.is_available(SystemFacility::ServiceControl);
+    // Two lines: five buttons (and their longer words in another language)
+    // do not fit on one line of the panel. Start, Stop and Restart first,
+    // then the change at boot and the jump to the process.
+    let first: Vec<_> = if control { offered_actions(Some(s)).collect() } else { Vec::new() };
+    let mut second: Vec<_> = if control { boot_action(s).into_iter().collect() } else { Vec::new() };
+    if has_process_jump(s) {
+        second.push((GO_TO_PROCESS, GO_TO_PROCESS_ACTION));
+    }
+    for line in [first, second].into_iter().filter(|line| !line.is_empty()) {
+        ui.horizontal(|ui| {
+            for (label, what) in line {
                 if parts::outline_button(ui, tr(label), true).clicked() {
                     clicked = Some(what);
                 }
             }
-        }
-        if has_process_jump(s) && parts::outline_button(ui, tr(GO_TO_PROCESS), true).clicked() {
-            clicked = Some(GO_TO_PROCESS_ACTION);
-        }
-    });
+        });
+    }
     clicked
 }
 
@@ -371,12 +375,17 @@ fn status_ink(status: &str) -> CellInk {
 /// nothing in it is left out.
 fn services_headline(rows: &[ServiceRow]) -> String {
     let services = tn("services.headline.count", rows.len() as u64, &[]);
-    let parts: Vec<String> = [("Running", "services.headline.running"), ("Stopped", "services.headline.stopped"), ("Failed", "services.headline.failed")]
-        .into_iter()
-        .map(|(status, key)| (rows.iter().filter(|s| s.status == status).count(), key))
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, key)| tn(key, n as u64, &[]))
-        .collect();
+    let count = |status: &str| rows.iter().filter(|s| s.status == status).count() as u64;
+    let (running, stopped, failed) = (count("Running"), count("Stopped"), count("Failed"));
+    let parts: Vec<String> = [
+        (running, tn("services.headline.running", running, &[])),
+        (stopped, tn("services.headline.stopped", stopped, &[])),
+        (failed, tn("services.headline.failed", failed, &[])),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(_, text)| text)
+    .collect();
     if parts.is_empty() {
         services
     } else {
