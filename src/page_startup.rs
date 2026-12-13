@@ -71,8 +71,11 @@ impl StartupPage {
         }
     }
 
-    /// The one place the startup list is read: every reader (first draw,
-    /// Refresh, F5, the sidebar, an Enable or Disable) comes here.
+    /// The one place the Apps tab's startup list is read: its first draw, an
+    /// Enable or Disable and, while the Apps tab is shown, Refresh, F5 and the
+    /// sidebar (through [`StartupPage::reload_tab`], which reads whichever
+    /// tab is shown) come here. The Scheduled tab is read by
+    /// [`StartupPage::reload_scheduled`].
     pub fn reload(&mut self, system: &dyn SystemLists, availability: Availability) {
         // A system without startup entries has nothing to read; the page says so.
         let read = if availability.is_available(SystemFacility::StartupEntries) { system.list_startup() } else { Default::default() };
@@ -494,13 +497,19 @@ fn not_shown_line(count: usize) -> Option<String> {
     }
 }
 
-/// "3 of 5 timers are on"; "No timers were found" for an empty list.
+/// "3 of 5 tasks are on", out of the tasks that are on or off (a cron job
+/// or a static timer is neither); "4 tasks are listed" when none is either;
+/// "No scheduled tasks were found" for an empty list.
 fn scheduled_headline(rows: &[ScheduledRow]) -> String {
     if rows.is_empty() {
         return tr("startup.scheduled.headline.none").to_string();
     }
+    let stated = rows.iter().filter(|r| r.enabled.is_some()).count();
+    if stated == 0 {
+        return tn("startup.scheduled.headline.listed", rows.len() as u64, &[]);
+    }
     let on = rows.iter().filter(|r| r.enabled == Some(true)).count();
-    tn("startup.scheduled.headline.on", on as u64, &[("total", &rows.len())])
+    tn("startup.scheduled.headline.on", on as u64, &[("total", &stated)])
 }
 
 /// "9 of 32 startup apps are enabled"; "No startup apps were found" for
@@ -918,6 +927,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_headline_counts_only_the_tasks_that_have_an_on_or_off_state() {
+        let cron = ScheduledRow { id: "cron|crontab".into(), name: "crontab".into(), ..Default::default() };
+        let rows = [timer("a.timer", "", "", Some(true)), timer("b.timer", "", "", Some(false)), timer("c.timer", "", "", None), cron.clone()];
+        assert_eq!(scheduled_headline(&rows), "1 of 2 tasks is on", "a task with no state is neither on nor off");
+        assert_eq!(scheduled_headline(&[cron.clone(), cron]), "2 tasks are listed");
+        assert_eq!(scheduled_headline(&[timer("c.timer", "", "", None)]), "1 task is listed");
+        assert_eq!(scheduled_headline(&[]), "No scheduled tasks were found");
+    }
+
     fn two_timers() -> Vec<ScheduledRow> {
         vec![timer("backup.timer", "2026-12-13 00:00", "2026-12-14 00:00", Some(true)), timer("mail-sync.timer", "", "2026-12-14 08:00", Some(false))]
     }
@@ -960,13 +979,13 @@ mod tests {
         let ui = ui_ctx();
         click(&ui, &mut page, &env.ctx(), "Scheduled");
         let shown = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&shown, "1 of 2 timers is on"), "{shown:?}");
+        assert!(has(&shown, "1 of 2 tasks is on"), "{shown:?}");
         let note = crate::scheduled_tasks::sources_note();
         assert!(shown.iter().any(|w| w.contains(note)), "{note} in {shown:?}");
         env.system.script_scheduled(vec![]);
         click(&ui, &mut page, &env.ctx(), "Refresh");
         let shown = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&shown, "No timers were found"), "{shown:?}");
+        assert!(has(&shown, "No scheduled tasks were found"), "{shown:?}");
     }
 
     #[test]
@@ -1049,7 +1068,7 @@ mod tests {
         page.refresh(&env.ctx());
         let shown = texts(&ui, &mut page, &env.ctx());
         assert!(has(&shown, "Not available on this system."), "{shown:?}");
-        assert!(!has(&shown, "backup.timer") && !shown.iter().any(|w| w.contains("timers")), "not an empty or a real list: {shown:?}");
+        assert!(!has(&shown, "backup.timer") && !shown.iter().any(|w| w.contains("tasks are on") || w.contains("tasks is on") || w.contains("were found")), "not an empty or a real list: {shown:?}");
         assert_eq!(env.system.scheduled_reads(), 0, "nothing is read");
     }
 

@@ -1632,7 +1632,9 @@ impl TaskApp {
             Action::RunScheduled(id) => match self.pages.startup.scheduled_named(&id) {
                 Some(row) => match self.system.run_scheduled(&id) {
                     Ok(()) => {
-                        self.say(tf("shell.notify.scheduledStarted", &[("name", &row.starts)]));
+                        // What it starts, or the task itself when it names nothing.
+                        let started = if row.starts.trim().is_empty() { &row.name } else { &row.starts };
+                        self.say(tf("shell.notify.scheduledStarted", &[("name", started)]));
                         self.reload_scheduled();
                     }
                     Err(e) => self.say(e),
@@ -2582,11 +2584,11 @@ mod tests {
         assert_eq!(fake.scheduled_requests(), vec![("timers|backup.timer".to_string(), false)]);
         assert_eq!(said(&app).as_deref(), Some("backup.timer turned off"));
         assert_eq!(fake.scheduled_reads(), reads + 1, "the list is read again");
-        assert!(page_texts(&mut app).iter().any(|w| w == "0 of 1 timers are on"), "the reread state is shown");
+        assert!(page_texts(&mut app).iter().any(|w| w == "0 of 1 tasks are on"), "the reread state is shown");
         fake.script_scheduled(vec![timer("backup.timer", true)]);
         app.run_action(&ctx, Action::ScheduledEnable("timers|backup.timer".into(), true));
         assert_eq!(said(&app).as_deref(), Some("backup.timer turned on"));
-        assert!(page_texts(&mut app).iter().any(|w| w == "1 of 1 timers is on"));
+        assert!(page_texts(&mut app).iter().any(|w| w == "1 of 1 tasks is on"));
     }
 
     #[test]
@@ -2600,7 +2602,7 @@ mod tests {
         assert_eq!(said(&app).as_deref(), Some(why));
         assert_eq!(fake.scheduled_reads(), reads, "the list is not read again");
         let shown = page_texts(&mut app);
-        assert!(shown.iter().any(|w| w == "1 of 1 timers is on") && shown.iter().any(|w| w == "backup.timer"), "{shown:?}");
+        assert!(shown.iter().any(|w| w == "1 of 1 tasks is on") && shown.iter().any(|w| w == "backup.timer"), "{shown:?}");
     }
 
     #[test]
@@ -2614,6 +2616,14 @@ mod tests {
         fake.fail_scheduled_run(why);
         app.run_action(&ctx, Action::RunScheduled("timers|backup.timer".into()));
         assert_eq!(said(&app).as_deref(), Some(why));
+    }
+
+    #[test]
+    fn run_now_of_a_task_that_names_nothing_it_starts_says_the_task_started() {
+        let row = crate::system_lists::ScheduledRow { starts: String::new(), ..timer("backup.timer", true) };
+        let (mut app, _fake) = scheduled_app(vec![row]);
+        app.run_action(&egui::Context::default(), Action::RunScheduled("timers|backup.timer".into()));
+        assert_eq!(said(&app).as_deref(), Some("Started backup.timer"));
     }
 
     #[test]

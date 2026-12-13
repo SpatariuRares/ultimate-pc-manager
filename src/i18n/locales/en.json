@@ -3225,9 +3225,11 @@
       "unavailable": "Scheduled tasks are not listed on this system",
       "bandSub": "{sources}, read when the tab opens and on Refresh.",
       "headline": {
-        "none": "No timers were found",
-        "on_one": "{count} of {total} timers is on",
-        "on_other": "{count} of {total} timers are on"
+        "none": "No scheduled tasks were found",
+        "on_one": "{count} of {total} tasks is on",
+        "on_other": "{count} of {total} tasks are on",
+        "listed_one": "{count} task is listed",
+        "listed_other": "{count} tasks are listed"
       },
       "notShown_one": "{count} task is not shown: this account cannot read it",
       "notShown_other": "{count} tasks are not shown: this account cannot read them",
@@ -3276,7 +3278,9 @@
         "adminToRun": "An administrator is needed to run this task",
         "notATask": "That is not a Task Scheduler task",
         "taskSchedulerUnreadable": "Task Scheduler could not be read: {error}",
-        "taskSchedulerSaid": "Task Scheduler said {code}"
+        "taskSchedulerSaid": "Task Scheduler said {code}",
+        "foldersNotRead_one": "{count} task folder this account cannot open",
+        "foldersNotRead_other": "{count} task folders this account cannot open"
       },
       "trigger": {
         "onEvent": "On an event",

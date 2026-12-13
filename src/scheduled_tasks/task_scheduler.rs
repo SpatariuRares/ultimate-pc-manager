@@ -11,10 +11,13 @@
 //! `\Microsoft\` folder is a system task. Turning a task off or on sets its
 //! enabled flag, Run now asks Task Scheduler to run it; a change Windows
 //! refuses for want of rights says an administrator is needed. Tasks the
-//! account cannot read are counted, not listed.
+//! account cannot read are counted, not listed; folders it cannot open
+//! (their tasks or subfolders refused, usually access denied) are counted
+//! too and named in the tab's notice for this source. The walk over the
+//! folders ([`walk`]) is here, over a [`Folder`] the COM reader gives.
 
 use super::{ScheduledSource, ScheduledTask};
-use crate::i18n::t as tr;
+use crate::i18n::{t as tr, tn};
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -30,6 +33,8 @@ pub const ADMIN_TO_RUN: &str = "startup.scheduled.errors.adminToRun";
 /// Said, without asking Task Scheduler anything, for a key that is not a
 /// task's path.
 const NOT_A_TASK: &str = "startup.scheduled.errors.notATask";
+/// Said, in the tab's notice, for the folders the last list could not open.
+const FOLDERS_NOT_READ: &str = "startup.scheduled.errors.foldersNotRead";
 
 /// One task as the reader gives it: raw values, turned into the tab's text
 /// by the source. A value Windows does not give is empty, 0 or `None`.
@@ -59,6 +64,40 @@ pub struct Listing {
     pub tasks: Vec<RawTask>,
     /// Tasks Task Scheduler counts but this account could not read.
     pub not_shown: usize,
+    /// Folders whose tasks or subfolders this account could not list (what
+    /// they hold is unknown, so it is not in `not_shown`).
+    pub folders_not_read: usize,
+}
+
+/// One task folder as the reader sees it.
+pub trait Folder: Sized {
+    /// Its tasks, `None` for one that could not be read; `Err` when the
+    /// folder refused to list them.
+    fn tasks(&self) -> Result<Vec<Option<RawTask>>, ()>;
+    /// The folders under it (one that could not be had is left out); `Err`
+    /// when the folder refused to list them.
+    fn folders(&self) -> Result<Vec<Self>, ()>;
+}
+
+/// The tasks of `folder` and of every folder under it, into `listing`. A
+/// task that cannot be read is counted as not shown; a folder that refuses
+/// its tasks or its subfolders is counted once as not read, and what it
+/// could still list is kept.
+pub fn walk<F: Folder>(folder: &F, listing: &mut Listing) {
+    let tasks = folder.tasks();
+    let folders = folder.folders();
+    if tasks.is_err() || folders.is_err() {
+        listing.folders_not_read += 1;
+    }
+    for task in tasks.unwrap_or_default() {
+        match task {
+            Some(task) => listing.tasks.push(task),
+            None => listing.not_shown += 1,
+        }
+    }
+    for sub in folders.unwrap_or_default() {
+        walk(&sub, listing);
+    }
 }
 
 /// Why Windows did not change or run a task.
@@ -89,12 +128,14 @@ pub struct TaskScheduler {
     env: fn(&str) -> Option<String>,
     /// How many tasks the last list could not read.
     not_shown: Cell<usize>,
+    /// How many folders the last list could not open.
+    folders_not_read: Cell<usize>,
 }
 
 impl TaskScheduler {
     /// The tasks `reader` reads, `%NAME%` values expanded with `env`.
     pub fn over(reader: Arc<dyn TaskReader>, env: fn(&str) -> Option<String>) -> Self {
-        TaskScheduler { reader, env, not_shown: Cell::new(0) }
+        TaskScheduler { reader, env, not_shown: Cell::new(0), folders_not_read: Cell::new(0) }
     }
 
     /// The running system's tasks, through the COM reader.
@@ -112,6 +153,7 @@ impl ScheduledSource for TaskScheduler {
     fn list(&self) -> Result<Vec<ScheduledTask>, String> {
         let listing = self.reader.list()?;
         self.not_shown.set(listing.not_shown);
+        self.folders_not_read.set(listing.folders_not_read);
         Ok(listing
             .tasks
             .iter()
@@ -148,6 +190,13 @@ impl ScheduledSource for TaskScheduler {
 
     fn not_shown(&self) -> usize {
         self.not_shown.get()
+    }
+
+    fn notice(&self) -> Option<String> {
+        match self.folders_not_read.get() {
+            0 => None,
+            n => Some(tn(FOLDERS_NOT_READ, n as u64, &[])),
+        }
     }
 }
 
@@ -263,7 +312,7 @@ pub mod fake {
 
     impl FakeReader {
         pub fn with(tasks: Vec<RawTask>, not_shown: usize) -> Arc<Self> {
-            Arc::new(FakeReader { listing: Mutex::new(Ok(Listing { tasks, not_shown })), ..Default::default() })
+            Arc::new(FakeReader { listing: Mutex::new(Ok(Listing { tasks, not_shown, folders_not_read: 0 })), ..Default::default() })
         }
     }
 
@@ -368,6 +417,49 @@ mod tests {
         assert_eq!(source.not_shown(), 0, "nothing read yet");
         source.list().unwrap();
         assert_eq!(source.not_shown(), 3);
+    }
+
+    /// A folder tree: its tasks (`None`: unreadable) or a refusal, and its
+    /// subfolders or a refusal.
+    #[derive(Clone)]
+    struct Tree(Result<Vec<Option<RawTask>>, ()>, Result<Vec<Tree>, ()>);
+
+    impl Folder for Tree {
+        fn tasks(&self) -> Result<Vec<Option<RawTask>>, ()> {
+            self.0.clone()
+        }
+        fn folders(&self) -> Result<Vec<Tree>, ()> {
+            self.1.clone()
+        }
+    }
+
+    fn named(path: &str) -> Option<RawTask> {
+        Some(RawTask { path: path.into(), ..Default::default() })
+    }
+
+    #[test]
+    fn a_folder_the_account_cannot_open_is_counted_and_the_rest_still_listed() {
+        let tree = Tree(
+            Ok(vec![named(r"\Updater"), None]),
+            Ok(vec![
+                Tree(Err(()), Ok(vec![Tree(Ok(vec![named(r"\Locked\Open\Task")]), Ok(vec![]))])),
+                Tree(Ok(vec![named(r"\Half\Task")]), Err(())),
+                Tree(Err(()), Err(())),
+            ]),
+        );
+        let mut listing = Listing::default();
+        walk(&tree, &mut listing);
+        assert_eq!(listing.tasks.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(), [r"\Updater", r"\Locked\Open\Task", r"\Half\Task"]);
+        assert_eq!((listing.not_shown, listing.folders_not_read), (1, 3), "a folder refusing both is counted once");
+    }
+
+    #[test]
+    fn the_folders_task_scheduler_could_not_open_are_said_in_the_sources_notice() {
+        let listing = Listing { tasks: vec![updater()], not_shown: 0, folders_not_read: 2 };
+        let source = source(Arc::new(FakeReader { listing: std::sync::Mutex::new(Ok(listing)), ..Default::default() }));
+        assert_eq!(source.notice(), None, "nothing read yet");
+        assert_eq!(source.list().unwrap().len(), 1);
+        assert_eq!(source.notice().as_deref(), Some("2 task folders this account cannot open"));
     }
 
     #[test]

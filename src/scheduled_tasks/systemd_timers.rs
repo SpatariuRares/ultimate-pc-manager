@@ -6,11 +6,15 @@
 //! has it, plain text when not (the reader the Services page and the
 //! startup sources use). Each JSON item carries `unit`, `activates`, `next`
 //! and `last`, the times in microseconds since 1970 (UTC), shown as local
-//! dates; the plain text gives the same times as local dates already.
-//! Whether a timer is on comes from one batched `systemctl [--user] show` of
-//! the timers' `UnitFileState`. Turning a timer off or on is `systemctl
-//! [--user] disable|enable --now <timer>`, and Run now is `systemctl [--user]
-//! start <unit it activates>`. The user's timers ask for no password; the
+//! dates (each with the local offset of its own moment, so a daylight-saving
+//! change between now and then is kept); the plain text gives the same times
+//! as local dates already. Whether a timer is on comes from one batched
+//! `systemctl [--user] show` of the timers' `UnitFileState`: `enabled` is on
+//! and `disabled` off, and only those two can be switched; any other state
+//! (static, indirect, generated, transient, masked) is neither. Turning a
+//! timer off or on is `systemctl [--user] disable|enable --now <timer>`, and
+//! Run now is `systemctl [--user] start --no-block <unit it activates>`, which
+//! returns once the start is queued rather than when a oneshot service ends. The user's timers ask for no password; the
 //! system's go through `pkexec`, as the Services page's system units do.
 
 use super::{ScheduledSource, ScheduledTask};
@@ -35,9 +39,9 @@ pub struct SystemdTimers {
     runner: Arc<dyn ProcessRunner>,
     /// The system's manager (changes through `pkexec`) rather than the user's.
     system: bool,
-    /// The local time's distance from UTC, in seconds: what a JSON time is
-    /// shifted by to be shown.
-    offset: i64,
+    /// The local time's distance from UTC, in seconds, at a moment given in
+    /// UTC seconds: what a JSON time is shifted by to be shown.
+    offset: fn(i64) -> i64,
 }
 
 /// A time as `list-timers` gives it: microseconds since 1970 (JSON), or
@@ -59,26 +63,26 @@ struct Timer {
 }
 
 impl SystemdTimers {
-    /// The user timers `runner` lists, their times shown `offset` seconds from UTC.
-    pub fn over(runner: Arc<dyn ProcessRunner>, offset: i64) -> Self {
+    /// The user timers `runner` lists, each time shown `offset(time)` seconds from UTC.
+    pub fn over(runner: Arc<dyn ProcessRunner>, offset: fn(i64) -> i64) -> Self {
         SystemdTimers { runner, system: false, offset }
     }
 
-    /// The system timers `runner` lists, their times shown `offset` seconds from UTC.
-    pub fn over_system(runner: Arc<dyn ProcessRunner>, offset: i64) -> Self {
+    /// The system timers `runner` lists, each time shown `offset(time)` seconds from UTC.
+    pub fn over_system(runner: Arc<dyn ProcessRunner>, offset: fn(i64) -> i64) -> Self {
         SystemdTimers { runner, system: true, offset }
     }
 
     /// The running system's user timers.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn system() -> Self {
-        Self::over(Arc::new(crate::platform::SystemRunner), local_offset())
+        Self::over(Arc::new(crate::platform::SystemRunner), local_offset)
     }
 
     /// The running system's own timers.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn system_wide() -> Self {
-        Self::over_system(Arc::new(crate::platform::SystemRunner), local_offset())
+        Self::over_system(Arc::new(crate::platform::SystemRunner), local_offset)
     }
 
     /// `words` for this source's manager: after `--user` for the user's.
@@ -90,14 +94,17 @@ impl SystemdTimers {
     fn shown(&self, time: &Time) -> String {
         match time {
             Time::None => String::new(),
-            Time::Micros(us) => iso_text(us.div_euclid(1_000_000) + self.offset)[..16].replacen('T', " ", 1),
+            Time::Micros(us) => {
+                let utc = us.div_euclid(1_000_000);
+                iso_text(utc + (self.offset)(utc))[..16].replacen('T', " ", 1)
+            }
             Time::Shown(text) => text.clone(),
         }
     }
 
-    /// Whether each of `units` is on, by its unit file state; empty when
-    /// the manager could not tell.
-    fn states(&self, units: &[&str]) -> HashMap<String, bool> {
+    /// Each of `units`' state, by its unit file state; empty when the
+    /// manager could not tell.
+    fn states(&self, units: &[&str]) -> HashMap<String, State> {
         if units.is_empty() {
             return HashMap::new();
         }
@@ -141,8 +148,8 @@ impl ScheduledSource for SystemdTimers {
                 program: t.activates.clone(),
                 last_run: self.shown(&t.last),
                 next_run: self.shown(&t.next),
-                enabled: states.get(&t.unit).copied(),
-                can_change: true,
+                enabled: states.get(&t.unit).and_then(|s| s.on),
+                can_change: states.get(&t.unit).is_some_and(|s| s.can_change),
                 can_run: !t.activates.is_empty(),
                 ..Default::default()
             })
@@ -160,7 +167,7 @@ impl ScheduledSource for SystemdTimers {
         if !self.is_unit_name(unit) {
             return Err(tr(NOT_A_TIMER).to_string());
         }
-        self.ask_manager(&["start", unit])
+        self.ask_manager(&["start", "--no-block", unit])
     }
 }
 
@@ -204,11 +211,25 @@ impl SystemdTimers {
     }
 }
 
-/// The local time's distance from UTC, in seconds.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn local_offset() -> i64 {
-    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    crate::platform::local_secs() - utc
+/// The local time's distance from UTC, in seconds, at the moment `utc`
+/// (seconds since 1970, UTC): the C library's zone rules for that moment.
+#[cfg(target_os = "linux")]
+fn local_offset(utc: i64) -> i64 {
+    let at = utc as libc::time_t;
+    // SAFETY: localtime_r only fills the plain-data struct it is given.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&at, &mut tm) }.is_null() {
+        return 0;
+    }
+    tm.tm_gmtoff as i64
+}
+
+/// Elsewhere (only the tests build this source there): the offset now.
+#[cfg(not(target_os = "linux"))]
+#[allow(dead_code)]
+fn local_offset(_utc: i64) -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    crate::platform::local_secs() - now
 }
 
 /// A unit name fit to go to systemctl as one argument: not empty, not an
@@ -268,9 +289,18 @@ fn date_in(text: &str) -> Time {
         .map_or(Time::None, |i| Time::Shown(text[i..i + shape.len()].to_string()))
 }
 
-/// `systemctl show` blocks of `Id=` and `UnitFileState=`: a timer is on when
-/// its unit file is enabled.
-fn parse_states(text: &str) -> HashMap<String, bool> {
+/// What a timer's unit file state says about it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct State {
+    /// On (enabled), off (disabled), or neither (any other state).
+    on: Option<bool>,
+    /// Whether `enable`/`disable` apply: only to an enabled or disabled unit
+    /// file (a static, generated or transient one has nothing to switch).
+    can_change: bool,
+}
+
+/// `systemctl show` blocks of `Id=` and `UnitFileState=`.
+fn parse_states(text: &str) -> HashMap<String, State> {
     let mut states = HashMap::new();
     let mut id = None;
     for line in text.lines() {
@@ -278,7 +308,13 @@ fn parse_states(text: &str) -> HashMap<String, bool> {
             id = Some(name.trim().to_string());
         } else if let Some(state) = line.strip_prefix("UnitFileState=") {
             if let Some(name) = id.take() {
-                states.insert(name, matches!(state.trim(), "enabled" | "enabled-runtime"));
+                let state = match state.trim() {
+                    "enabled" => State { on: Some(true), can_change: true },
+                    "disabled" => State { on: Some(false), can_change: true },
+                    "enabled-runtime" => State { on: Some(true), can_change: false },
+                    _ => State { on: None, can_change: false },
+                };
+                states.insert(name, state);
             }
         }
     }
@@ -314,7 +350,12 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
 
     fn source() -> (Arc<RecordingRunner>, SystemdTimers) {
         let runner = Arc::new(RecordingRunner::default());
-        (runner.clone(), SystemdTimers::over(runner, 0))
+        (runner.clone(), SystemdTimers::over(runner, utc))
+    }
+
+    /// Times shown as UTC.
+    fn utc(_: i64) -> i64 {
+        0
     }
 
     fn asked(runner: &RecordingRunner) -> Vec<String> {
@@ -370,8 +411,41 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
     fn a_json_time_is_shown_in_local_time() {
         let runner = Arc::new(RecordingRunner::default());
         runner.prepare(When::Nth(0), 0, TIMERS_JSON);
-        let tasks = SystemdTimers::over(runner, 3600).list().unwrap();
+        let tasks = SystemdTimers::over(runner, |_| 3600).list().unwrap();
         assert_eq!(tasks[0].next_run, "2025-12-14 01:00");
+    }
+
+    #[test]
+    fn each_json_time_is_shown_with_the_offset_of_its_own_moment_so_a_dst_change_between_them_is_kept() {
+        // A zone one hour ahead of UTC before 2025-12-13 12:00 UTC and two after.
+        fn zone(utc: i64) -> i64 {
+            if utc < 1_765_627_200 {
+                3600
+            } else {
+                7200
+            }
+        }
+        let runner = Arc::new(RecordingRunner::default());
+        runner.prepare(When::Nth(0), 0, TIMERS_JSON);
+        let tasks = SystemdTimers::over(runner, zone).list().unwrap();
+        assert_eq!((tasks[0].last_run.as_str(), tasks[0].next_run.as_str()), ("2025-12-13 01:00", "2025-12-14 02:00"));
+    }
+
+    #[test]
+    fn a_timer_whose_unit_file_is_neither_enabled_nor_disabled_has_no_state_and_no_switch() {
+        let (runner, source) = source();
+        runner.prepare(When::Nth(0), 0, TIMERS_JSON);
+        runner.prepare(When::Nth(1), 0, "Id=backup.timer\nUnitFileState=static\n\nId=mail-sync.timer\nUnitFileState=\n\nId=stale.timer\nUnitFileState=disabled\n");
+        let seen: Vec<_> = source.list().unwrap().iter().map(|t| (t.name.clone(), t.enabled, t.can_change)).collect();
+        assert_eq!(
+            seen,
+            [("backup.timer".to_string(), None, false), ("mail-sync.timer".to_string(), None, false), ("stale.timer".to_string(), Some(false), true)],
+            "a static or transient timer is not shown off, and enable or disable is not offered"
+        );
+        for state in ["indirect", "generated", "transient", "masked"] {
+            assert_eq!(parse_states(&format!("Id=x.timer\nUnitFileState={state}\n"))["x.timer"], State { on: None, can_change: false }, "{state}");
+        }
+        assert_eq!(parse_states("Id=x.timer\nUnitFileState=enabled\n")["x.timer"], State { on: Some(true), can_change: true });
     }
 
     #[test]
@@ -429,7 +503,7 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
         let (runner, source) = source();
         runner.prepare(When::Nth(0), 0, "");
         source.run_now(&timer("backup.timer", "backup.service")).unwrap();
-        assert_eq!(asked(&runner), ["systemctl --user start backup.service"]);
+        assert_eq!(asked(&runner), ["systemctl --user start --no-block backup.service"], "the app does not wait for a oneshot service to finish");
     }
 
     #[test]
@@ -469,7 +543,7 @@ Sun 2025-12-14 00:00:00 UTC   5h Sat 2025-12-13 00:00:01 UTC 18h ago apt-daily.t
 
     fn system_source() -> (Arc<RecordingRunner>, SystemdTimers) {
         let runner = Arc::new(RecordingRunner::default());
-        (runner.clone(), SystemdTimers::over_system(runner, 0))
+        (runner.clone(), SystemdTimers::over_system(runner, utc))
     }
 
     fn system_timer() -> ScheduledTask {
@@ -513,7 +587,7 @@ Sun 2025-12-14 00:00:00 UTC   5h Sat 2025-12-13 00:00:01 UTC 18h ago apt-daily.t
             [
                 "elevated pkexec systemctl disable --now apt-daily.timer",
                 "elevated pkexec systemctl enable --now apt-daily.timer",
-                "elevated pkexec systemctl start apt-daily.service",
+                "elevated pkexec systemctl start --no-block apt-daily.service",
             ]
         );
     }

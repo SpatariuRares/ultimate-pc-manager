@@ -5,7 +5,7 @@
 //! `taskschd.h` (IUnknown 0-2, IDispatch 3-6, then each interface's own
 //! methods in order).
 
-use super::{Listing, RawTask, Refusal, TaskReader};
+use super::{walk, Folder, Listing, RawTask, Refusal, TaskReader};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use windows_sys::core::{BSTR, GUID, HRESULT};
@@ -62,7 +62,7 @@ impl TaskReader for ComReader {
         with_com(|| {
             let root = root().map_err(|hr| crate::i18n::tf("startup.scheduled.errors.taskSchedulerUnreadable", &[("error", &hr_text(hr))]))?;
             let mut listing = Listing::default();
-            read_folder(&root, &mut listing);
+            walk(&root, &mut listing);
             Ok(listing)
         })
     }
@@ -163,24 +163,18 @@ fn hr_text(hr: HRESULT) -> String {
     }
 }
 
-/// The tasks of `folder` and of every folder under it. A task that cannot
-/// be read is counted as not shown; a folder that cannot be read lists
-/// nothing.
-fn read_folder(folder: &Obj, listing: &mut Listing) {
-    if let Ok(tasks) = folder.obj_with_long(FOLDER_GET_TASKS, TASK_ENUM_HIDDEN) {
-        for i in 1..=tasks.long(COLLECTION_COUNT).unwrap_or(0) {
-            match tasks.obj_with_variant(COLLECTION_ITEM, Variant::long(i)).ok().and_then(|t| read_task(&t)) {
-                Some(task) => listing.tasks.push(task),
-                None => listing.not_shown += 1,
-            }
-        }
+/// An `ITaskFolder`: its tasks (`None` for one that cannot be read) and
+/// its subfolders, each an `Err` when the folder refuses the list. The
+/// walk and its counting are [`walk`]'s.
+impl Folder for Obj {
+    fn tasks(&self) -> Result<Vec<Option<RawTask>>, ()> {
+        let tasks = self.obj_with_long(FOLDER_GET_TASKS, TASK_ENUM_HIDDEN).map_err(drop)?;
+        Ok((1..=tasks.long(COLLECTION_COUNT).unwrap_or(0)).map(|i| tasks.obj_with_variant(COLLECTION_ITEM, Variant::long(i)).ok().and_then(|t| read_task(&t))).collect())
     }
-    if let Ok(folders) = folder.obj_with_long(FOLDER_GET_FOLDERS, 0) {
-        for i in 1..=folders.long(COLLECTION_COUNT).unwrap_or(0) {
-            if let Ok(sub) = folders.obj_with_variant(COLLECTION_ITEM, Variant::long(i)) {
-                read_folder(&sub, listing);
-            }
-        }
+
+    fn folders(&self) -> Result<Vec<Obj>, ()> {
+        let folders = self.obj_with_long(FOLDER_GET_FOLDERS, 0).map_err(drop)?;
+        Ok((1..=folders.long(COLLECTION_COUNT).unwrap_or(0)).filter_map(|i| folders.obj_with_variant(COLLECTION_ITEM, Variant::long(i)).ok()).collect())
     }
 }
 

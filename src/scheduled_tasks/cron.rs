@@ -5,7 +5,11 @@
 //! are never read); a missing `crontab` or "no crontab for user" is an empty
 //! table. The system files are `/etc/crontab`, `/etc/cron.d/*` (lines with a
 //! user field) and the scripts of `/etc/cron.{hourly,daily,weekly,monthly}`,
-//! each read where it can be. Each line becomes a task: its schedule is the
+//! each read where it can be. As cron's run-parts does, a file there counts
+//! only when its name is letters, digits, `_` and `-` (so `*.dpkg-old`,
+//! `README.txt` or a backup `job~` are left out) and, in the periodic
+//! folders, only when it is executable (checked on Unix; elsewhere only the
+//! tests read these files). Each line becomes a task: its schedule is the
 //! trigger, its command the program. Comments, blank lines and variable
 //! assignments are skipped. The app never changes a crontab: a cron task can
 //! be neither turned off or on nor run from here.
@@ -61,14 +65,14 @@ impl Cron {
         if let Some(text) = self.root.read("etc/crontab") {
             tasks.extend(table("/etc/crontab", &text, true));
         }
-        for name in self.root.list_dir("etc/cron.d") {
+        for name in self.root.list_dir("etc/cron.d").into_iter().filter(|n| runs_by_name(n)) {
             let rel = format!("etc/cron.d/{name}");
             if let Some(text) = self.root.read(&rel) {
                 tasks.extend(table(&format!("/{rel}"), &text, true));
             }
         }
         for (period, folder) in PERIODIC {
-            for name in self.root.list_dir(folder) {
+            for name in self.root.list_dir(folder).into_iter().filter(|n| runs_by_name(n) && is_executable(&self.root.path(&format!("{folder}/{n}")))) {
                 let path = format!("/{folder}/{name}");
                 tasks.push(ScheduledTask { name: path.clone(), program: path, trigger: period.to_string(), ..Default::default() });
             }
@@ -95,6 +99,24 @@ impl ScheduledSource for Cron {
     fn run_now(&self, _task: &ScheduledTask) -> Result<(), String> {
         Err(tr(VIEW_ONLY).to_string())
     }
+}
+
+/// Whether run-parts runs a file of this name: `^[A-Za-z0-9_-]+$`.
+fn runs_by_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Whether `path` is a file someone may execute (run-parts skips the rest).
+#[cfg(unix)]
+fn is_executable(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Without Unix modes (only the tests read cron files there): any file.
+#[cfg(not(unix))]
+fn is_executable(path: &std::path::Path) -> bool {
+    path.is_file()
 }
 
 /// The jobs of one cron table named `name`; a system table (`with_user`)
@@ -198,8 +220,28 @@ PATH = /usr/bin:/bin
                 ("/etc/cron.d/e2scrub_all", "@reboot", "/usr/local/bin/warm-cache"),
                 ("/etc/cron.daily/logrotate", "daily", "/etc/cron.daily/logrotate"),
                 ("/etc/cron.weekly/man-db", "weekly", "/etc/cron.weekly/man-db"),
-            ]
+            ],
+            "a file whose name run-parts skips (e2scrub_all.dpkg-old, logrotate.dpkg-dist) is not a task"
         );
+    }
+
+    #[test]
+    fn only_the_names_run_parts_runs_count() {
+        for good in ["logrotate", "man-db", "e2scrub_all", "0anacron", "A-Z_09"] {
+            assert!(runs_by_name(good), "{good}");
+        }
+        for bad in ["", "job.dpkg-old", "README.txt", "backup~", "has space", ".hidden", "café"] {
+            assert!(!runs_by_name(bad), "{bad}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_periodic_script_that_is_not_executable_is_not_a_task() {
+        let runner = Arc::new(RecordingRunner::default());
+        runner.prepare(When::Nth(0), 1, "no crontab for me");
+        let tasks = Cron::over(runner, fixture("cron-modes")).list().unwrap();
+        assert_eq!(seen(&tasks), [("/etc/cron.daily/runs", "daily", "/etc/cron.daily/runs")]);
     }
 
     #[test]
