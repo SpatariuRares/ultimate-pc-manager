@@ -50,6 +50,7 @@ impl Category {
         self as usize
     }
 
+    /// Its saved name (History's files keep it): English, never translated.
     pub fn name(self) -> &'static str {
         match self {
             Category::Media => "Media",
@@ -59,6 +60,19 @@ impl Category {
             Category::Applications => "Applications",
             Category::System => "System",
             Category::Other => "Other",
+        }
+    }
+
+    /// Its name as shown, in the active language.
+    pub fn shown(self) -> &'static str {
+        match self {
+            Category::Media => crate::i18n::t("diskSpace.category.media"),
+            Category::Documents => crate::i18n::t("diskSpace.category.documents"),
+            Category::Code => crate::i18n::t("diskSpace.category.code"),
+            Category::Archives => crate::i18n::t("diskSpace.category.archives"),
+            Category::Applications => crate::i18n::t("diskSpace.category.applications"),
+            Category::System => crate::i18n::t("diskSpace.category.system"),
+            Category::Other => crate::i18n::t("diskSpace.category.other"),
         }
     }
 
