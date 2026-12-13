@@ -1,6 +1,0 @@
-1491 src/sensors/service.rs
-1242 src/sampler.rs
-1196 src/file_activity.rs
-997 src/proc_info/linux.rs
-922 src/proc_info/windows.rs
-864 src/sampler/through_the_app.rs
