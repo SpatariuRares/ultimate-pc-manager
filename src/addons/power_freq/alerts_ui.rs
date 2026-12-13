@@ -77,14 +77,14 @@ impl PowerFreq {
         let (sub, fahrenheit) = (page.sub_text(), page.settings.fahrenheit);
         let t = theme::of_ui(ui);
         ui.add_space(8.0);
-        ui.label(RichText::new("Alerts").strong());
+        ui.label(RichText::new(tr("powerFreq.alerts.title")).strong());
         ui.label(
-            RichText::new("A system notification when a sensor stays past a value for the time set, and another once it is back for the same time. While an alert exists, the sensors are read in the background.")
+            RichText::new(tr("powerFreq.alerts.about"))
                 .size(11.0)
                 .color(sub),
         );
         if !self.alerts_offered() {
-            ui.label(RichText::new(NOT_INCLUDED).size(11.0).color(sub));
+            ui.label(RichText::new(tr(NOT_INCLUDED)).size(11.0).color(sub));
             return;
         }
         if let Some(why) = self.watcher.as_ref().and_then(|w| w.problem()) {
@@ -106,7 +106,7 @@ impl PowerFreq {
                 let name = reading.map(alerts::sensor_name).unwrap_or_else(|| rule.metric.clone());
                 egui::ComboBox::from_id_salt(("power_alert_sensor", i)).width(240.0).selected_text(name).show_ui(ui, |ui| {
                     let Some(f) = frame.as_deref() else {
-                        ui.label(RichText::new(WAITING).color(sub));
+                        ui.label(RichText::new(tr(WAITING)).color(sub));
                         return;
                     };
                     for r in f.readings().filter(|r| alerts::alertable(r.unit)) {
@@ -120,8 +120,8 @@ impl PowerFreq {
                     }
                 });
                 egui::ComboBox::from_id_salt(("power_alert_side", i)).width(70.0).selected_text(rule.comparison.word()).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut rule.comparison, alerts::Comparison::Above, "above");
-                    ui.selectable_value(&mut rule.comparison, alerts::Comparison::Below, "below");
+                    ui.selectable_value(&mut rule.comparison, alerts::Comparison::Above, alerts::Comparison::Above.word());
+                    ui.selectable_value(&mut rule.comparison, alerts::Comparison::Below, alerts::Comparison::Below.word());
                 });
                 match unit {
                     Some(unit) => {
@@ -132,18 +132,18 @@ impl PowerFreq {
                         ui.label(alerts::entry_unit(unit, fahrenheit));
                     }
                     None => {
-                        ui.label(RichText::new(WAITING).color(sub));
+                        ui.label(RichText::new(tr(WAITING)).color(sub));
                     }
                 }
-                ui.label("for");
+                ui.label(tr("powerFreq.alerts.for"));
                 ui.add(egui::DragValue::new(&mut rule.duration_s).range(0..=alerts::MAX_DURATION_S).suffix(" s"));
-                if outline_button(ui, "Delete", true).clicked() {
+                if outline_button(ui, tr("powerFreq.alerts.delete"), true).clicked() {
                     delete = Some(i);
                 }
             });
             match tracked.iter().find(|tr| tr.rule == *rule).map(|tr| &tr.status) {
                 Some(alerts::Status { quiet: Some(why), .. }) => {
-                    ui.label(RichText::new(format!("Quiet: {why}")).size(11.0).color(t.amber));
+                    ui.label(RichText::new(tf("powerFreq.alerts.quiet", &[("reason", why)])).size(11.0).color(t.amber));
                 }
                 Some(alerts::Status { active: true, last_triggered, .. }) => {
                     ui.label(RichText::new(alerts::triggered_text(*last_triggered, now)).size(11.0).color(t.red));
@@ -158,7 +158,7 @@ impl PowerFreq {
         if let Some(i) = delete {
             self.delete_alert(i);
         }
-        if outline_button(ui, "Add alert", true).clicked() {
+        if outline_button(ui, tr("powerFreq.alerts.add"), true).clicked() {
             self.add_alert();
         }
         self.sync_alerts();

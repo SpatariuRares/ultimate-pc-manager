@@ -132,6 +132,133 @@
     "description": "Sensori hardware di CPU, GPU, NPU, dischi, alimentazione e batteria: frequenze, carico, temperature, potenza e S.M.A.R.T.",
     "use": {
       "when": "Mentre è visibile la sua pagina o il suo riquadro in Riepilogo, o mentre è impostato un avviso"
+    },
+    "off": "Power & Freq è disattivato.",
+    "waiting": "In attesa che tutti i sensori rispondano...",
+    "band": {
+      "noClock": "La frequenza dei core non è disponibile",
+      "noBase": "I core girano a {clock}",
+      "above": "I core girano a {clock}, {percent}% sopra la base di {base}",
+      "below": "I core girano a {clock}, {percent}% sotto la base di {base}",
+      "belowLimited": "I core girano a {clock}, {percent}% sotto la base di {base}: limite {reason}",
+      "at": "I core girano a {clock}, pari alla base di {base}",
+      "getAmdAddon": "Scarica il componente aggiuntivo AMD",
+      "restartAsAdmin": "Riavvia come amministratore",
+      "maxSeen": "max visto {clock}",
+      "tick": "tacca = base {clock}"
+    },
+    "details": {
+      "reported": "Riportata {clock}",
+      "parked_one": "{count} processore logico parcheggiato",
+      "parked_other": "{count} processori logici parcheggiati",
+      "powerPlan": "Piano energetico: {plan}",
+      "powerSource": "Alimentazione: {source}",
+      "package": "Package {temperature}",
+      "notRead": "ancora nessun fornitore su questo PC"
+    },
+    "tiles": {
+      "coreAverage": "Media dei core",
+      "baseFrequency": "Frequenza base",
+      "powerSource": "Alimentazione",
+      "thermalState": "Stato termico",
+      "minMax": "Min {min} · Max {max}",
+      "logicalProcessors_one": "{count} processore logico",
+      "logicalProcessors_other": "{count} processori logici"
+    },
+    "summary": {
+      "coreAverage": "Media dei core: {value}",
+      "packageTemperature": "Temperatura del package: {value}",
+      "packagePower": "Potenza del package: {value}",
+      "powerMode": "Modalità energetica: {value}",
+      "unpin": "Sgancia"
+    },
+    "tree": {
+      "thisPc": "Questo PC",
+      "stale": "(non aggiornato)",
+      "sensor": "Sensore",
+      "value": "Valore",
+      "min": "Min",
+      "avg": "Media",
+      "max": "Max",
+      "alert": "Avviso",
+      "find": "Cerca un sensore",
+      "resetStatistics": "Azzera statistiche",
+      "resetStatisticsHint": "Min, Media e Max ripartono da adesso",
+      "statistics": "Statistiche {since}",
+      "collapseAll": "Comprimi tutto",
+      "expandAll": "Espandi tutto",
+      "noMatch": "Nessun sensore chiamato “{query}”."
+    },
+    "record": {
+      "button": "Registra con Flight Recorder",
+      "off": "Flight Recorder è disattivato: attivalo in Impostazioni › Componenti aggiuntivi per registrare.",
+      "recording": "Registrazione…",
+      "stop": "Ferma",
+      "stopHint": "Ferma la registrazione di Flight Recorder"
+    },
+    "probe": {
+      "title": "Lettura SMART manuale",
+      "question": "Leggere ora i dati SMART una volta?",
+      "probe": "Leggi",
+      "cancel": "Annulla"
+    },
+    "panel": {
+      "lastMinute": "Ultimo minuto",
+      "readFrom": "Letto da",
+      "copyReading": "Copia lettura",
+      "pin": "Aggiungi al Riepilogo",
+      "unpin": "Togli dal Riepilogo",
+      "notOnThisPc": "non presente su questo PC",
+      "sources": "Fonti su questo PC",
+      "working": "Funzionante",
+      "noValue": "nessun valore",
+      "ecoqos": "Per rallentare un singolo programma (EcoQoS), usa Processi › Modalità efficienza.",
+      "graphCaption": "{shown}; linea tratteggiata = base {clock}",
+      "copyStats": ", Min {min}, Media {avg}, Max {max}, {since}",
+      "copySource": ", letto da {source}"
+    },
+    "notice": {
+      "newerAddon": "Temperatura e potenza Ryzen richiedono un componente aggiuntivo AMD più recente; vedi {site}",
+      "freeAddon": "Temperatura e potenza Ryzen richiedono un componente aggiuntivo gratuito di AMD; vedi {site}",
+      "restartForRyzen": "Riavvia come amministratore per leggere temperatura e potenza Ryzen",
+      "someNeedAdmin": "Alcuni sensori richiedono l'amministratore"
+    },
+    "settings": {
+      "readings": "Letture",
+      "showUnavailable": "Mostra le letture non disponibili",
+      "allowProbe": "Consenti la lettura SMART manuale",
+      "summary": "Riepilogo",
+      "summaryTile": "Mostra un riquadro in Riepilogo",
+      "summaryTileNote": "Legge i sensori mentre Riepilogo è aperto",
+      "graph": "Grafico dei sensori",
+      "graphShows": "Il grafico dei sensori mostra",
+      "powerMode": "Modalità energetica"
+    },
+    "alerts": {
+      "title": "Avvisi",
+      "about": "Una notifica di sistema quando un sensore resta oltre un valore per il tempo impostato, e un'altra quando rientra per lo stesso tempo. Finché esiste un avviso, i sensori vengono letti in background.",
+      "notIncluded": "Non incluso in questa versione.",
+      "above": "sopra",
+      "below": "sotto",
+      "for": "per",
+      "delete": "Elimina",
+      "add": "Aggiungi avviso",
+      "quiet": "In pausa: {reason}",
+      "triggered": "Scattato",
+      "triggeredWhen": "Scattato · {when}",
+      "lastTriggered": "Ultimo scatto {when}",
+      "dayAt": "{day} alle {time}",
+      "notRead": "Questo sensore non viene letto su questo PC.",
+      "unavailable": "Non disponibile",
+      "notStarted": "Impossibile sorvegliare gli avvisi: il loro thread non è partito ({error})",
+      "active_one": "{count} avviso scattato",
+      "active_other": "{count} avvisi scattati",
+      "triggeredTitle": "Avviso: {sensor}",
+      "clearedTitle": "Avviso rientrato: {sensor}",
+      "triggeredAbove": "Sopra {threshold} per {duration} (ora {value}).",
+      "triggeredBelow": "Sotto {threshold} per {duration} (ora {value}).",
+      "clearedAbove": "Non più sopra {threshold} per {duration} (ora {value}).",
+      "clearedBelow": "Non più sotto {threshold} per {duration} (ora {value})."
     }
   },
   "flightRecorder": {
