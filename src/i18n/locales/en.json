@@ -132,6 +132,133 @@
     "description": "Hardware sensors of the CPU, GPUs, NPU, disks, power and battery: clocks, load, temperatures, power and S.M.A.R.T.",
     "use": {
       "when": "While its page or its Summary tile is shown, or while an alert is set"
+    },
+    "off": "Power & Freq is off.",
+    "waiting": "Waiting for all sensors to report...",
+    "band": {
+      "noClock": "The cores' clock is not available",
+      "noBase": "Cores run at {clock}",
+      "above": "Cores run at {clock}, {percent}% above the {base} base",
+      "below": "Cores run at {clock}, {percent}% below the {base} base",
+      "belowLimited": "Cores run at {clock}, {percent}% below the {base} base: {reason} limit",
+      "at": "Cores run at {clock}, at the {base} base",
+      "getAmdAddon": "Get AMD's add-on",
+      "restartAsAdmin": "Restart as administrator",
+      "maxSeen": "max seen {clock}",
+      "tick": "tick = {clock} base"
+    },
+    "details": {
+      "reported": "Reported {clock}",
+      "parked_one": "{count} logical processor parked",
+      "parked_other": "{count} logical processors parked",
+      "powerPlan": "Power plan: {plan}",
+      "powerSource": "Power source: {source}",
+      "package": "Package {temperature}",
+      "notRead": "no provider on this PC yet"
+    },
+    "tiles": {
+      "coreAverage": "Core Average",
+      "baseFrequency": "Base frequency",
+      "powerSource": "Power source",
+      "thermalState": "Thermal state",
+      "minMax": "Min {min} · Max {max}",
+      "logicalProcessors_one": "{count} logical processor",
+      "logicalProcessors_other": "{count} logical processors"
+    },
+    "summary": {
+      "coreAverage": "Core Average: {value}",
+      "packageTemperature": "Package temperature: {value}",
+      "packagePower": "Package power: {value}",
+      "powerMode": "Power mode: {value}",
+      "unpin": "Unpin"
+    },
+    "tree": {
+      "thisPc": "This PC",
+      "stale": "(stale)",
+      "sensor": "Sensor",
+      "value": "Value",
+      "min": "Min",
+      "avg": "Avg",
+      "max": "Max",
+      "alert": "Alert",
+      "find": "Find a sensor",
+      "resetStatistics": "Reset statistics",
+      "resetStatisticsHint": "Min, Avg and Max start again from now",
+      "statistics": "Statistics {since}",
+      "collapseAll": "Collapse all",
+      "expandAll": "Expand all",
+      "noMatch": "No sensor called “{query}”."
+    },
+    "record": {
+      "button": "Record with Flight Recorder",
+      "off": "Flight Recorder is off: turn it on in Settings › Add-ons to record.",
+      "recording": "Recording…",
+      "stop": "Stop",
+      "stopHint": "Stop the Flight Recorder recording"
+    },
+    "probe": {
+      "title": "Manual SMART Probe",
+      "question": "Probe SMART data once now?",
+      "probe": "Probe",
+      "cancel": "Cancel"
+    },
+    "panel": {
+      "lastMinute": "Last minute",
+      "readFrom": "Read from",
+      "copyReading": "Copy reading",
+      "pin": "Pin to Summary",
+      "unpin": "Unpin from Summary",
+      "notOnThisPc": "not on this PC",
+      "sources": "Sources on this PC",
+      "working": "Working",
+      "noValue": "no value",
+      "ecoqos": "To slow down a single program (EcoQoS), use Processes › Efficiency mode.",
+      "graphCaption": "{shown}; dashed line = {clock} base",
+      "copyStats": ", Min {min}, Avg {avg}, Max {max}, {since}",
+      "copySource": ", read from {source}"
+    },
+    "notice": {
+      "newerAddon": "Ryzen temperature and power need a newer add-on from AMD; see {site}",
+      "freeAddon": "Ryzen temperature and power need a free add-on from AMD; see {site}",
+      "restartForRyzen": "Restart as administrator to read Ryzen temperature and power",
+      "someNeedAdmin": "Some sensors need administrator"
+    },
+    "settings": {
+      "readings": "Readings",
+      "showUnavailable": "Show readings that are not available",
+      "allowProbe": "Allow the Manual SMART Probe",
+      "summary": "Summary",
+      "summaryTile": "Show a tile on Summary",
+      "summaryTileNote": "Reads the sensors while Summary is open",
+      "graph": "Sensor graph",
+      "graphShows": "The sensor graph shows the",
+      "powerMode": "Power mode"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "about": "A system notification when a sensor stays past a value for the time set, and another once it is back for the same time. While an alert exists, the sensors are read in the background.",
+      "notIncluded": "Not included in this version.",
+      "above": "above",
+      "below": "below",
+      "for": "for",
+      "delete": "Delete",
+      "add": "Add alert",
+      "quiet": "Quiet: {reason}",
+      "triggered": "Triggered",
+      "triggeredWhen": "Triggered · {when}",
+      "lastTriggered": "Last triggered {when}",
+      "dayAt": "{day} at {time}",
+      "notRead": "This sensor is not read on this PC.",
+      "unavailable": "Unavailable",
+      "notStarted": "The alerts could not be watched: their thread did not start ({error})",
+      "active_one": "{count} alert triggered",
+      "active_other": "{count} alerts triggered",
+      "triggeredTitle": "Alert: {sensor}",
+      "clearedTitle": "Alert cleared: {sensor}",
+      "triggeredAbove": "Above {threshold} for {duration} (now {value}).",
+      "triggeredBelow": "Below {threshold} for {duration} (now {value}).",
+      "clearedAbove": "No longer above {threshold} for {duration} (now {value}).",
+      "clearedBelow": "No longer below {threshold} for {duration} (now {value})."
     }
   },
   "flightRecorder": {

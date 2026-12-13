@@ -7,12 +7,12 @@ use super::*;
 /// The id of the pinned sensors' line in [`crate::addons::FEATURE_TIERS`].
 pub const PINS_TIER_ID: &str = "power-freq.pins";
 
-/// The side panel's link to pin the selected sensor.
-pub const PIN: &str = "Pin to Summary";
-/// The side panel's link to unpin it.
-pub const UNPIN: &str = "Unpin from Summary";
-/// Said of a pinned sensor the current frame does not have.
-pub const NOT_ON_THIS_PC: &str = "not on this PC";
+/// The side panel's link to pin the selected sensor (a catalog key).
+pub const PIN: &str = "powerFreq.panel.pin";
+/// The side panel's link to unpin it (a catalog key).
+pub const UNPIN: &str = "powerFreq.panel.unpin";
+/// Said of a pinned sensor the current frame does not have (a catalog key).
+pub const NOT_ON_THIS_PC: &str = "powerFreq.panel.notOnThisPc";
 
 /// The Summary tile's lines for the pinned sensors, shown after
 /// [`tile_lines`] in the pinned order: "Name: value" (an unread value
@@ -22,7 +22,7 @@ pub fn pinned_lines(frame: &Frame, pinned: &[String], fahrenheit: bool) -> Vec<S
         .iter()
         .map(|id| match frame.reading(id) {
             Some(r) => format!("{}: {}", r.name, r.text_in(fahrenheit)),
-            None => format!("{id}: {NOT_ON_THIS_PC}"),
+            None => format!("{id}: {}", tr(NOT_ON_THIS_PC)),
         })
         .collect()
 }
@@ -78,7 +78,7 @@ impl PowerFreq {
         for (id, line) in self.pinned.iter().zip(pinned_lines(frame, &self.pinned, page.settings.fahrenheit)) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(line).color(sub));
-                if ui.small_button("Unpin").clicked() {
+                if ui.small_button(tr("powerFreq.summary.unpin")).clicked() {
                     unpin = Some(id.clone());
                 }
             });

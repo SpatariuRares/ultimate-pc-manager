@@ -4,6 +4,7 @@
 
 use crate::sensors::amd_addon::{self, NEEDS_ADMIN, NEEDS_SDK, SDK_TOO_OLD};
 use crate::sensors::Frame;
+use crate::i18n::{t as tr, tf};
 
 /// The band's words and the actions it offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,8 +16,9 @@ pub struct Notice {
     pub restart: bool,
 }
 
-/// The words of the administrator line when the AMD line comes first.
-pub const SOME_NEED_ADMIN: &str = "Some sensors need administrator";
+/// The words of the administrator line when the AMD line comes first (a
+/// catalog key).
+pub const SOME_NEED_ADMIN: &str = "powerFreq.notice.someNeedAdmin";
 
 /// What a line of the band offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +35,7 @@ impl Notice {
             out.push((Offer::GetAddon, self.text.clone()));
         }
         if self.restart {
-            out.push((Offer::Restart, if self.get_addon { SOME_NEED_ADMIN.to_string() } else { self.text.clone() }));
+            out.push((Offer::Restart, if self.get_addon { tr(SOME_NEED_ADMIN).to_string() } else { self.text.clone() }));
         }
         out
     }
@@ -49,13 +51,13 @@ pub fn notice(frame: &Frame, admin: bool) -> Option<Notice> {
     let ryzen_admin = frame.sources.iter().any(|s| s.name == amd_addon::SOURCE && s.problem.as_deref() == Some(NEEDS_ADMIN));
     let site = amd_addon::AMD_URL.trim_start_matches("https://www.");
     let text = if too_old {
-        format!("Ryzen temperature and power need a newer add-on from AMD; see {site}")
+        tf("powerFreq.notice.newerAddon", &[("site", &site)])
     } else if get_addon {
-        format!("Ryzen temperature and power need a free add-on from AMD; see {site}")
+        tf("powerFreq.notice.freeAddon", &[("site", &site)])
     } else if restart && ryzen_admin {
-        "Restart as administrator to read Ryzen temperature and power".to_string()
+        tr("powerFreq.notice.restartForRyzen").to_string()
     } else if restart {
-        SOME_NEED_ADMIN.to_string()
+        tr(SOME_NEED_ADMIN).to_string()
     } else {
         return None;
     };
@@ -126,7 +128,7 @@ mod tests {
     #[test]
     fn the_band_draws_one_line_per_reason_each_with_its_button() {
         let both = Notice { text: "AMD".into(), get_addon: true, restart: true };
-        assert_eq!(both.lines(), vec![(Offer::GetAddon, "AMD".to_string()), (Offer::Restart, SOME_NEED_ADMIN.to_string())]);
+        assert_eq!(both.lines(), vec![(Offer::GetAddon, "AMD".to_string()), (Offer::Restart, tr(SOME_NEED_ADMIN).to_string())]);
         let admin = Notice { text: "Restart".into(), get_addon: false, restart: true };
         assert_eq!(admin.lines(), vec![(Offer::Restart, "Restart".to_string())]);
     }
