@@ -1580,7 +1580,7 @@ impl TaskApp {
                         Ok(()) => self.say(tf(if enable { "shell.notify.startupEnabled" } else { "shell.notify.startupDisabled" }, &[("name", &name)])),
                         Err(e) => self.say(e),
                     },
-                    None => self.say(crate::system_lists::STARTUP_GONE),
+                    None => self.say(crate::i18n::t(crate::system_lists::STARTUP_GONE)),
                 }
                 self.reload_startup();
             }

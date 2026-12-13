@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::sources::{check_name, run_text, ControlHost, ALL_ACTIONS, Output, ServiceSource, SourceError};
 use crate::action_elevation::{self, Spawned};
+use crate::i18n::{t as tr, tf};
 use crate::platform::ProcessRunner;
 use crate::system::System;
 use crate::system_lists::ServiceRow;
@@ -79,7 +80,7 @@ const VERBS: [&str; 5] = ["start", "stop", "restart", "enable", "disable"];
 /// rights, asked through `pkexec`; the user's own do not.
 fn control(host: &ControlHost, scope: Scope, name: &str, action: &str) -> Result<(), String> {
     if !VERBS.contains(&action) {
-        return Err(format!("\"{action}\" is not something a service can be asked to do."));
+        return Err(tf("services.errors.notAnAction", &[("action", &action)]));
     }
     // The name goes to systemctl as one argument: a name that reads as an
     // option, or that holds a space, a quote or a control character, is not
@@ -95,10 +96,10 @@ fn control(host: &ControlHost, scope: Scope, name: &str, action: &str) -> Result
         // pkexec's own refusals keep their plain wording.
         Spawned::Exited { code, stderr } if code != 0 && !(elevate && (code == 126 || code == 127)) => {
             let stderr = stderr.trim();
-            Err(if stderr.is_empty() { format!("systemctl failed (exit code {code}).") } else { stderr.to_string() })
+            Err(if stderr.is_empty() { tf("services.errors.programFailed", &[("program", &"systemctl"), ("code", &code)]) } else { stderr.to_string() })
         }
-        Spawned::NotFound if !elevate => Err("systemctl was not found on this system.".into()),
-        Spawned::Failed(e) if !elevate => Err(format!("systemctl could not be started: {e}")),
+        Spawned::NotFound if !elevate => Err(tr("services.errors.systemctlNotFound").into()),
+        Spawned::Failed(e) if !elevate => Err(tf("services.errors.systemctlNotStarted", &[("error", &e)])),
         other => action_elevation::interpret(System::Linux, other),
     }
 }
@@ -171,7 +172,7 @@ pub(crate) fn failure(code: i32, text: &str) -> SourceError {
         return SourceError::Absent;
     }
     let said = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-    SourceError::Failed(if said.is_empty() { format!("systemctl ended with code {code}") } else { said.chars().take(200).collect() })
+    SourceError::Failed(if said.is_empty() { tf("services.errors.programEnded", &[("program", &"systemctl"), ("code", &code)]) } else { said.chars().take(200).collect() })
 }
 
 fn parse_units_json(text: &str) -> Option<Vec<Unit>> {

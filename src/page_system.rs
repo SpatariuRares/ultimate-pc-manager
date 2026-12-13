@@ -12,7 +12,64 @@ use crate::platform::Action;
 use crate::sampler::Snapshot;
 use crate::theme;
 use crate::widgets::parts;
+use crate::i18n::{t as tr, tf, tn};
 use crate::widgets::{cpu_brand, display_font, fmt_bytes, fmt_uptime, level_bar, local_ip};
+
+/// A field's or a section's name as drawn and copied. The facts keep their
+/// English names (the system report and the bands find fields by them); the
+/// words are the active language's. A name with no key is drawn as it is.
+pub(crate) fn label(name: &str) -> &str {
+    let key = match name {
+        // Sections.
+        "Processor" => "systemInfo.fields.processor",
+        "Memory" => "systemInfo.sections.memory",
+        "Graphics" => "systemInfo.fields.graphics",
+        "Storage" => "systemInfo.sections.storage",
+        "Motherboard & firmware" => "systemInfo.sections.board",
+        "Network" => "systemInfo.sections.network",
+        "Security" => "systemInfo.sections.security",
+        // Fields ("Processor", "Graphics" and "Operating system" name a
+        // section and a field alike).
+        "Computer name" => "systemInfo.fields.computerName",
+        "Operating system" => "systemInfo.fields.operatingSystem",
+        "Version" => "systemInfo.fields.version",
+        "Kernel" => "systemInfo.fields.kernel",
+        "Architecture" => "systemInfo.fields.architecture",
+        "Cores" => "systemInfo.fields.cores",
+        "Logical processors" => "systemInfo.fields.logicalProcessors",
+        "Max speed" => "systemInfo.fields.maxSpeed",
+        "Base speed" => "systemInfo.fields.baseSpeed",
+        "Speed" => "systemInfo.fields.speed",
+        "Cache" => "systemInfo.fields.cache",
+        "Virtualization" => "systemInfo.fields.virtualization",
+        "Usable memory" => "systemInfo.fields.usableMemory",
+        "Installed memory" => "systemInfo.fields.installedMemory",
+        "Memory type" => "systemInfo.fields.memoryType",
+        "Slots" => "systemInfo.fields.slots",
+        "Swap" => "systemInfo.fields.swap",
+        "Page file" => "systemInfo.fields.pageFile",
+        "Disks" => "systemInfo.fields.disks",
+        "Local IP" => "systemInfo.fields.localIp",
+        "Network adapters" => "systemInfo.fields.networkAdapters",
+        "Up time" => "systemInfo.fields.upTime",
+        "Session" => "systemInfo.fields.session",
+        "Desktop" => "systemInfo.fields.desktop",
+        "Vendor" => "systemInfo.fields.vendor",
+        "Board" => "systemInfo.fields.board",
+        "BIOS maker" => "systemInfo.fields.biosMaker",
+        "BIOS" => "systemInfo.fields.bios",
+        "Model" => "systemInfo.fields.model",
+        "System Integrity Protection" => "systemInfo.fields.sip",
+        "Gatekeeper" => "systemInfo.fields.gatekeeper",
+        _ => return name,
+    };
+    tr(key)
+}
+
+/// "Enabled" or "Disabled", for a feature that is on or off.
+pub(crate) fn on_off(on: bool) -> String {
+    tr(if on { "systemInfo.values.enabled" } else { "systemInfo.values.disabled" }).to_string()
+}
 
 /// System Info keeps no state: every fact comes from the snapshot, plus on
 /// Linux the facts read from `/proc`, `/sys` and `/etc` ([`crate::system_info::linux`]).
@@ -46,7 +103,7 @@ impl SystemInfoPage {
 
 impl CorePage for SystemInfoPage {
     fn title(&self) -> Option<&'static str> {
-        Some("System Info")
+        Some(tr("systemInfo.title"))
     }
 
     fn draw(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
@@ -71,14 +128,14 @@ impl SystemInfoPage {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(RichText::new(computer).font(display_font(ui, 30.0)).color(t.text));
-                let under = if up.is_empty() { identity.to_string() } else { format!("{identity} \u{b7} up {up}") };
+                let under = if up.is_empty() { identity.to_string() } else { tf("systemInfo.header.up", &[("identity", &identity), ("up", &up)]) };
                 ui.label(RichText::new(under).size(14.0).color(t.soft));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if parts::primary_button(ui, "Copy all", true).clicked() {
+                if parts::primary_button(ui, tr("systemInfo.copyAll"), true).clicked() {
                     actions.push(Action::Copy(text.to_string()));
                 }
-                let toggle = if self.show_text { "Hide text" } else { "Show as text" };
+                let toggle = tr(if self.show_text { "systemInfo.hideText" } else { "systemInfo.showText" });
                 if parts::header_button(ui, toggle, true).clicked() {
                     self.show_text = !self.show_text;
                 }
@@ -228,12 +285,12 @@ pub(crate) fn bands(sections: &[Section], s: &Snapshot) -> Vec<Band> {
                 let threads: usize = get("Logical processors").parse().unwrap_or(0);
                 let speed = match (get("Base speed"), get("Max speed")) {
                     ("", "") => get("Speed").to_string(),
-                    ("", top) => format!("up to {top}"),
-                    (base, _) => format!("base {base}"),
+                    ("", top) => tf("systemInfo.bands.upTo", &[("speed", &top)]),
+                    (base, _) => tf("systemInfo.bands.base", &[("speed", &base)]),
                 };
                 let sub = joined(vec![
-                    if cores > 0 { format!("{cores} cores") } else { String::new() },
-                    if threads > 0 { format!("{threads} threads") } else { String::new() },
+                    if cores > 0 { tf("systemInfo.bands.cores", &[("count", &cores)]) } else { String::new() },
+                    if threads > 0 { tf("systemInfo.bands.threads", &[("count", &threads)]) } else { String::new() },
                     speed,
                 ]);
                 let measure = (cores > 0 && threads >= cores).then_some(Measure::Ticks { lit: cores, total: threads });
@@ -245,10 +302,10 @@ pub(crate) fn bands(sections: &[Section], s: &Snapshot) -> Vec<Band> {
                 let installed = get("Installed memory");
                 let size = if installed.is_empty() { get("Usable memory") } else { installed };
                 let figure = joined(vec![size.to_string(), kind]).replace(dot, " ");
-                let mut sub = joined(vec![speed, slots.map(|(u, n)| format!("{u} of {n} slots used")).unwrap_or_default()]);
+                let mut sub = joined(vec![speed, slots.map(|(u, n)| tf("systemInfo.bands.slotsUsed", &[("used", &u), ("total", &n)])).unwrap_or_default()]);
                 if sub.is_empty() && installed.is_empty() {
                     // Nothing read of the modules: say what the figure is.
-                    sub = "usable by the system".into();
+                    sub = tr("systemInfo.bands.usable").into();
                 }
                 let said: &[&str] = if installed.is_empty() { &["Usable memory", "Memory type", "Slots"] } else { &["Installed memory", "Memory type", "Slots"] };
                 (Part::Memory, figure, sub, slots.map(|(used, total)| Measure::Slots { used, total }), said)
@@ -256,7 +313,7 @@ pub(crate) fn bands(sections: &[Section], s: &Snapshot) -> Vec<Band> {
             "Graphics" => {
                 let (name, rest) = head("Graphics");
                 let more = get("Graphics").lines().count().saturating_sub(1);
-                let sub = joined(vec![rest, if more > 0 { format!("plus {more} more") } else { String::new() }]);
+                let sub = joined(vec![rest, if more > 0 { tf("systemInfo.bands.more", &[("count", &more)]) } else { String::new() }]);
                 (Part::Graphics, short_gpu(&name), sub, None, &[])
             }
             "Storage" => {
@@ -265,11 +322,13 @@ pub(crate) fn bands(sections: &[Section], s: &Snapshot) -> Vec<Band> {
                 let size: u64 = if physical.is_empty() { drives.iter().map(|d| d.total).sum() } else { physical.iter().map(|d| d.capacity).sum() };
                 let lines: Vec<&str> = get("Disks").lines().collect();
                 let count = lines.len();
-                let noun = if count == 1 { "disk" } else { "disks" };
-                let sub = joined(vec![if count > 0 { format!("{count} {noun}") } else { String::new() }, if free > 0 { format!("{} free", decimal_size(free)) } else { String::new() }]);
+                let sub = joined(vec![
+                    if count > 0 { tn("systemInfo.bands.disks", count as u64, &[]) } else { String::new() },
+                    if free > 0 { tf("systemInfo.bands.free", &[("size", &decimal_size(free))]) } else { String::new() },
+                ]);
                 let fills: Vec<Option<f32>> = if physical.len() == count { physical.iter().map(|d| disk_fill(d, &drives)).collect() } else { vec![None; count] };
                 let disks = lines.iter().zip(fills).map(|(l, f)| (l.to_string(), f)).collect();
-                out.push(Band { part: Part::Storage, title: sec.title.to_string(), figure: if size > 0 { decimal_size(size) } else { String::new() }, sub, measure: None, rows: Vec::new(), disks });
+                out.push(Band { part: Part::Storage, title: label(sec.title).to_string(), figure: if size > 0 { decimal_size(size) } else { String::new() }, sub, measure: None, rows: Vec::new(), disks });
                 continue;
             }
             "Motherboard & firmware" => {
@@ -284,16 +343,16 @@ pub(crate) fn bands(sections: &[Section], s: &Snapshot) -> Vec<Band> {
                     ("", "") => String::new(),
                     (d, "") => d.to_string(),
                     ("", s) => s.to_string(),
-                    (d, s) => format!("{d} on {s}"),
+                    (d, s) => tf("systemInfo.bands.desktopOn", &[("desktop", &d), ("session", &s)]),
                 };
                 (Part::System, get("Operating system").to_string(), joined(vec![get("Kernel").to_string(), desktop]), None, &["Operating system", "Kernel", "Desktop", "Session"])
             }
             "Network" => {
                 // Its rows join the system's band, under its own.
-                let rows: Vec<(String, String)> = sec.fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+                let rows: Vec<(String, String)> = sec.fields.iter().map(|(k, v)| (label(k).to_string(), v.clone())).collect();
                 match out.iter_mut().find(|b| b.part == Part::System) {
                     Some(system) => system.rows.extend(rows),
-                    None => out.push(Band { part: Part::System, title: sec.title.to_string(), figure: String::new(), sub: String::new(), measure: None, rows, disks: Vec::new() }),
+                    None => out.push(Band { part: Part::System, title: label(sec.title).to_string(), figure: String::new(), sub: String::new(), measure: None, rows, disks: Vec::new() }),
                 }
                 continue;
             }
@@ -310,11 +369,11 @@ pub(crate) fn bands(sections: &[Section], s: &Snapshot) -> Vec<Band> {
                 if lines.len() > 1 || *k == "Graphics" {
                     lines.into_iter().map(|l| l.split_once(dot).map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((l.to_string(), String::new()))).collect()
                 } else {
-                    vec![(k.to_string(), v.clone())]
+                    vec![(label(k).to_string(), v.clone())]
                 }
             })
             .collect();
-        out.push(Band { part, title: sec.title.to_string(), figure, sub, measure, rows, disks: Vec::new() });
+        out.push(Band { part, title: label(sec.title).to_string(), figure, sub, measure, rows, disks: Vec::new() });
     }
     out
 }
@@ -506,9 +565,9 @@ pub(crate) fn board_name(board: &str, vendor: &str) -> String {
 pub(crate) fn card_text(computer: &str, identity: &str, sections: &[Section]) -> String {
     let mut out = format!("{computer}\n{identity}\n");
     for s in sections {
-        out.push_str(&format!("\n{}\n", s.title));
+        out.push_str(&format!("\n{}\n", label(s.title)));
         for (k, v) in &s.fields {
-            let lead = format!("  {k}: ");
+            let lead = format!("  {}: ", label(k));
             let indent = " ".repeat(lead.chars().count());
             for (i, line) in v.lines().enumerate() {
                 out.push_str(if i == 0 { &lead } else { &indent });
@@ -534,16 +593,16 @@ fn base_fields(s: &Snapshot, availability: crate::availability::Availability) ->
     let joined = |parts: Vec<String>, sep: &str| parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(sep);
     let dot = " \u{b7} ";
     let cache = machine.map(|m| joined([("L1", m.cpu.l1), ("L2", m.cpu.l2), ("L3", m.cpu.l3)].into_iter().filter(|(_, b)| *b > 0).map(|(n, b)| format!("{n} {}", fmt_bytes(b))).collect(), dot));
-    let virtualization = machine.and_then(|m| m.cpu.virtualization).map(|on| if on { "Enabled" } else { "Disabled" }.to_string());
+    let virtualization = machine.and_then(|m| m.cpu.virtualization).map(on_off);
     let memory_type = machine.map(|m| joined(vec![m.mem.kind.unwrap_or_default().to_string(), m.mem.speed_mts.map(|v| format!("{v} MT/s")).unwrap_or_default()], dot));
-    let slots = machine.filter(|m| m.mem.slots > 0).map(|m| format!("{} of {} used", m.mem.used_slots, m.mem.slots));
+    let slots = machine.filter(|m| m.mem.slots > 0).map(|m| tf("systemInfo.values.slotsUsed", &[("used", &m.mem.used_slots), ("total", &m.mem.slots)]));
     let graphics = machine.map(|m| {
-        let gpus = m.gpus.iter().map(|g| joined(vec![g.name.clone(), if g.dedicated > 0 { fmt_bytes(g.dedicated) } else { String::new() }, if g.driver.is_empty() { String::new() } else { format!("driver {}", g.driver) }], dot));
+        let gpus = m.gpus.iter().map(|g| joined(vec![g.name.clone(), if g.dedicated > 0 { fmt_bytes(g.dedicated) } else { String::new() }, if g.driver.is_empty() { String::new() } else { tf("systemInfo.values.driver", &[("version", &g.driver)]) }], dot));
         gpus.collect::<Vec<_>>().join("\n")
     });
     // The physical disks when the sensors name them, else the mounted drives.
     let disks = match machine.filter(|m| !m.disks.is_empty()) {
-        Some(m) => m.disks.iter().map(|d| joined(vec![d.model.clone(), d.bus.to_string(), decimal_size(d.capacity), if d.system { "system disk".into() } else { String::new() }], dot)).collect::<Vec<_>>(),
+        Some(m) => m.disks.iter().map(|d| joined(vec![d.model.clone(), d.bus.to_string(), decimal_size(d.capacity), if d.system { tr("systemInfo.values.systemDisk").into() } else { String::new() }], dot)).collect::<Vec<_>>(),
         None => s.disks.iter().map(|d| joined(vec![d.mount.clone(), d.fs.clone(), decimal_size(d.total)], dot)).collect(),
     }
     .join("\n");
@@ -660,6 +719,29 @@ mod tests {
         assert!(!has("Network"), "the network's rows sit in the system's band: {:?}", drawn.texts);
         assert!(has("Network adapters") && has("2"), "{:?}", drawn.texts);
         assert!(has("Up time"), "{:?}", drawn.texts);
+    }
+
+    #[test]
+    fn it_draws_its_words_in_italian_and_copies_them_so() {
+        crate::i18n::apply_choice("it");
+        let ctx = crate::test_ui::context(theme::Mode::Dark);
+        let lent = crate::core_page::testing::Lent::default();
+        let (settings, snap) = (Settings::default(), machine_snapshot());
+        let mut page = named_page();
+        let drawn = crate::core_page::testing::draw_in(&ctx, &mut page, &lent.ctx(&settings, &snap));
+        let title = page.title();
+        let copied = crate::core_page::testing::click(&mut page, &settings, &snap, "Copia tutto");
+        crate::i18n::apply_choice("");
+        let has = |t: &str| drawn.texts.iter().any(|s| s == t);
+        assert_eq!(title, Some("Informazioni di sistema"));
+        for wanted in ["Copia tutto", "Mostra come testo", "Processore", "Memoria", "Grafica", "Archiviazione", "Scheda madre e firmware", "Sistema operativo", "Schede di rete", "Tempo di attività", "Virtualizzazione", "Abilitato", "6000 MT/s \u{b7} 2 di 4 slot occupati", "2 dischi"] {
+            assert!(has(wanted), "{wanted} is drawn in Italian: {:?}", drawn.texts);
+        }
+        for english in ["Copy all", "Processor", "Network adapters", "Enabled"] {
+            assert!(!has(english), "{english} is left in English: {:?}", drawn.texts);
+        }
+        let Some(Action::Copy(text)) = copied.first() else { panic!("Copy all copies: {copied:?}") };
+        assert!(text.contains("\nProcessore\n") && text.contains("  Nome del computer: workstation"), "{text}");
     }
 
     /// A machine as the sensors read it: one GPU, two disks, the memory's

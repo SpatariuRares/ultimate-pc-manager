@@ -166,12 +166,12 @@ impl StartupSource for XdgAutostart {
         let key = entry.key.as_str();
         // A name from a listing is a file name; refuse anything that is a path.
         if key.is_empty() || key.contains('/') || key == "." || key == ".." {
-            return Err("That startup app is no longer in the list".to_string());
+            return Err(crate::i18n::t(crate::system_lists::STARTUP_GONE).to_string());
         }
-        let user = self.user_file(key).ok_or("The user's autostart folder is not known.")?;
+        let user = self.user_file(key).ok_or(crate::i18n::t("startup.errors.userAutostartUnknown"))?;
         let system = self.system_file(key);
         let user_text = std::fs::read_to_string(&user).ok();
-        let denied = |e: std::io::Error| format!("Could not change {key}: {e}");
+        let denied = |e: std::io::Error| crate::i18n::tf("startup.errors.couldNotChange", &[("key", &key), ("error", &e)]);
         match (user_text, system) {
             (Some(text), system) => {
                 let hides = Desktop::parse(&text).hidden;
@@ -199,7 +199,7 @@ impl StartupSource for XdgAutostart {
                 let copy = if enable { set_key(&text, GNOME_ENABLED, Some("true")) } else { set_key(&text, HIDDEN, Some("true")) };
                 write_user(&user, &copy).map_err(denied)
             }
-            (None, None) => Err("That startup app is no longer in the list".to_string()),
+            (None, None) => Err(crate::i18n::t(crate::system_lists::STARTUP_GONE).to_string()),
         }
     }
 }
