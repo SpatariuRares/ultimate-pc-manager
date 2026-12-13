@@ -65,7 +65,8 @@ impl LaunchJobs {
         }
     }
 
-    fn location(&self) -> &'static str {
+    /// The folder's kind as the lists show it.
+    pub fn location(&self) -> &'static str {
         match self.kind {
             Kind::UserAgents => "User LaunchAgent",
             Kind::Agents => "Mac-wide LaunchAgent",
@@ -73,31 +74,83 @@ impl LaunchJobs {
         }
     }
 
-    /// The job file `rel` as an entry, when it is a job that starts by itself.
-    fn entry(&self, rel: &str, overrides: &HashMap<String, bool>) -> Option<StartupEntry> {
-        let job = plist::parse(&std::fs::read(self.root.path(rel)).ok()?)?;
-        let label = job.get("Label")?.as_str()?.to_string();
-        let run_at_load = job.get("RunAtLoad").and_then(Value::as_bool).unwrap_or(false);
+    /// The job file `rel`, when it is a job with a label.
+    fn job(&self, rel: &str, overrides: &HashMap<String, bool>) -> Option<Job> {
+        let plist = plist::parse(&std::fs::read(self.root.path(rel)).ok()?)?;
+        let label = plist.get("Label")?.as_str()?.to_string();
+        let run_at_load = plist.get("RunAtLoad").and_then(Value::as_bool).unwrap_or(false);
         // KeepAlive is true, or a dictionary of conditions to keep it alive on.
-        let kept_alive = match job.get("KeepAlive") {
+        let kept_alive = match plist.get("KeepAlive") {
             Some(Value::Bool(on)) => *on,
             Some(Value::Dict(conditions)) => !conditions.is_empty(),
             _ => false,
         };
-        if !run_at_load && !kept_alive {
-            return None;
-        }
-        let disabled = overrides.get(&label).copied().unwrap_or_else(|| job.get("Disabled").and_then(Value::as_bool).unwrap_or(false));
-        Some(StartupEntry {
-            name: label.clone(),
-            command: command(&job),
-            location: self.location().into(),
+        let disabled = overrides.get(&label).copied().unwrap_or_else(|| plist.get("Disabled").and_then(Value::as_bool).unwrap_or(false));
+        Some(Job {
+            command: command(&plist),
+            label,
+            starts_by_itself: run_at_load || kept_alive,
             enabled: !disabled,
-            key: label,
             file: self.root.path(rel).to_string_lossy().into_owned(),
-            ..Default::default()
+            plist,
         })
     }
+
+    /// Every job of this folder, sorted by label, each on or off by launchd's
+    /// override, else by its file's `Disabled`; or why launchctl could not say.
+    pub fn jobs(&self) -> Result<Vec<Job>, String> {
+        let overrides = match run_text(self.runner.as_ref(), "launchctl", &["print-disabled", &self.domain()]) {
+            Output::NotStarted => return Err(NO_LAUNCHCTL.into()),
+            Output::Exited(0, text) => overrides(&text),
+            Output::Exited(code, text) => return Err(first_line(&text).unwrap_or_else(|| format!("launchctl ended with code {code}"))),
+        };
+        let folder = self.folder();
+        let mut jobs: Vec<Job> =
+            self.root.list_dir(&folder).into_iter().filter(|n| n.ends_with(".plist")).filter_map(|n| self.job(&format!("{folder}/{n}"), &overrides)).collect();
+        jobs.sort_by_key(|j| j.label.to_lowercase());
+        Ok(jobs)
+    }
+
+    /// `launchctl <verb> <domain>/<label>`: the user's agents directly, the
+    /// Mac-wide folders through the administrator prompt. A label that could
+    /// be read as an option or a path runs nothing.
+    pub fn launchctl(&self, verb: &str, label: &str) -> Result<(), String> {
+        check_name(label)?;
+        if label.contains('/') {
+            return Err(format!("\"{label}\" is not a launchd job."));
+        }
+        let service = format!("{}/{label}", self.domain());
+        let args = [verb, service.as_str()];
+        let (code, said) = match self.kind {
+            Kind::UserAgents => match run_text(self.runner.as_ref(), "launchctl", &args) {
+                Output::NotStarted => return Err(NO_LAUNCHCTL.into()),
+                Output::Exited(code, text) => (code, text),
+            },
+            // Mac-wide: the administrator prompt.
+            Kind::Agents | Kind::Daemons => {
+                let exit = self.runner.run_elevated_and_wait("launchctl", &args)?;
+                (exit.code, exit.stderr)
+            }
+        };
+        match code {
+            0 => Ok(()),
+            _ => Err(first_line(&said).unwrap_or_else(|| format!("launchctl failed (exit code {code})."))),
+        }
+    }
+}
+
+/// One job file of a folder.
+pub struct Job {
+    pub label: String,
+    /// The program and its arguments, as one line.
+    pub command: String,
+    /// It runs at load or is kept alive: a startup entry, never a scheduled task.
+    pub starts_by_itself: bool,
+    pub enabled: bool,
+    /// The property list's path.
+    pub file: String,
+    /// The whole property list, for the keys a reader needs.
+    pub plist: Value,
 }
 
 /// The program and its arguments, as one line.
@@ -120,43 +173,19 @@ impl StartupSource for LaunchJobs {
         }
     }
 
+    /// The jobs that run at load or are kept alive.
     fn list(&self) -> Result<Vec<StartupEntry>, String> {
-        let overrides = match run_text(self.runner.as_ref(), "launchctl", &["print-disabled", &self.domain()]) {
-            Output::NotStarted => return Err(NO_LAUNCHCTL.into()),
-            Output::Exited(0, text) => overrides(&text),
-            Output::Exited(code, text) => return Err(first_line(&text).unwrap_or_else(|| format!("launchctl ended with code {code}"))),
-        };
-        let folder = self.folder();
-        let mut rows: Vec<StartupEntry> =
-            self.root.list_dir(&folder).into_iter().filter(|n| n.ends_with(".plist")).filter_map(|n| self.entry(&format!("{folder}/{n}"), &overrides)).collect();
-        rows.sort_by_key(|r| r.name.to_lowercase());
-        Ok(rows)
+        Ok(self
+            .jobs()?
+            .into_iter()
+            .filter(|j| j.starts_by_itself)
+            .map(|j| StartupEntry { name: j.label.clone(), command: j.command, location: self.location().into(), enabled: j.enabled, key: j.label, file: j.file, ..Default::default() })
+            .collect())
     }
 
     /// Sets launchd's persistent override; the property list is never touched.
     fn set_enabled(&self, entry: &StartupEntry, enable: bool) -> Result<(), String> {
-        let label = entry.key.as_str();
-        check_name(label)?;
-        if label.contains('/') {
-            return Err(format!("\"{label}\" is not a startup entry."));
-        }
-        let service = format!("{}/{label}", self.domain());
-        let args = [if enable { "enable" } else { "disable" }, service.as_str()];
-        let (code, said) = match self.kind {
-            Kind::UserAgents => match run_text(self.runner.as_ref(), "launchctl", &args) {
-                Output::NotStarted => return Err(NO_LAUNCHCTL.into()),
-                Output::Exited(code, text) => (code, text),
-            },
-            // Mac-wide: the administrator prompt.
-            Kind::Agents | Kind::Daemons => {
-                let exit = self.runner.run_elevated_and_wait("launchctl", &args)?;
-                (exit.code, exit.stderr)
-            }
-        };
-        match code {
-            0 => Ok(()),
-            _ => Err(first_line(&said).unwrap_or_else(|| format!("launchctl failed (exit code {code})."))),
-        }
+        self.launchctl(if enable { "enable" } else { "disable" }, &entry.key)
     }
 }
 

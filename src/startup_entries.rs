@@ -27,9 +27,10 @@ pub use system::FACILITIES;
 /// The reasons it names for a missing system facility: none, on any system.
 pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[];
 
-// The launchd jobs (macOS; tested on every system).
+// The launchd jobs (macOS; tested on every system). The Scheduled tab reads
+// the same folders for the jobs that run on a calendar or an interval.
 #[cfg(any(target_os = "macos", test))]
-mod launch_jobs;
+pub(crate) mod launch_jobs;
 // The Login Items (macOS; tested on every system).
 #[cfg(any(target_os = "macos", test))]
 mod login_items;
