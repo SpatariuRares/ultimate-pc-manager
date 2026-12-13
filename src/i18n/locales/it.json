@@ -2852,7 +2852,10 @@
       "serviceAtBoot": "{name} si avvierà all'accensione",
       "serviceNotAtBoot": "{name} non si avvierà all'accensione",
       "startupEnabled": "{name} attivata",
-      "startupDisabled": "{name} disattivata"
+      "startupDisabled": "{name} disattivata",
+      "scheduledOn": "{name} attivata",
+      "scheduledOff": "{name} disattivata",
+      "scheduledStarted": "{name} avviata"
     },
     "errors": {
       "fileDialog": "Impossibile mostrare la finestra dei file: {reason}.",
@@ -3144,6 +3147,7 @@
     "title": "App di avvio",
     "unavailable": "Le app di avvio non sono elencate su questo sistema",
     "couldNotRead": "Impossibile leggere {notice}",
+    "invalidTab": "{value} (schede valide: apps, scheduled)",
     "band": {
       "sub": "{sources}, lette all'apertura della pagina e con Aggiorna.",
       "subWithOff_one": "{count} di queste è disattivata. {sources}, lette all'apertura della pagina e con Aggiorna.",
@@ -3206,12 +3210,142 @@
       "programFailed": "{program} non è riuscito (codice di uscita {code}).",
       "launchctlNotStarted": "Impossibile avviare launchctl.",
       "osascriptNotStarted": "Impossibile avviare osascript.",
+      "notALaunchdJob": "\"{label}\" non è un job di launchd.",
       "notALoginItem": "\"{name}\" non è un elemento di login.",
       "automationDenied": "consenti a questa app di controllare Eventi di sistema in Impostazioni di Sistema › Privacy e sicurezza › Automazione per vederli",
       "systemctlUnavailable": "systemctl non è disponibile.",
       "userManagerNotRunning": "Il gestore dei servizi dell'utente non è in esecuzione.",
       "userAutostartUnknown": "La cartella di avvio automatico dell'utente non è nota.",
       "couldNotChange": "Impossibile modificare {key}: {error}"
+    },
+    "tabs": {
+      "apps": "App",
+      "scheduled": "Pianificate"
+    },
+    "scheduled": {
+      "unavailable": "Le attività pianificate non sono elencate su questo sistema",
+      "bandSub": "{sources}, lette all'apertura della pagina e con Aggiorna.",
+      "headline": {
+        "none": "Nessuna attività pianificata trovata",
+        "on_one": "{count} di {total} attività è attiva",
+        "on_other": "{count} di {total} attività sono attive",
+        "listed_one": "{count} attività è elencata",
+        "listed_other": "{count} attività sono elencate"
+      },
+      "notShown_one": "{count} attività non è mostrata: questo account non può leggerla",
+      "notShown_other": "{count} attività non sono mostrate: questo account non può leggerle",
+      "showSystem": "Mostra attività di sistema",
+      "columns": {
+        "name": "Nome",
+        "unitStarted": "Unità avviata",
+        "program": "Programma",
+        "lastRun": "Ultima esecuzione",
+        "nextRun": "Prossima esecuzione",
+        "status": "Stato",
+        "trigger": "Attivazione",
+        "lastResult": "Ultimo risultato",
+        "publisher": "Editore"
+      },
+      "status": {
+        "on": "Attiva",
+        "off": "Disattiva",
+        "none": "—"
+      },
+      "rowSpoken": "{name}, {status}",
+      "actions": {
+        "turnOff": "Disattiva",
+        "turnOn": "Attiva",
+        "runNow": "Esegui ora"
+      },
+      "sources": {
+        "macos": "Dai tuoi LaunchAgent e dai LaunchAgent e LaunchDaemon di tutto il Mac che si eseguono a orari fissi o a intervalli",
+        "linux": "Dai timer systemd dell'utente e del sistema e dalle crontab che l'utente può leggere",
+        "windows": "Da Task Scheduler"
+      },
+      "notice": {
+        "systemdUserTimers": "timer systemd dell'utente",
+        "systemdSystemTimers": "timer systemd di sistema",
+        "cronTables": "crontab",
+        "taskScheduler": "Task Scheduler"
+      },
+      "viewOnly": {
+        "cron": "Le attività cron si possono solo vedere qui: l'app non modifica mai una crontab."
+      },
+      "errors": {
+        "gone": "Quell'attività pianificata non è più nell'elenco",
+        "cannotChange": "{name} non si può attivare né disattivare",
+        "cannotRun": "{name} non si può eseguire ora",
+        "notATimer": "Non è un timer systemd",
+        "noSystemd": "systemd non è in esecuzione qui",
+        "adminToChange": "Per modificare questa attività serve un amministratore",
+        "adminToRun": "Per eseguire questa attività serve un amministratore",
+        "notATask": "Non è un'attività di Task Scheduler",
+        "taskSchedulerUnreadable": "Impossibile leggere Task Scheduler: {error}",
+        "taskSchedulerSaid": "Task Scheduler ha risposto {code}",
+        "foldersNotRead_one": "{count} cartella di attività che questo account non può aprire",
+        "foldersNotRead_other": "{count} cartelle di attività che questo account non può aprire"
+      },
+      "trigger": {
+        "onEvent": "Su un evento",
+        "oneTime": "Una volta",
+        "daily": "Giornaliera",
+        "weekly": "Settimanale",
+        "monthly": "Mensile",
+        "onIdle": "Quando inattivo",
+        "atCreation": "Alla creazione dell'attività",
+        "atStartup": "All'avvio",
+        "atLogOn": "Al login",
+        "onSessionChange": "Al cambio di sessione",
+        "custom": "Personalizzata"
+      },
+      "result": {
+        "success": "Riuscito (0x0)",
+        "running": "In esecuzione (0x41301)"
+      },
+      "interval": {
+        "day_one": "Ogni giorno",
+        "day_other": "Ogni {count} giorni",
+        "hour_one": "Ogni ora",
+        "hour_other": "Ogni {count} ore",
+        "minute_one": "Ogni minuto",
+        "minute_other": "Ogni {count} minuti",
+        "second_one": "Ogni secondo",
+        "second_other": "Ogni {count} secondi"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "Domeniche",
+          "monday": "Lunedì",
+          "tuesday": "Martedì",
+          "wednesday": "Mercoledì",
+          "thursday": "Giovedì",
+          "friday": "Venerdì",
+          "saturday": "Sabati"
+        },
+        "months": {
+          "january": "gennaio",
+          "february": "febbraio",
+          "march": "marzo",
+          "april": "aprile",
+          "may": "maggio",
+          "june": "giugno",
+          "july": "luglio",
+          "august": "agosto",
+          "september": "settembre",
+          "october": "ottobre",
+          "november": "novembre",
+          "december": "dicembre"
+        },
+        "dayOfMonth": "Giorno {day} del mese",
+        "inMonth": "in {month}",
+        "everyDay": "Ogni giorno",
+        "atTime": "alle {time}",
+        "everyMinuteOfHour": "ogni minuto da {from} a {to}",
+        "everyHourAt": "ogni ora al minuto :{minute}",
+        "everyMinute": "ogni minuto",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}, {time}"
+      }
     }
   },
   "summary": {

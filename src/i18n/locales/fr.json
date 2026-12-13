@@ -2852,7 +2852,10 @@
       "serviceAtBoot": "{name} démarrera avec le système",
       "serviceNotAtBoot": "{name} ne démarrera pas avec le système",
       "startupEnabled": "{name} activé",
-      "startupDisabled": "{name} désactivé"
+      "startupDisabled": "{name} désactivé",
+      "scheduledOn": "{name} activé",
+      "scheduledOff": "{name} désactivé",
+      "scheduledStarted": "{name} lancé"
     },
     "errors": {
       "fileDialog": "La boîte de dialogue de fichier n'a pas pu s'afficher : {reason}.",
@@ -3144,6 +3147,7 @@
     "title": "Applications au démarrage",
     "unavailable": "Les applications au démarrage ne sont pas listées sur ce système",
     "couldNotRead": "Impossible de lire {notice}",
+    "invalidTab": "{value} (onglets valides : apps, scheduled)",
     "band": {
       "sub": "{sources}, lu à l'ouverture de la page et lors de l'actualisation.",
       "subWithOff_one": "{count} d'entre elles est désactivée. {sources}, lu à l'ouverture de la page et lors de l'actualisation.",
@@ -3206,12 +3210,142 @@
       "programFailed": "{program} a échoué (code de sortie {code}).",
       "launchctlNotStarted": "launchctl n'a pas pu être lancé.",
       "osascriptNotStarted": "osascript n'a pas pu être lancé.",
+      "notALaunchdJob": "« {label} » n'est pas une tâche launchd.",
       "notALoginItem": "« {name} » n'est pas un élément de connexion.",
       "automationDenied": "autorisez cette application à contrôler System Events dans Réglages système › Confidentialité et sécurité › Automatisation pour les voir",
       "systemctlUnavailable": "systemctl n'est pas disponible.",
       "userManagerNotRunning": "Le gestionnaire de services utilisateur n'est pas en cours d'exécution.",
       "userAutostartUnknown": "Le dossier de démarrage automatique de l'utilisateur est inconnu.",
       "couldNotChange": "Impossible de modifier {key} : {error}"
+    },
+    "tabs": {
+      "apps": "Applications",
+      "scheduled": "Tâches planifiées"
+    },
+    "scheduled": {
+      "unavailable": "Les tâches planifiées ne sont pas listées sur ce système",
+      "bandSub": "{sources}, lu à l'ouverture de la page et lors de l'actualisation.",
+      "headline": {
+        "none": "Aucune tâche planifiée trouvée",
+        "on_one": "{count} tâche sur {total} est activée",
+        "on_other": "{count} tâches sur {total} sont activées",
+        "listed_one": "{count} tâche est listée",
+        "listed_other": "{count} tâches sont listées"
+      },
+      "notShown_one": "{count} tâche n'est pas affichée : ce compte ne peut pas la lire",
+      "notShown_other": "{count} tâches ne sont pas affichées : ce compte ne peut pas les lire",
+      "showSystem": "Afficher les tâches système",
+      "columns": {
+        "name": "Nom",
+        "unitStarted": "Unité lancée",
+        "program": "Programme",
+        "lastRun": "Dernière exécution",
+        "nextRun": "Prochaine exécution",
+        "status": "État",
+        "trigger": "Déclencheur",
+        "lastResult": "Dernier résultat",
+        "publisher": "Éditeur"
+      },
+      "status": {
+        "on": "Activée",
+        "off": "Désactivée",
+        "none": "—"
+      },
+      "rowSpoken": "{name}, {status}",
+      "actions": {
+        "turnOff": "Désactiver",
+        "turnOn": "Activer",
+        "runNow": "Exécuter maintenant"
+      },
+      "sources": {
+        "macos": "Issues de vos LaunchAgents et des LaunchAgents et LaunchDaemons à l'échelle du Mac qui s'exécutent selon un calendrier ou un intervalle",
+        "linux": "Issues des minuteurs systemd de l'utilisateur et du système, et des tables cron que l'utilisateur peut lire",
+        "windows": "Issues du Planificateur de tâches"
+      },
+      "notice": {
+        "systemdUserTimers": "minuteurs systemd utilisateur",
+        "systemdSystemTimers": "minuteurs systemd système",
+        "cronTables": "tables cron",
+        "taskScheduler": "Planificateur de tâches"
+      },
+      "viewOnly": {
+        "cron": "Les tâches cron ne peuvent être que consultées ici : l'application ne modifie jamais une crontab."
+      },
+      "errors": {
+        "gone": "Cette tâche planifiée n'est plus dans la liste",
+        "cannotChange": "{name} ne peut pas être désactivé ou activé",
+        "cannotRun": "{name} ne peut pas être exécuté maintenant",
+        "notATimer": "Ce n'est pas un minuteur systemd",
+        "noSystemd": "systemd n'est pas en cours d'exécution ici",
+        "adminToChange": "Droits administrateur nécessaires pour modifier cette tâche",
+        "adminToRun": "Droits administrateur nécessaires pour exécuter cette tâche",
+        "notATask": "Ce n'est pas une tâche du Planificateur de tâches",
+        "taskSchedulerUnreadable": "Le Planificateur de tâches n'a pas pu être lu : {error}",
+        "taskSchedulerSaid": "Le Planificateur de tâches a répondu {code}",
+        "foldersNotRead_one": "{count} dossier de tâches auquel ce compte ne peut pas accéder",
+        "foldersNotRead_other": "{count} dossiers de tâches auxquels ce compte ne peut pas accéder"
+      },
+      "trigger": {
+        "onEvent": "Sur un événement",
+        "oneTime": "Une seule fois",
+        "daily": "Quotidien",
+        "weekly": "Hebdomadaire",
+        "monthly": "Mensuel",
+        "onIdle": "À l'inactivité",
+        "atCreation": "À la création de la tâche",
+        "atStartup": "Au démarrage",
+        "atLogOn": "À la connexion",
+        "onSessionChange": "Au changement de session",
+        "custom": "Personnalisé"
+      },
+      "result": {
+        "success": "Réussi (0x0)",
+        "running": "En cours (0x41301)"
+      },
+      "interval": {
+        "day_one": "Chaque jour",
+        "day_other": "Tous les {count} jours",
+        "hour_one": "Chaque heure",
+        "hour_other": "Toutes les {count} heures",
+        "minute_one": "Chaque minute",
+        "minute_other": "Toutes les {count} minutes",
+        "second_one": "Chaque seconde",
+        "second_other": "Toutes les {count} secondes"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "Dimanches",
+          "monday": "Lundis",
+          "tuesday": "Mardis",
+          "wednesday": "Mercredis",
+          "thursday": "Jeudis",
+          "friday": "Vendredis",
+          "saturday": "Samedis"
+        },
+        "months": {
+          "january": "janvier",
+          "february": "février",
+          "march": "mars",
+          "april": "avril",
+          "may": "mai",
+          "june": "juin",
+          "july": "juillet",
+          "august": "août",
+          "september": "septembre",
+          "october": "octobre",
+          "november": "novembre",
+          "december": "décembre"
+        },
+        "dayOfMonth": "Le {day} du mois",
+        "inMonth": "en {month}",
+        "everyDay": "Tous les jours",
+        "atTime": "à {time}",
+        "everyMinuteOfHour": "chaque minute de {from} à {to}",
+        "everyHourAt": "toutes les heures à :{minute}",
+        "everyMinute": "chaque minute",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}, {time}"
+      }
     }
   },
   "summary": {
