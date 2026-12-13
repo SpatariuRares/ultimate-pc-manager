@@ -130,7 +130,7 @@ impl CorePage for StartupPage {
             });
         });
         ui.add_space(GAP);
-        if let Some(tab) = parts::segmented(ui, self.tab, &[(Tab::Apps, "Apps"), (Tab::Scheduled, "Scheduled")]).clicked {
+        if let Some(tab) = parts::segmented(ui, self.tab, &[(Tab::Apps, tr("startup.tabs.apps")), (Tab::Scheduled, tr("startup.tabs.scheduled"))]).clicked {
             self.tab = tab;
         }
         ui.add_space(GAP);
@@ -150,20 +150,20 @@ impl StartupPage {
             self.reload_scheduled(ctx.system, ctx.availability);
         }
         if let Some(why) = ctx.availability.unavailable_text(SystemFacility::ScheduledTasks) {
-            summary_band(ui, Mark::None, "Scheduled tasks are not listed on this system", &why);
+            summary_band(ui, Mark::None, tr("startup.scheduled.unavailable"), &why);
             return;
         }
         let list = self.scheduled_shown();
-        let sub = format!("{}, read when the tab opens and on Refresh.", crate::scheduled_tasks::sources_note());
+        let sub = tf("startup.scheduled.bandSub", &[("sources", &crate::scheduled_tasks::sources_note())]);
         summary_band(ui, Mark::None, &scheduled_headline(&list), &sub);
         for notice in &self.scheduled_notices {
             let t = theme::of_ui(ui);
-            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).font(t.fonts.label.clone()));
+            ui.label(egui::RichText::new(tf("startup.couldNotRead", &[("notice", notice)])).color(t.red).font(t.fonts.label.clone()));
         }
         if let Some(line) = not_shown_line(self.scheduled_not_shown) {
             ui.label(line);
         }
-        if self.scheduled.iter().flatten().any(|r| r.system) && ui.checkbox(&mut self.show_system, SHOW_SYSTEM).changed() {
+        if self.scheduled.iter().flatten().any(|r| r.system) && ui.checkbox(&mut self.show_system, tr(SHOW_SYSTEM)).changed() {
             // The positions change with the list shown: nothing stays chosen.
             self.scheduled_selected = None;
         }
@@ -189,7 +189,7 @@ impl StartupPage {
                         .column(Column::remainder())
                         .header(TABLE_HEADER_HEIGHT, |mut h| {
                             for t in SCHEDULED_HEADINGS {
-                                h.col(|ui| parts::column_heading(ui, t));
+                                h.col(|ui| parts::column_heading(ui, tr(t)));
                             }
                         })
                         .body(|body| {
@@ -429,10 +429,10 @@ fn location_target(r: &StartupRow) -> String {
 }
 
 /// The Scheduled tab's switch that shows the system tasks.
-const SHOW_SYSTEM: &str = "Show system tasks";
+const SHOW_SYSTEM: &str = "startup.scheduled.showSystem";
 
 /// The Scheduled tab's columns.
-const SCHEDULED_HEADINGS: [&str; 4] = ["Name", crate::scheduled_tasks::PROGRAM_LABEL, "Last run", "Next run"];
+const SCHEDULED_HEADINGS: [&str; 4] = ["startup.scheduled.columns.name", crate::scheduled_tasks::PROGRAM_LABEL, "startup.scheduled.columns.lastRun", "startup.scheduled.columns.nextRun"];
 
 /// What the chosen task offers, with the action each asks for: Turn off or
 /// Turn on when its source can change it and says whether it is on, Run now
@@ -440,10 +440,10 @@ const SCHEDULED_HEADINGS: [&str; 4] = ["Name", crate::scheduled_tasks::PROGRAM_L
 fn scheduled_actions(r: &ScheduledRow) -> Vec<(&'static str, Action)> {
     let mut offered = Vec::new();
     if let Some(on) = r.enabled.filter(|_| r.can_change) {
-        offered.push((if on { "Turn off" } else { "Turn on" }, Action::ScheduledEnable(r.id.clone(), !on)));
+        offered.push((tr(if on { "startup.scheduled.actions.turnOff" } else { "startup.scheduled.actions.turnOn" }), Action::ScheduledEnable(r.id.clone(), !on)));
     }
     if r.can_run {
-        offered.push(("Run now", Action::RunScheduled(r.id.clone())));
+        offered.push((tr("startup.scheduled.actions.runNow"), Action::RunScheduled(r.id.clone())));
     }
     offered
 }
@@ -453,18 +453,18 @@ fn scheduled_actions(r: &ScheduledRow) -> Vec<(&'static str, Action)> {
 fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow, publisher: &str) -> Option<Action> {
     panel_title(ui, &r.name);
     let status = match r.enabled {
-        Some(true) => "On",
-        Some(false) => "Off",
+        Some(true) => tr("startup.scheduled.status.on"),
+        Some(false) => tr("startup.scheduled.status.off"),
         None => "",
     };
     let (labels, values): (Vec<&str>, Vec<&str>) = [
-        ("Status", status),
-        (crate::scheduled_tasks::PROGRAM_LABEL, r.starts.as_str()),
-        ("Trigger", r.trigger.as_str()),
-        ("Last run", r.last_run.as_str()),
-        ("Next run", r.next_run.as_str()),
-        ("Last result", r.last_result.as_str()),
-        ("Publisher", publisher),
+        (tr("startup.scheduled.columns.status"), status),
+        (tr(crate::scheduled_tasks::PROGRAM_LABEL), r.starts.as_str()),
+        (tr("startup.scheduled.columns.trigger"), r.trigger.as_str()),
+        (tr("startup.scheduled.columns.lastRun"), r.last_run.as_str()),
+        (tr("startup.scheduled.columns.nextRun"), r.next_run.as_str()),
+        (tr("startup.scheduled.columns.lastResult"), r.last_result.as_str()),
+        (tr("startup.scheduled.columns.publisher"), publisher),
     ]
     .into_iter()
     .filter(|(_, v)| !v.is_empty())
@@ -490,19 +490,17 @@ fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow, publisher: &str) -> Option<Ac
 fn not_shown_line(count: usize) -> Option<String> {
     match count {
         0 => None,
-        1 => Some("1 task is not shown: this account cannot read it".to_string()),
-        n => Some(format!("{n} tasks are not shown: this account cannot read them")),
+        n => Some(tn("startup.scheduled.notShown", n as u64, &[])),
     }
 }
 
 /// "3 of 5 timers are on"; "No timers were found" for an empty list.
 fn scheduled_headline(rows: &[ScheduledRow]) -> String {
     if rows.is_empty() {
-        return "No timers were found".to_string();
+        return tr("startup.scheduled.headline.none").to_string();
     }
     let on = rows.iter().filter(|r| r.enabled == Some(true)).count();
-    let verb = if on == 1 { "is" } else { "are" };
-    format!("{on} of {} timers {verb} on", rows.len())
+    tn("startup.scheduled.headline.on", on as u64, &[("total", &rows.len())])
 }
 
 /// "9 of 32 startup apps are enabled"; "No startup apps were found" for
@@ -879,10 +877,10 @@ mod tests {
         click(&ui, &mut page, &env.ctx(), "Scheduled");
         let shown = texts(&ui, &mut page, &env.ctx());
         assert!(has(&shown, r"\Updater") && !has(&shown, DEFRAG), "hidden by default: {shown:?}");
-        click(&ui, &mut page, &env.ctx(), SHOW_SYSTEM);
+        click(&ui, &mut page, &env.ctx(), tr(SHOW_SYSTEM));
         let shown = texts(&ui, &mut page, &env.ctx());
         assert!(has(&shown, r"\Updater") && has(&shown, DEFRAG), "shown with the switch on: {shown:?}");
-        click(&ui, &mut page, &env.ctx(), SHOW_SYSTEM);
+        click(&ui, &mut page, &env.ctx(), tr(SHOW_SYSTEM));
         assert!(!has(&texts(&ui, &mut page, &env.ctx()), DEFRAG), "hidden again");
     }
 
@@ -947,7 +945,7 @@ mod tests {
         let ui = ui_ctx();
         click(&ui, &mut page, &env.ctx(), "Scheduled");
         let shown = texts(&ui, &mut page, &env.ctx());
-        for w in ["Name", crate::scheduled_tasks::PROGRAM_LABEL, "Last run", "Next run", "backup.timer", "backup.service", "2026-12-13 00:00", "2026-12-14 00:00", "mail-sync.timer", "2026-12-14 08:00"] {
+        for w in ["Name", tr(crate::scheduled_tasks::PROGRAM_LABEL), "Last run", "Next run", "backup.timer", "backup.service", "2026-12-13 00:00", "2026-12-14 00:00", "mail-sync.timer", "2026-12-14 08:00"] {
             assert!(has(&shown, w), "{w} in {shown:?}");
         }
         assert!(!["n/a", "-", "Never"].iter().any(|w| has(&shown, w)), "a missing time stays empty: {shown:?}");
@@ -1011,7 +1009,7 @@ mod tests {
         click(&ui, &mut page, &env.ctx(), "Discord");
         click(&ui, &mut page, &env.ctx(), "Scheduled");
         let scheduled = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&scheduled, EMPTY_DETAIL), "nothing chosen yet on this tab: {scheduled:?}");
+        assert!(has(&scheduled, crate::i18n::t(EMPTY_DETAIL)), "nothing chosen yet on this tab: {scheduled:?}");
         click(&ui, &mut page, &env.ctx(), "mail-sync.timer");
         click(&ui, &mut page, &env.ctx(), "Apps");
         let apps = texts(&ui, &mut page, &env.ctx());

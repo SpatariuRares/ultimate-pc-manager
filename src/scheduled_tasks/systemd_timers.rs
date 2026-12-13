@@ -14,6 +14,7 @@
 //! system's go through `pkexec`, as the Services page's system units do.
 
 use super::{ScheduledSource, ScheduledTask};
+use crate::i18n::t as tr;
 use crate::platform::{iso_text, ProcessRunner};
 use crate::services::sources::{check_name, run_elevated, run_text, ControlHost, Output, SourceError};
 use crate::services::systemd::{ask, failure};
@@ -26,9 +27,9 @@ pub const ID: &str = "systemd-user-timers";
 pub const SYSTEM_ID: &str = "systemd-system-timers";
 /// Said, without running anything, for a key that is not a timer's unit
 /// (or a unit that could be read as an option or a path).
-const NOT_A_TIMER: &str = "That is not a systemd timer";
+const NOT_A_TIMER: &str = "startup.scheduled.errors.notATimer";
 /// Why no timer can be read without a systemd user manager.
-const NO_SYSTEMD: &str = "systemd is not running here";
+const NO_SYSTEMD: &str = "startup.scheduled.errors.noSystemd";
 
 pub struct SystemdTimers {
     runner: Arc<dyn ProcessRunner>,
@@ -129,7 +130,7 @@ impl ScheduledSource for SystemdTimers {
             Ok(timers) => timers,
             // No manager (a container, another init): the tab names
             // this source as unreadable while the others still show.
-            Err(SourceError::Absent) => return Err(NO_SYSTEMD.to_string()),
+            Err(SourceError::Absent) => return Err(tr(NO_SYSTEMD).to_string()),
             Err(SourceError::Failed(why)) => return Err(why),
         };
         let states = self.states(&timers.iter().map(|t| t.unit.as_str()).collect::<Vec<_>>());
@@ -157,7 +158,7 @@ impl ScheduledSource for SystemdTimers {
         self.timer_key(task)?;
         let unit = task.program.as_str();
         if !self.is_unit_name(unit) {
-            return Err(NOT_A_TIMER.to_string());
+            return Err(tr(NOT_A_TIMER).to_string());
         }
         self.ask_manager(&["start", unit])
     }
@@ -176,10 +177,10 @@ impl SystemdTimers {
         let args = self.scoped(words);
         match run_text(&*self.runner, "systemctl", &args) {
             Output::Exited(0, _) => Ok(()),
-            Output::NotStarted => Err("systemctl is not available.".to_string()),
+            Output::NotStarted => Err(tr("startup.errors.systemctlUnavailable").to_string()),
             Output::Exited(code, text) => match failure(code, &text) {
                 SourceError::Failed(why) => Err(why),
-                SourceError::Absent => Err("The user service manager is not running.".to_string()),
+                SourceError::Absent => Err(tr("startup.errors.userManagerNotRunning").to_string()),
             },
         }
     }
@@ -191,7 +192,7 @@ impl SystemdTimers {
         if name.ends_with(".timer") && self.is_unit_name(name) {
             Ok(name)
         } else {
-            Err(NOT_A_TIMER.to_string())
+            Err(tr(NOT_A_TIMER).to_string())
         }
     }
 
@@ -386,10 +387,10 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
         let (runner, no_bus) = source();
         runner.prepare(When::Nth(0), 1, "Failed to connect to bus: No medium found");
         runner.prepare(When::Nth(1), 1, "Failed to connect to bus: No medium found");
-        assert_eq!(no_bus.list(), Err(NO_SYSTEMD.to_string()));
+        assert_eq!(no_bus.list(), Err(tr(NO_SYSTEMD).to_string()));
         let (missing, no_systemctl) = source();
         missing.answer("No such file or directory");
-        assert_eq!(no_systemctl.list(), Err(NO_SYSTEMD.to_string()));
+        assert_eq!(no_systemctl.list(), Err(tr(NO_SYSTEMD).to_string()));
     }
 
     #[test]
@@ -445,11 +446,11 @@ Sun 2025-12-14 08:00:00 UTC  13h n/a                            n/a mail-sync.ti
     fn a_key_that_is_not_a_timer_or_reads_as_an_option_is_refused_without_running_anything() {
         let (runner, source) = source();
         for bad in ["", "--now", "-x.timer", "../x.timer", "a b.timer", "x.service"] {
-            assert_eq!(source.set_enabled(&timer(bad, "x.service"), true), Err(NOT_A_TIMER.to_string()), "{bad:?}");
-            assert_eq!(source.run_now(&timer(bad, "x.service")), Err(NOT_A_TIMER.to_string()), "{bad:?}");
+            assert_eq!(source.set_enabled(&timer(bad, "x.service"), true), Err(tr(NOT_A_TIMER).to_string()), "{bad:?}");
+            assert_eq!(source.run_now(&timer(bad, "x.service")), Err(tr(NOT_A_TIMER).to_string()), "{bad:?}");
         }
         for bad in ["", "--now", "-x.service", "../x.service", "a b.service"] {
-            assert_eq!(source.run_now(&timer("x.timer", bad)), Err(NOT_A_TIMER.to_string()), "{bad:?}");
+            assert_eq!(source.run_now(&timer("x.timer", bad)), Err(tr(NOT_A_TIMER).to_string()), "{bad:?}");
         }
         assert!(runner.launches().is_empty());
     }
@@ -543,11 +544,11 @@ Sun 2025-12-14 00:00:00 UTC   5h Sat 2025-12-13 00:00:01 UTC 18h ago apt-daily.t
         let (runner, source) = system_source();
         for bad in ["--now", "x.service", "../x.timer", "it's.timer", "a\tb.timer"] {
             let task = ScheduledTask { name: bad.into(), ..system_timer() };
-            assert_eq!(source.set_enabled(&task, true), Err(NOT_A_TIMER.to_string()), "{bad:?}");
-            assert_eq!(source.run_now(&task), Err(NOT_A_TIMER.to_string()), "{bad:?}");
+            assert_eq!(source.set_enabled(&task, true), Err(tr(NOT_A_TIMER).to_string()), "{bad:?}");
+            assert_eq!(source.run_now(&task), Err(tr(NOT_A_TIMER).to_string()), "{bad:?}");
         }
         let task = ScheduledTask { program: "it's.service".into(), ..system_timer() };
-        assert_eq!(source.run_now(&task), Err(NOT_A_TIMER.to_string()));
+        assert_eq!(source.run_now(&task), Err(tr(NOT_A_TIMER).to_string()));
         assert!(runner.launches().is_empty());
     }
 }

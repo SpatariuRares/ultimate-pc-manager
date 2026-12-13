@@ -3206,7 +3206,6 @@
       "programFailed": "{program} a échoué (code de sortie {code}).",
       "launchctlNotStarted": "launchctl n'a pas pu être lancé.",
       "osascriptNotStarted": "osascript n'a pas pu être lancé.",
-      "notAnEntry": "« {label} » n'est pas une entrée de démarrage.",
       "notALoginItem": "« {name} » n'est pas un élément de connexion.",
       "automationDenied": "autorisez cette application à contrôler System Events dans Réglages système › Confidentialité et sécurité › Automatisation pour les voir",
       "systemctlUnavailable": "systemctl n'est pas disponible.",

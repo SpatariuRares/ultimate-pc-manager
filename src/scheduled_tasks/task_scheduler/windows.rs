@@ -60,7 +60,7 @@ pub struct ComReader;
 impl TaskReader for ComReader {
     fn list(&self) -> Result<Listing, String> {
         with_com(|| {
-            let root = root().map_err(|hr| format!("Task Scheduler could not be read: {}", hr_text(hr)))?;
+            let root = root().map_err(|hr| crate::i18n::tf("startup.scheduled.errors.taskSchedulerUnreadable", &[("error", &hr_text(hr))]))?;
             let mut listing = Listing::default();
             read_folder(&root, &mut listing);
             Ok(listing)
@@ -159,7 +159,7 @@ fn hr_text(hr: HRESULT) -> String {
     if code & 0xFFFF_0000 == 0x8007_0000 {
         std::io::Error::from_raw_os_error((code & 0xFFFF) as i32).to_string()
     } else {
-        format!("Task Scheduler said 0x{code:08X}")
+        crate::i18n::tf("startup.scheduled.errors.taskSchedulerSaid", &[("code", &format!("0x{code:08X}"))])
     }
 }
 

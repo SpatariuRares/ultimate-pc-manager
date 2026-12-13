@@ -12,6 +12,7 @@
 
 use super::{ScheduledSource, ScheduledTask};
 use crate::fs_root::FsRoot;
+use crate::i18n::{t as tr, tf};
 use crate::platform::ProcessRunner;
 use crate::services::sources::{run_text, Output};
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use std::sync::Arc;
 /// Names this source in [`ScheduledTask::source`].
 pub const ID: &str = "cron";
 /// Why a cron task has no switch and no Run now, as the side panel says it.
-pub const VIEW_ONLY: &str = "Cron jobs can only be viewed here: the app never changes a crontab.";
+pub const VIEW_ONLY: &str = "startup.scheduled.viewOnly.cron";
 
 /// The folders whose scripts cron runs on a fixed period, with that period.
 const PERIODIC: [(&str, &str); 4] = [("hourly", "etc/cron.hourly"), ("daily", "etc/cron.daily"), ("weekly", "etc/cron.weekly"), ("monthly", "etc/cron.monthly")];
@@ -49,7 +50,7 @@ impl Cron {
             Output::Exited(_, text) if text.to_lowercase().contains("no crontab for") => Ok(Vec::new()),
             Output::Exited(code, text) => {
                 let said = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-                Err(if said.is_empty() { format!("crontab ended with code {code}") } else { said.chars().take(200).collect() })
+                Err(if said.is_empty() { tf("startup.errors.programEnded", &[("program", &"crontab"), ("code", &code)]) } else { said.chars().take(200).collect() })
             }
         }
     }
@@ -88,11 +89,11 @@ impl ScheduledSource for Cron {
     }
 
     fn set_enabled(&self, _task: &ScheduledTask, _enable: bool) -> Result<(), String> {
-        Err(VIEW_ONLY.to_string())
+        Err(tr(VIEW_ONLY).to_string())
     }
 
     fn run_now(&self, _task: &ScheduledTask) -> Result<(), String> {
-        Err(VIEW_ONLY.to_string())
+        Err(tr(VIEW_ONLY).to_string())
     }
 }
 
@@ -226,8 +227,8 @@ PATH = /usr/bin:/bin
         let tasks = source.list().unwrap();
         assert!(!tasks.is_empty() && tasks.iter().all(|t| !t.can_change && !t.can_run), "{tasks:?}");
         let before = runner.launches().len();
-        assert_eq!(source.set_enabled(&tasks[0], false), Err(VIEW_ONLY.to_string()));
-        assert_eq!(source.run_now(&tasks[0]), Err(VIEW_ONLY.to_string()));
+        assert_eq!(source.set_enabled(&tasks[0], false), Err(tr(VIEW_ONLY).to_string()));
+        assert_eq!(source.run_now(&tasks[0]), Err(tr(VIEW_ONLY).to_string()));
         assert_eq!(runner.launches().len(), before, "nothing ran");
     }
 }

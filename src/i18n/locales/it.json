@@ -3206,7 +3206,6 @@
       "programFailed": "{program} non è riuscito (codice di uscita {code}).",
       "launchctlNotStarted": "Impossibile avviare launchctl.",
       "osascriptNotStarted": "Impossibile avviare osascript.",
-      "notAnEntry": "\"{label}\" non è una voce di avvio.",
       "notALoginItem": "\"{name}\" non è un elemento di login.",
       "automationDenied": "consenti a questa app di controllare Eventi di sistema in Impostazioni di Sistema › Privacy e sicurezza › Automazione per vederli",
       "systemctlUnavailable": "systemctl non è disponibile.",

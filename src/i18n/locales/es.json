@@ -3206,7 +3206,6 @@
       "programFailed": "{program} falló (código de salida {code}).",
       "launchctlNotStarted": "No se pudo iniciar launchctl.",
       "osascriptNotStarted": "No se pudo iniciar osascript.",
-      "notAnEntry": "«{label}» no es una entrada de inicio.",
       "notALoginItem": "«{name}» no es un elemento de inicio de sesión.",
       "automationDenied": "permite que esta aplicación controle Eventos del Sistema en Configuración del sistema › Privacidad y seguridad › Automatización para verlos",
       "systemctlUnavailable": "systemctl no está disponible.",

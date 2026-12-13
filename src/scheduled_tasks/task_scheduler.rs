@@ -14,6 +14,7 @@
 //! account cannot read are counted, not listed.
 
 use super::{ScheduledSource, ScheduledTask};
+use crate::i18n::t as tr;
 use std::cell::Cell;
 use std::sync::Arc;
 
@@ -23,12 +24,12 @@ mod windows;
 /// Names this source in [`ScheduledTask::source`].
 pub const ID: &str = "task-scheduler";
 /// Said when Windows refuses to change a task for want of rights.
-pub const ADMIN_TO_CHANGE: &str = "An administrator is needed to change this task";
+pub const ADMIN_TO_CHANGE: &str = "startup.scheduled.errors.adminToChange";
 /// Said when Windows refuses to run a task for want of rights.
-pub const ADMIN_TO_RUN: &str = "An administrator is needed to run this task";
+pub const ADMIN_TO_RUN: &str = "startup.scheduled.errors.adminToRun";
 /// Said, without asking Task Scheduler anything, for a key that is not a
 /// task's path.
-const NOT_A_TASK: &str = "That is not a Task Scheduler task";
+const NOT_A_TASK: &str = "startup.scheduled.errors.notATask";
 
 /// One task as the reader gives it: raw values, turned into the tab's text
 /// by the source. A value Windows does not give is empty, 0 or `None`.
@@ -152,7 +153,7 @@ impl ScheduledSource for TaskScheduler {
 
 fn refusal_text(refusal: Refusal, denied: &str) -> String {
     match refusal {
-        Refusal::Denied => denied.to_string(),
+        Refusal::Denied => tr(denied).to_string(),
         Refusal::Failed(why) => why,
     }
 }
@@ -164,7 +165,7 @@ fn task_key(task: &ScheduledTask) -> Result<&str, String> {
     if path.starts_with('\\') && path.len() > 1 && !path.ends_with('\\') && !path.contains('\0') {
         Ok(path)
     } else {
-        Err(NOT_A_TASK.to_string())
+        Err(tr(NOT_A_TASK).to_string())
     }
 }
 
@@ -179,23 +180,23 @@ pub fn trigger_text(types: &[i32]) -> String {
     let mut words: Vec<&str> = Vec::new();
     for t in types {
         let word = match t {
-            0 => "On an event",
-            1 => "One time",
-            2 => "Daily",
-            3 => "Weekly",
-            4 | 5 => "Monthly",
-            6 => "On idle",
-            7 => "At task creation",
-            8 => "At startup",
-            9 => "At log on",
-            11 => "On session change",
-            _ => "Custom",
+            0 => "startup.scheduled.trigger.onEvent",
+            1 => "startup.scheduled.trigger.oneTime",
+            2 => "startup.scheduled.trigger.daily",
+            3 => "startup.scheduled.trigger.weekly",
+            4 | 5 => "startup.scheduled.trigger.monthly",
+            6 => "startup.scheduled.trigger.onIdle",
+            7 => "startup.scheduled.trigger.atCreation",
+            8 => "startup.scheduled.trigger.atStartup",
+            9 => "startup.scheduled.trigger.atLogOn",
+            11 => "startup.scheduled.trigger.onSessionChange",
+            _ => "startup.scheduled.trigger.custom",
         };
         if !words.contains(&word) {
             words.push(word);
         }
     }
-    words.join(", ")
+    words.into_iter().map(tr).collect::<Vec<_>>().join(", ")
 }
 
 /// An OLE date as the tab shows it ("2026-12-13 03:00"); empty for no date
@@ -215,8 +216,8 @@ pub fn date_text(date: f64) -> String {
 pub fn result_text(result: Option<i32>) -> String {
     match result.map(|r| r as u32) {
         None | Some(0x41303) => String::new(),
-        Some(0) => "Success (0x0)".to_string(),
-        Some(0x41301) => "Running (0x41301)".to_string(),
+        Some(0) => tr("startup.scheduled.result.success").to_string(),
+        Some(0x41301) => tr("startup.scheduled.result.running").to_string(),
         Some(code) => format!("0x{code:X}"),
     }
 }
@@ -398,8 +399,8 @@ mod tests {
         *reader.answer.lock().unwrap() = Some(Refusal::Denied);
         let source = source(reader.clone());
         let owned = task(r"\Microsoft\Windows\Defrag\ScheduledDefrag");
-        assert_eq!(source.set_enabled(&owned, false), Err(ADMIN_TO_CHANGE.to_string()));
-        assert_eq!(source.run_now(&owned), Err(ADMIN_TO_RUN.to_string()));
+        assert_eq!(source.set_enabled(&owned, false), Err(tr(ADMIN_TO_CHANGE).to_string()));
+        assert_eq!(source.run_now(&owned), Err(tr(ADMIN_TO_RUN).to_string()));
         *reader.answer.lock().unwrap() = Some(Refusal::Failed("The task is already running".into()));
         assert_eq!(source.run_now(&owned), Err("The task is already running".to_string()), "any other refusal says what Windows said");
     }
@@ -409,8 +410,8 @@ mod tests {
         let reader = FakeReader::with(vec![], 0);
         let source = source(reader.clone());
         for bad in ["", "\\", "Updater", r"\Folder\", "\\a\0b"] {
-            assert_eq!(source.set_enabled(&task(bad), true), Err(NOT_A_TASK.to_string()), "{bad:?}");
-            assert_eq!(source.run_now(&task(bad)), Err(NOT_A_TASK.to_string()), "{bad:?}");
+            assert_eq!(source.set_enabled(&task(bad), true), Err(tr(NOT_A_TASK).to_string()), "{bad:?}");
+            assert_eq!(source.run_now(&task(bad)), Err(tr(NOT_A_TASK).to_string()), "{bad:?}");
         }
         assert!(reader.asked.lock().unwrap().is_empty());
     }

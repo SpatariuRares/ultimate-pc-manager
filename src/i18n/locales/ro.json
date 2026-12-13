@@ -3206,7 +3206,6 @@
       "programFailed": "{program} a eșuat (cod de ieșire {code}).",
       "launchctlNotStarted": "launchctl nu a putut fi pornit.",
       "osascriptNotStarted": "osascript nu a putut fi pornit.",
-      "notAnEntry": "„{label}” nu este o intrare de pornire.",
       "notALoginItem": "„{name}” nu este un Element de conectare.",
       "automationDenied": "permite acestei aplicații să controleze System Events în Setări sistem › Confidențialitate și securitate › Automatizare ca să le vezi",
       "systemctlUnavailable": "systemctl nu este disponibil.",

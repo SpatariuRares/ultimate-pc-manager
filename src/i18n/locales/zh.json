@@ -3206,7 +3206,6 @@
       "programFailed": "{program} 失败（退出代码 {code}）。",
       "launchctlNotStarted": "无法启动 launchctl。",
       "osascriptNotStarted": "无法启动 osascript。",
-      "notAnEntry": "“{label}”不是启动项。",
       "notALoginItem": "“{name}”不是登录项。",
       "automationDenied": "请在“系统设置 › 隐私与安全性 › 自动化”中允许本应用控制“系统事件”，才能看到它们",
       "systemctlUnavailable": "systemctl 不可用。",

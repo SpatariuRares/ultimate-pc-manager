@@ -1621,23 +1621,23 @@ impl TaskApp {
                 match self.pages.startup.scheduled_named(&id) {
                     Some(row) => match self.system.set_scheduled_enabled(&id, enable) {
                         Ok(()) => {
-                            self.say(format!("{} turned {}", row.name, if enable { "on" } else { "off" }));
+                            self.say(tf(if enable { "shell.notify.scheduledOn" } else { "shell.notify.scheduledOff" }, &[("name", &row.name)]));
                             self.reload_scheduled();
                         }
                         Err(e) => self.say(e),
                     },
-                    None => self.say(crate::scheduled_tasks::GONE),
+                    None => self.say(crate::i18n::t(crate::scheduled_tasks::GONE)),
                 }
             }
             Action::RunScheduled(id) => match self.pages.startup.scheduled_named(&id) {
                 Some(row) => match self.system.run_scheduled(&id) {
                     Ok(()) => {
-                        self.say(format!("Started {}", row.starts));
+                        self.say(tf("shell.notify.scheduledStarted", &[("name", &row.starts)]));
                         self.reload_scheduled();
                     }
                     Err(e) => self.say(e),
                 },
-                None => self.say(crate::scheduled_tasks::GONE),
+                None => self.say(crate::i18n::t(crate::scheduled_tasks::GONE)),
             },
         }
     }
@@ -2562,30 +2562,13 @@ mod tests {
         crate::system_lists::ScheduledRow { id: format!("timers|{name}"), name: name.into(), starts, enabled: Some(enabled), can_change: true, can_run: true, ..Default::default() }
     }
 
-    /// Clicks the first text that reads `label` on the page shown.
-    fn click_page(app: &mut TaskApp, label: &str) {
-        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
-        let size = (1400.0, 900.0);
-        let out = crate::test_ui::run(&ctx, size, vec![], |ui| app.draw_page(ui, &mut Vec::new()));
-        let at = crate::test_ui::flat_shapes(&out)
-            .iter()
-            .find_map(|s| match s {
-                egui::Shape::Text(g) if g.galley.text().trim() == label => Some(g.visual_bounding_rect().center()),
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("a {label} to click"));
-        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        crate::test_ui::run(&ctx, size, vec![egui::Event::PointerMoved(at), press(true)], |ui| app.draw_page(ui, &mut Vec::new()));
-        crate::test_ui::run(&ctx, size, vec![press(false)], |ui| app.draw_page(ui, &mut Vec::new()));
-    }
-
     /// An app on the Scheduled tab of Startup apps, over a fake holding `rows`.
     fn scheduled_app(rows: Vec<crate::system_lists::ScheduledRow>) -> (TaskApp, std::sync::Arc<crate::system_lists::fake::FakeSystem>) {
         let fake = std::sync::Arc::new(crate::system_lists::fake::FakeSystem::default());
         fake.script_scheduled(rows);
         let mut app = TaskApp::headless(Settings::default(), Default::default()).on_system(fake.clone());
         app.page = Page::Core(Core::Startup);
-        click_page(&mut app, "Scheduled");
+        click_page(&crate::test_ui::context(crate::theme::Mode::Dark), &mut app, "Scheduled");
         (app, fake)
     }
 
@@ -2638,9 +2621,9 @@ mod tests {
         let (mut app, fake) = scheduled_app(vec![timer("backup.timer", true)]);
         let ctx = egui::Context::default();
         app.run_action(&ctx, Action::ScheduledEnable("timers|gone.timer".into(), false));
-        assert_eq!(said(&app).as_deref(), Some(crate::scheduled_tasks::GONE));
+        assert_eq!(said(&app).as_deref(), Some(crate::i18n::t(crate::scheduled_tasks::GONE)));
         app.run_action(&ctx, Action::RunScheduled("timers|gone.timer".into()));
-        assert_eq!(said(&app).as_deref(), Some(crate::scheduled_tasks::GONE));
+        assert_eq!(said(&app).as_deref(), Some(crate::i18n::t(crate::scheduled_tasks::GONE)));
         assert!(fake.scheduled_requests().is_empty() && fake.scheduled_runs().is_empty());
     }
 

@@ -13,6 +13,7 @@
 //! permission through the prompt the app already uses.
 
 use super::{ScheduledSource, ScheduledTask};
+use crate::i18n::{t as tr, tf, tn};
 use crate::plist::Value;
 use crate::startup_entries::launch_jobs::LaunchJobs;
 use crate::startup_entries::StartupSource;
@@ -64,17 +65,13 @@ fn trigger(job: &Value) -> Option<String> {
 
 /// `StartInterval` seconds as "Every 30 minutes".
 fn interval(secs: i64) -> String {
-    let (n, unit) = match secs {
-        s if s > 0 && s % 86_400 == 0 => (s / 86_400, "day"),
-        s if s > 0 && s % 3_600 == 0 => (s / 3_600, "hour"),
-        s if s > 0 && s % 60 == 0 => (s / 60, "minute"),
-        s => (s, "second"),
+    let (n, key) = match secs {
+        s if s > 0 && s % 86_400 == 0 => (s / 86_400, "startup.scheduled.interval.day"),
+        s if s > 0 && s % 3_600 == 0 => (s / 3_600, "startup.scheduled.interval.hour"),
+        s if s > 0 && s % 60 == 0 => (s / 60, "startup.scheduled.interval.minute"),
+        s => (s, "startup.scheduled.interval.second"),
     };
-    if n == 1 {
-        format!("Every {unit}")
-    } else {
-        format!("Every {n} {unit}s")
-    }
+    tn(key, n.unsigned_abs(), &[])
 }
 
 /// One `StartCalendarInterval` dictionary as text; a key it leaves out
@@ -85,33 +82,55 @@ fn calendar(entry: &Value) -> Option<String> {
         Some(Value::Integer(n)) => Some(*n),
         _ => None,
     };
-    const DAYS: [&str; 7] = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
-    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const DAYS: [&str; 7] = [
+        "startup.scheduled.calendar.weekdays.sunday",
+        "startup.scheduled.calendar.weekdays.monday",
+        "startup.scheduled.calendar.weekdays.tuesday",
+        "startup.scheduled.calendar.weekdays.wednesday",
+        "startup.scheduled.calendar.weekdays.thursday",
+        "startup.scheduled.calendar.weekdays.friday",
+        "startup.scheduled.calendar.weekdays.saturday",
+    ];
+    const MONTHS: [&str; 12] = [
+        "startup.scheduled.calendar.months.january",
+        "startup.scheduled.calendar.months.february",
+        "startup.scheduled.calendar.months.march",
+        "startup.scheduled.calendar.months.april",
+        "startup.scheduled.calendar.months.may",
+        "startup.scheduled.calendar.months.june",
+        "startup.scheduled.calendar.months.july",
+        "startup.scheduled.calendar.months.august",
+        "startup.scheduled.calendar.months.september",
+        "startup.scheduled.calendar.months.october",
+        "startup.scheduled.calendar.months.november",
+        "startup.scheduled.calendar.months.december",
+    ];
     let mut when = Vec::new();
     if let Some(d) = num("Weekday") {
-        when.push(DAYS.get(d.rem_euclid(7) as usize)?.to_string());
+        when.push(tr(DAYS.get(d.rem_euclid(7) as usize)?).to_string());
     }
     if let Some(d) = num("Day") {
-        when.push(format!("Day {d} of the month"));
+        when.push(tf("startup.scheduled.calendar.dayOfMonth", &[("day", &d)]));
     }
     if let Some(m) = num("Month") {
-        when.push(format!("in {}", MONTHS.get(usize::try_from(m - 1).ok()?)?));
+        when.push(tf("startup.scheduled.calendar.inMonth", &[("month", &tr(MONTHS.get(usize::try_from(m - 1).ok()?)?))]));
     }
-    let time = match (num("Hour"), num("Minute")) {
-        (Some(h), Some(m)) => format!("at {h:02}:{m:02}"),
-        (Some(h), None) => format!("every minute from {h:02}:00 to {h:02}:59"),
-        (None, Some(m)) => format!("every hour at :{m:02}"),
-        (None, None) => "every minute".to_string(),
+    // A time of day follows the days directly; a repetition after a comma.
+    let (time, at_a_time) = match (num("Hour"), num("Minute")) {
+        (Some(h), Some(m)) => (tf("startup.scheduled.calendar.atTime", &[("time", &format!("{h:02}:{m:02}"))]), true),
+        (Some(h), None) => (tf("startup.scheduled.calendar.everyMinuteOfHour", &[("from", &format!("{h:02}:00")), ("to", &format!("{h:02}:59"))]), false),
+        (None, Some(m)) => (tf("startup.scheduled.calendar.everyHourAt", &[("minute", &format!("{m:02}"))]), false),
+        (None, None) => (tr("startup.scheduled.calendar.everyMinute").to_string(), false),
     };
     if when.is_empty() && num("Hour").is_some() {
-        when.push("Every day".to_string());
+        when.push(tr("startup.scheduled.calendar.everyDay").to_string());
     }
     if when.is_empty() {
         let mut chars = time.chars();
         return Some(chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default());
     }
-    let joint = if time.starts_with("at ") { " " } else { ", " };
-    Some(format!("{}{joint}{time}", when.join(" ")))
+    let joined = if at_a_time { "startup.scheduled.calendar.whenAtTime" } else { "startup.scheduled.calendar.whenThenTime" };
+    Some(tf(joined, &[("when", &when.join(" ")), ("time", &time)]))
 }
 
 #[cfg(test)]

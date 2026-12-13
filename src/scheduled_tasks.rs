@@ -15,6 +15,7 @@
 //! have no source yet and do not offer the system facility.
 
 use crate::availability::SystemFacility;
+use crate::i18n::{t as tr, tf};
 use crate::startup_entries::{gather, source_named};
 
 // The user's systemd timers (Linux; tested on every system).
@@ -42,7 +43,7 @@ pub const FACILITIES: &[SystemFacility] = &[];
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 
 /// Said when a change names a task no source knows.
-pub const GONE: &str = "That scheduled task is no longer in the list";
+pub const GONE: &str = "startup.scheduled.errors.gone";
 
 /// One task as a source reads it. A field the system does not give stays
 /// empty.
@@ -104,9 +105,9 @@ pub fn list_all(sources: &[Box<dyn ScheduledSource>]) -> (Vec<ScheduledTask>, Ve
 /// Gives the change to the source that read `task`, unless that source said
 /// the task cannot be changed.
 pub fn set_enabled_in(sources: &[Box<dyn ScheduledSource>], task: &ScheduledTask, enable: bool) -> Result<(), String> {
-    let source = source_named(sources, |s| s.id(), &task.source).ok_or_else(|| GONE.to_string())?;
+    let source = source_named(sources, |s| s.id(), &task.source).ok_or_else(|| tr(GONE).to_string())?;
     if !task.can_change {
-        return Err(format!("{} cannot be turned off or on", task.name));
+        return Err(tf("startup.scheduled.errors.cannotChange", &[("name", &task.name)]));
     }
     source.set_enabled(task, enable)
 }
@@ -114,9 +115,9 @@ pub fn set_enabled_in(sources: &[Box<dyn ScheduledSource>], task: &ScheduledTask
 /// Asks the source that read `task` to run it now, unless that source said
 /// it cannot.
 pub fn run_now_in(sources: &[Box<dyn ScheduledSource>], task: &ScheduledTask) -> Result<(), String> {
-    let source = source_named(sources, |s| s.id(), &task.source).ok_or_else(|| GONE.to_string())?;
+    let source = source_named(sources, |s| s.id(), &task.source).ok_or_else(|| tr(GONE).to_string())?;
     if !task.can_run {
-        return Err(format!("{} cannot be run now", task.name));
+        return Err(tf("startup.scheduled.errors.cannotRun", &[("name", &task.name)]));
     }
     source.run_now(task)
 }
@@ -139,7 +140,7 @@ fn run_now_by_id(sources: &[Box<dyn ScheduledSource>], id: &str) -> Result<(), S
 /// The task named `id` as its source reads it now: where it lives is the
 /// source's business, not the page's.
 fn task_named(sources: &[Box<dyn ScheduledSource>], id: &str) -> Result<ScheduledTask, String> {
-    list_all(sources).0.into_iter().find(|t| task_id(t) == id).ok_or_else(|| GONE.to_string())
+    list_all(sources).0.into_iter().find(|t| task_id(t) == id).ok_or_else(|| tr(GONE).to_string())
 }
 
 /// Turns the task named `id` (a [`task_id`]) off or on, on this system.
@@ -185,28 +186,28 @@ fn sources() -> Vec<Box<dyn ScheduledSource>> {
 #[cfg(not(windows))]
 pub fn sources_note() -> &'static str {
     if cfg!(target_os = "macos") {
-        "From your LaunchAgents and the Mac-wide LaunchAgents and LaunchDaemons that run on a calendar or an interval"
+        tr("startup.scheduled.sources.macos")
     } else {
-        "From the user's and the system's systemd timers and the cron tables the user can read"
+        tr("startup.scheduled.sources.linux")
     }
 }
 #[cfg(windows)]
 pub fn sources_note() -> &'static str {
-    "From Task Scheduler"
+    tr("startup.scheduled.sources.windows")
 }
 
 /// What the tab calls what a task starts.
 #[cfg(not(windows))]
-pub const PROGRAM_LABEL: &str = "Unit started";
+pub const PROGRAM_LABEL: &str = "startup.scheduled.columns.unitStarted";
 #[cfg(windows)]
-pub const PROGRAM_LABEL: &str = "Program";
+pub const PROGRAM_LABEL: &str = "startup.scheduled.columns.program";
 
 /// Why `task` can only be viewed here, as its side panel says it (a cron
 /// job); empty for a task its source could change or run.
 pub fn view_only(task: &ScheduledTask) -> &'static str {
     match task.source.as_str() {
         #[cfg(any(target_os = "linux", test))]
-        cron::ID => cron::VIEW_ONLY,
+        cron::ID => tr(cron::VIEW_ONLY),
         _ => "",
     }
 }
@@ -215,19 +216,19 @@ pub fn view_only(task: &ScheduledTask) -> &'static str {
 fn label(id: &str) -> &str {
     match id {
         #[cfg(any(target_os = "linux", test))]
-        systemd_timers::ID => "systemd user timers",
+        systemd_timers::ID => tr("startup.scheduled.notice.systemdUserTimers"),
         #[cfg(any(target_os = "linux", test))]
-        systemd_timers::SYSTEM_ID => "systemd system timers",
+        systemd_timers::SYSTEM_ID => tr("startup.scheduled.notice.systemdSystemTimers"),
         #[cfg(any(target_os = "linux", test))]
-        cron::ID => "cron tables",
+        cron::ID => tr("startup.scheduled.notice.cronTables"),
         #[cfg(any(windows, test))]
-        task_scheduler::ID => "Task Scheduler",
+        task_scheduler::ID => tr("startup.scheduled.notice.taskScheduler"),
         #[cfg(any(target_os = "macos", test))]
-        crate::startup_entries::launch_jobs::USER_AGENTS => "your LaunchAgents",
+        crate::startup_entries::launch_jobs::USER_AGENTS => tr("startup.notice.yourLaunchAgents"),
         #[cfg(any(target_os = "macos", test))]
-        crate::startup_entries::launch_jobs::AGENTS => "Mac-wide LaunchAgents",
+        crate::startup_entries::launch_jobs::AGENTS => tr("startup.notice.macLaunchAgents"),
         #[cfg(any(target_os = "macos", test))]
-        crate::startup_entries::launch_jobs::DAEMONS => "LaunchDaemons",
+        crate::startup_entries::launch_jobs::DAEMONS => tr("startup.notice.launchDaemons"),
         other => other,
     }
 }
@@ -307,8 +308,8 @@ mod tests {
         assert_eq!(set_enabled_in(&sources, &fixed, true), Err("x cannot be turned off or on".to_string()));
         assert_eq!(run_now_in(&sources, &fixed), Err("x cannot be run now".to_string()));
         let gone = ScheduledTask { source: "c".into(), can_change: true, can_run: true, ..Default::default() };
-        assert_eq!(set_enabled_in(&sources, &gone, true), Err(GONE.to_string()));
-        assert_eq!(run_now_in(&sources, &gone), Err(GONE.to_string()));
+        assert_eq!(set_enabled_in(&sources, &gone, true), Err(tr(GONE).to_string()));
+        assert_eq!(run_now_in(&sources, &gone), Err(tr(GONE).to_string()));
     }
 
     #[test]
@@ -318,8 +319,8 @@ mod tests {
         assert_eq!(tasks.iter().map(task_id).collect::<Vec<_>>(), ["b|one", "b|two"]);
         assert_eq!(set_enabled_by_id(&sources, "b|two", true), Err("b set two true".to_string()));
         assert_eq!(run_now_by_id(&sources, "b|one"), Err("b ran one".to_string()));
-        assert_eq!(set_enabled_by_id(&sources, "b|gone", false), Err(GONE.to_string()));
-        assert_eq!(run_now_by_id(&sources, "a|one"), Err(GONE.to_string()));
+        assert_eq!(set_enabled_by_id(&sources, "b|gone", false), Err(tr(GONE).to_string()));
+        assert_eq!(run_now_by_id(&sources, "a|one"), Err(tr(GONE).to_string()));
     }
 
     #[test]
@@ -405,6 +406,6 @@ mod tests {
         let seen: Vec<_> = tasks.iter().map(|t| (t.source.as_str(), t.trigger.as_str(), t.program.as_str())).collect();
         assert_eq!(seen, [(cron::ID, "0 9 * * *", "backup-notes")]);
         assert_eq!(notices, ["systemd user timers: systemd is not running here"]);
-        assert_eq!(view_only(&tasks[0]), cron::VIEW_ONLY, "its panel says why it has no switch and no Run now");
+        assert_eq!(view_only(&tasks[0]), tr(cron::VIEW_ONLY), "its panel says why it has no switch and no Run now");
     }
 }
