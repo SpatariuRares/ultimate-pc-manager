@@ -1077,6 +1077,31 @@ fn the_summary_tile_gives_each_drives_free_space_and_the_last_scan() {
 }
 
 #[test]
+fn it_reads_the_drives_on_its_page_while_a_scan_waits_for_them_and_on_its_summary_tile() {
+    use crate::addons::{Asked, Capability};
+    let reads = |d: &mut DiskSpace| match d.offers(Asked::DiskReader) {
+        Some(Capability::DiskReader(r)) => (r.reads_disks_in_background(), r.shows_disks_on_summary()),
+        _ => panic!("it reads the drives"),
+    };
+    let (ctx, _) = AddonContext::recording();
+    let mut d = DiskSpace::default();
+    d.start(&ctx);
+    assert_eq!(reads(&mut d), (false, false), "only on its page");
+    // A drive that is not connected: once the drives are known, the scan is
+    // taken and measures nothing.
+    d.command_line(&args(&["--scan=F:\\"]));
+    assert_eq!(reads(&mut d), (true, false), "its --scan waits for the drives, whatever is shown");
+    d.on_sample(&crate::sampler::Snapshot { disks: vec![DiskRow { mount: "/not-f".into(), total: 1, ..Default::default() }], ..Default::default() });
+    assert_eq!(reads(&mut d), (false, false), "the scan was taken");
+    d.load_settings(&serde_json::json!({ "summaryTile": true }));
+    assert_eq!(reads(&mut d), (false, true), "its Summary tile");
+    let (mut host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({}));
+    assert!(host.disk_reads().pages.contains(&"disk-space"), "the host finds its page: {:?}", host.disk_reads());
+    let (mut off, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ "disk-space": { "enabled": false } }));
+    assert!(!off.disk_reads().pages.contains(&"disk-space"), "not while it is off");
+}
+
+#[test]
 fn the_summary_tile_is_off_until_turned_on() {
     let mut d = DiskSpace::default();
     assert!(!d.shows_summary_tile());

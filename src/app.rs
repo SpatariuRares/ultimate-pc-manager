@@ -1,7 +1,6 @@
 //! The window: a sidebar of pages and one panel per page (see core_page.rs).
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use egui::{vec2, Align, Color32, Layout, Pos2, RichText, Sense, Stroke, Ui};
@@ -12,7 +11,7 @@ use crate::core_page::{Histories, PageCtx, SampleSlot};
 use crate::i18n::{t as tr, tf, tn};
 use crate::page_processes::{ProcView, ProcessInputs, ProcessesChange};
 use crate::platform::PageContext;
-use crate::sampler::{Sampler, Snapshot};
+use crate::sampler::{Sampler, Snapshot, Wanted};
 use crate::settings::{Settings, SPEEDS};
 use crate::widgets::{local_ip, logo, nav_entry_back, nav_heading, push, refresh_button};
 use crate::system_lists::SystemLists;
@@ -115,6 +114,95 @@ pub fn health_colour(t: &crate::theme::Theme, paused: bool, providers: ProviderS
         ProviderState::Unavailable => t.red,
         ProviderState::Waiting => t.faint,
     }
+}
+
+/// The fallback redraw while updates are paused (Refresh wakes the window
+/// through the sampler's [`repaint_on_sample`] anyway).
+const PAUSED_REPAINT: Duration = Duration::from_millis(500);
+
+/// How long a status-bar message ([`TaskApp::say`]) stays shown.
+const MESSAGE_SHOWN_FOR: Duration = Duration::from_secs(6);
+
+/// The wait between frames while the pointer is held (a drag) or an
+/// elevated task is pending: prompt, but not every frame. Input itself
+/// brings frames through egui.
+const HELD_OR_PENDING_REPAINT: Duration = Duration::from_millis(100);
+
+/// The wait before the next frame of a frame: [`HELD_OR_PENDING_REPAINT`]
+/// while the pointer is held or an elevated task is pending
+/// (`held_or_pending`), otherwise the update speed (`interval_ms`, 0 is
+/// paused), since the sampler brings a frame when the next sample comes
+/// ([`repaint_on_sample`]). Pages that need sooner frames (timers,
+/// animations) ask egui themselves; the shortest request wins.
+pub fn next_repaint(interval_ms: u64, held_or_pending: bool) -> Duration {
+    match interval_ms {
+        _ if held_or_pending => HELD_OR_PENDING_REPAINT,
+        0 => PAUSED_REPAINT,
+        ms => Duration::from_millis(ms),
+    }
+}
+
+/// What reads the samples besides the page shown, as one frame finds it:
+/// it decides the parts of a sample wanted ([`wanted_parts`]) and how often
+/// the process list refreshes ([`process_list_interval_ms`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SampleReaders {
+    /// The window is minimized or not visible: nothing shown reads.
+    pub hidden: bool,
+    /// A Process Inspector is open (they float over every page).
+    pub inspector_open: bool,
+    /// The MCP endpoint answers AI clients: its system summary and
+    /// performance snapshot list the drives, and it reads every process
+    /// sample.
+    pub mcp_on: bool,
+    /// Where the add-ons that are on read the drives.
+    pub disk_reads: crate::addons::DiskReads,
+    /// An add-on that is on reads every process sample now (one that is
+    /// recording, say).
+    pub addon_reads_processes: bool,
+}
+
+/// The parts of a sample something reads, from what is shown: the
+/// `proc_info` facts and the services while Processes or a Process
+/// Inspector is shown; the mounted drives while System Info, or a page or
+/// Summary tile of the add-ons' disk reads is shown. Nothing shown reads
+/// them while the window is hidden, but the drives stay wanted while MCP is
+/// on or an add-on reads them in the background (such as a pending disk
+/// scan).
+pub fn wanted_parts(page: Page, readers: &SampleReaders) -> Wanted {
+    let disk_reads = &readers.disk_reads;
+    let background_disks = readers.mcp_on || disk_reads.background;
+    if readers.hidden {
+        return Wanted { disks: background_disks, ..Wanted::NONE };
+    }
+    let processes = page == Page::Core(Core::Processes) || readers.inspector_open;
+    let shown_disks = match page {
+        Page::Core(Core::SystemInfo) => true,
+        Page::Core(Core::Summary) => disk_reads.summary,
+        Page::Addon(id) => disk_reads.pages.contains(&id),
+        Page::Core(_) => false,
+    };
+    Wanted { facts: processes, services: processes, disks: background_disks || shown_disks }
+}
+
+/// The milliseconds between two refreshes of the process list (0: on every
+/// tick, at the update speed): `minimized_ms` while the window is hidden,
+/// unless something in the background reads every process sample (MCP, or
+/// an add-on).
+pub fn process_list_interval_ms(readers: &SampleReaders, minimized_ms: u64) -> u64 {
+    if readers.hidden && !readers.mcp_on && !readers.addon_reads_processes {
+        minimized_ms
+    } else {
+        0
+    }
+}
+
+/// What the sampler calls after each sample it sends: a frame at once, so
+/// the sample is drawn without waiting. One frame: egui follows a zero
+/// delay request with a second frame, which would draw the sample twice;
+/// a non-zero delay (shortened by the frame time, so still at once) does not.
+pub(crate) fn repaint_on_sample(ctx: egui::Context) -> crate::sampler::OnSample {
+    Box::new(move || ctx.request_repaint_after(Duration::from_millis(1)))
 }
 
 /// The status bar's words, as in the Design A anatomy: provider health,
@@ -279,7 +367,9 @@ impl TaskApp {
         let mut addons = AddonHost::from_section(&settings.addons, availability);
         // The sampler reads the performance counters through the sensor
         // service every page shares, so each counter is read once.
-        let sampler = Sampler::start(settings.interval_ms(), addons.context().sensors().clone());
+        // The sampler wakes the window when it sends a sample, so a new
+        // sample is drawn at once and an idle window is not redrawn.
+        let sampler = Sampler::start(settings.interval_ms(), addons.context().sensors().clone(), repaint_on_sample(cc.egui_ctx.clone()));
         // `--page <id or name>` opens a given page (handy for pictures of it).
         let args: Vec<String> = std::env::args().collect();
         // Flags owned by add-ons (e.g. `--scan`); one that is off ignores them.
@@ -376,13 +466,21 @@ impl TaskApp {
         app
     }
 
+    /// [`TaskApp::headless`] over the add-ons of `addons` (a registry of
+    /// the test's own), with an empty snapshot.
+    #[cfg(test)]
+    pub fn headless_with(settings: Settings, addons: AddonHost) -> Self {
+        let (_, rx) = std::sync::mpsc::channel();
+        Self::recording_build(settings, Sampler::detached(rx), addons)
+    }
+
     /// An app for tests over a sensor service made of fake providers: a real
     /// sampler holds its interest in the counter providers (the rest of a
     /// snapshot, `fill`, is the test's) and the add-ons read the same
     /// service. Samples reach the app when the test calls `pull_samples`.
     #[cfg(test)]
-    pub fn headless_over(settings: Settings, sensors: crate::sensors::SensorService, fill: impl FnMut(&mut Snapshot) + Send + 'static) -> Self {
-        let sampler = Sampler::start_with(settings.interval_ms(), sensors.clone(), move || Box::new(fill));
+    pub fn headless_over(settings: Settings, sensors: crate::sensors::SensorService, mut fill: impl FnMut(&mut Snapshot) + Send + 'static) -> Self {
+        let sampler = Sampler::start_with(settings.interval_ms(), sensors.clone(), Box::new(|| {}), move || Box::new(move |snap: &mut Snapshot, _: Wanted, _| fill(snap)));
         let addons = AddonHost::over_sensors(sensors);
         Self::recording_build(settings, sampler, addons)
     }
@@ -601,18 +699,24 @@ impl TaskApp {
         self.settings = new;
         // The next frame is drawn in the language chosen.
         crate::i18n::apply_choice(&self.settings.language);
-        self.sampler.interval_ms.store(self.settings.interval_ms(), Ordering::Relaxed);
+        self.sampler.set_interval_ms(self.settings.interval_ms());
         if self.settings.hide_microsoft && !hide_was_on {
             self.ask_signatures();
         }
         self.follow_mcp_switch();
     }
 
+    /// "Answer AI clients (MCP)" is on, and no screenshot is being taken:
+    /// the MCP endpoint is open (or trying to open).
+    fn answers_ai_clients(&self) -> bool {
+        self.settings.answer_ai_clients && self.screenshot.is_none()
+    }
+
     /// Opens the MCP endpoint while "Answer AI clients (MCP)" is on (not
     /// while taking a screenshot) and closes it while it is off; tells in
     /// the status line why it could not open.
     fn follow_mcp_switch(&mut self) {
-        let on = self.settings.answer_ai_clients && self.screenshot.is_none();
+        let on = self.answers_ai_clients();
         let (latest, availability, history) = (self.latest_snapshot(), self.availability, self.app_history());
         let readers = move || -> std::sync::Arc<dyn crate::mcp::Readers + Send + Sync> {
             // The machine's own lists, as the app's pages read them (the
@@ -633,8 +737,30 @@ impl TaskApp {
 
     pub fn set_speed(&mut self, idx: usize) {
         self.settings.speed = idx;
-        self.sampler.interval_ms.store(self.settings.interval_ms(), Ordering::Relaxed);
+        self.sampler.set_interval_ms(self.settings.interval_ms());
         self.settings.save();
+    }
+
+    /// What reads the samples this frame besides the page shown (see
+    /// [`SampleReaders`]); `hidden`: the window is minimized or not visible.
+    fn sample_readers(&mut self, hidden: bool) -> SampleReaders {
+        SampleReaders {
+            hidden,
+            inspector_open: !self.pages.processes.inspectors.is_empty(),
+            mcp_on: self.answers_ai_clients(),
+            disk_reads: self.addons.disk_reads(),
+            addon_reads_processes: self.addons.reads_process_samples(),
+        }
+    }
+
+    /// Tells the sampler what this frame's readers want: the parts of a
+    /// sample (see [`wanted_parts`]) and how often to refresh the process
+    /// list (see [`process_list_interval_ms`]; restored, the list is
+    /// refreshed at once). `hidden`: the window is minimized or not visible.
+    pub(crate) fn follow_sample_readers(&mut self, hidden: bool) {
+        let readers = self.sample_readers(hidden);
+        self.sampler.set_wanted(wanted_parts(self.page, &readers));
+        self.sampler.set_process_interval_ms(process_list_interval_ms(&readers, self.settings.minimized_process_ms()));
     }
 
     /// Ends a frame after the page is drawn: the add-on host drops what is no
@@ -706,7 +832,7 @@ impl TaskApp {
 }
 
 impl eframe::App for TaskApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.apply_theme(ctx);
         // Chinese needs a system font the app's faces lack (once, on demand).
         crate::cjk_font::ensure(ctx, crate::i18n::language(), &crate::cjk_font::NativeFonts);
@@ -719,6 +845,17 @@ impl eframe::App for TaskApp {
         self.settle_addons();
         self.addons.tell_package_changes();
         self.guard_close(ctx);
+        // Minimized, the frame only takes the samples (eframe 0.33 has no
+        // `App::logic`): [`repaint_on_sample`] brings one per sample, so
+        // the add-ons and the histories keep up, nothing is drawn and no
+        // repaint is asked. Restoring draws what was recorded meanwhile.
+        // A screenshot run always draws: its picture is the frame itself.
+        let egui_minimized = ctx.input(|i| i.viewport().minimized);
+        let hidden = self.screenshot.is_none() && crate::window_state::hidden(egui_minimized, crate::window_state::native_hidden(frame));
+        self.follow_sample_readers(hidden);
+        if hidden {
+            return;
+        }
         self.shortcuts(ctx);
         let mut actions: Vec<Action> = Vec::new();
 
@@ -747,11 +884,10 @@ impl eframe::App for TaskApp {
             self.settings.save();
         }
         self.handle_screenshot(ctx);
-        let wait = match self.settings.interval_ms() {
-            0 => 500,
-            ms => ms.min(250),
-        };
-        ctx.request_repaint_after(Duration::from_millis(wait));
+        // The frame that took a sample has drawn it: the next one follows
+        // the update speed (the sampler brings it with the next sample).
+        let held_or_pending = pointer_down || self.run_admin_pending.is_some();
+        ctx.request_repaint_after(next_repaint(self.settings.interval_ms(), held_or_pending));
     }
 
     /// The app quits: no File activity trace outlives it (dropping the app
@@ -1038,11 +1174,12 @@ impl TaskApp {
         let s = &self.snap;
         let paused = self.settings.interval_ms() == 0;
         let providers = ProviderState::of(s);
-        let msg = self
-            .message
-            .as_ref()
-            .filter(|(_, t)| t.elapsed() < Duration::from_secs(6))
-            .map(|(m, _)| m.clone());
+        let shown = self.message.as_ref().and_then(|(m, at)| Some((m, MESSAGE_SHOWN_FOR.checked_sub(at.elapsed()).filter(|left| !left.is_zero())?)));
+        let msg = shown.map(|(m, left)| {
+            // A frame when the message goes, not at the next sample.
+            ctx.request_repaint_after(left);
+            m.clone()
+        });
         // Settings › Add-ons keeps its status line here while it is open.
         let note = (self.page == Page::Core(Core::Settings) && self.pages.settings.showing_addons())
             .then(|| crate::addons::overview::Overview::of(&self.addons, None).status());
@@ -1328,7 +1465,7 @@ impl TaskApp {
                 _ => self.say(done.many(pids.len() as u64)),
             },
         }
-        self.sampler.refresh_requested.store(true, Ordering::Relaxed);
+        self.sampler.refresh();
     }
 
     /// "Turn it off": Hide Microsoft Services and Processes goes off and
@@ -1415,7 +1552,7 @@ impl TaskApp {
             Action::End { pid, force, tree, name } => match self.actions.end_process(pid, force, tree) {
                 Ok(()) => {
                     self.say(tf("shell.notify.ended", &[("name", &name)]));
-                    self.sampler.refresh_requested.store(true, Ordering::Relaxed);
+                    self.sampler.refresh();
                 }
                 Err(e) => self.say(e),
             },
@@ -1427,7 +1564,7 @@ impl TaskApp {
                     None => self.say(tn("shell.notify.endedMany", pids.len() as u64, &[])),
                     Some(e) => self.say(e),
                 }
-                self.sampler.refresh_requested.store(true, Ordering::Relaxed);
+                self.sampler.refresh();
             }
             Action::Priority(pid, p) => match self.actions.set_priority(pid, p) {
                 Ok(()) => self.say(tf("shell.notify.priority", &[("priority", &p)])),
@@ -1663,6 +1800,43 @@ mod tests {
     use crate::addons::fake::test_registry;
     use serde_json::json;
 
+    #[test]
+    fn facts_and_services_are_wanted_while_processes_or_an_inspector_is_shown_and_the_window_is_not_hidden() {
+        let processes = Page::Core(Core::Processes);
+        let summary = Page::Core(Core::Summary);
+        let both = Wanted { facts: true, services: true, disks: false };
+        let shown = SampleReaders::default();
+        let inspector = SampleReaders { inspector_open: true, ..SampleReaders::default() };
+        let hidden = |r: &SampleReaders| SampleReaders { hidden: true, ..r.clone() };
+        assert_eq!(wanted_parts(processes, &shown), both, "Processes");
+        assert_eq!(wanted_parts(summary, &inspector), both, "an inspector over Summary");
+        assert_eq!(wanted_parts(processes, &inspector), both, "both");
+        assert_eq!(wanted_parts(summary, &shown), Wanted::NONE, "a page that shows no process facts");
+        assert_eq!(wanted_parts(Page::Core(Core::Users), &shown), Wanted::NONE, "Users");
+        assert_eq!(wanted_parts(processes, &hidden(&shown)), Wanted::NONE, "Processes, hidden");
+        assert_eq!(wanted_parts(summary, &hidden(&inspector)), Wanted::NONE, "an inspector, hidden");
+    }
+
+    #[test]
+    fn the_drives_are_wanted_while_a_page_shows_them_mcp_is_on_or_an_add_on_reads_them_in_the_background() {
+        use crate::addons::DiskReads;
+        let disks = |page: Page, hidden: bool, mcp_on: bool, disk_reads: &DiskReads| wanted_parts(page, &SampleReaders { hidden, mcp_on, disk_reads: disk_reads.clone(), ..SampleReaders::default() }).disks;
+        let summary = Page::Core(Core::Summary);
+        let reader = DiskReads { pages: vec!["a-reader"], ..DiskReads::default() };
+        let pending = DiskReads { background: true, ..reader.clone() };
+        let tile = DiskReads { summary: true, ..reader.clone() };
+        assert!(disks(Page::Core(Core::SystemInfo), false, false, &DiskReads::default()), "System Info lists the drives");
+        assert!(disks(Page::Addon("a-reader"), false, false, &reader), "the page of an add-on that reads them");
+        assert!(disks(summary, false, false, &tile), "a Summary tile that shows them");
+        assert!(disks(summary, true, false, &pending), "an add-on that reads them in the background, also while hidden");
+        assert!(disks(summary, true, true, &reader), "MCP, also while hidden");
+        assert!(!disks(summary, false, false, &reader), "Summary without such a tile");
+        assert!(!disks(Page::Core(Core::Processes), false, false, &tile), "a page that shows no drives");
+        assert!(!disks(Page::Addon("another"), false, false, &reader), "another add-on's page");
+        assert!(!disks(Page::Core(Core::SystemInfo), true, false, &tile), "System Info, hidden");
+        assert!(!disks(Page::Addon("a-reader"), true, false, &tile), "the reader's page, hidden");
+    }
+
     /// One frame of `app`'s page in a Settings-sized window; the actions
     /// it queued are run as the app runs them.
     fn page_frame(ctx: &egui::Context, app: &mut TaskApp, events: Vec<egui::Event>) -> egui::FullOutput {
@@ -1717,6 +1891,24 @@ mod tests {
     }
 
     #[test]
+    fn an_idle_frame_is_redrawn_at_the_update_speed_not_four_times_a_second() {
+        let idle = |ms| next_repaint(ms, false);
+        assert_eq!(idle(1_000), Duration::from_millis(1_000));
+        assert_eq!(idle(2_000), Duration::from_millis(2_000));
+        assert_eq!(idle(100), Duration::from_millis(100));
+        assert_eq!(idle(0), Duration::from_millis(500), "paused keeps a slow fallback");
+    }
+
+    #[test]
+    fn a_held_pointer_or_a_pending_elevated_task_is_redrawn_promptly_without_spinning() {
+        for ms in [0, 100, 1_000, 5_000] {
+            let wait = next_repaint(ms, true);
+            assert!(wait > Duration::ZERO, "not every frame at {ms} ms: {wait:?}");
+            assert!(wait <= Duration::from_millis(100), "promptly at {ms} ms: {wait:?}");
+        }
+    }
+
+    #[test]
     fn the_status_line_reads_like_the_design_a_anatomy() {
         let words = |paused, providers| status_parts(paused, providers, 389, "100.90.15.31", 15).join(" · ");
         assert_eq!(words(false, ProviderState::Healthy), "Native providers healthy · 389 processes · IP 100.90.15.31 · Generation 15");
@@ -1750,10 +1942,66 @@ mod tests {
     }
 
     #[test]
+    fn hidden_the_process_list_slows_to_the_minimized_rate_and_restoring_refreshes_it_at_once() {
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.follow_sample_readers(false);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "visible: at the update speed");
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), crate::sampler::MINIMIZED_PROCESS_MS, "hidden: every 5 s");
+        assert!(!app.sampler.take_refresh(), "slowing down takes no sample");
+        app.follow_sample_readers(false);
+        assert_eq!(app.sampler.process_interval_ms(), 0);
+        assert!(app.sampler.take_refresh(), "restored: the list is refreshed at once");
+    }
+
+    #[test]
+    fn changing_the_minimized_rate_reaches_the_sampler_at_once() {
+        let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
+        app.follow_sample_readers(true);
+        let mut every_minute = Settings::default();
+        every_minute.minimized_process_list = 3;
+        app.adopt_settings(every_minute);
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), 60_000, "every 60 s");
+        let mut at_the_update_speed = Settings::default();
+        at_the_update_speed.minimized_process_list = 0;
+        app.adopt_settings(at_the_update_speed);
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "at the update speed, hidden too");
+        assert!(app.sampler.take_refresh(), "a faster rate refreshes the list at once");
+        let mut mcp_on = Settings::default();
+        (mcp_on.minimized_process_list, mcp_on.answer_ai_clients) = (3, true);
+        app.settings = mcp_on;
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "MCP on keeps the full rate, whatever the setting says");
+    }
+
+    #[test]
+    fn with_mcp_on_or_an_addon_reading_every_process_sample_the_process_list_keeps_the_update_speed() {
+        use crate::addons::fake::{reader_registry, READER};
+        let (addons, _) = AddonHost::for_tests_with(reader_registry(), &json!({}));
+        let mut app = TaskApp::headless_with(Settings::default(), addons);
+        app.follow_sample_readers(true);
+        let ms = crate::sampler::MINIMIZED_PROCESS_MS;
+        assert_eq!(app.sampler.process_interval_ms(), ms, "nothing reads it in the background");
+        // The switch alone, without opening the endpoint.
+        app.settings.answer_ai_clients = true;
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "MCP on, hidden: at the update speed");
+        app.settings.answer_ai_clients = false;
+        app.addons.set_settings(READER, json!({ "processes": true }));
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), 0, "an add-on that reads every process sample");
+        app.addons.set_enabled(READER, false);
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.process_interval_ms(), ms, "not once it is off");
+    }
+
+    #[test]
     fn f5_still_asks_for_a_new_snapshot() {
         let mut app = TaskApp::headless(Settings::default(), Snapshot::default());
         press(&mut app, egui::Key::F5, egui::Modifiers::NONE);
-        assert!(app.sampler.refresh_requested.load(Ordering::Relaxed));
+        assert!(app.sampler.refresh_requested());
         assert_eq!(app.run_dialog, None);
     }
 
@@ -1763,13 +2011,13 @@ mod tests {
         let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
         let f5 = || egui::Event::Key { key: egui::Key::F5, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
         crate::test_ui::run(&ctx, (400.0, 300.0), vec![f5()], |ui| app.shortcuts(ui.ctx()));
-        assert!(app.sampler.refresh_requested.swap(false, Ordering::Relaxed), "the press refreshes");
+        assert!(app.sampler.take_refresh(), "the press refreshes");
         // Held down: the key repeats without a release in between.
         crate::test_ui::run(&ctx, (400.0, 300.0), vec![f5(), f5()], |ui| app.shortcuts(ui.ctx()));
-        assert!(!app.sampler.refresh_requested.load(Ordering::Relaxed), "key repeats refresh nothing more");
+        assert!(!app.sampler.refresh_requested(), "key repeats refresh nothing more");
         let up = egui::Event::Key { key: egui::Key::F5, physical_key: None, pressed: false, repeat: false, modifiers: egui::Modifiers::NONE };
         crate::test_ui::run(&ctx, (400.0, 300.0), vec![up, f5()], |ui| app.shortcuts(ui.ctx()));
-        assert!(app.sampler.refresh_requested.load(Ordering::Relaxed), "the next press refreshes again");
+        assert!(app.sampler.refresh_requested(), "the next press refreshes again");
     }
 
     #[test]
@@ -1833,6 +2081,114 @@ mod tests {
         // The page was given sample 2 after sample 1: it noticed the end.
         let names = table_names(&mut app);
         assert!(names.contains(&"ended.exe".to_string()) && names.contains(&"stays.exe".to_string()), "{names:?}");
+    }
+
+    /// Runs one whole frame of `app` (its `eframe::App::update`) with the
+    /// window `minimized` or not, as eframe would.
+    fn whole_frame(app: &mut TaskApp, ctx: &egui::Context, minimized: bool) -> egui::FullOutput {
+        let mut raw = egui::RawInput::default();
+        raw.viewports.entry(egui::ViewportId::ROOT).or_default().minimized = Some(minimized);
+        let mut frame = eframe::Frame::_new_kittest();
+        ctx.run(raw, |ctx| eframe::App::update(app, ctx, &mut frame))
+    }
+
+    /// The delay before the frame after `out` (`Duration::MAX` is none asked).
+    fn repaint_delay(out: &egui::FullOutput) -> Duration {
+        out.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay)
+    }
+
+    #[test]
+    fn the_frame_that_takes_a_sample_asks_for_no_extra_frame_at_once() {
+        let (mut app, tx) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        whole_frame(&mut app, &ctx, false);
+        whole_frame(&mut app, &ctx, false);
+        tx.send(Snapshot { seq: 1, ..Default::default() }).unwrap();
+        // As the sampler does after sending it.
+        repaint_on_sample(ctx.clone())();
+        let out = whole_frame(&mut app, &ctx, false);
+        assert_eq!(app.snap.seq, 1, "the sample is drawn by the frame the sampler brought");
+        assert!(about_the_idle_wait(repaint_delay(&out), 1_000), "then the idle wait, not a second drawing: {:?}", repaint_delay(&out));
+    }
+
+    /// `delay` is the wait of `interval_ms` a frame asked (egui takes the
+    /// frame time off it).
+    fn about_the_idle_wait(delay: Duration, interval_ms: u64) -> bool {
+        let interval = Duration::from_millis(interval_ms);
+        delay <= interval && delay > interval - Duration::from_millis(50)
+    }
+
+    #[test]
+    fn a_status_message_goes_away_when_it_expires_even_at_the_slow_speed() {
+        let slow = SPEEDS.iter().position(|s| s.1 == 2_000).unwrap();
+        let mut settings = Settings::default();
+        settings.speed = slow;
+        let (mut app, _tx) = TaskApp::fed(settings, Snapshot::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        whole_frame(&mut app, &ctx, false);
+        whole_frame(&mut app, &ctx, false);
+        app.message = Some(("Copied".into(), Instant::now() - Duration::from_millis(5_500)));
+        let out = whole_frame(&mut app, &ctx, false);
+        let wait = repaint_delay(&out);
+        assert!(wait <= Duration::from_millis(500), "a frame when the message expires, not at the next sample: {wait:?}");
+        std::thread::sleep(wait + Duration::from_millis(50));
+        let gone = whole_frame(&mut app, &ctx, false);
+        assert!(about_the_idle_wait(repaint_delay(&gone), 2_000), "once gone, the idle wait again: {:?}", repaint_delay(&gone));
+    }
+
+    #[test]
+    fn a_minimized_window_requests_no_repaints_while_sampling_continues() {
+        let (mut app, tx) = TaskApp::fed(Settings::default(), Snapshot::default());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        // The window opens shown, then is minimized: egui follows the last
+        // shown frame's repaint request with one more frame, then none.
+        whole_frame(&mut app, &ctx, false);
+        whole_frame(&mut app, &ctx, true);
+        for seq in 1..=3 {
+            tx.send(Snapshot { seq, ..Default::default() }).unwrap();
+            let out = whole_frame(&mut app, &ctx, true);
+            assert_eq!(app.snap.seq, seq, "sample {seq} is taken while minimized");
+            assert_eq!(repaint_delay(&out), Duration::MAX, "no repaint asked after sample {seq}");
+            assert!(out.shapes.is_empty(), "nothing is drawn while minimized");
+        }
+        let idle = whole_frame(&mut app, &ctx, true);
+        assert_eq!(repaint_delay(&idle), Duration::MAX, "an idle minimized frame asks for none either");
+    }
+
+    #[test]
+    fn a_screenshot_run_draws_even_while_the_window_is_hidden() {
+        let (mut app, _tx) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.screenshot = Some(String::from("unused.png"));
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        whole_frame(&mut app, &ctx, true);
+        let out = whole_frame(&mut app, &ctx, true);
+        assert!(!out.shapes.is_empty(), "the picture is the drawn frame");
+    }
+
+    #[test]
+    fn samples_taken_while_minimized_reach_the_addons_and_the_histories_and_show_on_restore() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (mut app, tx) = TaskApp::fed(Settings::default(), Snapshot::default());
+        app.addons = AddonHost::for_tests_with(vec![crate::addons::Entry::Addon(Box::new(Tap(log.clone())))], &json!({ "tap": { "enabled": true } })).0;
+        app.page = Page::Core(Core::Performance);
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        whole_frame(&mut app, &ctx, false);
+        for seq in 1..=3 {
+            tx.send(Snapshot { seq, cpu_total: 10.0 * seq as f32, ..Default::default() }).unwrap();
+            whole_frame(&mut app, &ctx, true);
+        }
+        assert_eq!(*log.lock().unwrap(), ["1", "2", "3"], "each sample reaches the add-on's on_sample while minimized");
+        assert_eq!(app.cpu_hist.iter().copied().collect::<Vec<_>>(), [10.0, 20.0, 30.0], "and the CPU history");
+        let restored = whole_frame(&mut app, &ctx, false);
+        assert!(!restored.shapes.is_empty(), "restoring draws the window at once");
+        assert_eq!(app.cpu_hist.len(), 3, "with the history recorded while minimized");
+        assert_eq!(app.snap.seq, 3, "and the latest figures");
+        assert!(repaint_delay(&restored) < Duration::MAX, "shown again, frames follow the update speed");
     }
 
     #[test]
@@ -1917,6 +2273,57 @@ mod tests {
     }
 
     #[test]
+    fn each_frame_tells_the_sampler_the_parts_the_shown_page_and_inspectors_read() {
+        let me = crate::sampler::ProcRow { pid: std::process::id(), name: "tests.exe".into(), ..Default::default() };
+        let mut app = TaskApp::headless(Settings::default(), Snapshot { procs: vec![me], ..Default::default() });
+        app.page = Page::Core(Core::Summary);
+        app.follow_sample_readers(false);
+        assert_eq!(app.sampler.wanted(), Wanted::NONE, "Summary");
+        app.page = Page::Core(Core::Processes);
+        app.follow_sample_readers(false);
+        let processes = Wanted { facts: true, services: true, ..Wanted::NONE };
+        assert_eq!(app.sampler.wanted(), processes, "Processes");
+        app.follow_sample_readers(true);
+        assert_eq!(app.sampler.wanted(), Wanted::NONE, "Processes, window hidden");
+        app.page = Page::Core(Core::Summary);
+        app.run_action(&egui::Context::default(), Action::Inspect(std::process::id()));
+        app.follow_sample_readers(false);
+        assert_eq!(app.sampler.wanted(), processes, "an inspector over Summary");
+    }
+
+    #[test]
+    fn each_frame_wants_the_drives_while_mcp_is_on_or_an_add_on_reads_them() {
+        use crate::addons::fake::{reader_registry, READER};
+        let (addons, _) = AddonHost::for_tests_with(reader_registry(), &json!({}));
+        let mut app = TaskApp::headless_with(Settings::default(), addons);
+        app.page = Page::Core(Core::Summary);
+        app.follow_sample_readers(true);
+        assert!(!app.sampler.wanted().disks, "nothing reads them");
+        app.settings.answer_ai_clients = true;
+        app.follow_sample_readers(true);
+        assert!(app.sampler.wanted().disks, "MCP is on");
+        app.settings.answer_ai_clients = false;
+        app.addons.set_settings(READER, json!({ "background": true }));
+        app.follow_sample_readers(true);
+        assert!(app.sampler.wanted().disks, "an add-on reads them in the background, also while hidden");
+        app.addons.set_settings(READER, json!({}));
+        app.follow_sample_readers(true);
+        assert!(!app.sampler.wanted().disks, "nothing reads them while hidden");
+        app.follow_sample_readers(false);
+        assert!(!app.sampler.wanted().disks, "Summary without a tile that shows them");
+        app.addons.set_settings(READER, json!({ "summary": true }));
+        app.follow_sample_readers(false);
+        assert!(app.sampler.wanted().disks, "a Summary tile that shows them");
+        app.addons.set_settings(READER, json!({}));
+        app.page = Page::Addon(READER);
+        app.follow_sample_readers(false);
+        assert!(app.sampler.wanted().disks, "the reader's page");
+        app.addons.set_enabled(READER, false);
+        app.follow_sample_readers(false);
+        assert!(!app.sampler.wanted().disks, "not once it is off");
+    }
+
+    #[test]
     fn inspect_opens_one_inspector_window_per_process() {
         let me = crate::sampler::ProcRow { pid: std::process::id(), name: "tests.exe".into(), ..Default::default() };
         let mut app = TaskApp::headless(Settings::default(), Snapshot { procs: vec![me], ..Default::default() });
@@ -1974,7 +2381,7 @@ mod tests {
         let row = |pid, name: &str| ProcRow { pid, name: name.into(), ..Default::default() };
         let procs = vec![row(A, "alpha.exe"), row(B, "beta.exe"), row(C, "gamma.exe")];
         let app = TaskApp::headless(Settings::default(), Snapshot { procs, ..Default::default() });
-        app.sampler.refresh_requested.store(false, Ordering::Relaxed);
+        app.sampler.take_refresh();
         app
     }
 
@@ -1983,7 +2390,7 @@ mod tests {
     }
 
     fn refreshed(app: &TaskApp) -> bool {
-        app.sampler.refresh_requested.load(Ordering::Relaxed)
+        app.sampler.refresh_requested()
     }
 
     fn end(pid: u32, force: bool, tree: bool, name: &str) -> Action {
@@ -2060,7 +2467,7 @@ mod tests {
         app.run_action(&ctx, action(vec![B]));
         assert_eq!(said(&app), Some(format!("{done} beta.exe")), "one process");
         assert!(refreshed(&app));
-        app.sampler.refresh_requested.store(false, Ordering::Relaxed);
+        app.sampler.take_refresh();
         app.run_action(&ctx, action(vec![A, B, C]));
         assert_eq!(said(&app), Some(format!("{done} 3 processes")), "several processes");
         assert!(refreshed(&app));
@@ -2893,11 +3300,11 @@ mod tests {
         new.speed = paused;
         app.adopt_settings(new);
         assert_eq!(app.settings.speed, paused);
-        assert_eq!(app.sampler.interval_ms.load(Ordering::Relaxed), 0, "Paused stops the sampler");
+        assert_eq!(app.sampler.interval_ms(), 0, "Paused stops the sampler");
         let mut normal = Settings::default();
         normal.speed = 1;
         app.adopt_settings(normal);
-        assert_eq!(app.sampler.interval_ms.load(Ordering::Relaxed), SPEEDS[1].1 as u64);
+        assert_eq!(app.sampler.interval_ms(), SPEEDS[1].1);
     }
 
     #[test]

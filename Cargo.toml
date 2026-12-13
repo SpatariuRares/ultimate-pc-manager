@@ -92,11 +92,11 @@ zbus = { version = "5.19.0", default-features = false, features = ["async-io", "
 # C library bindings: local time and the system readers built on it.
 libc = "0.2"
 winit = "0.30"
-# Open, save and folder panels and the running applications (AppKit), already in the lock file through winit.
+# Open, save and folder panels, the running applications and whether the window is minimized or hidden (AppKit), already in the lock file through winit.
 objc2 = "0.6"
 # Processes: an app's icon (NSWorkspace) written out as PNG pixels (NSImage, NSBitmapImageRep).
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSWindow", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSApplication", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSOpenPanel", "NSPanel", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSView", "NSWindow", "NSWorkspace"] }
 # GPU benchmark: wgpu on Metal.
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
 

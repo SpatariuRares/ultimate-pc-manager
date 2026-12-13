@@ -151,6 +151,34 @@ fn counters_over(script: &Arc<Script>) -> SensorService {
 }
 
 #[test]
+fn the_sampler_brings_a_frame_at_once_for_every_sample_it_sends() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let ctx = egui::Context::default();
+    let at_once = Arc::new(AtomicUsize::new(0));
+    let counter = at_once.clone();
+    ctx.set_request_repaint_callback(move |info| {
+        if info.delay.is_zero() {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, settings(FAST).interval_ms(), crate::app::repaint_on_sample(ctx.clone()));
+    // The first sample was taken at start; each one asks for a frame at once.
+    for n in 1..=3 {
+        let end = Instant::now() + Duration::from_secs(5);
+        while at_once.load(Ordering::SeqCst) < n {
+            assert!(Instant::now() < end, "{} frames asked at once for {n} samples", at_once.load(Ordering::SeqCst));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The frame it asked for, so the next sample asks again.
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        if n < 3 {
+            sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the Sampler sends a sample");
+        }
+    }
+}
+
+#[test]
 fn the_counters_are_read_once_per_tick_at_the_settings_speed_whatever_interval_an_addon_asks() {
     let script = Script::new(counted(110.0));
     let service = counters_over(&script);
@@ -673,4 +701,164 @@ fn real_mac_the_band_is_healthy_and_the_gpu_is_shown_over_the_native_providers()
     assert_ne!(headline, "Native providers unavailable");
     assert_eq!(headline, "Native providers healthy", "every required counter answered: {unanswered:?}");
     assert!(app.snap.perf.gpus[0].shared > 0, "the memory the GPU uses");
+}
+
+/// A Sampler over `script`'s counters taking a sample every `interval_ms`
+/// (0: paused), calling `on_sample` after each sample it sends, with an
+/// empty fill; its first sample (taken at start) is already received.
+fn sampler_every(script: &Arc<Script>, interval_ms: u64, on_sample: crate::sampler::OnSample) -> crate::sampler::Sampler {
+    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), on_sample, || Box::new(|_: &mut Snapshot, _, _| {}));
+    let first = sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the sample taken at start");
+    assert_eq!(first.seq, 1);
+    sampler
+}
+
+/// Far longer than any test waits: a sample within [`PROMPTLY`] was not due.
+const LONG_INTERVAL_MS: u64 = 60_000;
+const PROMPTLY: Duration = Duration::from_secs(2);
+
+#[test]
+fn refresh_now_during_a_long_interval_takes_a_sample_promptly() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, LONG_INTERVAL_MS, Box::new(|| {}));
+    sampler.refresh();
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples well before the interval ends");
+    assert_eq!((snap.seq, snap.forced), (2, true));
+}
+
+#[test]
+fn a_speed_change_during_a_long_interval_takes_effect_promptly() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, LONG_INTERVAL_MS, Box::new(|| {}));
+    sampler.set_interval_ms(20);
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("the new speed applies well before the old interval ends");
+    assert_eq!((snap.seq, snap.forced), (2, false));
+    assert!(sampler.rx.recv_timeout(PROMPTLY).is_ok(), "and the samples keep coming at it");
+}
+
+#[test]
+fn a_speed_change_from_paused_takes_a_sample_promptly() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, 0, Box::new(|| {}));
+    sampler.set_interval_ms(LONG_INTERVAL_MS);
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("leaving pause samples at once");
+    assert_eq!((snap.seq, snap.forced), (2, false));
+}
+
+#[test]
+fn while_paused_no_sample_is_taken_until_refresh() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, 0, Box::new(|| {}));
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "paused: no sample");
+    sampler.refresh();
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
+    assert_eq!((snap.seq, snap.forced), (2, true));
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "and then it stays paused");
+}
+
+#[test]
+fn pausing_during_an_interval_takes_no_more_samples() {
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, 200, Box::new(|| {}));
+    sampler.set_interval_ms(0);
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(500)).is_err(), "paused before the next tick: no sample");
+}
+
+#[test]
+fn each_tick_fills_the_parts_the_app_last_wanted() {
+    use crate::sampler::Wanted;
+    let script = Script::new(counted(110.0));
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = seen.clone();
+    let sampler = crate::sampler::Sampler::start_with(0, counters_over(&script), Box::new(|| {}), move || Box::new(move |_: &mut Snapshot, wanted, _| record.lock().unwrap().push(wanted)));
+    sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the sample taken at start");
+    sampler.set_wanted(Wanted::NONE);
+    sampler.refresh();
+    sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
+    sampler.set_wanted(Wanted { facts: true, ..Wanted::NONE });
+    sampler.refresh();
+    sampler.rx.recv_timeout(PROMPTLY).expect("Refresh samples while paused");
+    assert_eq!(*seen.lock().unwrap(), [Wanted::ALL, Wanted::NONE, Wanted { facts: true, ..Wanted::NONE }], "everything until the app says otherwise, then what it said");
+}
+
+#[test]
+fn turning_a_part_on_takes_a_sample_at_once_also_while_paused() {
+    use crate::sampler::Wanted;
+    let script = Script::new(counted(110.0));
+    let sampler = sampler_every(&script, 0, Box::new(|| {}));
+    sampler.set_wanted(Wanted::NONE);
+    sampler.set_wanted(Wanted::NONE);
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "turning parts off takes no sample");
+    sampler.set_wanted(Wanted { facts: true, ..Wanted::NONE });
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("a part turned on samples at once");
+    assert_eq!((snap.seq, snap.forced), (2, true), "as Refresh does, so it counts while paused");
+    sampler.set_wanted(Wanted { facts: true, ..Wanted::NONE });
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "the same parts again take no sample");
+}
+
+/// A Sampler at `interval_ms` whose fill numbers each refresh of the process
+/// list: the refresh `n` lists one process of PID `n`, with `n` B/s read.
+/// It records, per tick, what the tick did with the list.
+fn sampler_numbering_refreshes(script: &Arc<Script>, interval_ms: u64) -> (crate::sampler::Sampler, Arc<std::sync::Mutex<Vec<crate::sampler::ProcessList>>>) {
+    use crate::sampler::ProcRow;
+    let ticks = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = ticks.clone();
+    let sampler = crate::sampler::Sampler::start_with(interval_ms, counters_over(script), Box::new(|| {}), move || {
+        let mut refreshes = 0u32;
+        Box::new(move |snap: &mut Snapshot, _, list: crate::sampler::ProcessList| {
+            record.lock().unwrap().push(list);
+            snap.cpu_total = 7.0;
+            if list.refreshed() {
+                refreshes += 1;
+                snap.procs.push(ProcRow { pid: refreshes, ..Default::default() });
+                snap.disk_read_bps = refreshes as f64;
+            }
+        })
+    });
+    sampler.rx.recv_timeout(Duration::from_secs(10)).expect("the sample taken at start");
+    (sampler, ticks)
+}
+
+#[test]
+fn at_the_minimized_rate_the_process_list_refreshes_less_often_and_the_totals_every_tick() {
+    let script = Script::new(counted(110.0));
+    let (sampler, ticks) = sampler_numbering_refreshes(&script, 50);
+    sampler.set_process_interval_ms(500);
+    ticks.lock().unwrap().clear();
+    let samples: Vec<Snapshot> = (0..20).map(|_| sampler.rx.recv_timeout(Duration::from_secs(10)).expect("a sample per tick")).collect();
+    let refreshed = ticks.lock().unwrap().iter().take(20).filter(|p| p.refreshed()).count();
+    assert!((1..=6).contains(&refreshed), "about every 10th tick of 20 refreshes the list: {refreshed}");
+    for s in &samples {
+        assert_eq!(s.cpu_total, 7.0, "the totals on every tick");
+        assert_eq!(s.procs.len(), 1, "every sample carries the rows of the last refresh");
+        assert_eq!(s.disk_read_bps, s.procs[0].pid as f64, "and the disk rates summed from them");
+    }
+    for pair in samples.windows(2) {
+        let same_refresh = pair[0].procs[0].pid == pair[1].procs[0].pid;
+        assert!(pair[0].procs_at.is_some(), "the rows carry the time of their refresh");
+        assert_eq!(pair[0].procs_at == pair[1].procs_at, same_refresh, "a carried sample keeps that time, a new refresh has its own");
+    }
+    sampler.set_process_interval_ms(0);
+    // The samples of the ticks before, up to the one the restore took.
+    while !sampler.rx.recv_timeout(Duration::from_secs(10)).expect("a sample").forced {}
+    ticks.lock().unwrap().clear();
+    for _ in 0..3 {
+        sampler.rx.recv_timeout(Duration::from_secs(10)).expect("a sample");
+    }
+    assert!(ticks.lock().unwrap().iter().take(3).all(|p| p.refreshed()), "back at the update speed, every tick refreshes the list");
+}
+
+#[test]
+fn restoring_refreshes_the_process_list_at_once() {
+    let script = Script::new(counted(110.0));
+    let started = Instant::now();
+    let (sampler, ticks) = sampler_numbering_refreshes(&script, LONG_INTERVAL_MS);
+    sampler.set_process_interval_ms(crate::sampler::MINIMIZED_PROCESS_MS);
+    assert!(sampler.rx.recv_timeout(Duration::from_millis(300)).is_err(), "a longer interval takes no sample");
+    sampler.set_process_interval_ms(0);
+    let snap = sampler.rx.recv_timeout(PROMPTLY).expect("the restore samples at once");
+    assert_eq!((snap.seq, snap.forced), (2, true));
+    assert_eq!(snap.procs.iter().map(|p| p.pid).collect::<Vec<_>>(), [2], "with a new refresh of the list");
+    let Some(&crate::sampler::ProcessList::Refresh { window: Some(window) }) = ticks.lock().unwrap().last() else { panic!("the restore refreshes over a known window") };
+    assert!(window >= Duration::from_millis(300) && window <= started.elapsed(), "its rates are over the real time since the last refresh: {window:?}");
 }

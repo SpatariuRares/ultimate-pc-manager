@@ -10,7 +10,7 @@
 
 use crate::addons::report::{self, Personal, Redaction, Row, Section};
 use crate::addons::overview::Intensity;
-use crate::addons::{read_settings, write_settings, Addon, Consumption, Declared, Requirements, Tier};
+use crate::addons::{read_settings, write_settings, Addon, Asked, Capability, Consumption, Declared, DiskReader, Requirements, Tier};
 use crate::i18n::{t as tr, tf, tn};
 use crate::platform::{Action, AddonContext, PageContext, TEXT_FILE};
 use egui::RichText;
@@ -63,9 +63,28 @@ impl SystemReport {
     }
 }
 
+/// Its System Info section lists the mounted drives when the sensors name
+/// no physical disk (see `page_system::facts`), so the sampler lists them
+/// while its page is shown.
+impl DiskReader for SystemReport {
+    fn reads_disks_in_background(&self) -> bool {
+        false
+    }
+
+    fn shows_disks_on_summary(&self) -> bool {
+        false
+    }
+}
+
 impl Addon for SystemReport {
     fn id(&self) -> &'static str {
         ID
+    }
+    fn offers(&mut self, asked: Asked) -> Option<Capability<'_>> {
+        match asked {
+            Asked::DiskReader => Some(Capability::DiskReader(self)),
+            _ => None,
+        }
     }
     fn description(&self) -> &'static str {
         crate::i18n::t("systemReport.description")
@@ -353,6 +372,20 @@ mod tests {
         let ui = crate::test_ui::context(crate::theme::Mode::Dark);
         let out = crate::test_ui::run(&ui, (1000.0, 4000.0), vec![], |ui| r.ui(ui, page));
         crate::test_ui::texts(&out)
+    }
+
+    #[test]
+    fn its_page_wants_the_mounted_drives_its_system_info_section_lists() {
+        // The section falls back to the mounted drives when the sensors name
+        // no physical disk, so the sampler must list them while it is shown.
+        let (mut host, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({}));
+        let reads = host.disk_reads();
+        assert!(reads.pages.contains(&ID), "its page reads them: {reads:?}");
+        let (mut off, _) = crate::addons::AddonHost::for_tests(&serde_json::json!({ ID: { "enabled": false } }));
+        assert!(!off.disk_reads().pages.contains(&ID), "not while it is off");
+        let mut r = SystemReport::default();
+        let Some(crate::addons::Capability::DiskReader(reader)) = r.offers(crate::addons::Asked::DiskReader) else { panic!("it reads the drives") };
+        assert!(!reader.reads_disks_in_background() && !reader.shows_disks_on_summary(), "only on its page");
     }
 
     #[test]
