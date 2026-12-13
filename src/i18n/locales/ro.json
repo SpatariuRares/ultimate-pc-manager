@@ -2852,7 +2852,10 @@
       "serviceAtBoot": "{name} va porni la pornirea sistemului",
       "serviceNotAtBoot": "{name} nu va porni la pornirea sistemului",
       "startupEnabled": "{name} activată",
-      "startupDisabled": "{name} dezactivată"
+      "startupDisabled": "{name} dezactivată",
+      "scheduledOn": "{name} activată",
+      "scheduledOff": "{name} dezactivată",
+      "scheduledStarted": "Am pornit {name}"
     },
     "errors": {
       "fileDialog": "Fereastra de selectare a fișierului nu a putut fi afișată: {reason}.",
@@ -3144,6 +3147,7 @@
     "title": "Aplicații de pornire",
     "unavailable": "Aplicațiile de pornire nu sunt listate pe acest sistem",
     "couldNotRead": "Nu s-a putut citi {notice}",
+    "invalidTab": "{value} (file valide: apps, scheduled)",
     "band": {
       "sub": "{sources}, citite la deschiderea paginii și la „Reîmprospătează”.",
       "subWithOff_one": "{count} dintre ele este oprită. {sources}, citite la deschiderea paginii și la „Reîmprospătează”.",
@@ -3206,13 +3210,142 @@
       "programFailed": "{program} a eșuat (cod de ieșire {code}).",
       "launchctlNotStarted": "launchctl nu a putut fi pornit.",
       "osascriptNotStarted": "osascript nu a putut fi pornit.",
-      "notAnEntry": "„{label}” nu este o intrare de pornire.",
+      "notALaunchdJob": "„{label}” nu este o sarcină launchd.",
       "notALoginItem": "„{name}” nu este un Element de conectare.",
       "automationDenied": "permite acestei aplicații să controleze System Events în Setări sistem › Confidențialitate și securitate › Automatizare ca să le vezi",
       "systemctlUnavailable": "systemctl nu este disponibil.",
       "userManagerNotRunning": "Managerul de servicii al utilizatorului nu rulează.",
       "userAutostartUnknown": "Dosarul de pornire automată al utilizatorului nu este cunoscut.",
       "couldNotChange": "Nu s-a putut modifica {key}: {error}"
+    },
+    "tabs": {
+      "apps": "Aplicații",
+      "scheduled": "Programate"
+    },
+    "scheduled": {
+      "unavailable": "Sarcinile programate nu sunt listate pe acest sistem",
+      "bandSub": "{sources}, citite la deschiderea filei și la „Reîmprospătează”.",
+      "headline": {
+        "none": "Nu s-au găsit sarcini programate",
+        "on_one": "{count} din {total} sarcină este activată",
+        "on_other": "{count} din {total} sarcini sunt activate",
+        "listed_one": "{count} sarcină este listată",
+        "listed_other": "{count} sarcini sunt listate"
+      },
+      "notShown_one": "{count} sarcină nu este afișată: acest cont nu o poate citi",
+      "notShown_other": "{count} sarcini nu sunt afișate: acest cont nu le poate citi",
+      "showSystem": "Arată sarcinile sistemului",
+      "columns": {
+        "name": "Nume",
+        "unitStarted": "Unitate pornită",
+        "program": "Program",
+        "lastRun": "Ultima rulare",
+        "nextRun": "Următoarea rulare",
+        "status": "Stare",
+        "trigger": "Declanșator",
+        "lastResult": "Ultimul rezultat",
+        "publisher": "Editor"
+      },
+      "status": {
+        "on": "Activată",
+        "off": "Dezactivată",
+        "none": "—"
+      },
+      "rowSpoken": "{name}, {status}",
+      "actions": {
+        "turnOff": "Dezactivează",
+        "turnOn": "Activează",
+        "runNow": "Rulează acum"
+      },
+      "sources": {
+        "macos": "Din LaunchAgent-urile tale și din LaunchAgent-urile și LaunchDaemon-urile la nivelul Mac-ului care rulează după un calendar sau la un interval",
+        "linux": "Din timer-ele systemd ale utilizatorului și ale sistemului și din tabelele cron pe care utilizatorul le poate citi",
+        "windows": "Din Task Scheduler"
+      },
+      "notice": {
+        "systemdUserTimers": "timer-ele systemd ale utilizatorului",
+        "systemdSystemTimers": "timer-ele systemd ale sistemului",
+        "cronTables": "tabelele cron",
+        "taskScheduler": "Task Scheduler"
+      },
+      "viewOnly": {
+        "cron": "Sarcinile cron pot fi doar vizualizate aici: aplicația nu modifică niciodată crontab-ul."
+      },
+      "errors": {
+        "gone": "Sarcina programată nu mai este în listă",
+        "cannotChange": "Sarcina „{name}” nu poate fi activată sau dezactivată",
+        "cannotRun": "Sarcina „{name}” nu poate fi rulată acum",
+        "notATimer": "Acesta nu este un timer systemd",
+        "noSystemd": "systemd nu rulează aici",
+        "adminToChange": "Este nevoie de administrator ca să modifici această sarcină",
+        "adminToRun": "Este nevoie de administrator ca să rulezi această sarcină",
+        "notATask": "Aceasta nu este o sarcină Task Scheduler",
+        "taskSchedulerUnreadable": "Nu s-a putut citi Task Scheduler: {error}",
+        "taskSchedulerSaid": "Task Scheduler a răspuns {code}",
+        "foldersNotRead_one": "{count} folder de sarcini pe care acest cont nu îl poate deschide",
+        "foldersNotRead_other": "{count} foldere de sarcini pe care acest cont nu le poate deschide"
+      },
+      "trigger": {
+        "onEvent": "La un eveniment",
+        "oneTime": "O singură dată",
+        "daily": "Zilnic",
+        "weekly": "Săptămânal",
+        "monthly": "Lunar",
+        "onIdle": "La inactivitate",
+        "atCreation": "La crearea sarcinii",
+        "atStartup": "La pornire",
+        "atLogOn": "La autentificare",
+        "onSessionChange": "La schimbarea sesiunii",
+        "custom": "Personalizat"
+      },
+      "result": {
+        "success": "Succes (0x0)",
+        "running": "Rulează (0x41301)"
+      },
+      "interval": {
+        "day_one": "În fiecare zi",
+        "day_other": "La fiecare {count} zile",
+        "hour_one": "În fiecare oră",
+        "hour_other": "La fiecare {count} ore",
+        "minute_one": "În fiecare minut",
+        "minute_other": "La fiecare {count} minute",
+        "second_one": "În fiecare secundă",
+        "second_other": "La fiecare {count} secunde"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "Duminica",
+          "monday": "Lunea",
+          "tuesday": "Marțea",
+          "wednesday": "Miercurea",
+          "thursday": "Joia",
+          "friday": "Vinerea",
+          "saturday": "Sâmbăta"
+        },
+        "months": {
+          "january": "ianuarie",
+          "february": "februarie",
+          "march": "martie",
+          "april": "aprilie",
+          "may": "mai",
+          "june": "iunie",
+          "july": "iulie",
+          "august": "august",
+          "september": "septembrie",
+          "october": "octombrie",
+          "november": "noiembrie",
+          "december": "decembrie"
+        },
+        "dayOfMonth": "Ziua {day} a lunii",
+        "inMonth": "în {month}",
+        "everyDay": "În fiecare zi",
+        "atTime": "la {time}",
+        "everyMinuteOfHour": "în fiecare minut între {from} și {to}",
+        "everyHourAt": "în fiecare oră, la minutul {minute}",
+        "everyMinute": "în fiecare minut",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}, {time}"
+      }
     }
   },
   "summary": {

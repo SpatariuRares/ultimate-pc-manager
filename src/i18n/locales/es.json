@@ -2852,7 +2852,10 @@
       "serviceAtBoot": "{name} se iniciará al arrancar",
       "serviceNotAtBoot": "{name} no se iniciará al arrancar",
       "startupEnabled": "{name} activado",
-      "startupDisabled": "{name} desactivado"
+      "startupDisabled": "{name} desactivado",
+      "scheduledOn": "{name} activado",
+      "scheduledOff": "{name} desactivado",
+      "scheduledStarted": "Iniciado {name}"
     },
     "errors": {
       "fileDialog": "No se pudo mostrar el diálogo de archivos: {reason}.",
@@ -3144,6 +3147,7 @@
     "title": "Aplicaciones de inicio",
     "unavailable": "Las aplicaciones de inicio no se listan en este sistema",
     "couldNotRead": "No se pudo leer {notice}",
+    "invalidTab": "{value} (pestañas válidas: apps, scheduled)",
     "band": {
       "sub": "{sources}, se lee al abrir la página y al actualizar.",
       "subWithOff_one": "{count} de ellas está desactivada. {sources}, se lee al abrir la página y al actualizar.",
@@ -3206,13 +3210,142 @@
       "programFailed": "{program} falló (código de salida {code}).",
       "launchctlNotStarted": "No se pudo iniciar launchctl.",
       "osascriptNotStarted": "No se pudo iniciar osascript.",
-      "notAnEntry": "«{label}» no es una entrada de inicio.",
+      "notALaunchdJob": "«{label}» no es un trabajo de launchd.",
       "notALoginItem": "«{name}» no es un elemento de inicio de sesión.",
       "automationDenied": "permite que esta aplicación controle Eventos del Sistema en Configuración del sistema › Privacidad y seguridad › Automatización para verlos",
       "systemctlUnavailable": "systemctl no está disponible.",
       "userManagerNotRunning": "El gestor de servicios de usuario no está en ejecución.",
       "userAutostartUnknown": "No se conoce la carpeta de inicio automático del usuario.",
       "couldNotChange": "No se pudo cambiar {key}: {error}"
+    },
+    "tabs": {
+      "apps": "Aplicaciones",
+      "scheduled": "Programadas"
+    },
+    "scheduled": {
+      "unavailable": "Las tareas programadas no se listan en este sistema",
+      "bandSub": "{sources}, se lee al abrir la página y al actualizar.",
+      "headline": {
+        "none": "No se encontraron tareas programadas",
+        "on_one": "{count} de {total} tarea está activada",
+        "on_other": "{count} de {total} tareas están activadas",
+        "listed_one": "{count} tarea listada",
+        "listed_other": "{count} tareas listadas"
+      },
+      "notShown_one": "{count} tarea no se muestra: esta cuenta no puede leerla",
+      "notShown_other": "{count} tareas no se muestran: esta cuenta no puede leerlas",
+      "showSystem": "Mostrar tareas del sistema",
+      "columns": {
+        "name": "Nombre",
+        "unitStarted": "Unidad iniciada",
+        "program": "Programa",
+        "lastRun": "Última ejecución",
+        "nextRun": "Próxima ejecución",
+        "status": "Estado",
+        "trigger": "Desencadenador",
+        "lastResult": "Último resultado",
+        "publisher": "Editor"
+      },
+      "status": {
+        "on": "Activada",
+        "off": "Desactivada",
+        "none": "—"
+      },
+      "rowSpoken": "{name}, {status}",
+      "actions": {
+        "turnOff": "Desactivar",
+        "turnOn": "Activar",
+        "runNow": "Ejecutar ahora"
+      },
+      "sources": {
+        "macos": "De tus LaunchAgents y de los LaunchAgents y LaunchDaemons de todo el Mac que se ejecutan según un calendario o un intervalo",
+        "linux": "De los temporizadores de systemd del usuario y del sistema, y de las tablas cron que el usuario puede leer",
+        "windows": "Desde el Programador de tareas"
+      },
+      "notice": {
+        "systemdUserTimers": "los temporizadores de systemd del usuario",
+        "systemdSystemTimers": "los temporizadores de systemd del sistema",
+        "cronTables": "las tablas cron",
+        "taskScheduler": "el Programador de tareas"
+      },
+      "viewOnly": {
+        "cron": "Las tareas cron solo se pueden ver aquí: la aplicación nunca cambia una crontab."
+      },
+      "errors": {
+        "gone": "Esa tarea programada ya no está en la lista",
+        "cannotChange": "{name} no se puede desactivar ni activar",
+        "cannotRun": "{name} no se puede ejecutar ahora",
+        "notATimer": "Eso no es un temporizador de systemd",
+        "noSystemd": "systemd no se está ejecutando aquí",
+        "adminToChange": "Hace falta un administrador para cambiar esta tarea",
+        "adminToRun": "Hace falta un administrador para ejecutar esta tarea",
+        "notATask": "Eso no es una tarea del Programador de tareas",
+        "taskSchedulerUnreadable": "No se pudo leer el Programador de tareas: {error}",
+        "taskSchedulerSaid": "El Programador de tareas respondió {code}",
+        "foldersNotRead_one": "{count} carpeta de tareas que esta cuenta no puede abrir",
+        "foldersNotRead_other": "{count} carpetas de tareas que esta cuenta no puede abrir"
+      },
+      "trigger": {
+        "onEvent": "Ante un evento",
+        "oneTime": "Una vez",
+        "daily": "Diariamente",
+        "weekly": "Semanalmente",
+        "monthly": "Mensualmente",
+        "onIdle": "Al quedar inactivo",
+        "atCreation": "Al crear la tarea",
+        "atStartup": "Al arrancar",
+        "atLogOn": "Al iniciar sesión",
+        "onSessionChange": "Al cambiar la sesión",
+        "custom": "Personalizado"
+      },
+      "result": {
+        "success": "Correcto (0x0)",
+        "running": "En ejecución (0x41301)"
+      },
+      "interval": {
+        "day_one": "Cada día",
+        "day_other": "Cada {count} días",
+        "hour_one": "Cada hora",
+        "hour_other": "Cada {count} horas",
+        "minute_one": "Cada minuto",
+        "minute_other": "Cada {count} minutos",
+        "second_one": "Cada segundo",
+        "second_other": "Cada {count} segundos"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "Los domingos",
+          "monday": "Los lunes",
+          "tuesday": "Los martes",
+          "wednesday": "Los miércoles",
+          "thursday": "Los jueves",
+          "friday": "Los viernes",
+          "saturday": "Los sábados"
+        },
+        "months": {
+          "january": "enero",
+          "february": "febrero",
+          "march": "marzo",
+          "april": "abril",
+          "may": "mayo",
+          "june": "junio",
+          "july": "julio",
+          "august": "agosto",
+          "september": "septiembre",
+          "october": "octubre",
+          "november": "noviembre",
+          "december": "diciembre"
+        },
+        "dayOfMonth": "Día {day} del mes",
+        "inMonth": "en {month}",
+        "everyDay": "Todos los días",
+        "atTime": "a las {time}",
+        "everyMinuteOfHour": "cada minuto desde {from} hasta {to}",
+        "everyHourAt": "cada hora al minuto :{minute}",
+        "everyMinute": "cada minuto",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}, {time}"
+      }
     }
   },
   "summary": {

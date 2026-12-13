@@ -255,6 +255,12 @@ pub mod testing {
         pub fn ctx(&self) -> PageCtx<'_> {
             PageCtx { availability: self.availability, ..self.lent.ctx(&self.settings, &self.snapshot) }
         }
+
+        /// Gives the page a signature cache that knows `microsoft` as signed
+        /// by Microsoft Windows and checks nothing else.
+        pub fn know_signatures(&mut self, microsoft: &[&str]) {
+            self.lent.standalone.signatures = crate::signature::Signatures::known(microsoft);
+        }
     }
 
     /// What one frame of a page drew and queued.

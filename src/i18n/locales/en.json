@@ -2852,7 +2852,10 @@
       "serviceAtBoot": "{name} will start at boot",
       "serviceNotAtBoot": "{name} will not start at boot",
       "startupEnabled": "{name} enabled",
-      "startupDisabled": "{name} disabled"
+      "startupDisabled": "{name} disabled",
+      "scheduledOn": "{name} turned on",
+      "scheduledOff": "{name} turned off",
+      "scheduledStarted": "Started {name}"
     },
     "errors": {
       "fileDialog": "The file dialog could not be shown: {reason}.",
@@ -3144,6 +3147,7 @@
     "title": "Startup apps",
     "unavailable": "Startup apps are not listed on this system",
     "couldNotRead": "Could not read {notice}",
+    "invalidTab": "{value} (valid tabs: apps, scheduled)",
     "band": {
       "sub": "{sources}, read when the page opens and on Refresh.",
       "subWithOff_one": "{count} of them is turned off. {sources}, read when the page opens and on Refresh.",
@@ -3206,13 +3210,142 @@
       "programFailed": "{program} failed (exit code {code}).",
       "launchctlNotStarted": "launchctl could not be started.",
       "osascriptNotStarted": "osascript could not be started.",
-      "notAnEntry": "\"{label}\" is not a startup entry.",
+      "notALaunchdJob": "\"{label}\" is not a launchd job.",
       "notALoginItem": "\"{name}\" is not a Login Item.",
       "automationDenied": "allow this app to control System Events in System Settings › Privacy & Security › Automation to see them",
       "systemctlUnavailable": "systemctl is not available.",
       "userManagerNotRunning": "The user service manager is not running.",
       "userAutostartUnknown": "The user's autostart folder is not known.",
       "couldNotChange": "Could not change {key}: {error}"
+    },
+    "tabs": {
+      "apps": "Apps",
+      "scheduled": "Scheduled"
+    },
+    "scheduled": {
+      "unavailable": "Scheduled tasks are not listed on this system",
+      "bandSub": "{sources}, read when the tab opens and on Refresh.",
+      "headline": {
+        "none": "No scheduled tasks were found",
+        "on_one": "{count} of {total} tasks is on",
+        "on_other": "{count} of {total} tasks are on",
+        "listed_one": "{count} task is listed",
+        "listed_other": "{count} tasks are listed"
+      },
+      "notShown_one": "{count} task is not shown: this account cannot read it",
+      "notShown_other": "{count} tasks are not shown: this account cannot read them",
+      "showSystem": "Show system tasks",
+      "columns": {
+        "name": "Name",
+        "unitStarted": "Unit started",
+        "program": "Program",
+        "lastRun": "Last run",
+        "nextRun": "Next run",
+        "status": "Status",
+        "trigger": "Trigger",
+        "lastResult": "Last result",
+        "publisher": "Publisher"
+      },
+      "status": {
+        "on": "On",
+        "off": "Off",
+        "none": "—"
+      },
+      "rowSpoken": "{name}, {status}",
+      "actions": {
+        "turnOff": "Turn off",
+        "turnOn": "Turn on",
+        "runNow": "Run now"
+      },
+      "sources": {
+        "macos": "From your LaunchAgents and the Mac-wide LaunchAgents and LaunchDaemons that run on a calendar or an interval",
+        "linux": "From the user's and the system's systemd timers and the cron tables the user can read",
+        "windows": "From Task Scheduler"
+      },
+      "notice": {
+        "systemdUserTimers": "systemd user timers",
+        "systemdSystemTimers": "systemd system timers",
+        "cronTables": "cron tables",
+        "taskScheduler": "Task Scheduler"
+      },
+      "viewOnly": {
+        "cron": "Cron jobs can only be viewed here: the app never changes a crontab."
+      },
+      "errors": {
+        "gone": "That scheduled task is no longer in the list",
+        "cannotChange": "{name} cannot be turned off or on",
+        "cannotRun": "{name} cannot be run now",
+        "notATimer": "That is not a systemd timer",
+        "noSystemd": "systemd is not running here",
+        "adminToChange": "An administrator is needed to change this task",
+        "adminToRun": "An administrator is needed to run this task",
+        "notATask": "That is not a Task Scheduler task",
+        "taskSchedulerUnreadable": "Task Scheduler could not be read: {error}",
+        "taskSchedulerSaid": "Task Scheduler said {code}",
+        "foldersNotRead_one": "{count} task folder this account cannot open",
+        "foldersNotRead_other": "{count} task folders this account cannot open"
+      },
+      "trigger": {
+        "onEvent": "On an event",
+        "oneTime": "One time",
+        "daily": "Daily",
+        "weekly": "Weekly",
+        "monthly": "Monthly",
+        "onIdle": "On idle",
+        "atCreation": "At task creation",
+        "atStartup": "At startup",
+        "atLogOn": "At log on",
+        "onSessionChange": "On session change",
+        "custom": "Custom"
+      },
+      "result": {
+        "success": "Success (0x0)",
+        "running": "Running (0x41301)"
+      },
+      "interval": {
+        "day_one": "Every day",
+        "day_other": "Every {count} days",
+        "hour_one": "Every hour",
+        "hour_other": "Every {count} hours",
+        "minute_one": "Every minute",
+        "minute_other": "Every {count} minutes",
+        "second_one": "Every second",
+        "second_other": "Every {count} seconds"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "Sundays",
+          "monday": "Mondays",
+          "tuesday": "Tuesdays",
+          "wednesday": "Wednesdays",
+          "thursday": "Thursdays",
+          "friday": "Fridays",
+          "saturday": "Saturdays"
+        },
+        "months": {
+          "january": "January",
+          "february": "February",
+          "march": "March",
+          "april": "April",
+          "may": "May",
+          "june": "June",
+          "july": "July",
+          "august": "August",
+          "september": "September",
+          "october": "October",
+          "november": "November",
+          "december": "December"
+        },
+        "dayOfMonth": "Day {day} of the month",
+        "inMonth": "in {month}",
+        "everyDay": "Every day",
+        "atTime": "at {time}",
+        "everyMinuteOfHour": "every minute from {from} to {to}",
+        "everyHourAt": "every hour at :{minute}",
+        "everyMinute": "every minute",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}, {time}"
+      }
     }
   },
   "summary": {

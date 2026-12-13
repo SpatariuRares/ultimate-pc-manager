@@ -108,6 +108,7 @@ pub fn facility_name(facility: SystemFacility) -> &'static str {
         MicrosoftSignatures => "microsoft_signatures",
         FileVersionInfo => "file_version_info",
         StartupEntries => "startup_entries",
+        ScheduledTasks => "scheduled_tasks",
         PowerOptionsPanel => "power_options_panel",
         DriverStore => "driver_store",
         FilterDrivers => "filter_drivers",
@@ -382,7 +383,7 @@ pub(crate) mod tests {
                 "process_control", "process_efficiency", "process_affinity", "process_file_activity", "process_wait_chain",
                 "process_uac_virtualization", "process_dump", "process_gpu_usage", "gpu_usage", "process_network_usage",
                 "process_handle_counts", "process_architecture", "file_signatures", "microsoft_signatures", "file_version_info",
-                "startup_entries", "power_options_panel", "driver_store", "filter_drivers", "uninstall_registry", "open_handles",
+                "startup_entries", "scheduled_tasks", "power_options_panel", "driver_store", "filter_drivers", "uninstall_registry", "open_handles",
                 "process_registry_keys", "machine_information", "move_to_trash", "cpu_clocks", "commit_charge", "cpu_power",
                 "firmware_details", "vendor_libraries", "disk_counters", "graphics_adapters",
             ]

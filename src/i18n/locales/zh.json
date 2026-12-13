@@ -2852,7 +2852,10 @@
       "serviceAtBoot": "{name} 将在开机时启动",
       "serviceNotAtBoot": "{name} 将不再在开机时启动",
       "startupEnabled": "已启用 {name}",
-      "startupDisabled": "已禁用 {name}"
+      "startupDisabled": "已禁用 {name}",
+      "scheduledOn": "已开启 {name}",
+      "scheduledOff": "已关闭 {name}",
+      "scheduledStarted": "已启动 {name}"
     },
     "errors": {
       "fileDialog": "无法显示文件对话框：{reason}。",
@@ -3144,6 +3147,7 @@
     "title": "启动应用",
     "unavailable": "本系统上不列出启动应用",
     "couldNotRead": "无法读取{notice}",
+    "invalidTab": "{value}（有效的标签页：apps、scheduled）",
     "band": {
       "sub": "{sources}，在页面打开时以及点击刷新时读取。",
       "subWithOff_one": "其中 {count} 项已关闭。{sources}，在页面打开时以及点击刷新时读取。",
@@ -3206,13 +3210,142 @@
       "programFailed": "{program} 失败（退出代码 {code}）。",
       "launchctlNotStarted": "无法启动 launchctl。",
       "osascriptNotStarted": "无法启动 osascript。",
-      "notAnEntry": "“{label}”不是启动项。",
+      "notALaunchdJob": "“{label}”不是 launchd 作业。",
       "notALoginItem": "“{name}”不是登录项。",
       "automationDenied": "请在“系统设置 › 隐私与安全性 › 自动化”中允许本应用控制“系统事件”，才能看到它们",
       "systemctlUnavailable": "systemctl 不可用。",
       "userManagerNotRunning": "用户服务管理器未在运行。",
       "userAutostartUnknown": "无法确定用户的自动启动文件夹。",
       "couldNotChange": "无法更改 {key}：{error}"
+    },
+    "tabs": {
+      "apps": "应用",
+      "scheduled": "计划任务"
+    },
+    "scheduled": {
+      "unavailable": "本系统上不列出计划任务",
+      "bandSub": "{sources}，在打开此标签页时以及点击刷新时读取。",
+      "headline": {
+        "none": "未找到任何计划任务",
+        "on_one": "{total} 个计划任务中有 {count} 个已开启",
+        "on_other": "{total} 个计划任务中有 {count} 个已开启",
+        "listed_one": "已列出 {count} 个计划任务",
+        "listed_other": "已列出 {count} 个计划任务"
+      },
+      "notShown_one": "未显示 {count} 个计划任务：此账户无法读取它",
+      "notShown_other": "未显示 {count} 个计划任务：此账户无法读取它们",
+      "showSystem": "显示系统任务",
+      "columns": {
+        "name": "名称",
+        "unitStarted": "启动的单元",
+        "program": "程序",
+        "lastRun": "上次运行",
+        "nextRun": "下次运行",
+        "status": "状态",
+        "trigger": "触发器",
+        "lastResult": "上次结果",
+        "publisher": "发布者"
+      },
+      "status": {
+        "on": "已开启",
+        "off": "已关闭",
+        "none": "—"
+      },
+      "rowSpoken": "{name}，{status}",
+      "actions": {
+        "turnOff": "关闭",
+        "turnOn": "开启",
+        "runNow": "立即运行"
+      },
+      "sources": {
+        "macos": "来自你的 LaunchAgent，以及按日历或时间间隔运行的全机 LaunchAgent 和 LaunchDaemon",
+        "linux": "来自用户和系统的 systemd 定时器，以及用户可读取的 crontab",
+        "windows": "来自任务计划程序"
+      },
+      "notice": {
+        "systemdUserTimers": "systemd 用户定时器",
+        "systemdSystemTimers": "systemd 系统定时器",
+        "cronTables": "crontab 表",
+        "taskScheduler": "任务计划程序"
+      },
+      "viewOnly": {
+        "cron": "此处只能查看 cron 作业：本应用从不更改 crontab。"
+      },
+      "errors": {
+        "gone": "该计划任务已不在列表中",
+        "cannotChange": "无法开启或关闭 {name}",
+        "cannotRun": "无法立即运行 {name}",
+        "notATimer": "这不是 systemd 定时器",
+        "noSystemd": "此处未运行 systemd",
+        "adminToChange": "更改此任务需要管理员权限",
+        "adminToRun": "运行此任务需要管理员权限",
+        "notATask": "这不是任务计划程序任务",
+        "taskSchedulerUnreadable": "无法读取任务计划程序：{error}",
+        "taskSchedulerSaid": "任务计划程序返回代码 {code}",
+        "foldersNotRead_one": "此账户无法打开 {count} 个任务文件夹",
+        "foldersNotRead_other": "此账户无法打开 {count} 个任务文件夹"
+      },
+      "trigger": {
+        "onEvent": "事件发生时",
+        "oneTime": "单次",
+        "daily": "每天",
+        "weekly": "每周",
+        "monthly": "每月",
+        "onIdle": "空闲时",
+        "atCreation": "创建任务时",
+        "atStartup": "启动时",
+        "atLogOn": "登录时",
+        "onSessionChange": "会话状态更改时",
+        "custom": "自定义"
+      },
+      "result": {
+        "success": "成功（0x0）",
+        "running": "正在运行（0x41301）"
+      },
+      "interval": {
+        "day_one": "每天",
+        "day_other": "每 {count} 天",
+        "hour_one": "每小时",
+        "hour_other": "每 {count} 小时",
+        "minute_one": "每分钟",
+        "minute_other": "每 {count} 分钟",
+        "second_one": "每秒",
+        "second_other": "每 {count} 秒"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "每周日",
+          "monday": "每周一",
+          "tuesday": "每周二",
+          "wednesday": "每周三",
+          "thursday": "每周四",
+          "friday": "每周五",
+          "saturday": "每周六"
+        },
+        "months": {
+          "january": "一月",
+          "february": "二月",
+          "march": "三月",
+          "april": "四月",
+          "may": "五月",
+          "june": "六月",
+          "july": "七月",
+          "august": "八月",
+          "september": "九月",
+          "october": "十月",
+          "november": "十一月",
+          "december": "十二月"
+        },
+        "dayOfMonth": "每月 {day} 日",
+        "inMonth": "在{month}",
+        "everyDay": "每天",
+        "atTime": "{time}",
+        "everyMinuteOfHour": "每分钟，从 {from} 到 {to}",
+        "everyHourAt": "每小时的 :{minute}",
+        "everyMinute": "每分钟",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}，{time}"
+      }
     }
   },
   "summary": {

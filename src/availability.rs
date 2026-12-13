@@ -96,6 +96,8 @@ system_facilities! {
     FileVersionInfo,
     /// The entries that start with the system.
     StartupEntries,
+    /// The tasks the system runs on a schedule (Startup apps' Scheduled tab).
+    ScheduledTasks,
     /// The system's power options panel.
     PowerOptionsPanel,
     /// The driver store: the driver packages Windows keeps.
@@ -186,6 +188,8 @@ enum Owner {
     Services,
     /// The programs that start with the system.
     StartupEntries,
+    /// The tasks the system runs on a schedule.
+    ScheduledTasks,
     /// The machine's fixed facts and its firmware details.
     MachineFacts,
     /// The processor reader (its clocks).
@@ -227,6 +231,7 @@ fn owner(facility: SystemFacility) -> Owner {
         SystemFacility::FileVersionInfo => Owner::VersionInfo,
         SystemFacility::ServiceListing | SystemFacility::ServiceControl => Owner::Services,
         SystemFacility::StartupEntries => Owner::StartupEntries,
+        SystemFacility::ScheduledTasks => Owner::ScheduledTasks,
         SystemFacility::MachineInformation | SystemFacility::FirmwareDetails => Owner::MachineFacts,
         SystemFacility::CpuClocks => Owner::Cpu,
         SystemFacility::CommitCharge => Owner::SystemCounters,
@@ -268,6 +273,7 @@ fn declaration(owner: Owner) -> (&'static [SystemFacility], &'static [(SystemFac
         Owner::VersionInfo => of!(crate::version_info),
         Owner::Services => of!(crate::services),
         Owner::StartupEntries => of!(crate::startup_entries),
+        Owner::ScheduledTasks => of!(crate::scheduled_tasks),
         Owner::MachineFacts => of!(crate::sensors::machine),
         Owner::Cpu => of!(crate::sensors::cpu),
         Owner::SystemCounters => of!(crate::sensors::system_counters),

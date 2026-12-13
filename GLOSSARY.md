@@ -26,6 +26,10 @@ _Avoid_: backend, provider, manager (for one of several)
 One entry of the sidebar, either a core page or an add-on's page; a page is never hidden on a supported system.
 _Avoid_: view, tab, screen
 
+**Scheduled task**:
+Something the system runs on a schedule rather than at login, such as a user's or the system's systemd timer, a cron job, a Task Scheduler task on Windows, or a macOS launchd job that runs on a calendar or an interval (one that also runs at load or is kept alive is a startup entry instead, and is listed only there); Startup apps lists them on its Scheduled tab, each with the unit or program it starts, its trigger and its last and next run, read from **Sources** shaped like the startup sources. A task its source allows can be turned off or on, and run now (Run now starts what the task starts, without waiting for its schedule); a system timer asks for administrator permission through `pkexec` first, and a Mac-wide launchd job through the macOS administrator prompt. A cron job is view-only: it has no switch and no Run now, and the app never changes a crontab. A Task Scheduler task also shows its last result and the publisher of its program; one under the `\Microsoft\` folder is a system task, hidden until the tab's "Show system tasks" switch is on, and tasks the account cannot read are counted as not shown.
+_Avoid_: job, cron entry (for every kind), timer (for one that is not a systemd timer)
+
 **Add-on**:
 An optional part of the app the user turns on or off, with its own page.
 _Avoid_: plugin, extension, module, Pro page
