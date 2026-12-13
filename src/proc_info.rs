@@ -30,9 +30,6 @@ pub struct Counts {
     pub commit: u64,
     /// The private working set: the Process Inspector's "Private memory".
     pub private_ws: u64,
-    /// What the Memory column shows, when this system's reader gives its
-    /// own figure; `None` keeps sysinfo's resident set.
-    pub memory: Option<u64>,
     pub io_read: u64,
     pub io_write: u64,
     pub io_other: u64,
@@ -106,9 +103,6 @@ impl Reader {
         self.tick = self.tick.wrapping_add(1);
         for row in rows.iter_mut() {
             let Some(c) = counts.get(&row.pid) else { continue };
-            if let Some(memory) = c.memory {
-                row.mem = memory;
-            }
             row.threads = c.threads;
             row.handles = c.handles;
             row.peak_mem = c.peak_mem;
@@ -211,6 +205,18 @@ pub struct Resource {
     pub name: String,
 }
 
+/// Gives each process the Memory column's figure where this system has its
+/// own (Linux: the private memory); elsewhere sysinfo's resident set stays.
+/// Not one of the facts: Summary, Users and MCP read it whatever is shown,
+/// so the sampler reads it on every tick.
+pub fn fill_memory(rows: &mut [ProcRow]) {
+    for row in rows {
+        if let Some(memory) = imp::memory(row.pid) {
+            row.mem = memory;
+        }
+    }
+}
+
 /// The private working set of the process, from one system-wide read;
 /// `None` when the process is not listed.
 pub fn private_memory(pid: u32) -> Option<u64> {
@@ -300,6 +306,19 @@ pub const REASONS: &[(crate::availability::SystemFacility, &str)] = &[(crate::av
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_memory_column_is_the_same_with_the_facts_on_and_off() {
+        // Summary, Users and MCP read it whatever page is shown, so the
+        // facts must not change it.
+        let pids = [std::process::id(), 1];
+        let mut off: Vec<ProcRow> = pids.iter().map(|&pid| ProcRow { pid, mem: 123, ..Default::default() }).collect();
+        fill_memory(&mut off);
+        let mut on = off.clone();
+        Reader::default().fill(&mut on);
+        assert!(on[0].threads > 0, "the facts were read");
+        assert_eq!(on.iter().map(|p| p.mem).collect::<Vec<_>>(), off.iter().map(|p| p.mem).collect::<Vec<_>>());
+    }
 
     #[cfg(windows)]
     #[test]

@@ -294,10 +294,14 @@ impl Sampler {
     }
 
     /// Sets the parts of a sample that something on screen reads; the next
-    /// tick fills only those (see [`Wanted`]). It wakes nothing: a part
-    /// turned on is in the next sample, at the update speed.
+    /// tick fills only those (see [`Wanted`]). A part just turned on takes
+    /// a sample at once, as Refresh does (also while paused), so a page
+    /// opened shows it without waiting; otherwise it wakes nothing.
     pub fn set_wanted(&self, wanted: Wanted) {
-        self.wanted.store(wanted.bits(), Ordering::Relaxed);
+        let before = self.wanted.swap(wanted.bits(), Ordering::Relaxed);
+        if wanted.bits() & !before != 0 {
+            self.refresh();
+        }
     }
 
     /// The parts last wanted. Only tests read it back: the app sets it on
@@ -603,6 +607,8 @@ fn system_fill() -> Fill {
                     ..Default::default()
                 });
             }
+            // Always read, unlike the facts below.
+            crate::proc_info::fill_memory(&mut snap.procs);
             // The rows are new each tick: facts turned back on fill every
             // process, also the ones listed while they were off.
             if wanted.facts {
