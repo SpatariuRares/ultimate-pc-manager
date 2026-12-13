@@ -40,6 +40,8 @@ printf '1.0 102400\n3.0 204800\n8.0 153600\n' | sh scripts/measure-idle.sh --sta
 | Date | System | Build | Change | CPU avg / min / max | RSS avg / peak | Footprint |
 |---|---|---|---|---|---|---|
 | 2026-12-13 | macOS, Apple Silicon | release | baseline | 4.9% / 0.9% / 13.8% | 108 MB / 132 MB | 246 MB (about 54 MB graphics) |
+| 2026-12-13 | macOS, Apple Silicon | release | after (#380-#383 and review fixes, `3fb2f05`), window open | 4.2% / 0.3% / 18.1% | 83.8 MB / 105.1 MB | 206 MB |
+| 2026-12-13 | macOS, Apple Silicon | release | after (`3fb2f05`), window minimized | 3.5% / 0.1% / 15.8% | 83.2 MB / 84.3 MB | 211 MB |
 | | Linux | release | baseline | not measured yet | | |
 | | Windows | release | baseline | not measured yet | | |
 
