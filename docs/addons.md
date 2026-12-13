@@ -90,6 +90,9 @@ pub enum Capability<'a> {
     PathOwner(&'a mut dyn PathOwner),           // owns paths: `owner_of`, `reveal` (Installed Apps)
     UnsavedWork(&'a mut dyn UnsavedWork),       // work that turning off or closing would lose
     CloseWait(&'a mut dyn CloseWait),           // a reason to wait before closing (Package Manager)
+    ReportSection(&'a mut dyn ReportSection),   // a section of the system report (Drivers, Installed Apps)
+    DiskReader(&'a mut dyn DiskReader),         // reads the samples' mounted drives (Disk Space, System Report)
+    ProcessSampleReader(&'a mut dyn ProcessSampleReader), // reads every process sample, also hidden (Flight Recorder)
 }
 
 /// What the add-on that records sensors can do now, as the host tells a page.
@@ -137,8 +140,10 @@ running.
 
 A **capability** is what an add-on offers the host for other add-ons or the app to
 ask for: recording sensors, a Processes column, owning paths, unsaved work, a
-reason to wait before closing. Each is a small trait (`SensorRecorder`,
-`ProcessColumnProvider`, `PathOwner`, `UnsavedWork`, `CloseWait`) that the add-on
+reason to wait before closing, a section of the system report, reading the
+samples' mounted drives, reading every process sample. Each is a small trait
+(`SensorRecorder`, `ProcessColumnProvider`, `PathOwner`, `UnsavedWork`,
+`CloseWait`, `ReportSection`, `DiskReader`, `ProcessSampleReader`) that the add-on
 implements and hands out from the single hook `Addon::offers`. The host never names
 an add-on: it asks the lookup for a capability and uses the first add-on in registry
 order that offers it.
@@ -150,6 +155,17 @@ for good (`providers_until_off`), because an add-on turned off during an
 uninterruptible operation still holds work the app must ask about before closing;
 and `ask_directly` reaches an add-on whatever its state, only for the notice that its
 Processes column is no longer drawn.
+
+The sampler collects some parts of a sample only while something reads them, and
+the two reading capabilities tell it so. `DiskReader`: the add-on's page reads
+`Snapshot::disks`, and it says whether it also reads them whatever is shown
+(`reads_disks_in_background`, Disk Space's pending `--scan`) or on its Summary tile
+(`shows_disks_on_summary`); the host gathers them in `AddonHost::disk_reads`.
+`ProcessSampleReader`: while `reads_process_samples` is true (Flight Recorder's
+recording), the process list keeps the update speed while the window is hidden
+(`AddonHost::reads_process_samples`). An add-on that reads either without offering
+the capability may get empty drives, or process rows refreshed only every few
+seconds while the window is minimized.
 
 To add a capability: a trait for it, one line in `capabilities!`, a host method (or a
 `PageContext` field, as `recording` is told to a page before it is drawn) that asks the

@@ -43,10 +43,16 @@ printf '1.0 102400\n3.0 204800\n8.0 153600\n' | sh scripts/measure-idle.sh --sta
 | 2026-12-13 | macOS, Apple Silicon | release | after (#380-#383 and review fixes, `3fb2f05`), window open | 4.2% / 0.3% / 18.1% | 83.8 MB / 105.1 MB | 206 MB |
 | 2026-12-13 | macOS, Apple Silicon | release | after #386 (minimized window detected), window open | 4.0% / 0.4% / 17.0% | 105.4 MB / 107.3 MB | 210 MB |
 | 2026-12-13 | macOS, Apple Silicon | release | after #386, window minimized | 3.7% / 0.3% / 15.8% | 96.1 MB / 98.5 MB | 215 MB |
+| 2026-12-13 | macOS, Apple Silicon | release | before #387 (`origin/feat/idle-usage-378` at `53bd2b0`), window open on Summary | 5.0% / 0.4% / 17.1% | 105.1 MB / 105.8 MB | 210 MB |
+| 2026-12-13 | macOS, Apple Silicon | release | before #387 (`53bd2b0`), window minimized | 3.7% / 0.6% / 15.0% | 94.5 MB / 95.5 MB | 213 MB |
+| 2026-12-13 | macOS, Apple Silicon | release | after #387 and its review fixes (`785bd25`), window open on Summary | 3.1% / 0.4% / 14.6% | 102.9 MB / 103.8 MB | 204 MB |
+| 2026-12-13 | macOS, Apple Silicon | release | after #387 (`785bd25`), window minimized, process list every 5 s (default) | 0.9% / 0.0% / 2.9% | 95.9 MB / 96.5 MB | 203 MB |
 | | Linux | release | baseline | not measured yet | | |
 | | Windows | release | baseline | not measured yet | | |
 
 The earlier "window minimized" row (`3fb2f05`, 3.5% / 0.1% / 15.8%) was measured while macOS minimization was not detected: every frame was still drawn. It is replaced by the two #386 rows, measured back to back on the same process.
+
+The four #387 rows were measured back to back, one process per build: each build started with a scratch `HOME` (default settings, update speed Normal, Summary as the start page) and was brought to the front; `sh scripts/measure-idle.sh <pid>` with the defaults ran with the window open, then again after minimizing it through `osascript` (`AXMinimized` to `true`, read back as `true`). With the window open, nothing on Summary reads the `proc_info` facts, the services or the drives, so the sampler skips them; minimized, the process list is refreshed every 5 s instead of every second.
 
 ### Minimized on macOS (#386)
 

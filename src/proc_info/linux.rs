@@ -434,9 +434,6 @@ fn counts_of(files: &ProcFiles) -> Option<Counts> {
         c.peak_mem = s.resident_peak;
         c.commit = s.data;
         c.private_ws = s.anonymous;
-        // The Memory column: private memory, as Windows shows the private
-        // working set; the resident set counts shared pages once per process.
-        c.memory = Some(s.anonymous);
     }
     if let Some(io) = io {
         c.io_read = io.read_bytes;
@@ -445,6 +442,18 @@ fn counts_of(files: &ProcFiles) -> Option<Counts> {
         c.io_write_ops = io.write_ops;
     }
     Some(c)
+}
+
+/// The Memory column's figure of `pid` under the root: its private memory
+/// (RssAnon), as Windows shows the private working set; the resident set
+/// counts shared pages once per process that maps them.
+pub fn memory_in(root: &FsRoot, pid: u32) -> Option<u64> {
+    ProcFiles::new(root, pid).status().map(|s| s.anonymous)
+}
+
+/// The Memory column's figure of `pid`, see [`memory_in`].
+pub fn memory(pid: u32) -> Option<u64> {
+    memory_in(&FsRoot::system(), pid)
 }
 
 /// The IDs of the processes under the root.
@@ -702,8 +711,9 @@ mod tests {
     fn the_memory_column_shows_each_processs_private_memory() {
         // Not the resident set: it counts the shared libraries and memory in
         // every process that maps them, so a tree's sum passes the RAM in use.
-        assert_eq!(counts_of_fixture(1000).memory, Some(90_000 * 1024), "RssAnon, not VmRSS");
-        assert_eq!(counts_of_fixture(1003).memory, Some(2_000 * 1024), "status is public, so another user's process has it too");
+        let root = fixture("desktop");
+        assert_eq!(memory_in(&root, 1000), Some(90_000 * 1024), "RssAnon, not VmRSS");
+        assert_eq!(memory_in(&root, 1003), Some(2_000 * 1024), "status is public, so another user's process has it too");
     }
 
     #[test]

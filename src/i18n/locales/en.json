@@ -36,6 +36,14 @@
         "slow": "Slow — 0.5/sec",
         "paused": "Paused"
       },
+      "minimizedProcessList": "Process list while minimized",
+      "minimizedProcessListHint": "How often the process list is read while the window is minimized",
+      "minimizedRates": {
+        "updateSpeed": "At the update speed",
+        "every5s": "Every 5 s",
+        "every15s": "Every 15 s",
+        "every60s": "Every 60 s"
+      },
       "startPage": "Default start page",
       "startPageHint": "The page shown when the app opens",
       "lastUsed": "Last used",
