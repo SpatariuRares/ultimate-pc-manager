@@ -125,6 +125,19 @@
       "saved": "Le modifiche si applicano subito e vengono salvate.",
       "oneStopping": "{name} si disattiva al termine dell'operazione in corso.",
       "manyStopping": "{names} si disattivano al termine delle operazioni in corso."
+    },
+    "queue": {
+      "installing_one": "{name} sta installando {items} elemento",
+      "installing_other": "{name} sta installando {items} elementi",
+      "updating_one": "{name} sta aggiornando {items} elemento",
+      "updating_other": "{name} sta aggiornando {items} elementi",
+      "uninstalling_one": "{name} sta disinstallando {items} elemento",
+      "uninstalling_other": "{name} sta disinstallando {items} elementi",
+      "changing_one": "{name} sta modificando {items} elemento",
+      "changing_other": "{name} sta modificando {items} elementi",
+      "repairing_one": "{name} sta riparando {items} elemento",
+      "repairing_other": "{name} sta riparando {items} elementi",
+      "waiting": "{doing}; partirà quando avrà finito…"
     }
   },
   "powerFreq": {

@@ -125,6 +125,19 @@
       "saved": "Changes apply at once and are saved.",
       "oneStopping": "{name} turns off when the current operation ends.",
       "manyStopping": "{names} turn off when their current operations end."
+    },
+    "queue": {
+      "installing_one": "{name} is installing {items} item",
+      "installing_other": "{name} is installing {items} items",
+      "updating_one": "{name} is updating {items} item",
+      "updating_other": "{name} is updating {items} items",
+      "uninstalling_one": "{name} is uninstalling {items} item",
+      "uninstalling_other": "{name} is uninstalling {items} items",
+      "changing_one": "{name} is changing {items} item",
+      "changing_other": "{name} is changing {items} items",
+      "repairing_one": "{name} is repairing {items} item",
+      "repairing_other": "{name} is repairing {items} items",
+      "waiting": "{doing}; this starts when it is done…"
     }
   },
   "powerFreq": {

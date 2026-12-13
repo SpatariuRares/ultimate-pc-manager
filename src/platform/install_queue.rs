@@ -28,14 +28,17 @@ pub enum Work {
 }
 
 impl Work {
-    /// The verb shown while the job holds the queue ("installing").
-    fn verb(self) -> &'static str {
+    /// What `name` is doing to `count` items ("Drivers is installing 1
+    /// item"), `items` being the count written in the active language.
+    fn doing(self, name: &str, count: usize, items: &str) -> String {
+        use crate::i18n::tn;
+        let (n, params): (u64, &[(&str, &dyn std::fmt::Display)]) = (count as u64, &[("name", &name), ("items", &items)]);
         match self {
-            Work::Install => "installing",
-            Work::Update => "updating",
-            Work::Uninstall => "uninstalling",
-            Work::Change => "changing",
-            Work::Repair => "repairing",
+            Work::Install => tn("addons.queue.installing", n, params),
+            Work::Update => tn("addons.queue.updating", n, params),
+            Work::Uninstall => tn("addons.queue.uninstalling", n, params),
+            Work::Change => tn("addons.queue.changing", n, params),
+            Work::Repair => tn("addons.queue.repairing", n, params),
         }
     }
 }
@@ -65,13 +68,14 @@ pub struct Holder {
 impl Holder {
     /// What it does: "Drivers is installing 1 item".
     pub fn doing(&self) -> String {
-        format!("{} is {} {}", self.name, self.work.verb(), crate::addons::plural(self.items, "item"))
+        let items = crate::locale_format::Format::active().number(self.items as f64, 0);
+        self.work.doing(self.name, self.items, &items)
     }
 
     /// What an add-on waiting for the queue shows: "Drivers is installing
     /// 1 item; this starts when it is done…".
     pub fn text(&self) -> String {
-        format!("{}; this starts when it is done\u{2026}", self.doing())
+        crate::i18n::tf("addons.queue.waiting", &[("doing", &self.doing())])
     }
 }
 
@@ -370,5 +374,15 @@ mod tests {
     fn one_item_is_singular_in_the_waiting_text() {
         let h = Holder { addon: "drivers", name: "Drivers", work: Work::Install, items: 1 };
         assert_eq!(h.text(), "Drivers is installing 1 item; this starts when it is done\u{2026}");
+    }
+
+    #[test]
+    fn the_waiting_text_follows_the_language_with_its_count_grouped() {
+        crate::i18n::apply_choice("it");
+        let h = Holder { addon: "drivers", name: "Driver", work: Work::Update, items: 1200 };
+        let (doing, text) = (h.doing(), h.text());
+        crate::i18n::apply_choice("");
+        assert_eq!(doing, "Driver sta aggiornando 1.200 elementi");
+        assert_eq!(text, "Driver sta aggiornando 1.200 elementi; partirà quando avrà finito\u{2026}");
     }
 }

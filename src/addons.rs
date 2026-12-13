@@ -403,14 +403,6 @@ pub fn is_true(v: &bool) -> bool {
     *v
 }
 
-/// "1 app", "3 apps": `n` and `word`, with an "s" unless `n` is 1.
-pub fn plural(n: usize, word: &str) -> String {
-    if n == 1 {
-        format!("1 {word}")
-    } else {
-        format!("{n} {word}s")
-    }
-}
 
 /// The lines of a Summary tile that tells the outcome of a check the user
 /// made: what was found, then when ("Last checked at 14:03").
