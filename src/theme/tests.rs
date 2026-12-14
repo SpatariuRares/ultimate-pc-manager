@@ -365,3 +365,22 @@ fn colours_come_from_the_theme_outside_the_files_still_to_align() {
     assert!(new.is_empty(), "these files write colours by hand; take them from crate::theme: {new:?}");
     assert!(done.is_empty(), "these files are aligned; remove them from TO_ALIGN: {done:?}");
 }
+
+/// The window opens before the system theme is known and egui follows the
+/// system by default: the chosen mode must hold whatever the system says,
+/// or egui's own widgets take the system's style and the app's colours the
+/// chosen one.
+#[test]
+fn the_chosen_mode_holds_whatever_the_system_theme() {
+    for mode in [Mode::Dark, Mode::Light] {
+        let ctx = egui::Context::default();
+        apply(&ctx, mode);
+        let want = visuals(&Theme::of(mode));
+        for system in [egui::Theme::Dark, egui::Theme::Light] {
+            let input = egui::RawInput { system_theme: Some(system), ..Default::default() };
+            let _ = ctx.run(input, |_| {});
+            let got = ctx.style().visuals.clone();
+            assert_eq!((got.dark_mode, got.panel_fill, got.widgets.inactive.bg_fill), (want.dark_mode, want.panel_fill, want.widgets.inactive.bg_fill), "{mode:?} with system {system:?}");
+        }
+    }
+}

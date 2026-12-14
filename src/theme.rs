@@ -201,7 +201,15 @@ pub fn mode_from_args(args: &[String]) -> Option<Mode> {
 
 /// Sets egui's visuals (fills, lines, selection, links, corners) and
 /// spacing from the theme of this mode.
+///
+/// egui follows the system theme by default and keeps one style per theme;
+/// `set_visuals` writes only the active one. Pinning egui's theme to this
+/// mode keeps its widgets on the same theme as the app's own colours.
 pub fn apply(ctx: &egui::Context, mode: Mode) {
+    ctx.set_theme(match mode {
+        Mode::Dark => egui::Theme::Dark,
+        Mode::Light => egui::Theme::Light,
+    });
     ctx.set_visuals(visuals(&Theme::of(mode)));
     ctx.style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 6.0);
