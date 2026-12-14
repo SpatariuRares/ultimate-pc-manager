@@ -62,8 +62,8 @@ pub fn kernel_kind_from_type(service_type: u32) -> KernelKind {
     match service_type {
         t if t & 2 != 0 => KernelKind::FileSystem,
         t if t & 1 != 0 => KernelKind::Kernel,
-        t if t & 8 != 0 => KernelKind::Other("Recognizer"),
-        t if t & 4 != 0 => KernelKind::Other("Adapter"),
+        t if t & 8 != 0 => KernelKind::Other("drivers.kind.recognizer"),
+        t if t & 4 != 0 => KernelKind::Other("drivers.kind.adapter"),
         _ => KernelKind::Kernel,
     }
 }
@@ -89,12 +89,12 @@ pub fn parse_dependencies(units: &[u16]) -> (Vec<String>, Vec<String>) {
 /// The start type shown for a service start code; "Unknown" when the configuration was not read.
 pub fn start_type_name(code: Option<u32>) -> &'static str {
     match code {
-        Some(0) => "Boot",
-        Some(1) => "System",
-        Some(2) => "Automatic",
-        Some(3) => "Manual",
-        Some(4) => "Disabled",
-        _ => "Unknown",
+        Some(0) => "drivers.startType.boot",
+        Some(1) => "drivers.startType.system",
+        Some(2) => "drivers.startType.automatic",
+        Some(3) => "drivers.startType.manual",
+        Some(4) => "drivers.startType.disabled",
+        _ => "drivers.startType.unknown",
     }
 }
 
@@ -370,9 +370,9 @@ mod tests {
 
     #[test]
     fn an_unread_configuration_shows_unknown() {
-        assert_eq!(start_type_name(None), "Unknown");
-        assert_eq!(start_type_name(Some(3)), "Manual");
-        assert_eq!(start_type_name(Some(2)), "Automatic");
+        assert_eq!(crate::i18n::t(start_type_name(None)), "Unknown");
+        assert_eq!(crate::i18n::t(start_type_name(Some(3))), "Manual");
+        assert_eq!(crate::i18n::t(start_type_name(Some(2))), "Automatic");
     }
 
     #[test]

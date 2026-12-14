@@ -19,8 +19,9 @@ const APP_NAME: &str = "Ultimate PC Manager";
 /// that hangs costs one short-lived thread, never a pile of them.
 const TIMEOUT_S: &str = "5";
 
-/// Said when no program owns the notification service on the session bus.
-pub const NO_SERVICE: &str = "This desktop has no notification service.";
+/// Said when no program owns the notification service on the session bus
+/// (its catalog key).
+pub const NO_SERVICE: &str = "shell.errors.noNotificationService";
 
 /// `s` as a GVariant text string: in single quotes, with backslashes,
 /// quotes and control characters escaped. A GVariant string holds no NUL,
@@ -59,9 +60,9 @@ fn post(runner: &dyn ProcessRunner, title: &str, body: &str) -> Result<(), Strin
     let args = args(title, body);
     match run_text(runner, "gdbus", &args.iter().map(String::as_str).collect::<Vec<_>>()) {
         Output::Exited(0, _) => Ok(()),
-        Output::Exited(_, said) if said.contains("org.freedesktop.DBus.Error.ServiceUnknown") || said.contains("org.freedesktop.DBus.Error.NameHasNoOwner") => Err(NO_SERVICE.into()),
-        Output::Exited(code, said) => Err(format!("Could not show the notification (gdbus exit code {code}). {}", said.trim()).trim_end().to_string()),
-        Output::NotStarted => Err("Could not show the notification: gdbus did not start.".into()),
+        Output::Exited(_, said) if said.contains("org.freedesktop.DBus.Error.ServiceUnknown") || said.contains("org.freedesktop.DBus.Error.NameHasNoOwner") => Err(crate::i18n::t(NO_SERVICE).into()),
+        Output::Exited(code, said) => Err(crate::i18n::tf("shell.errors.notificationExit", &[("tool", &"gdbus"), ("code", &code), ("said", &said.trim())]).trim_end().to_string()),
+        Output::NotStarted => Err(crate::i18n::tf("shell.errors.notificationNotStarted", &[("tool", &"gdbus")])),
     }
 }
 
@@ -86,7 +87,7 @@ pub fn show(title: &str, body: &str) -> Result<(), String> {
         .name("toast".into())
         .spawn(move || remember(post(&crate::platform::SystemRunner, &title, &body)))
         .map(|_| ())
-        .map_err(|e| format!("Could not start the notification thread: {e}"));
+        .map_err(|e| crate::i18n::tf("shell.errors.notificationThread", &[("error", &e)]));
     if started.is_err() {
         remember(started.clone());
     }
@@ -158,7 +159,7 @@ mod tests {
         ] {
             let runner = RecordingRunner::default();
             runner.prepare(When::Arg("org.freedesktop.Notifications.Notify".into()), 1, said);
-            assert_eq!(post(&runner, "t", "b"), Err(NO_SERVICE.to_string()), "{said}");
+            assert_eq!(post(&runner, "t", "b"), Err(crate::i18n::t(NO_SERVICE).to_string()), "{said}");
         }
     }
 

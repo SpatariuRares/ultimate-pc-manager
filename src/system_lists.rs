@@ -106,6 +106,58 @@ pub trait SystemLists {
     /// Enables or disables the startup entry named by `id` (a
     /// [`StartupRow::id`]), or says why it could not.
     fn set_startup_enabled(&self, id: &str, enable: bool) -> Result<(), String>;
+
+    /// Every scheduled task (Startup apps' Scheduled tab). Like startup, a
+    /// source that cannot be read lists nothing and is told in a notice.
+    fn list_scheduled(&self) -> ScheduledList;
+
+    /// Turns the scheduled task named by `id` (a [`ScheduledRow::id`]) off
+    /// or on, or says why it could not.
+    fn set_scheduled_enabled(&self, id: &str, enable: bool) -> Result<(), String>;
+
+    /// Runs the scheduled task named by `id` now, or says why it could not.
+    fn run_scheduled(&self, id: &str) -> Result<(), String>;
+}
+
+/// The scheduled tasks read, and a notice for each source that could not be
+/// read (the tasks of the others are still here).
+#[derive(Clone, Debug, Default)]
+pub struct ScheduledList {
+    pub rows: Vec<ScheduledRow>,
+    pub notices: Vec<String>,
+    /// Tasks this account could not read: counted, not listed.
+    pub not_shown: usize,
+}
+
+/// One scheduled task as the Scheduled tab shows it; a field the system
+/// does not give is empty.
+#[derive(Clone, Debug, Default)]
+pub struct ScheduledRow {
+    /// Names this task for as long as it exists: its source with its name
+    /// there. An action carries it instead of an index.
+    pub id: String,
+    pub name: String,
+    /// What the task starts (a systemd timer: the unit it activates; a
+    /// cron job: its command).
+    pub starts: String,
+    /// When it runs, as the system gives it (a cron job: its schedule).
+    pub trigger: String,
+    pub last_run: String,
+    pub next_run: String,
+    /// What its last run returned (a Task Scheduler task).
+    pub last_result: String,
+    /// The program file whose publisher the tab shows; empty for none.
+    pub program_file: String,
+    /// A system task: hidden unless the tab shows system tasks.
+    pub system: bool,
+    /// Whether it is on; `None` when the system did not say.
+    pub enabled: Option<bool>,
+    /// Whether its source can turn it off and on.
+    pub can_change: bool,
+    /// Whether its source can run it now.
+    pub can_run: bool,
+    /// Why the task can only be viewed here (a cron job); empty otherwise.
+    pub view_only: String,
 }
 
 /// One startup entry as the Startup apps page shows it.
@@ -123,5 +175,6 @@ pub struct StartupRow {
     pub file: String,
 }
 
-/// Said when an action names a startup entry that has left the list.
-pub const STARTUP_GONE: &str = "That startup app is no longer in the list";
+/// Said when an action names a startup entry that has left the list (a
+/// catalog key, translated where it is said).
+pub const STARTUP_GONE: &str = "startup.errors.gone";

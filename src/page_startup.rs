@@ -1,35 +1,82 @@
-//! Startup apps: the entries that start with Windows, with Enable / Disable.
-//! The page owns its list and its selection.
+//! Startup apps: the entries that start with the system, with Enable /
+//! Disable (the Apps tab), and the tasks it runs on a schedule, with Turn
+//! off / Turn on and Run now where their source allows (the Scheduled tab). The page owns both lists and one selection per tab.
 
 use egui::{Align, Layout, Sense, Ui};
 use egui_extras::{Column, TableBuilder};
 
 use crate::addons::Core;
+use crate::i18n::{t as tr, tf, tn};
 use crate::availability::{Availability, SystemFacility};
 use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::list_pages::{by_words, fact_values, panel_title, summary_band, GAP};
+use crate::widgets::Tone;
 use crate::platform::Action;
 use crate::settings::SettingsChange;
 use crate::theme;
-use crate::system_lists::{StartupRow, SystemLists};
+use crate::system_lists::{ScheduledRow, StartupRow, SystemLists};
 use crate::widgets::parts::{
-    self, cell_text, design_table, facts, list_with_panel, CellInk, Mark, SidePanel, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
+    self, cell_text, design_table, facts, list_with_panel, BandArea, CellInk, Mark, SidePanel, StatusBand, TABLE_HEADER_HEIGHT, TABLE_ROW_HEIGHT,
 };
 use crate::widgets::{first_path, refresh_button};
 
+/// The page's tabs: the startup entries first, the scheduled tasks second.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Tab {
+    #[default]
+    Apps,
+    Scheduled,
+}
+
 #[derive(Default)]
 pub struct StartupPage {
+    /// The tab shown.
+    tab: Tab,
     /// The list as last read; `None` until the page is first shown.
     list: Option<Vec<StartupRow>>,
     /// The sources that could not be read at the last read, and why.
     notices: Vec<String>,
     /// The chosen entry, by position in the list.
     selected: Option<usize>,
+    /// The scheduled tasks as last read; `None` until the tab is first shown.
+    scheduled: Option<Vec<ScheduledRow>>,
+    /// The scheduled sources that could not be read at the last read, and why.
+    scheduled_notices: Vec<String>,
+    /// The chosen scheduled task, by position in the list shown.
+    scheduled_selected: Option<usize>,
+    /// How many tasks the last read could not read with this account's rights.
+    scheduled_not_shown: usize,
+    /// Whether the Scheduled tab shows the system tasks (off by default).
+    show_system: bool,
 }
 
 impl StartupPage {
-    /// The one place the startup list is read: every reader (first draw,
-    /// Refresh, F5, the sidebar, an Enable or Disable) comes here.
+    /// Reads the scheduled tasks again; nothing on a system without them.
+    pub fn reload_scheduled(&mut self, system: &dyn SystemLists, availability: Availability) {
+        let read = if availability.is_available(SystemFacility::ScheduledTasks) { system.list_scheduled() } else { Default::default() };
+        self.scheduled = Some(read.rows);
+        self.scheduled_notices = read.notices;
+        self.scheduled_not_shown = read.not_shown;
+    }
+
+    /// The scheduled tasks the tab shows: the system ones only when asked.
+    fn scheduled_shown(&self) -> Vec<ScheduledRow> {
+        self.scheduled.iter().flatten().filter(|r| self.show_system || !r.system).cloned().collect()
+    }
+
+    /// Reads the tab shown again.
+    fn reload_tab(&mut self, ctx: &PageCtx) {
+        match self.tab {
+            Tab::Apps => self.reload(ctx.system, ctx.availability),
+            Tab::Scheduled => self.reload_scheduled(ctx.system, ctx.availability),
+        }
+    }
+
+    /// The one place the Apps tab's startup list is read: its first draw, an
+    /// Enable or Disable and, while the Apps tab is shown, Refresh, F5 and the
+    /// sidebar (through [`StartupPage::reload_tab`], which reads whichever
+    /// tab is shown) come here. The Scheduled tab is read by
+    /// [`StartupPage::reload_scheduled`].
     pub fn reload(&mut self, system: &dyn SystemLists, availability: Availability) {
         // A system without startup entries has nothing to read; the page says so.
         let read = if availability.is_available(SystemFacility::StartupEntries) { system.list_startup() } else { Default::default() };
@@ -46,48 +93,205 @@ impl StartupPage {
     pub fn name_of(&self, id: &str) -> Option<String> {
         self.list.as_ref()?.iter().find(|r| r.id == id).map(|r| r.name.clone())
     }
+
+    /// Shows the tab named `name` (`apps` or `scheduled`, in any case), as
+    /// `--startup-tab` asks; false, and nothing changes, for another name.
+    pub fn open_tab(&mut self, name: &str) -> bool {
+        match name.to_ascii_lowercase().as_str() {
+            "apps" => self.tab = Tab::Apps,
+            "scheduled" => self.tab = Tab::Scheduled,
+            _ => return false,
+        }
+        true
+    }
+
+    /// The scheduled task `id` in the list as last read.
+    pub fn scheduled_named(&self, id: &str) -> Option<ScheduledRow> {
+        self.scheduled.as_ref()?.iter().find(|r| r.id == id).cloned()
+    }
 }
 
 impl CorePage for StartupPage {
     fn refresh(&mut self, ctx: &PageCtx) {
-        self.reload(ctx.system, ctx.availability);
+        self.reload_tab(ctx);
     }
 
     fn draw(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
-        if self.list.is_none() {
-            self.reload(ctx.system, ctx.availability);
+        match self.tab {
+            Tab::Apps if self.list.is_none() => self.reload(ctx.system, ctx.availability),
+            Tab::Scheduled if self.scheduled.is_none() => self.reload_scheduled(ctx.system, ctx.availability),
+            _ => {}
         }
         let list = self.list.clone().unwrap_or_default();
         ui.horizontal(|ui| {
-            page_title(ui, Core::Startup.id(), "Startup apps");
+            page_title(ui, Core::Startup.id(), tr("startup.title"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if refresh_button(ui).clicked() {
-                    self.reload(ctx.system, ctx.availability);
+                    self.reload_tab(ctx);
                 }
-                if let Some(i) = self.selected.filter(|i| *i < list.len()) {
+                if let Some(i) = self.selected.filter(|i| *i < list.len() && self.tab == Tab::Apps) {
                     if parts::header_button(ui, toggle_word(&list[i]), true).clicked() {
                         actions.push(Action::Startup(list[i].id.clone(), !list[i].enabled));
+                    }
+                }
+                let tasks = self.scheduled_shown();
+                if let Some(r) = self.scheduled_selected.and_then(|i| tasks.get(i)).filter(|_| self.tab == Tab::Scheduled) {
+                    for (word, action) in scheduled_actions(r) {
+                        if parts::header_button(ui, word, true).clicked() {
+                            actions.push(action);
+                        }
                     }
                 }
             });
         });
         ui.add_space(GAP);
+        if let Some(tab) = parts::segmented(ui, self.tab, &[(Tab::Apps, tr("startup.tabs.apps")), (Tab::Scheduled, tr("startup.tabs.scheduled"))]).clicked {
+            self.tab = tab;
+        }
+        ui.add_space(GAP);
+        match self.tab {
+            Tab::Apps => self.draw_apps(ui, ctx, actions),
+            Tab::Scheduled => self.draw_scheduled(ui, ctx, actions),
+        }
+    }
+}
+
+impl StartupPage {
+    /// The Scheduled tab: every scheduled task with its side panel, where a
+    /// task its source can change or run offers that.
+    fn draw_scheduled(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
+        // A tab opened this frame is read before it is drawn.
+        if self.scheduled.is_none() {
+            self.reload_scheduled(ctx.system, ctx.availability);
+        }
+        // A system without scheduled tasks: one card stands in for the band,
+        // the switch, the list and the panel.
+        if let Some(why) = ctx.availability.unavailable_text(SystemFacility::ScheduledTasks) {
+            parts::unavailable_card(ui, tr("startup.scheduled.unavailable"), &why);
+            return;
+        }
+        let list = self.scheduled_shown();
+        let sub = tf("startup.scheduled.bandSub", &[("sources", &crate::scheduled_tasks::sources_note())]);
+        let t = theme::of_ui(ui);
+        // Green while every source was read; amber when one could not be,
+        // red when that left nothing to list.
+        let mark = match (self.scheduled_notices.is_empty(), list.is_empty()) {
+            (true, _) => t.green,
+            (false, false) => t.amber,
+            (false, true) => t.red,
+        };
+        let failures: Vec<String> = self.scheduled_notices.iter().map(|n| tf("startup.couldNotRead", &[("notice", n)])).collect();
+        let not_shown = not_shown_line(self.scheduled_not_shown);
+        StatusBand::new(Mark::Dot(mark), &scheduled_headline(&list)).sub(&sub).actions_width(0.0).show(ui, |ui, area| {
+            if area != BandArea::Body {
+                return;
+            }
+            for line in &failures {
+                parts::band_notice(ui, Tone::Bad, line);
+            }
+            if let Some(line) = &not_shown {
+                parts::band_notice(ui, Tone::Warm, line);
+            }
+        });
+        ui.add_space(GAP);
+        if self.scheduled.iter().flatten().any(|r| r.system) {
+            if parts::labeled_switch(ui, &mut self.show_system, tr(SHOW_SYSTEM)) {
+                // The positions change with the list shown: nothing stays chosen.
+                self.scheduled_selected = None;
+            }
+            ui.add_space(GAP);
+        }
+        let list = self.scheduled_shown();
+        // The publishers of the programs, checked on the signature worker.
+        let signatures = ctx.processes.signatures;
+        signatures.ask(list.iter().map(|r| r.program_file.as_str()).filter(|f| !f.is_empty()));
+        let publishers: Vec<String> =
+            list.iter().map(|r| if r.program_file.is_empty() { String::new() } else { signatures.of(&r.program_file).map(crate::signature::publisher).unwrap_or_default() }).collect();
+        let selected = self.scheduled_selected;
+        let new_sel = list_with_panel(
+            ui,
+            |ui, _| {
+                let mut new_sel = None;
+                let th = theme::of_ui(ui);
+                design_table(ui, |ui| {
+                    TableBuilder::new(ui)
+                        .resizable(true)
+                        .sense(Sense::click())
+                        .cell_layout(Layout::left_to_right(Align::Center))
+                        .column(Column::initial(220.0).clip(true))
+                        .column(Column::initial(80.0))
+                        .column(Column::initial(220.0).clip(true))
+                        .column(Column::initial(140.0))
+                        .column(Column::remainder())
+                        .header(TABLE_HEADER_HEIGHT, |mut h| {
+                            for t in SCHEDULED_HEADINGS {
+                                h.col(|ui| parts::column_heading(ui, tr(t)));
+                            }
+                        })
+                        .body(|body| {
+                            body.rows(TABLE_ROW_HEIGHT, list.len(), |mut row| {
+                                let i = row.index();
+                                let r = &list[i];
+                                let on = selected == Some(i);
+                                row.set_selected(on);
+                                let (state, dot, state_ink) = scheduled_state(&th, r);
+                                row.col(|ui| {
+                                    cell_text(ui, &r.name, CellInk::Main, on);
+                                });
+                                row.col(|ui| {
+                                    parts::dot_cell(ui, state, dot, state_ink, on);
+                                });
+                                for text in [&r.starts, &r.last_run, &r.next_run] {
+                                    row.col(|ui| {
+                                        cell_text(ui, text, CellInk::Soft, on);
+                                    });
+                                }
+                                let resp = row.response();
+                                // Screen readers hear the row by its task and its state.
+                                let spoken = tf("startup.scheduled.rowSpoken", &[("name", &r.name), ("status", &state)]);
+                                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, &spoken));
+                                if resp.clicked() || resp.secondary_clicked() {
+                                    new_sel = Some(i);
+                                }
+                            });
+                        });
+                });
+                new_sel
+            },
+            |ui, new_sel| {
+                let i = new_sel.or(selected).filter(|i| *i < list.len());
+                SidePanel::new("scheduled-detail").show(ui, i.map(|i| (i, &list[i])), |ui, (i, r)| {
+                    actions.extend(scheduled_detail(ui, r, &publishers[i]));
+                });
+            },
+        );
+        if new_sel.is_some() {
+            self.scheduled_selected = new_sel;
+        }
+    }
+
+    /// The Apps tab: the startup entries, as before the tabs.
+    fn draw_apps(&mut self, ui: &mut Ui, ctx: &PageCtx, actions: &mut Vec<Action>) {
+        // A tab opened this frame is read before it is drawn.
+        if self.list.is_none() {
+            self.reload(ctx.system, ctx.availability);
+        }
+        let list = self.list.clone().unwrap_or_default();
         // A system without startup apps is not an error: no red mark.
         if let Some(why) = ctx.availability.unavailable_text(SystemFacility::StartupEntries) {
-            summary_band(ui, Mark::None, "Startup apps are not listed on this system", &why);
+            summary_band(ui, Mark::None, tr("startup.unavailable"), &why);
             return;
         }
         let off = list.iter().filter(|r| !r.enabled).count();
-        let off = match off {
-            0 => String::new(),
-            1 => "1 of them is turned off. ".to_string(),
-            n => format!("{n} of them are turned off. "),
+        let sources = crate::startup_entries::sources_note();
+        let sub = match off {
+            0 => tf("startup.band.sub", &[("sources", &sources)]),
+            n => tn("startup.band.subWithOff", n as u64, &[("sources", &sources)]),
         };
-        let sub = format!("{off}{}, read when the page opens and on Refresh.", crate::startup_entries::sources_note());
         summary_band(ui, Mark::None, &startup_headline(&list), &sub);
         for notice in &self.notices {
             let t = theme::of_ui(ui);
-            ui.label(egui::RichText::new(format!("Could not read {notice}")).color(t.red).font(t.fonts.label.clone()));
+            ui.label(egui::RichText::new(tf("startup.couldNotRead", &[("notice", notice)])).color(t.red).font(t.fonts.label.clone()));
         }
         let selected = self.selected;
         // The rows by the column last clicked; a row keeps its place in
@@ -111,10 +315,16 @@ impl CorePage for StartupPage {
                         .column(Column::initial(170.0).clip(true))
                         .column(Column::remainder().clip(true))
                         .header(TABLE_HEADER_HEIGHT, |mut h| {
-                            for t in ["Name", "Status", "Location", "Command"] {
+                            // The column (the name the saved sort keeps) and its words.
+                            for (column, label) in [
+                                ("Name", tr("startup.columns.name")),
+                                ("Status", tr("startup.columns.status")),
+                                ("Location", tr("startup.columns.location")),
+                                ("Command", tr("startup.columns.command")),
+                            ] {
                                 h.col(|ui| {
-                                    if parts::sortable_heading(ui, t, sort) {
-                                        new_sort = Some(sort.clicked(t));
+                                    if parts::sortable_heading_of(ui, column, label, sort) {
+                                        new_sort = Some(sort.clicked(column));
                                     }
                                 });
                             }
@@ -133,7 +343,7 @@ impl CorePage for StartupPage {
                                     cell_text(ui, status_word(r), ink, on);
                                 });
                                 row.col(|ui| {
-                                    cell_text(ui, &r.location, CellInk::Soft, on);
+                                    cell_text(ui, location_word(&r.location), CellInk::Soft, on);
                                 });
                                 row.col(|ui| {
                                     cell_text(ui, &r.command, CellInk::Soft, on);
@@ -147,11 +357,11 @@ impl CorePage for StartupPage {
                                         actions.push(Action::Startup(r.id.clone(), !r.enabled));
                                         ui.close();
                                     }
-                                    if ui.button("Open file location").clicked() {
+                                    if ui.button(tr("startup.actions.openLocation")).clicked() {
                                         actions.push(Action::OpenLocation(location_target(r)));
                                         ui.close();
                                     }
-                                    if ui.button("Search online").clicked() {
+                                    if ui.button(tr("startup.actions.searchOnline")).clicked() {
                                         actions.push(Action::SearchOnline(r.name.clone()));
                                         ui.close();
                                     }
@@ -188,7 +398,7 @@ fn startup_order(a: &StartupRow, b: &StartupRow, column: &str) -> std::cmp::Orde
     match column {
         "Name" => by_words(&a.name, &b.name),
         "Status" => by_words(status_word(a), status_word(b)),
-        "Location" => by_words(&a.location, &b.location),
+        "Location" => by_words(location_word(&a.location), location_word(&b.location)),
         "Command" => by_words(&a.command, &b.command),
         _ => std::cmp::Ordering::Equal,
     }
@@ -201,19 +411,38 @@ const LOGIN_ITEM: &str = "Login Item";
 /// is removed and added back; any other entry is disabled and enabled.
 fn toggle_word(r: &StartupRow) -> &'static str {
     match (r.location == LOGIN_ITEM, r.enabled) {
-        (true, true) => "Remove",
-        (true, false) => "Add back",
-        (false, true) => "Disable",
-        (false, false) => "Enable",
+        (true, true) => tr("startup.actions.remove"),
+        (true, false) => tr("startup.actions.addBack"),
+        (false, true) => tr("startup.actions.disable"),
+        (false, false) => tr("startup.actions.enable"),
     }
 }
 
 /// The status of `r`: a Login Item turned off is removed, not disabled.
 fn status_word(r: &StartupRow) -> &'static str {
     match (r.location == LOGIN_ITEM, r.enabled) {
-        (_, true) => "Enabled",
-        (true, false) => "Removed",
-        (false, false) => "Disabled",
+        (_, true) => tr("startup.status.enabled"),
+        (true, false) => tr("startup.status.removed"),
+        (false, false) => tr("startup.status.disabled"),
+    }
+}
+
+/// An entry's location (the sources fill it in English, the words they and
+/// the page reason about) in the active language; a location no key knows
+/// (a folder) is shown as it is.
+fn location_word(location: &str) -> &str {
+    match location {
+        LOGIN_ITEM => tr("startup.location.loginItem"),
+        "User LaunchAgent" => tr("startup.location.userLaunchAgent"),
+        "Mac-wide LaunchAgent" => tr("startup.location.macLaunchAgent"),
+        "LaunchDaemon" => tr("startup.location.launchDaemon"),
+        "Registry (current user)" => tr("startup.location.registryUser"),
+        "Registry (all users)" => tr("startup.location.registryAll"),
+        "Startup folder" => tr("startup.location.startupFolder"),
+        "User service" => tr("startup.location.userService"),
+        "User autostart" => tr("startup.location.userAutostart"),
+        "System autostart" => tr("startup.location.systemAutostart"),
+        other => other,
     }
 }
 
@@ -222,8 +451,14 @@ fn status_word(r: &StartupRow) -> &'static str {
 fn startup_detail(ui: &mut Ui, r: &StartupRow) -> bool {
     panel_title(ui, &r.name);
     // A field the entry has not is left out, not shown empty.
-    let (labels, values): (Vec<&str>, Vec<&str>) =
-        [("Status", status_word(r)), ("Location", r.location.as_str()), ("Command", r.command.as_str())].into_iter().filter(|(_, v)| !v.is_empty()).unzip();
+    let (labels, values): (Vec<&str>, Vec<&str>) = [
+        (tr("startup.columns.status"), status_word(r)),
+        (tr("startup.columns.location"), location_word(&r.location)),
+        (tr("startup.columns.command"), r.command.as_str()),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !v.is_empty())
+    .unzip();
     facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
     ui.add_space(8.0);
     parts::outline_button(ui, toggle_word(r), true).clicked()
@@ -239,282 +474,125 @@ fn location_target(r: &StartupRow) -> String {
     }
 }
 
+/// The Scheduled tab's switch that shows the system tasks.
+const SHOW_SYSTEM: &str = "startup.scheduled.showSystem";
+
+/// The Scheduled tab's columns.
+const SCHEDULED_HEADINGS: [&str; 5] = ["startup.scheduled.columns.name", "startup.scheduled.columns.status", crate::scheduled_tasks::PROGRAM_LABEL, "startup.scheduled.columns.lastRun", "startup.scheduled.columns.nextRun"];
+
+/// What the chosen task offers, with the action each asks for: Turn off or
+/// Turn on when its source can change it and says whether it is on, Run now
+/// when its source can run it.
+fn scheduled_actions(r: &ScheduledRow) -> Vec<(&'static str, Action)> {
+    let mut offered = Vec::new();
+    if let Some(on) = r.enabled.filter(|_| r.can_change) {
+        offered.push((tr(if on { "startup.scheduled.actions.turnOff" } else { "startup.scheduled.actions.turnOn" }), Action::ScheduledEnable(r.id.clone(), !on)));
+    }
+    if r.can_run {
+        offered.push((tr("startup.scheduled.actions.runNow"), Action::RunScheduled(r.id.clone())));
+    }
+    offered
+}
+
+/// A task's state as the list and the panel show it: its word, the colour
+/// of its dot and its ink. A task with no on/off state (a cron job) shows
+/// "—" without a dot.
+fn scheduled_state(t: &theme::Theme, r: &ScheduledRow) -> (&'static str, Option<egui::Color32>, CellInk) {
+    match r.enabled {
+        Some(true) => (tr("startup.scheduled.status.on"), Some(t.green), CellInk::Main),
+        Some(false) => (tr("startup.scheduled.status.off"), Some(t.faint), CellInk::Faint),
+        None => (tr("startup.scheduled.status.none"), None, CellInk::Faint),
+    }
+}
+
+/// The Scheduled tab's side panel: the chosen task's name, its state and
+/// last result (or next run) as figures, why it can only be viewed when it
+/// can, its other fields, those it has, and what it offers
+/// ([`scheduled_actions`]) under a rule. The action clicked, if any.
+fn scheduled_detail(ui: &mut Ui, r: &ScheduledRow, publisher: &str) -> Option<Action> {
+    let t = theme::of_ui(ui);
+    panel_title(ui, &r.name);
+    let (status, _, _) = scheduled_state(&t, r);
+    let status_ink = if r.enabled == Some(true) { t.green } else { t.label };
+    // The second figure: what the last run returned when the source says
+    // (Task Scheduler), else when it runs next.
+    let (second, value) = if r.last_result.is_empty() {
+        ("startup.scheduled.columns.nextRun", r.next_run.as_str())
+    } else {
+        ("startup.scheduled.columns.lastResult", r.last_result.as_str())
+    };
+    let none = tr("startup.scheduled.status.none");
+    let value = if value.is_empty() { none } else { value };
+    parts::panel_figures(ui, &[(tr("startup.scheduled.columns.status"), status, status_ink), (tr(second), value, t.text)]);
+    // A view-only task (a cron job) says why it has no switch and no Run now.
+    if !r.view_only.is_empty() {
+        parts::neutral_note(ui, &r.view_only);
+    }
+    // The fields the figures do not show; one the task has not is left out.
+    let (labels, values): (Vec<&str>, Vec<&str>) = [
+        (crate::scheduled_tasks::PROGRAM_LABEL, r.starts.as_str()),
+        ("startup.scheduled.columns.trigger", r.trigger.as_str()),
+        ("startup.scheduled.columns.lastRun", r.last_run.as_str()),
+        ("startup.scheduled.columns.nextRun", r.next_run.as_str()),
+        ("startup.scheduled.columns.lastResult", r.last_result.as_str()),
+        ("startup.scheduled.columns.publisher", publisher),
+    ]
+    .into_iter()
+    .filter(|(key, v)| !v.is_empty() && *key != second)
+    .map(|(key, v)| (tr(key), v))
+    .unzip();
+    facts(ui, &labels, |ui, i| fact_values(ui, &values, i));
+    let offered = scheduled_actions(r);
+    if offered.is_empty() {
+        return None;
+    }
+    // The switch first, as the main action; Run now outlined beside it.
+    let can_switch = r.can_change && r.enabled.is_some();
+    parts::panel_actions(ui, |ui| {
+        let mut clicked = None;
+        for (i, (word, action)) in offered.into_iter().enumerate() {
+            let b = if i == 0 && can_switch { parts::primary_button(ui, word, true) } else { parts::outline_button(ui, word, true) };
+            if b.clicked() {
+                clicked = Some(action);
+            }
+        }
+        clicked
+    })
+}
+
+/// "3 tasks are not shown: this account cannot read them"; nothing when
+/// every task could be read.
+fn not_shown_line(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        n => Some(tn("startup.scheduled.notShown", n as u64, &[])),
+    }
+}
+
+/// "3 of 5 tasks are on", out of the tasks that are on or off (a cron job
+/// or a static timer is neither); "4 tasks are listed" when none is either;
+/// "No scheduled tasks were found" for an empty list.
+fn scheduled_headline(rows: &[ScheduledRow]) -> String {
+    if rows.is_empty() {
+        return tr("startup.scheduled.headline.none").to_string();
+    }
+    let stated = rows.iter().filter(|r| r.enabled.is_some()).count();
+    if stated == 0 {
+        return tn("startup.scheduled.headline.listed", rows.len() as u64, &[]);
+    }
+    let on = rows.iter().filter(|r| r.enabled == Some(true)).count();
+    tn("startup.scheduled.headline.on", on as u64, &[("total", &stated)])
+}
+
 /// "9 of 32 startup apps are enabled"; "No startup apps were found" for
 /// an empty list.
 fn startup_headline(rows: &[StartupRow]) -> String {
     if rows.is_empty() {
-        return "No startup apps were found".to_string();
+        return tr("startup.headline.none").to_string();
     }
     let on = rows.iter().filter(|r| r.enabled).count();
-    let verb = if on == 1 { "is" } else { "are" };
-    format!("{on} of {} startup apps {verb} enabled", rows.len())
+    tn("startup.headline.enabled", on as u64, &[("total", &rows.len())])
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::list_pages::testing::{click, has, texts, Env};
-    use crate::theme;
-    use crate::widgets::parts::EMPTY_DETAIL;
-
-    fn startup(enabled: bool) -> StartupRow {
-        StartupRow { enabled, ..Default::default() }
-    }
-
-    fn entry(id: &str, name: &str, enabled: bool) -> StartupRow {
-        StartupRow { id: id.into(), name: name.into(), enabled, ..Default::default() }
-    }
-
-    fn ui_ctx() -> egui::Context {
-        crate::test_ui::context(theme::Mode::Dark)
-    }
-
-    fn words(draw: impl FnMut(&mut Ui)) -> Vec<String> {
-        crate::test_ui::texts(&crate::test_ui::run(&ui_ctx(), (1300.0, 800.0), vec![], draw))
-    }
-
-    /// The names in the order the list shows them.
-    fn names_shown(shown: &[String], names: &[&str]) -> Vec<String> {
-        shown.iter().filter(|w| names.contains(&w.as_str())).cloned().collect()
-    }
-
-    #[test]
-    fn a_click_on_a_heading_sorts_by_its_column_and_a_second_click_turns_it_around() {
-        let mut env = Env::new();
-        env.system.script_startup(vec![entry("b", "Discord", true), entry("a", "steam", false), entry("c", "Alacritty", true)]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        let names = ["Discord", "steam", "Alacritty"];
-        assert_eq!(names_shown(&texts(&ui, &mut page, &env.ctx()), &names), names, "the order as read, before any click");
-        for (want, descending) in [(["Alacritty", "Discord", "steam"], false), (["steam", "Discord", "Alacritty"], true)] {
-            let actions = click(&ui, &mut page, &env.ctx(), "Name");
-            let [Action::ChangeSettings(change)] = actions.as_slice() else { panic!("one settings change: {actions:?}") };
-            change.apply(&mut env.settings);
-            assert_eq!(env.settings.startup_sort, crate::settings::TableSort { column: "Name".into(), descending }, "saved");
-            assert_eq!(names_shown(&texts(&ui, &mut page, &env.ctx()), &names), want, "A to Z, ignoring case, then Z to A");
-        }
-        // The status sorts too, and a choice follows its row, not its place.
-        click(&ui, &mut page, &env.ctx(), "Alacritty");
-        let actions = click(&ui, &mut page, &env.ctx(), "Status");
-        let [Action::ChangeSettings(change)] = actions.as_slice() else { panic!("{actions:?}") };
-        change.apply(&mut env.settings);
-        let shown = texts(&ui, &mut page, &env.ctx());
-        assert_eq!(names_shown(&shown, &names).first().map(String::as_str), Some("steam"), "Disabled before Enabled: {shown:?}");
-        assert!(has(&shown, "Disable"), "Alacritty, enabled, is still the chosen one: {shown:?}");
-    }
-
-    #[test]
-    fn the_startup_panel_holds_the_rows_fields() {
-        let r = StartupRow { name: "Steam".into(), command: "steam.exe -silent".into(), location: "HKCU Run".into(), enabled: false, ..Default::default() };
-        let shown = words(|ui| {
-            startup_detail(ui, &r);
-        });
-        for w in ["Steam", "Status", "Disabled", "Location", "HKCU Run", "Command", "steam.exe -silent", "Enable"] {
-            assert!(has(&shown, w), "{w} in {shown:?}");
-        }
-    }
-
-    #[test]
-    fn the_startup_side_panel_shows_the_chosen_app_and_enable_or_disable() {
-        let env = Env::new();
-        let steam = StartupRow { name: "Steam".into(), command: "steam.exe -silent".into(), location: "HKCU Run".into(), enabled: true, ..Default::default() };
-        env.system.script_startup(vec![steam, startup(false)]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        let none = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&none, EMPTY_DETAIL), "{none:?}");
-        click(&ui, &mut page, &env.ctx(), "Steam");
-        let chosen = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&chosen, EMPTY_DETAIL));
-        assert_eq!(chosen.iter().filter(|w| *w == "HKCU Run").count(), 2, "the location in the list and in the panel");
-        assert_eq!(chosen.iter().filter(|w| *w == "Disable").count(), 2, "Disable in the header and in the panel");
-    }
-
-    #[test]
-    fn a_login_item_is_removed_and_added_back_not_disabled() {
-        let env = Env::new();
-        let notes = StartupRow { id: "login-items/Notes".into(), name: "Notes".into(), command: "/Applications/Notes.app".into(), location: "Login Item".into(), enabled: true, ..Default::default() };
-        let gone = StartupRow { id: "login-items/Spotify".into(), name: "Spotify".into(), command: "/Applications/Spotify.app".into(), location: "Login Item".into(), enabled: false, ..Default::default() };
-        env.system.script_startup(vec![notes, gone]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        click(&ui, &mut page, &env.ctx(), "Notes");
-        let shown = texts(&ui, &mut page, &env.ctx());
-        assert_eq!(shown.iter().filter(|w| *w == "Remove").count(), 2, "Remove in the header and in the panel: {shown:?}");
-        assert!(!has(&shown, "Disable") && !has(&shown, "Disabled"), "{shown:?}");
-        assert!(has(&shown, "Removed"), "the removed one's status: {shown:?}");
-        let actions = click(&ui, &mut page, &env.ctx(), "Remove");
-        assert!(actions.iter().any(|a| matches!(a, Action::Startup(id, false) if id == "login-items/Notes")), "{actions:?}");
-        click(&ui, &mut page, &env.ctx(), "Spotify");
-        let shown = texts(&ui, &mut page, &env.ctx());
-        assert_eq!(shown.iter().filter(|w| *w == "Add back").count(), 2, "{shown:?}");
-    }
-
-    #[test]
-    fn open_file_location_shows_the_entrys_own_file_when_it_has_one_else_the_program() {
-        let desktop = StartupRow { command: "notes --background".into(), file: "/home/u/.config/autostart/notes.desktop".into(), ..Default::default() };
-        assert_eq!(location_target(&desktop), "/home/u/.config/autostart/notes.desktop");
-        let run = StartupRow { command: r#""C:\Tools\tool.exe" -x"#.into(), ..Default::default() };
-        assert_eq!(location_target(&run), r"C:\Tools\tool.exe");
-    }
-
-    #[test]
-    fn an_unavailable_startup_list_shows_the_unavailable_state_and_reads_nothing() {
-        let mut env = Env::new();
-        env.availability = crate::availability::Availability::everything_without(&[SystemFacility::StartupEntries]);
-        env.system.script_startup(vec![entry("a", "Steam", true)]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        let shown = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&shown, "Startup apps"), "the page stays: {shown:?}");
-        assert!(has(&shown, "Not available on this system."), "{shown:?}");
-        assert!(!shown.iter().any(|w| w.contains("could not be read")), "a missing facility is not an error: {shown:?}");
-        assert!(!has(&shown, "Steam") && !shown.iter().any(|w| w.contains("startup apps are enabled")), "not an empty or a real list: {shown:?}");
-        assert_eq!(env.system.startup_reads(), 0, "nothing is read");
-    }
-
-    #[test]
-    fn a_startup_source_that_could_not_be_read_is_told_on_the_page_beside_the_others_entries() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true)]);
-        env.system.script_startup_notices(vec!["systemd user services: boom".into()]);
-        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
-        assert!(has(&shown, "Steam"), "{shown:?}");
-        assert!(has(&shown, "Could not read systemd user services: boom"), "{shown:?}");
-        let clean = Env::new();
-        clean.system.script_startup(vec![entry("a", "Steam", true)]);
-        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &clean.ctx());
-        assert!(!shown.iter().any(|w| w.starts_with("Could not read")), "{shown:?}");
-    }
-
-    #[test]
-    fn the_startup_table_has_no_impact_column() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true)]);
-        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
-        for heading in ["Name", "Status", "Location", "Command"] {
-            assert!(has(&shown, heading), "{heading} in {shown:?}");
-        }
-        assert!(!shown.iter().any(|w| w.to_lowercase().contains("impact")), "no blank or invented impact: {shown:?}");
-    }
-
-    #[test]
-    fn the_startup_band_names_where_the_list_comes_from() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true)]);
-        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
-        let note = crate::startup_entries::sources_note();
-        assert!(shown.iter().any(|w| w.contains(note)), "{note} in {shown:?}");
-    }
-
-    #[test]
-    fn an_empty_startup_list_says_so_without_zero_counts() {
-        let env = Env::new();
-        env.system.script_startup(vec![]);
-        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
-        assert!(has(&shown, "No startup apps were found"), "{shown:?}");
-        assert!(!shown.iter().any(|w| w.contains("0 of")), "{shown:?}");
-    }
-
-    #[test]
-    fn the_band_tells_how_many_are_off_only_when_some_are() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true)]);
-        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
-        assert!(!shown.iter().any(|w| w.contains("turned off")), "{shown:?}");
-        env.system.script_startup(vec![entry("a", "Steam", true), entry("b", "Zoom", false)]);
-        let shown = texts(&ui_ctx(), &mut StartupPage::default(), &env.ctx());
-        assert!(shown.iter().any(|w| w.starts_with("1 of them is turned off.")), "{shown:?}");
-    }
-
-    #[test]
-    fn the_startup_panel_leaves_out_an_empty_field() {
-        let r = StartupRow { name: "Notes".into(), enabled: true, location: "Autostart".into(), ..Default::default() };
-        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
-        let out = crate::test_ui::run(&ctx, (400.0, 400.0), vec![], |ui| {
-            startup_detail(ui, &r);
-        });
-        let shown = crate::test_ui::texts(&out);
-        assert!(has(&shown, "Location") && has(&shown, "Autostart"), "{shown:?}");
-        assert!(!has(&shown, "Command"), "no command, no row: {shown:?}");
-    }
-
-    #[test]
-    fn the_startup_band_counts_the_enabled_apps() {
-        assert_eq!(startup_headline(&[startup(true), startup(false), startup(true)]), "2 of 3 startup apps are enabled");
-        assert_eq!(startup_headline(&[startup(true), startup(false)]), "1 of 2 startup apps is enabled");
-    }
-
-    #[test]
-    fn the_first_draw_of_startup_reads_the_list_once_and_keeps_the_headline() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true), entry("b", "Discord", false), entry("c", "Zoom", true)]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        let first = texts(&ui, &mut page, &env.ctx());
-        let second = texts(&ui, &mut page, &env.ctx());
-        assert_eq!(env.system.startup_reads(), 1, "drawn twice, read once");
-        assert!(has(&first, "2 of 3 startup apps are enabled"), "{first:?}");
-        assert!(has(&second, "Discord"), "{second:?}");
-    }
-
-    #[test]
-    fn a_refresh_asked_of_the_page_rereads_the_list() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true)]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        texts(&ui, &mut page, &env.ctx());
-        env.system.script_startup(vec![entry("a", "Steam", true), entry("b", "Discord", true)]);
-        page.refresh(&env.ctx());
-        assert_eq!(env.system.startup_reads(), 2);
-        let shown = texts(&ui, &mut page, &env.ctx());
-        assert!(has(&shown, "2 of 2 startup apps are enabled"), "{shown:?}");
-    }
-
-    #[test]
-    fn refresh_on_startup_rereads_the_list() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true)]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        texts(&ui, &mut page, &env.ctx());
-        click(&ui, &mut page, &env.ctx(), "Refresh");
-        assert_eq!(env.system.startup_reads(), 2, "the first draw and the click");
-    }
-
-    #[test]
-    fn the_startup_header_action_names_the_chosen_entry_not_its_position() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true), entry("b", "Discord", true)]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        click(&ui, &mut page, &env.ctx(), "Discord");
-        let actions = click(&ui, &mut page, &env.ctx(), "Disable");
-        assert_eq!(actions, vec![Action::Startup("b".into(), false)]);
-    }
-
-    #[test]
-    fn the_chosen_entry_stays_chosen_while_the_page_is_hidden() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("a", "Steam", true), entry("b", "Discord", false)]);
-        let mut page = StartupPage::default();
-        let ui = ui_ctx();
-        click(&ui, &mut page, &env.ctx(), "Discord");
-        // Another page is shown for a while: this one is not drawn.
-        let back = texts(&ui, &mut page, &env.ctx());
-        assert!(!has(&back, EMPTY_DETAIL), "{back:?}");
-        assert_eq!(back.iter().filter(|w| *w == "Enable").count(), 2, "the actions of the chosen entry");
-    }
-
-    #[test]
-    fn the_page_names_an_entry_by_its_id_from_the_list_it_last_read() {
-        let env = Env::new();
-        env.system.script_startup(vec![entry("run|Steam", "Steam", true)]);
-        let mut page = StartupPage::default();
-        assert_eq!(page.name_of("run|Steam"), None, "nothing is read yet");
-        texts(&ui_ctx(), &mut page, &env.ctx());
-        assert_eq!(page.name_of("run|Steam").as_deref(), Some("Steam"));
-        assert_eq!(page.name_of("run|Gone"), None);
-    }
-}
+mod tests;

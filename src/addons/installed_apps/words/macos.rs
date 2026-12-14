@@ -7,19 +7,15 @@ use crate::addons::Requirements;
 use crate::system::System;
 
 pub const WORDS: Words = Words {
-    description: "Installed apps, Mac App Store apps and Homebrew casks, and their uninstall.",
+    description: "installedApps.words.description.macos",
     requirements: Requirements {
         systems: &System::ALL,
         admin: false,
         network: false,
-        programs: &["Homebrew (for casks)", "Spotlight (mdls)", "Finder"],
-        note: Some(
-            "The apps are read from /Applications and ~/Applications, the casks from Homebrew's Caskroom, and when each \
-was last opened from Spotlight. Uninstalling moves an app to the Trash through the Finder, which asks for your password when the app \
-is not yours; a cask is uninstalled with Homebrew.",
-        ),
+        programs: &["installedApps.words.programs.homebrew.macos", "Spotlight (mdls)", "Finder"],
+        note: Some("installedApps.words.note.macos"),
     },
-    nothing_reported: Some("No app bundle or Homebrew cask was found in the application folders."),
+    nothing_reported: Some("installedApps.words.nothingReported.macos"),
     no_source: None,
     essential_package: None,
     held_package: None,

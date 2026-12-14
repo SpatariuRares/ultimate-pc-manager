@@ -1,0 +1,3922 @@
+{
+  "language": {
+    "name": "English"
+  },
+  "settings": {
+    "title": "Settings",
+    "search": "Find a setting",
+    "noMatch": "No setting matches “{query}”.",
+    "band": {
+      "title": "Every setting applies as soon as you change it",
+      "sub": "There is nothing to save: settings are saved automatically.",
+      "reset": "Reset to defaults"
+    },
+    "categories": {
+      "app": "App",
+      "general": "General",
+      "appearance": "Appearance",
+      "addons": "Add-ons",
+      "manage": "Manage",
+      "about": "About & support"
+    },
+    "cards": {
+      "general": "How the app starts and refreshes.",
+      "appearance": "The language, the theme, the units figures are shown in and the graph colours.",
+      "about": "The project lives on donations.",
+      "openAddon": "Open {name}"
+    },
+    "general": {
+      "startAndRefresh": "Start and refresh",
+      "speed": "Real-time update speed",
+      "speedHint": "How often graphs and lists read the PC",
+      "speeds": {
+        "fast": "Fast — 4/sec",
+        "high": "High — 2/sec",
+        "normal": "Normal — 1/sec",
+        "slow": "Slow — 0.5/sec",
+        "paused": "Paused"
+      },
+      "minimizedProcessList": "Process list while minimized",
+      "minimizedProcessListHint": "How often the process list is read while the window is minimized",
+      "minimizedRates": {
+        "updateSpeed": "At the update speed",
+        "every5s": "Every 5 s",
+        "every15s": "Every 15 s",
+        "every60s": "Every 60 s"
+      },
+      "startPage": "Default start page",
+      "startPageHint": "The page shown when the app opens",
+      "lastUsed": "Last used",
+      "processes": "Processes",
+      "highlightUpdates": "Highlight Process Updates",
+      "showSelf": "Show Task Manager in Reports",
+      "hideMicrosoft": "Hide Microsoft Services and Processes",
+      "hideMicrosoftNote": "Hides services and processes whose program file carries a verified Microsoft Windows signature.",
+      "askEfficiency": "Ask before applying Efficiency mode",
+      "aiClients": {
+        "title": "AI clients",
+        "answer": "Answer AI clients (MCP)",
+        "answerNote": "While the app is open, an AI client started with --mcp can read this PC (read-only, never sent over the network)",
+        "status": "Status",
+        "notAnswering": "Not answering",
+        "waiting": "Waiting for an AI client",
+        "connected_one": "{count} AI client connected",
+        "connected_other": "{count} AI clients connected",
+        "couldNotStart": "Could not start",
+        "couldNotAnswer": "AI clients (MCP) could not be answered: {error}",
+        "failedHint": "{why}. Turn the switch off and on to try again.",
+        "commandLine": "Command line",
+        "commandNote": "The command to add to your AI client's MCP servers",
+        "copy": "Copy",
+        "copied": "Copied"
+      },
+      "window": "Window",
+      "alwaysOnTop": "Always on top",
+      "alwaysOnTopHint": "Keep the app above other windows"
+    },
+    "appearance": {
+      "language": "Language",
+      "appLanguage": "App language",
+      "appLanguageHint": "Follows the system unless you pick one",
+      "cjkFontMissing": "No Chinese font was found on this system, so Chinese text shows as boxes. Install one (for example Noto Sans CJK SC), then restart the app.",
+      "system": "System ({language})",
+      "look": "Look",
+      "theme": "App theme",
+      "light": "Light",
+      "dark": "Dark",
+      "units": "Units",
+      "temperature": "Temperature",
+      "celsius": "Celsius (°C)",
+      "fahrenheit": "Fahrenheit (°F)",
+      "networkSpeed": "Network speed",
+      "networkSpeedHint": "Bits per second (Mbps) or bytes per second (MB/sec)",
+      "bytes": "MB/sec",
+      "bits": "Mbps",
+      "graphColours": "Graph colours"
+    },
+    "about": {
+      "donate": "Buy me a coffee",
+      "github": "GitHub",
+      "donateLine": "Every add-on is free. If the app saves you time, a coffee helps keep it going.",
+      "remembered": "Settings are saved in settings.json with the app's data. Column widths, sort orders and the window position are remembered without a control here."
+    },
+    "addons": {
+      "title": "Add-ons",
+      "core": "Core, always on",
+      "on": "On",
+      "state": "Add-on · {state}",
+      "needs": "Needs"
+    }
+  },
+  "addons": {
+    "tier": {
+      "free": "Free",
+      "paid": "Paid"
+    },
+    "recordingOff": "No add-on that records sensors is on: turn one on in Settings › Add-ons to record.",
+    "lastChecked": "Last checked at {time}",
+    "switch": {
+      "on": "On",
+      "off": "Off",
+      "stopping": "Turns off when the current operation ends",
+      "stoppingHint": "An install, uninstall or update is running and is not cut short.",
+      "stoppingBadge": "Turns off when done"
+    },
+    "act": {
+      "turnOn": "Turn on",
+      "turnOff": "Turn off",
+      "openPage": "Open page"
+    },
+    "needs": {
+      "admin": "Asks for administrator rights for some actions",
+      "internet": "Uses the internet",
+      "programs": "Runs {programs}",
+      "and": " and ",
+      "nothing": "Needs nothing extra"
+    },
+    "use": {
+      "cpu": "CPU",
+      "network": "Network",
+      "disk": "Disk",
+      "when": "When",
+      "none": "None",
+      "low": "Low",
+      "medium": "Medium",
+      "highWhileRunning": "High while running",
+      "onOpenAndActions": "On open and on your actions"
+    },
+    "overview": {
+      "banner_one": "{on} of {count} add-on on",
+      "banner_other": "{on} of {count} add-ons on",
+      "coreNote": "Core pages are always on.",
+      "saved": "Changes apply at once and are saved.",
+      "oneStopping": "{name} turns off when the current operation ends.",
+      "manyStopping": "{names} turn off when their current operations end."
+    },
+    "queue": {
+      "installing_one": "{name} is installing {count} item",
+      "installing_other": "{name} is installing {count} items",
+      "updating_one": "{name} is updating {count} item",
+      "updating_other": "{name} is updating {count} items",
+      "uninstalling_one": "{name} is uninstalling {count} item",
+      "uninstalling_other": "{name} is uninstalling {count} items",
+      "changing_one": "{name} is changing {count} item",
+      "changing_other": "{name} is changing {count} items",
+      "repairing_one": "{name} is repairing {count} item",
+      "repairing_other": "{name} is repairing {count} items",
+      "waiting": "{doing}; this starts when it is done…"
+    }
+  },
+  "powerFreq": {
+    "name": "Power & Freq",
+    "description": "Hardware sensors of the CPU, GPUs, NPU, disks, power and battery: clocks, load, temperatures, power and S.M.A.R.T.",
+    "use": {
+      "when": "While its page or its Summary tile is shown, or while an alert is set"
+    },
+    "off": "Power & Freq is off.",
+    "waiting": "Waiting for all sensors to report...",
+    "band": {
+      "noClock": "The cores' clock is not available",
+      "noBase": "Cores run at {clock}",
+      "above": "Cores run at {clock}, {percent}% above the {base} base",
+      "below": "Cores run at {clock}, {percent}% below the {base} base",
+      "belowLimited": "Cores run at {clock}, {percent}% below the {base} base: {reason} limit",
+      "at": "Cores run at {clock}, at the {base} base",
+      "getAmdAddon": "Get AMD's add-on",
+      "restartAsAdmin": "Restart as administrator",
+      "maxSeen": "max seen {clock}",
+      "tick": "tick = {clock} base"
+    },
+    "details": {
+      "reported": "Reported {clock}",
+      "parked_one": "{count} logical processor parked",
+      "parked_other": "{count} logical processors parked",
+      "powerPlan": "Power plan: {plan}",
+      "powerSource": "Power source: {source}",
+      "package": "Package {temperature}",
+      "notRead": "no provider on this PC yet"
+    },
+    "tiles": {
+      "coreAverage": "Core Average",
+      "baseFrequency": "Base frequency",
+      "powerSource": "Power source",
+      "thermalState": "Thermal state",
+      "minMax": "Min {min} · Max {max}",
+      "logicalProcessors_one": "{count} logical processor",
+      "logicalProcessors_other": "{count} logical processors"
+    },
+    "summary": {
+      "coreAverage": "Core Average: {value}",
+      "packageTemperature": "Package temperature: {value}",
+      "packagePower": "Package power: {value}",
+      "powerMode": "Power mode: {value}",
+      "unpin": "Unpin"
+    },
+    "tree": {
+      "thisPc": "This PC",
+      "stale": "(stale)",
+      "sensor": "Sensor",
+      "value": "Value",
+      "min": "Min",
+      "avg": "Avg",
+      "max": "Max",
+      "alert": "Alert",
+      "find": "Find a sensor",
+      "resetStatistics": "Reset statistics",
+      "resetStatisticsHint": "Min, Avg and Max start again from now",
+      "statistics": "Statistics {since}",
+      "collapseAll": "Collapse all",
+      "expandAll": "Expand all",
+      "noMatch": "No sensor called “{query}”."
+    },
+    "record": {
+      "button": "Record with Flight Recorder",
+      "off": "Flight Recorder is off: turn it on in Settings › Add-ons to record.",
+      "recording": "Recording…",
+      "stop": "Stop",
+      "stopHint": "Stop the Flight Recorder recording"
+    },
+    "probe": {
+      "title": "Manual SMART Probe",
+      "question": "Probe SMART data once now?",
+      "probe": "Probe",
+      "cancel": "Cancel"
+    },
+    "panel": {
+      "lastMinute": "Last minute",
+      "readFrom": "Read from",
+      "copyReading": "Copy reading",
+      "pin": "Pin to Summary",
+      "unpin": "Unpin from Summary",
+      "notOnThisPc": "not on this PC",
+      "sources": "Sources on this PC",
+      "working": "Working",
+      "noValue": "no value",
+      "ecoqos": "To slow down a single program (EcoQoS), use Processes › Efficiency mode.",
+      "graphCaption": "{shown}; dashed line = {clock} base",
+      "copyStats": ", Min {min}, Avg {avg}, Max {max}, {since}",
+      "copySource": ", read from {source}"
+    },
+    "notice": {
+      "newerAddon": "Ryzen temperature and power need a newer add-on from AMD; see {site}",
+      "freeAddon": "Ryzen temperature and power need a free add-on from AMD; see {site}",
+      "restartForRyzen": "Restart as administrator to read Ryzen temperature and power",
+      "someNeedAdmin": "Some sensors need administrator"
+    },
+    "settings": {
+      "readings": "Readings",
+      "showUnavailable": "Show readings that are not available",
+      "allowProbe": "Allow the Manual SMART Probe",
+      "summary": "Summary",
+      "summaryTile": "Show a tile on Summary",
+      "summaryTileNote": "Reads the sensors while Summary is open",
+      "graph": "Sensor graph",
+      "graphShows": "The sensor graph shows the",
+      "powerMode": "Power mode"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "about": "A system notification when a sensor stays past a value for the time set, and another once it is back for the same time. While an alert exists, the sensors are read in the background.",
+      "notIncluded": "Not included in this version.",
+      "above": "above",
+      "below": "below",
+      "for": "for",
+      "delete": "Delete",
+      "add": "Add alert",
+      "quiet": "Quiet: {reason}",
+      "triggered": "Triggered",
+      "triggeredWhen": "Triggered · {when}",
+      "lastTriggered": "Last triggered {when}",
+      "dayAt": "{day} at {time}",
+      "notRead": "This sensor is not read on this PC.",
+      "unavailable": "Unavailable",
+      "notStarted": "The alerts could not be watched: their thread did not start ({error})",
+      "active_one": "{count} alert triggered",
+      "active_other": "{count} alerts triggered",
+      "triggeredTitle": "Alert: {sensor}",
+      "clearedTitle": "Alert cleared: {sensor}",
+      "triggeredAbove": "Above {threshold} for {duration} (now {value}).",
+      "triggeredBelow": "Below {threshold} for {duration} (now {value}).",
+      "clearedAbove": "No longer above {threshold} for {duration} (now {value}).",
+      "clearedBelow": "No longer below {threshold} for {duration} (now {value})."
+    },
+    "words": {
+      "programs": {
+        "makers": {
+          "windows": "the hardware makers' libraries (NVML, ADLX, IGCL, AMD's SDK, Intel DTT) if installed"
+        },
+        "nvml": {
+          "linux": "NVIDIA's management library (NVML) if installed"
+        },
+        "gdbus": {
+          "linux": "gdbus, to read and switch the power profile"
+        },
+        "smartctl": {
+          "linux": "smartctl (smartmontools) for the disks' health, if installed"
+        }
+      },
+      "note": {
+        "macos": "Clocks, temperatures, fans and CPU and GPU power need root on macOS: they are not shown."
+      },
+      "powerOptions": {
+        "windows": "Open Windows power options",
+        "linux": "Open power settings",
+        "macos": "Open power settings"
+      },
+      "smartProbeWarning": {
+        "windows": "This manually sends read-only storage queries to physical-drive drivers and firmware. Some defective storage stacks have frozen Windows during these queries.",
+        "linux": "This reads each disk's health once with smartctl (from smartmontools), run as administrator: the system asks for your password for each disk. It sends read-only queries to the disks' firmware.",
+        "macos": "This manually sends read-only storage queries to the disks' drivers and firmware. Some defective storage stacks have frozen the Mac during these queries."
+      }
+    }
+  },
+  "flightRecorder": {
+    "name": "Flight Recorder",
+    "description": "Records performance samples so you can look back at a slowdown.",
+    "note": "Needs disk space for the traces you save (up to about 64 MB each).",
+    "use": {
+      "disk": "Only when saving",
+      "when": "Every sample while recording"
+    },
+    "record": {
+      "button": "Record",
+      "hover": "Start recording",
+      "stop": "Stop",
+      "stopHover": "Stop recording",
+      "alreadyRecording": "A trace is already being recorded.",
+      "paused": "Updates are paused: choose an update speed to record.",
+      "saveOrDiscardFirst": "Save or discard the last trace before recording again.",
+      "stopRecordingFirst": "Stop the recording before opening a replay.",
+      "closeReplayFirst": "Close the replay before starting a recording.",
+      "limitReached": "Safe capture limit reached; stop to save the samples collected.",
+      "limitShare": "Share of the safe capture limit used ({samples})."
+    },
+    "save": {
+      "button": "Save…",
+      "failed": "The Flight Recorder trace could not be saved. Close and discard the captured trace?",
+      "discard": "Discard",
+      "cancel": "Cancel",
+      "noSamples": "The recording captured no samples.",
+      "alreadyExists": "A recording already exists at that path.",
+      "tooLarge": "The recording is too large to save safely.",
+      "folderNotCreated": "The recording folder could not be created.",
+      "notWritten": "The recording file could not be written.",
+      "notPublished": "The recording file could not be published.",
+      "unsaved": "Unsaved Flight Recorder trace",
+      "saved": "Saved {path}",
+      "couldNotSave": "Could not save: {error}"
+    },
+    "off": {
+      "recording": "A recording is running. Save the trace first?",
+      "unsaved": "The last trace is not saved. Save it first?"
+    },
+    "export": {
+      "button": "Export as CSV",
+      "hover": "Export the trace as CSV",
+      "nothing": "Record or open a trace to export it."
+    },
+    "replay": {
+      "button": "Replay…",
+      "close": "Close Replay",
+      "position": "Replay position",
+      "recorded": "Recorded {date}",
+      "unknownMachine": "Unknown machine",
+      "nothingLive": "Replaying a recorded run. Nothing on this page is live until the replay is closed.",
+      "pickerTitle": "Choose a Flight Recorder trace to replay",
+      "pickerFailed": "The Replay file picker could not be opened.",
+      "otherPlatform": "That trace was recorded on a different platform.",
+      "newerVersion": "That trace was saved by a newer version of the app.",
+      "notATrace": "That file is not a valid Flight Recorder trace.",
+      "tooManySamples": "That trace contains too many samples.",
+      "noSamples": "That trace contains no samples.",
+      "notAtZero": "The trace must begin at timestamp zero.",
+      "outOfOrder": "The trace's timestamps are out of order.",
+      "invalidValue": "The trace contains an invalid value.",
+      "cellsMismatch": "The trace's samples do not match its header.",
+      "fileTooLarge": "That trace file is too large to open."
+    },
+    "mode": {
+      "live": "LIVE",
+      "recording": "RECORDING",
+      "replay": "REPLAY"
+    },
+    "page": {
+      "thisMachine": "This machine",
+      "hardware": "{performance} performance cores  •  {efficiency} efficiency cores  •  {gpu} GPU engines",
+      "legend": "Solid line: load %. Dashed: effective clock (cores) or GPU clock. Dotted red: temperature, where the sensor exists. Efficiency cores appears as a seventh panel only on hybrid processors.",
+      "recordings": "Recordings",
+      "format": "Format",
+      "name": "Name",
+      "folder": "Folder",
+      "limit": "Limit",
+      "formatLine": "Flight Recorder trace (.{extension}): one JSON file, header plus samples from 00:00",
+      "documents": "Documents (Settings › Add-ons)",
+      "limitLine_one": "{samples} ({hours} hour at 1 s)",
+      "limitLine_other": "{samples} ({hours} hours at 1 s)",
+      "saving": "Saving",
+      "opening": "Opening a trace",
+      "openingHint": "Replay… checks the file before it plays and refuses a broken one with the reason, e.g. \"{example}\"",
+      "export": "Export",
+      "samples_one": "{samples} sample",
+      "samples_other": "{samples} samples",
+      "pressure": "Pressure stall, last 10 s: {figures}"
+    },
+    "panels": {
+      "performanceCores": "Performance cores",
+      "efficiencyCores": "Efficiency cores",
+      "gpuCores": "GPU cores",
+      "neuralEngine": "Neural Engine",
+      "mediaEngine": "Media Engine",
+      "thermals": "Thermals",
+      "memory": "Memory",
+      "logicalProcessors_one": "{count} logical processor",
+      "logicalProcessors_other": "{count} logical processors",
+      "coresNote": "One cell per logical core, brighter = busier.",
+      "coresClock": "Dashed: effective clock.",
+      "coresTemperature": "Dotted: CPU temperature.",
+      "coresNoTemperature": "No CPU temperature sensor read here.",
+      "gpuNote_one": "The {count} engine {by} reports.",
+      "gpuNote_other": "All {count} engines {by} reports.",
+      "gpuClock": "Dashed: GPU clock.",
+      "gpuTemperature": "Dotted: GPU temperature.",
+      "mediaNote": "The video engines, also counted among the GPU engines.",
+      "memoryNote": "In use as a share of installed memory.",
+      "memoryValue": "{used} of {total}",
+      "memoryInUse": "Memory in use",
+      "unavailable": "Unavailable",
+      "thermalsNote": "One cell per sensor; the hottest is ringed. Follows °C / °F.",
+      "hottest": "{name} (hottest)",
+      "sensors_one": "{count} sensor",
+      "sensors_other": "{count} sensors"
+    },
+    "settings": {
+      "storage": "Storage",
+      "saveIn": "Save traces in",
+      "useDocuments": "Use Documents",
+      "chooseFolder": "Choose the folder for Flight Recorder traces",
+      "choose": "Choose",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "While recording"
+    },
+    "traceFile": "Flight Recorder trace",
+    "system": {
+      "explanation": {
+        "windows": "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines Windows reports.",
+        "linux": "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines the system reports.",
+        "macos": "Record captures every series on this page while you work elsewhere in the app. CPU cores are shown individually; GPU, Neural Engine, and Media Engine grids show the hardware engines macOS reports."
+      },
+      "npuNote": {
+        "windows": "One cell per NPU DXCore reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
+        "linux": "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported.",
+        "macos": "One cell per NPU the system reports. Dashed: engine clock. Dotted: NPU temperature, where reported."
+      },
+      "noNpuNote": {
+        "windows": "No NPU adapter reported by DXCore: the panel stays empty, not at 0%.",
+        "linux": "No NPU reported by the system: the panel stays empty, not at 0%.",
+        "macos": "macOS reports no Neural Engine load without root: the panel stays empty, not at 0%."
+      },
+      "saveHint": {
+        "windows": "Stop opens Windows' Save dialog on a dated name. Cancel it and the trace waits here as unsaved.",
+        "linux": "Stop opens the Save dialog on a dated name. Cancel it and the trace waits here as unsaved.",
+        "macos": "Stop opens the Save panel on a dated name. Cancel it and the trace waits here as unsaved."
+      },
+      "gpuEnginesBy": {
+        "windows": "Windows",
+        "linux": "the system",
+        "macos": "macOS"
+      }
+    }
+  },
+  "connections": {
+    "name": "Connections",
+    "description": "Find out what ports your computer is exposing to the Internet",
+    "use": {
+      "when": "Only while the page, its Summary tile or its Processes column is shown"
+    },
+    "page": {
+      "subtitle": "Connection Management",
+      "unknown": "unknown",
+      "addition": "Addition",
+      "find": "Find",
+      "findHint": "Find application, address, port, state or PID",
+      "noMatch": "No connections match",
+      "groupingNote": "Rows are grouped by how exposed each connection is.",
+      "sortHint": "Click to sort (addition)"
+    },
+    "scopes": {
+      "all": "All",
+      "connected": "Connected",
+      "listening": "Listening",
+      "public": "Public",
+      "udp": "UDP",
+      "localIpc": "Local IPC"
+    },
+    "columns": {
+      "application": "Application",
+      "protocol": "Protocol",
+      "state": "State",
+      "local": "Local endpoint",
+      "remote": "Remote / service",
+      "exposure": "Exposure",
+      "type": "Type",
+      "pathOrName": "Path or name",
+      "executable": "Executable",
+      "user": "User"
+    },
+    "states": {
+      "closed": "Closed",
+      "listening": "Listening",
+      "synSent": "SYN sent",
+      "synReceived": "SYN received",
+      "established": "Established",
+      "finWait1": "FIN wait 1",
+      "finWait2": "FIN wait 2",
+      "closeWait": "Close wait",
+      "closing": "Closing",
+      "lastAck": "Last ACK",
+      "timeWait": "Time wait",
+      "deleteTcb": "Delete TCB",
+      "datagram": "Datagram",
+      "unconnected": "Unconnected",
+      "connecting": "Connecting",
+      "connected": "Connected",
+      "disconnecting": "Disconnecting"
+    },
+    "ipc": {
+      "stream": "Stream",
+      "datagram": "Datagram",
+      "seqPacket": "Seq packet",
+      "unnamed": "(unnamed)",
+      "gap": {
+        "note": {
+          "windows": "unavailable on Windows",
+          "macos": "not available on this system"
+        },
+        "summary": {
+          "windows": "Local IPC inventory is unavailable on Windows.",
+          "macos": "Local IPC inventory is not available on this system."
+        }
+      }
+    },
+    "exposure": {
+      "internet": "Internet",
+      "allInterfaces": "All interfaces",
+      "localNetwork": "Local network",
+      "loopback": "Loopback",
+      "unspecified": "Unspecified",
+      "notes": {
+        "allInterfaces": "This socket accepts traffic on every matching network interface. Firewall and router rules still determine whether it is reachable.",
+        "loopback": "This socket is restricted to software running on this computer.",
+        "localNetwork": "This endpoint is on a private, link-local, or local IPv6 network.",
+        "internet": "The remote endpoint is outside the local address ranges. A shared or CDN address may represent more than one service.",
+        "unspecified": "The available socket data is not sufficient to classify exposure.",
+        "localIpc": "Unix-domain sockets carry local interprocess communication and do not reach the network."
+      }
+    },
+    "status": {
+      "collecting": "Collecting connection inventory.",
+      "unavailable": "Connection inventory is currently unavailable.",
+      "partialLimit": "Partial inventory · limited to 20,000 rows",
+      "partial": "Connection inventory is partial or limited to 20,000 rows.",
+      "full_other": "Full inventory: {count} of up to 20,000 rows"
+    },
+    "settings": {
+      "whenOpens": "When the page opens",
+      "scope": "Open on the scope",
+      "group": "Group rows by exposure",
+      "sortBy": "Sort by",
+      "descending": "Descending order",
+      "descendingHint": "Applies to Sort by",
+      "traffic": "Show System traffic",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "Public listeners and connections"
+    },
+    "summary": {
+      "publicListeners_one": "{count} public listener",
+      "publicListeners_other": "{count} public listeners",
+      "connections_one": "{count} connection",
+      "connections_other": "{count} connections",
+      "open": "Open Connections"
+    },
+    "processColumn": {
+      "title": "Connections",
+      "menuItem": "Go to connections"
+    },
+    "grant": {
+      "offer": "Read every owner…",
+      "asking": "Asking for administrator permission to read every owner…",
+      "failed": "Owners were not read: {why}. The tables are unchanged.",
+      "unowned_one": "{count} connection belongs to another user's process: its owner can be read with administrator permission, for one read.",
+      "unowned_other": "{count} connections belong to other users' processes: their owners can be read with administrator permission, for one read."
+    },
+    "band": {
+      "headlineNone": "No socket listens on all interfaces",
+      "headline_one": "{count} socket listens on all interfaces",
+      "headline_other": "{count} sockets listen on all interfaces",
+      "subtitleNone": "No program accepts connections on every network interface.",
+      "subtitle_one": "On {ports}, from {processes}: {groups}. Firewall and router rules still determine whether it is reachable.",
+      "subtitle_other": "On {ports}, from {processes}: {groups}. Firewall and router rules still determine whether they are reachable.",
+      "ports_one": "{count} port",
+      "ports_other": "{count} ports",
+      "processes_one": "{count} process",
+      "processes_other": "{count} processes",
+      "windowsComponents_one": "{count} Windows component",
+      "windowsComponents_other": "{count} Windows components",
+      "otherPrograms_one": "{count} other program",
+      "otherPrograms_other": "{count} other programs",
+      "group": "{group} ({names})",
+      "namesAndMore": "{names} and {more} more",
+      "both": "{first} and {second}",
+      "showPublic": "Show the Public scope",
+      "tiles": {
+        "connections": "Connections",
+        "listening": "Listening",
+        "public": "Public",
+        "processes": "Processes",
+        "traffic": "System traffic ↓/↑"
+      }
+    },
+    "groups": {
+      "show": "Show {hidden}",
+      "showMore": "Show {hidden} more",
+      "public": "Public: {tcp} and {udp}",
+      "tcpListeners_one": "{count} TCP listener",
+      "tcpListeners_other": "{count} TCP listeners",
+      "udpSockets_one": "{count} UDP socket",
+      "udpSockets_other": "{count} UDP sockets",
+      "internet": "connections going out",
+      "home": "devices at home",
+      "homeSubnet": "devices at home, {subnet}.x",
+      "loopback": "programs on this PC talking to each other",
+      "unspecified": "not enough socket data to classify"
+    },
+    "panel": {
+      "empty": "Select a row to inspect its route and owner",
+      "otherNotes": "The other exposure notes",
+      "actions": "Actions",
+      "local": "Local",
+      "remote": "Remote",
+      "observed": "Observed",
+      "noOthers": "No other connections of this process",
+      "others_one": "{count} other connection of this process",
+      "others_other": "{count} other connections of this process",
+      "seconds": "{seconds}s",
+      "hours": "{hours} h {minutes} min"
+    },
+    "actions": {
+      "end": "End process…",
+      "goTo": "Go to the process",
+      "copyDetails": "Copy details",
+      "copyAddress": "Copy remote address",
+      "search": "Search online",
+      "systemReason": "System is Windows itself and can't be ended.",
+      "confirmTitle": "End process?",
+      "confirmQuestion": "Do you want to end \"{name}\" (PID {pid})?",
+      "confirmWarning": "Its connections close with it. Unsaved work in it may be lost.",
+      "confirmEnd": "End process",
+      "cancel": "Cancel"
+    },
+    "globe": {
+      "title": "Global connections",
+      "described": {
+        "unavailable": "Global connections artwork. Connection inventory is currently unavailable.",
+        "partial": "Global connections artwork. Inventory is partial or limited to 20,000 rows. Select a connection to inspect its route and owner.",
+        "full": "Global connections artwork. Select a connection to inspect its route and owner."
+      },
+      "partial": "Inventory is partial or limited to 20,000 rows."
+    },
+    "a11y": {
+      "ipcSummary": "Scope {scope}. {sockets} local IPC sockets, {listening} listening, across {processes} processes.",
+      "ipcCount": "{count} local IPC sockets.",
+      "summary": "Scope {scope}. {connections} connections, {listening} listening, {public} public listeners, across {processes} processes. {ipc}",
+      "ipcRow": "{application}, PID {pid}. {type}, {state}. Path or name {name}. Owner {owner}.",
+      "row": "{application}, PID {pid}. {protocol}, {state}. Local {local}. Remote {remote}. Exposure {exposure}. Owner {owner}.",
+      "scope": "Connection scope: {scope}"
+    }
+  },
+  "installedApps": {
+    "name": "Installed Apps",
+    "use": {
+      "network": "On checks and updates",
+      "disk": "On install and uninstall"
+    },
+    "newer_one": "{count} app has a newer version",
+    "newer_other": "{count} apps have a newer version",
+    "settings": {
+      "updates": "Updates",
+      "checkOnOpen": "Check for updates when the page opens",
+      "list": "List",
+      "allPackages": "List every installed package",
+      "allPackagesHint": "Off: only the desktop apps, the packages with an entry in the application menu",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "Apps with a newer version, after you check"
+    },
+    "report": {
+      "about_one": "{count} app with version and source",
+      "about_other": "{count} apps with version and source"
+    },
+    "source": {
+      "registry": "Registry",
+      "bundle": "App bundle",
+      "cask": "Homebrew cask",
+      "desktopEntry": "Desktop entry"
+    },
+    "scope": {
+      "user": "Current user",
+      "machine": "Machine: everyone on this PC"
+    },
+    "blocker": {
+      "noRemove": "Windows marks {name} as an application that cannot be uninstalled."
+    },
+    "busy": {
+      "checking": "Asking winget for newer versions…",
+      "updating_one": "Updating {count} app — installers may ask for permission…",
+      "updating_other": "Updating {count} apps — installers may ask for permission…",
+      "updatingOne": "Updating {name} to {version} — its installer may ask for permission…",
+      "updatingOf": "Updating {name} ({index} of {count}) — installers may ask for permission…",
+      "updatingPackages_one": "Updating {count} app…",
+      "updatingPackages_other": "Updating {count} apps…",
+      "updatingWith": "Updating {names} with {source}…",
+      "uninstalling_one": "Uninstalling {count} app…",
+      "uninstalling_other": "Uninstalling {count} apps…",
+      "uninstallingWith": "Uninstalling {names} with {source}…",
+      "waitingUninstaller": "Waiting for the uninstaller of {name} — answer its questions in its own window…",
+      "uninstallingOf": "Uninstalling {name} ({index} of {count}) — answer its questions in its own window…",
+      "waitingSetup": "Waiting for the setup of {name} to finish…",
+      "waitingRepair": "Waiting for the repair of {name} to finish…"
+    },
+    "message": {
+      "wingetNoList": "winget did not return a list of apps. See the output below.",
+      "setupClosed": "The setup of {name} closed.",
+      "repairClosed": "The repair of {name} closed.",
+      "setupStopped": "Stopped waiting; the setup of {name} may still be open.",
+      "repairStopped": "Stopped waiting; the repair of {name} may still be open.",
+      "setupTimedOut": "The setup of {name} was still running after an hour.",
+      "repairTimedOut": "The repair of {name} was still running after an hour.",
+      "stillIn": "{name} is still in {folder}.",
+      "brewFailed": "Homebrew could not uninstall {name} (exit code {code}). {why}",
+      "brewNotStarted": "{name} could not be uninstalled: Homebrew did not start.",
+      "stoppedUninstalling": "Stopped uninstalling {name}."
+    },
+    "linux": {
+      "systemImage": "{name} is part of the system image: it can't be uninstalled or updated here.",
+      "exitCode": "{program} ended with exit code {code}",
+      "notRead": "{program} could not read its records ({why})",
+      "notStarted": "{program} did not start",
+      "otherUser": "{name} belongs to another user: only they can uninstall it.",
+      "readOnlyStore": "{name} is in a read-only store, such as Nix's: the tool that installed it removes it.",
+      "unsafeFolder": "Only root can remove {name}, but from a folder you can change: it is not removed as root from there.",
+      "dpkgUnread": "its status file could not be read ({error})",
+      "newerBuild": "newer build",
+      "flatpakSystemUnread": "the system installation's {kind} folder could not be read ({error})",
+      "flatpakUserUnread": "your installation's {kind} folder could not be read ({error})",
+      "flatpakNamedUnread": "the installation {name}'s {kind} folder could not be read ({error})",
+      "flatpakMoved": "{name} is in the system installation that FLATPAK_SYSTEM_DIR moves to {dir}: it can't be uninstalled or updated here, as the command run as root would change /{system} instead.",
+      "pacmanUnread": "its local database could not be read ({error})",
+      "pacmanRecords_one": "the records of {count} package in its local database could not be read",
+      "pacmanRecords_other": "the records of {count} packages in its local database could not be read",
+      "noCheckupdates": "update checks need pacman-contrib (checkupdates is not installed)",
+      "noFrontEnd": "No supported package manager (dnf, yum or zypper) was found: {name} can't be uninstalled or updated here."
+    },
+    "page": {
+      "ago": {
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "ago": "{span} ago",
+        "days_one": "{count} day",
+        "days_other": "{count} days",
+        "months_one": "{count} month",
+        "months_other": "{count} months",
+        "years_one": "{count} year",
+        "years_other": "{count} years"
+      },
+      "names": {
+        "last": "{names} and {last}",
+        "more": "{names} and {count} more"
+      },
+      "list": {
+        "scanning": "Scanning",
+        "reading": "Reading the machine and current-user application inventory.",
+        "noneReported": "No installed applications were reported",
+        "noMatch": "No app or publisher matches what you typed.",
+        "noUpdate": "No app has a newer version.",
+        "noApps": "No apps here."
+      },
+      "kind": {
+        "msix": "Microsoft Store app",
+        "msi": "Windows Installer (MSI)",
+        "registry": "Classic installer",
+        "bundle": "App bundle",
+        "appStore": "Mac App Store app",
+        "cask": "Homebrew cask",
+        "pacman": "pacman package",
+        "dpkg": "apt package",
+        "rpm": "rpm package",
+        "flatpak": "Flatpak app",
+        "desktopEntry": "Desktop entry"
+      },
+      "details": {
+        "onWinget": "({version} on winget)",
+        "notSeen": "not seen"
+      },
+      "moreActions": "More actions",
+      "exportCsv": "Export the list as CSV…",
+      "checkingNewer": "Checking for newer versions…",
+      "output": "Output of the last winget run",
+      "groups": {
+        "updates": "Updates",
+        "all": "All apps",
+        "store": "Store apps"
+      },
+      "readingList": "Reading the list…",
+      "measuring": "Measuring app folders, {done} of {all}…",
+      "hidden_one": "{count} package hidden: only desktop apps are listed.",
+      "hidden_other": "{count} packages hidden: only desktop apps are listed.",
+      "showAllPackages": "Show all packages",
+      "search": "Find an app or publisher",
+      "incomplete": "The list is incomplete: some sources could not be read.",
+      "band": {
+        "notChecked": "Apps have not been checked for newer versions yet",
+        "upToDate": "Every app winget knows is up to date",
+        "checkedAt": "Checked today at {time} with winget",
+        "keepUsing": "You can keep using the app while this runs.",
+        "checkExplain": "Checking asks winget (App Installer) which of your apps have a newer version. It takes a few seconds and needs no administrator rights.",
+        "stopWaiting": "Stop waiting",
+        "check": "Check for updates",
+        "checkAgain": "Check again",
+        "sourcesNotChecked": "Newer versions are not checked on this PC",
+        "packagesUpToDate": "Every package is up to date",
+        "asRoot": "It runs with administrator rights, so it can't be stopped from here. You can keep using the app while it runs.",
+        "sourcesExplain": "None of the sources on this PC can tell without administrator rights. For pacman, install pacman-contrib (checkupdates).",
+        "stop": "Stop",
+        "updateAll": "Update all ({count})"
+      },
+      "cards": {
+        "recent": "you opened in the last 6 months",
+        "tools": "tools and parts of other programs",
+        "unused": "not opened for over 6 months",
+        "toolsBody": "{names}. Windows has not seen them opened from Start, so other programs may use them.",
+        "unusedBody_one": "{names}. Uninstalling it instead frees {size}.",
+        "unusedBody_other": "{names}. Uninstalling them instead frees {size}.",
+        "updateOne": "Update {name}",
+        "updateThese": "Update these {count}",
+        "permission": "Installers may ask for permission",
+        "review": "Review {count}"
+      },
+      "columns": {
+        "application": "Application",
+        "version": "Version",
+        "lastOpened": "Last opened",
+        "size": "Size",
+        "lastOpenedHint": "Windows records apps opened from Start, the taskbar or Explorer. A dash means it has not seen this app opened that way."
+      },
+      "tickAll": "Tick every app shown",
+      "sections": {
+        "recent": "Opened in the last 6 months",
+        "unused": "Not opened for over 6 months",
+        "unusedHint": "Consider uninstalling",
+        "tools": "Tools and parts of other programs",
+        "toolsHint": "Not seen opened from Start"
+      },
+      "held": "held",
+      "uninstallMenu": "Uninstall…",
+      "openFolder": "Open folder",
+      "copyDetails": "Copy details",
+      "detailsCopied": "Details copied",
+      "showFewer": "Show fewer",
+      "showMore": "Show {count} more",
+      "showAll": "Show all {count}",
+      "ticked": {
+        "count_one": "{count} app ticked",
+        "count_other": "{count} apps ticked",
+        "size": "{size} in their folders",
+        "more": "and {count} more",
+        "update": "Update {count} with a newer version",
+        "uninstall": "Uninstall {count} apps…",
+        "clear": "Clear ticks"
+      },
+      "side": {
+        "installedOn": "installed {date}",
+        "installed": "Installed",
+        "from": "From {source}",
+        "onWinget": "On winget",
+        "onWingetStore": "On winget (Microsoft Store)",
+        "version": "Version",
+        "noNewerFrom": "No newer version from {source}.",
+        "sourceCantTell": "Its source can't report newer versions on this PC.",
+        "upToDate": "Up to date on winget",
+        "wingetUnknown": "winget does not know this app, so it can't tell whether a newer version exists.",
+        "notChecked": "Not checked for a newer version yet.",
+        "notOpenedFor": "Not opened for {span} (last on {date}).",
+        "frees": "Uninstalling it frees {size}.",
+        "lastOpened": "Last opened {ago} ({date}).",
+        "neverSeen": "Windows has not seen it opened from Start, the taskbar or Explorer. Other programs may still use it.",
+        "updateToNewer": "Update to the newer version",
+        "updateTo": "Update to {version}",
+        "installerNote": "The installer may ask for permission. Close {name} first if it is open.",
+        "modify": "Modify",
+        "modifyHint": "Starts the app's own setup to add or remove parts of it",
+        "repair": "Repair",
+        "repairHint": "Windows Installer puts back missing or damaged files",
+        "website": "Website"
+      },
+      "facts": {
+        "publisher": "Publisher",
+        "version": "Version",
+        "installed": "Installed",
+        "lastOpened": "Last opened",
+        "size": "Size",
+        "sizeMeasured": "{size} in its folder",
+        "sizeReported": "{size} (reported by the app)",
+        "unknown": "Unknown",
+        "scope": "Scope",
+        "source": "Source",
+        "package": "Package",
+        "installation": "Installation",
+        "held": "Held",
+        "desktopEntry": "Desktop entry",
+        "registryKey": "Registry key",
+        "folder": "Folder",
+        "wingetId": "winget id",
+        "uninstall": "Uninstall"
+      },
+      "dialog": {
+        "updateOne": "Update {name}?",
+        "updateMany": "Update {count} apps?",
+        "wingetNote": "winget downloads and runs each installer in turn. Installers may ask for administrator permission, and an app that is open may need to be closed first.",
+        "update": "Update",
+        "updateApps": "Update {count} apps",
+        "cancel": "Cancel",
+        "uninstallOne": "Uninstall {name}?",
+        "uninstallMany": "Uninstall {count} applications?",
+        "sourcesNote": "Each source removes its packages, those of one source in one command; it asks for your password first for the packages installed for everyone. This can't be undone from here.",
+        "appsNote": "They are removed one after another: each app's own uninstaller starts in turn, and Windows removes a Store app for your account. An uninstaller may ask questions of its own. This can't be undone from here.",
+        "uninstall": "Uninstall",
+        "uninstallApps": "Uninstall {count} apps"
+      },
+      "saved": "Saved {path}",
+      "notSaved": "Could not save: {error}",
+      "notes": {
+        "updatePacman": "pacman syncs its databases and upgrades the whole system with these packages: Arch does not support partial upgrades. It asks for your password first.",
+        "updateSource": "Their source updates them and asks for your password first.",
+        "uninstallMsix": "Windows removes this Store app for your account. This can't be undone from here.",
+        "uninstallBundle": "The app is moved to the Trash; the Finder asks for your password when the app is not yours. You can put it back from the Trash.",
+        "uninstallCask": "Homebrew uninstalls this cask and the app it installed. This can't be undone from here.",
+        "uninstallRegistry": "The app's own uninstaller will start. It may ask questions of its own, and it decides what is removed. This can't be undone from here.",
+        "uninstallEntryUser": "The files below are moved to the trash; no password is asked. You can put them back from the trash.",
+        "uninstallEntrySystem": "The files below are moved to root's trash once you give your password, not to your own: you can't put them back from your trash. This can't be undone from here.",
+        "uninstallPackageUser": "It is removed from your account by its own source; no password is asked. This can't be undone from here.",
+        "uninstallPackage": "It is removed by its own source (pacman, apt, …), which asks for your password first. This can't be undone from here.",
+        "trash": "Moved to the trash:"
+      }
+    },
+    "words": {
+      "description": {
+        "windows": "Installed programs, their updates and uninstall, via winget.",
+        "linux": "Installed packages and apps from the system's sources, their updates and uninstall.",
+        "macos": "Installed apps, Mac App Store apps and Homebrew casks, and their uninstall."
+      },
+      "programs": {
+        "apt": {
+          "linux": "apt (dpkg systems)"
+        },
+        "rpm": {
+          "linux": "rpm, dnf, yum or zypper"
+        },
+        "checkupdates": {
+          "linux": "checkupdates (pacman-contrib, for updates)"
+        },
+        "gio": {
+          "linux": "gio (to move hand-installed desktop entries to the trash)"
+        },
+        "homebrew": {
+          "macos": "Homebrew (for casks)"
+        }
+      },
+      "note": {
+        "windows": "Updates need the internet and winget (App Installer); the Store apps are read with PowerShell. Administrator rights are asked through UAC only when an installer or uninstaller needs them: do not start this app as administrator.",
+        "linux": "The list is read from pacman's local database, dpkg's status file (apt removes and updates its packages), the Flatpak installations, snap and rpm's database (dnf, yum or zypper removes and updates its packages). Uninstalling or updating a package installed for the whole system asks for your password through pkexec: do not start this app as root; your own Flatpaks ask nothing. Newer versions are checked with checkupdates, which needs the internet, with snap, in the package lists apt already downloaded, in the metadata dnf, yum or zypper already downloaded, and for Flatpaks in the metadata Flatpak already fetched. Desktop entries no package owns (AppImages and other hand-installed apps) are listed too; uninstalling one moves it, and its AppImage, to your trash (with gio, else directly), or to root's trash with gio for one installed for everyone. On image-based systems (rpm-ostree, or a read-only /usr) the image's packages are listed without Uninstall or Update.",
+        "macos": "The apps are read from /Applications and ~/Applications, the casks from Homebrew's Caskroom, and when each was last opened from Spotlight. Uninstalling moves an app to the Trash through the Finder, which asks for your password when the app is not yours; a cask is uninstalled with Homebrew."
+      },
+      "nothingReported": {
+        "windows": "Windows did not publish any visible uninstall entries.",
+        "linux": "The package sources on this PC list no package.",
+        "macos": "No app bundle or Homebrew cask was found in the application folders."
+      },
+      "noSource": {
+        "linux": "No package source was found on this PC: no pacman, dpkg or rpm database, no Flatpak installation and no snapd."
+      },
+      "essentialPackage": {
+        "linux": "{name} is essential to the system: apt does not remove it."
+      },
+      "heldPackage": {
+        "linux": "apt keeps it at this version: updates leave it as it is (apt-mark hold)."
+      },
+      "settingsLink": {
+        "windows": "Open Windows Settings › Installed apps"
+      }
+    }
+  },
+  "drivers": {
+    "name": "Drivers",
+    "use": {
+      "network": "On update checks",
+      "disk": "On install"
+    },
+    "kinds": {
+      "display": "Display",
+      "network": "Network",
+      "sound": "Sound",
+      "input": "Mice, keyboards and controllers",
+      "bluetooth": "Bluetooth",
+      "cameras": "Cameras",
+      "printers": "Printers",
+      "storage": "Storage",
+      "usb": "USB",
+      "system": "Chipset and system",
+      "software": "Software components",
+      "monitors": "Monitors",
+      "security": "Security",
+      "ports": "Ports",
+      "other": "Other"
+    },
+    "notes": {
+      "reading": "Reading the drivers…",
+      "failed": "Drivers could not be enumerated",
+      "nothingReported": "No drivers were reported",
+      "noMatchingDrivers": "No matching drivers.",
+      "noProblem": "No device has a problem.",
+      "noDriversHere": "No drivers here.",
+      "noMatch": "No driver or maker matches what you typed.",
+      "storeReading": "Reading the driver store…",
+      "storeFailed": "The driver store could not be read",
+      "storeNothingReported": "The driver store holds no packages",
+      "noPackagesHere": "No packages here.",
+      "storeNoMatch": "No package, INF, provider or device matches what you typed.",
+      "filtersReading": "Reading the filters…",
+      "filtersFailed": "Filters could not be listed",
+      "filtersNoMatch": "No filter matches what you typed.",
+      "noFilters": "No filters are loaded.",
+      "kernelNoMatch": "No driver name, display name or vendor matches the filter."
+    },
+    "hints": {
+      "device": "Find a driver or maker",
+      "kernel": "Driver name, service or vendor",
+      "filter": "Filter name",
+      "store": "Package, INF, provider or device"
+    },
+    "panel": {
+      "selectDevice": "Select a device to see its details.",
+      "selectKernel": "Select a kernel module to see where it lives, how much memory it holds and whether it can be unloaded.",
+      "connected": "connected, {status}",
+      "notConnected": "not connected",
+      "installUpdate": "Install update",
+      "someNeedRestart": "{who}. Some drivers need a restart.",
+      "installAnyway": "Install {version} anyway…",
+      "makerDownloads": "Open {maker} driver downloads",
+      "searchNewer": "Search for a newer driver",
+      "protected": "This is a {kind}: disabling, restarting or rolling it back asks for a stronger confirmation."
+    },
+    "band": {
+      "showThem": "Show them",
+      "keepUsing": "You can keep using the app while this runs.",
+      "makerSite": "Graphics cards and some other devices can have newer drivers on their maker's site.",
+      "showDriver": "Show this driver",
+      "needsRestart": "Needs a restart to finish.",
+      "needsShutdown": "Needs a shutdown to finish: a restart is not enough.",
+      "andMore": "and {count} more",
+      "olderThanYours": "which is older than the {version} you have, so it is left out.",
+      "notNewer": "which is not newer than the installed driver, so it is left out.",
+      "installAnyway": "Install it anyway",
+      "check": "Check for updates",
+      "install_one": "Install update",
+      "install_other": "Install {count} updates",
+      "checkAgain": "Check again",
+      "checkedAt": "Checked today at {time}"
+    },
+    "say": {
+      "noPath": "The executable path is not available for this item.",
+      "fileNotFound": "The file {path} was not found.",
+      "shaCopied": "SHA-256 copied.",
+      "saved": "Saved {path}",
+      "notSaved": "Could not save: {error}"
+    },
+    "kernel": {
+      "unknownAmount": "an unknown amount",
+      "memoryNote": "The list of loaded kernel modules could not be read, so kernel memory is not known.",
+      "shown_one": "{count} shown",
+      "shown_other": "{count} shown",
+      "updated": "Updated {time}",
+      "drivers": "Drivers",
+      "loaded": "Loaded",
+      "loadedSub": "Linked into the kernel now",
+      "thirdParty": "Third-party",
+      "memory": "Kernel memory",
+      "memorySub": "Held by loaded driver images",
+      "serviceName": "Service name",
+      "kind": "Kind",
+      "loadIndex": "Load index",
+      "loadOrderGroup": "Load order group",
+      "dependsOn": "Depends on",
+      "location": "Location",
+      "unload": "Unload",
+      "group": "{group} (group)"
+    },
+    "menu": {
+      "more": "More actions",
+      "installInf": "Install from an INF file…",
+      "scan": "Scan for hardware changes",
+      "exportCsv": "Export the list as CSV…"
+    },
+    "page": {
+      "lastOutput": "Output of the last tool",
+      "showDisconnected": "Show disconnected",
+      "security": "Security"
+    },
+    "tabs": {
+      "hardware": "Hardware drivers",
+      "problems": "Problems",
+      "kernel": "Kernel modules",
+      "store": "Driver store",
+      "filters": "Filter drivers"
+    },
+    "columns": {
+      "class": "Class",
+      "driver": "Driver",
+      "maker": "Maker",
+      "version": "Version",
+      "date": "Date",
+      "name": "Name",
+      "state": "State",
+      "startType": "Start type",
+      "type": "Type",
+      "vendor": "Vendor",
+      "signature": "Signature",
+      "filter": "Filter",
+      "altitude": "Altitude",
+      "instances": "Instances",
+      "frame": "Frame",
+      "package": "Package",
+      "provider": "Provider",
+      "signer": "Signer",
+      "usedBy": "Used by"
+    },
+    "list": {
+      "checkMaker_one": "{count} year old: check the maker",
+      "checkMaker_other": "{count} years old: check the maker",
+      "folded_one": "{count} entry folded into one",
+      "folded_other": "{count} entries folded into one",
+      "notConnected": "Not connected",
+      "new": "New: {version}",
+      "upToDate": "Up to date"
+    },
+    "actions": {
+      "openFolder": "Open the driver's folder",
+      "copyDetails": "Copy details",
+      "searchOnline": "Search online",
+      "device": "Device",
+      "openDeviceManager": "Open in Device Manager",
+      "openFileLocation": "Open file location",
+      "openDeviceManagerShort": "Open Device Manager",
+      "advanced": "Advanced",
+      "copyService": "Copy service name",
+      "copySha": "Copy SHA-256",
+      "virusTotal": "Look up on VirusTotal",
+      "unload": "Unload…"
+    },
+    "details": {
+      "maker": "Maker",
+      "version": "Version",
+      "released": "Released",
+      "package": "Package",
+      "entries": "Entries",
+      "identicalEntries_one": "{count} identical entry",
+      "identicalEntries_other": "{count} identical entries"
+    },
+    "problems": {
+      "code": "Code {code}: {explanation}",
+      "try": "Try:",
+      "fixDriver": "Update or reinstall the driver",
+      "fixRestart": "Restart the device",
+      "fixEnable": "Enable the device",
+      "unknown": "Windows reported a problem with this device.",
+      "band_one": "{count} device has a problem",
+      "band_other": "{count} devices have a problem",
+      "code1": "The device is not configured correctly.",
+      "code3": "The driver may be corrupted, or the PC is running low on memory.",
+      "code10": "The device cannot start.",
+      "code12": "The device cannot find enough free resources to use.",
+      "code14": "The device cannot work properly until the PC restarts.",
+      "code16": "Windows cannot identify all the resources the device uses.",
+      "code18": "The drivers for this device need to be reinstalled.",
+      "code19": "The registry has incomplete or damaged information about the device.",
+      "code21": "Windows is removing the device.",
+      "code22": "The device is disabled.",
+      "code24": "The device is not working properly or does not have all its drivers installed.",
+      "code28": "No driver is installed.",
+      "code29": "The device is disabled because its firmware gave it no resources.",
+      "code31": "Windows cannot load the drivers this device needs.",
+      "code32": "A driver service for this device is disabled.",
+      "code33": "Windows cannot work out which resources the device needs.",
+      "code34": "Windows cannot work out the settings for the device.",
+      "code35": "The firmware of this PC does not have enough information to set the device up.",
+      "code36": "The device is asking for an interrupt that is already in use.",
+      "code37": "Windows cannot start the device driver.",
+      "code38": "Windows cannot load the driver because a previous copy is still in memory.",
+      "code39": "Windows cannot load the driver: it may be corrupted or missing.",
+      "code40": "Windows cannot reach the device because its service entry in the registry is missing or wrong.",
+      "code41": "Windows loaded the driver but cannot find the device.",
+      "code42": "Windows cannot load the driver because another device has the same identifier.",
+      "code43": "Windows stopped the device because it reported problems.",
+      "code44": "An application or service shut the device down.",
+      "code45": "The device is not connected.",
+      "code46": "Windows cannot use the device because the PC is shutting down.",
+      "code47": "Windows cannot use the device because it was prepared for safe removal.",
+      "code48": "Windows blocked the software for this device because of known problems.",
+      "code49": "Windows cannot start new devices because its system settings are too large.",
+      "code50": "Windows cannot apply all the properties of the device.",
+      "code51": "The device is waiting for another device to start.",
+      "code52": "Windows cannot verify the digital signature of the driver.",
+      "code53": "The device is reserved for the Windows kernel debugger.",
+      "code54": "The device failed and Windows is resetting it."
+    },
+    "store": {
+      "devices_one": "{count} device",
+      "devices_other": "{count} devices",
+      "removeCount": "Remove {count}…",
+      "removeOld": "Remove old packages",
+      "remove": "Remove…",
+      "backUpSelected": "Back up selected",
+      "backUpAll": "Back up drivers…",
+      "force": "Remove even if in use…",
+      "removeSelectedNote": "Never forced. Packages in use are refused.",
+      "removeOldNote": "Only packages flagged Old and not In use.",
+      "unknown": "unknown",
+      "packages": "packages",
+      "thirdParty": "third-party",
+      "old": "old",
+      "used": "used",
+      "canBeFreed": "can be freed",
+      "noDevice": "No device",
+      "originalInf": "Original INF",
+      "size": "Size",
+      "flags": "Flags",
+      "flagOld": "Old",
+      "flagInUse": "In use",
+      "flagInbox": "Inbox",
+      "inUseReason": "a device uses it",
+      "notRemovedInUse": "Not removed: a device uses it.",
+      "notInStore": "it is not in the driver store",
+      "removed_one": "Removed {count} package.",
+      "removed_other": "Removed {count} packages.",
+      "removedFreed_one": "Removed {count} package, freed {size}.",
+      "removedFreed_other": "Removed {count} packages, freed {size}.",
+      "notRemoved": "Not removed: {name} ({why})",
+      "restoreNote": "Restore a backup with “Install from an INF file…”, one INF per package.",
+      "backedUp_one": "Backed up {count} driver package to {folder}.",
+      "backedUp_other": "Backed up {count} driver packages to {folder}.",
+      "notBackedUp": "Not backed up: {name} ({why})"
+    },
+    "dialogs": {
+      "sendSha": "Send SHA-256",
+      "sendShaAsk": "Send this file's SHA-256 to VirusTotal? The file itself is not uploaded.",
+      "askedOnce": "Asked once. Off by default in Settings › Add-ons › Drivers.",
+      "unloadTitle": "Unload this driver?",
+      "unload": "Unload",
+      "unloadEffect": "Devices that use it stop working until it loads again or {restart}.",
+      "installVersion": "Install {version}",
+      "olderTitle": "Install an older driver?",
+      "olderNote": "It is not newer than the driver you have. Install it only to go back to that version.",
+      "install": "Install",
+      "infTitle": "Install this driver package?",
+      "infWhat": "{path} will be added and installed on matching devices.",
+      "restoreTitle": "Restore point not created",
+      "continue": "Continue",
+      "restoreAsk": "Continue without a new restore point?",
+      "removeOld_one": "Remove {count} old package?",
+      "removeOld_other": "Remove {count} old packages?",
+      "removeForced": "Remove {name} even if in use?",
+      "removeOne": "Remove {name}?",
+      "removePackages_one": "Remove {count} driver package?",
+      "removePackages_other": "Remove {count} driver packages?",
+      "removeEvenInUse": "Remove even if in use",
+      "remove": "Remove",
+      "aDeviceStops": "A device stops working and may not come back until you reinstall its driver.",
+      "devicesStop": "{devices} stops working and may not come back until you reinstall its driver.",
+      "inUseRefused": "In use: will be refused",
+      "runsPnputil": "Runs pnputil /delete-driver {name} /uninstall /force.",
+      "backUpAll": "Back up every third-party driver",
+      "backUpSelected_one": "Back up {count} selected package",
+      "backUpSelected_other": "Back up {count} selected packages",
+      "backUp_one": "Back up {count} package",
+      "backUp_other": "Back up {count} packages",
+      "folder": "Folder",
+      "chooseFolder": "Choose a folder",
+      "browse": "Browse…",
+      "datedSubfolder": "A dated subfolder is created ({folder}).",
+      "backUpTo": "Back up drivers to",
+      "choose": "Choose"
+    },
+    "compare": {
+      "installed": "Installed",
+      "download": "Download",
+      "onThisPc": "On this PC"
+    },
+    "copy": {
+      "device": "Device",
+      "class": "Class",
+      "manufacturer": "Manufacturer",
+      "service": "Service",
+      "status": "Status",
+      "instanceId": "Instance ID",
+      "hardwareIds": "Hardware IDs",
+      "newer": "newer",
+      "notNewer": "not newer"
+    },
+    "status": {
+      "notConnected": "Not connected",
+      "disabled": "Disabled",
+      "problem": "Problem (code {code})",
+      "working": "Working",
+      "notStarted": "Not started"
+    },
+    "state": {
+      "stopped": "Stopped",
+      "startPending": "Start pending",
+      "stopPending": "Stop pending",
+      "running": "Running",
+      "continuePending": "Continue pending",
+      "pausePending": "Pause pending",
+      "paused": "Paused"
+    },
+    "unload": {
+      "notLoaded": "Not loaded.",
+      "offered": "Offered.",
+      "unreadable": "Not offered: its configuration could not be read.",
+      "mostRefuse": "Offered: most drivers refuse the request while the system runs."
+    },
+    "scope": {
+      "all": "All",
+      "loaded": "Loaded",
+      "notLoaded": "Not loaded",
+      "thirdParty": "Third-party",
+      "unsigned": "Unsigned"
+    },
+    "kind": {
+      "kernel": "Kernel",
+      "fileSystem": "File system",
+      "recognizer": "Recognizer",
+      "adapter": "Adapter"
+    },
+    "device": {
+      "disable": "Disable device",
+      "enable": "Enable device",
+      "restart": "Restart device",
+      "rollback": "Roll back driver",
+      "askDisable": "Disable {name}?",
+      "askEnable": "Enable {name}?",
+      "askRestart": "Restart {name}?",
+      "askRollback": "Roll back {name}?",
+      "disableConsequence": "The device stops working until you enable it again.",
+      "restartConsequence": "The device stops for a moment and starts again.",
+      "storage": "storage device",
+      "display": "display adapter",
+      "system": "system device",
+      "strongWarning": "This is a {kind}: you may lose your screen or your boot disk until {restart}."
+    },
+    "engine": {
+      "busy": "Another driver job is running. Wait for it to finish.",
+      "installingPackage": "Installing the driver package",
+      "removing_one": "Removing {count} driver package",
+      "removing_other": "Removing {count} driver packages",
+      "removalFailed": "Removal failed: {error}",
+      "nothingToBackUp": "There is no third-party driver package to back up.",
+      "backingUp_one": "Backing up {count} driver package",
+      "backingUp_other": "Backing up {count} driver packages",
+      "backupFailed": "Backup failed: {error}",
+      "cancelled": "Cancelled: nothing was changed.",
+      "disabling": "Disabling the device",
+      "enabling": "Enabling the device",
+      "restarting": "Restarting the device",
+      "rollingBack": "Rolling back the driver",
+      "scanning": "Scanning for hardware changes",
+      "unloading": "Asking the driver to unload",
+      "cannotRead": "Could not read {path}: {error}",
+      "unsupported": "This system cannot do this.",
+      "readingSecurity": "Reading the security settings…"
+    },
+    "setting": {
+      "on": "On",
+      "off": "Off",
+      "unreadable": "could not be read"
+    },
+    "filters": {
+      "needsAdmin": "Needs administrator rights to list filters.",
+      "intro": "File-system minifilters loaded now, as fltmc shows them.",
+      "readOnly": "Read-only: unloading a filter can disable security software.",
+      "side": "Filter drivers are listed for information only.",
+      "answered": "The Filter Manager answered {code}."
+    },
+    "signature": {
+      "signed": "Signed",
+      "unsigned": "Unsigned",
+      "couldNotCheck": "Could not check: {reason}",
+      "notChecked": "Not checked",
+      "doesNotVerify": "the signature does not verify ({why})"
+    },
+    "win": {
+      "cancelled": "Cancelled at the Windows prompt: nothing was changed.",
+      "restoreCreated": "Restore point created.",
+      "restoreOff": "System Restore is off on drive {drive}.",
+      "restoreRecent": "Windows already created a restore point in the last 24 hours.",
+      "restoreFailedWhy": "The restore point could not be created: {error}",
+      "restoreFailed": "The restore point could not be created.",
+      "installFailed": "Install failed: {error}",
+      "aborted": "{title} (aborted)",
+      "installedFailed": "Installed {count}; failed: {failed}",
+      "installedWithErrors_one": "Installed {count} driver update ({errors} with errors).",
+      "installedWithErrors_other": "Installed {count} driver updates ({errors} with errors).",
+      "installed_one": "Installed {count} driver update.",
+      "installed_other": "Installed {count} driver updates.",
+      "noPreviousDriver": "No previous driver is kept for this device.",
+      "done": "Done.",
+      "restartToFinish": "Restart Windows to finish.",
+      "refused": "Windows refused: {why}",
+      "doneRestart": "Done. Restart Windows to finish.",
+      "infInstalled": "Driver package installed.",
+      "infNotNeeded": "The package was added, but no device needed it (its driver is not newer or does not match).",
+      "scanFinished": "Hardware scan finished.",
+      "unloadAsked": "The driver was asked to unload.",
+      "notLoaded": "The driver is not loaded.",
+      "refusedUnload": "The driver refused to unload; it stays loaded until Windows restarts.",
+      "dependents": "Not unloaded: other drivers depend on it.",
+      "finishedWithCode": "Finished with code {code}. See the output below."
+    },
+    "linux": {
+      "modulesUnread": "The kernel's list of loaded modules could not be read.",
+      "otherModulesUseIt": "Not offered: other modules use it.",
+      "inUse": "Not offered: it is in use.",
+      "cannotUnload": "Not offered: the kernel cannot unload it.",
+      "notSettled": "Not offered: it is loading or unloading.",
+      "mounted": "Not offered: a mounted file system uses it.",
+      "storage": "Not offered: it drives a storage device.",
+      "graphics": "Not offered: it drives a graphics card in use.",
+      "network": "Not offered: it drives a network connection in use.",
+      "fwupdMissing": "Firmware updates need fwupd, which is not installed: install the \"fwupd\" package.",
+      "exitCode": "fwupdmgr exit code {code}.",
+      "didNotStart": "fwupdmgr did not start ({why}).",
+      "stopped": "it was stopped.",
+      "problem": {
+        "acPower": "connect the computer to AC power",
+        "battery": "charge the battery first",
+        "lid": "open the laptop's lid",
+        "pending": "an update already waits for the computer to restart",
+        "inProgress": "another update of it is in progress",
+        "inUse": "the device is in use",
+        "display": "connect a display",
+        "unreachable": "the device cannot be reached",
+        "locked": "its firmware is locked",
+        "insecure": "the system's firmware settings are not secure",
+        "lowerPriority": "another device installs this update",
+        "license": "the device has no license for it",
+        "emulated": "the device is emulated",
+        "other": "Not offered now: fwupd reports \"{problem}\".",
+        "notNow": "Not offered now: {why}."
+      },
+      "devicesUnread": "The kernel's list of devices could not be read.",
+      "refreshFailed": "Could not refresh the list of firmware updates: {why}",
+      "checkFailed": "Could not check for firmware updates: {why}",
+      "badId": "\"{id}\" is no firmware device id: nothing was installed.",
+      "rereadFailed": "The firmware updates could not be read again: {why} Nothing was installed.",
+      "noLongerOffered": "Device {id} was not updated: fwupd no longer offers an update for it.",
+      "notUpdatedWhy": "{name} was not updated. {why}",
+      "promptClosedNothing": "The permission prompt was closed: nothing was installed.",
+      "promptClosedFor": "The permission prompt was closed for {name}: it was not updated.",
+      "notUpdated": "{name} was not updated: {why}",
+      "mayNotBeUpdated": "{name} may not be updated: fwupd's devices could not be read again.",
+      "leftAt": "{name} was not updated: fwupd left it at version {version}.",
+      "installed_one": "Installed {count} firmware update.",
+      "installed_other": "Installed {count} firmware updates.",
+      "shutDown": "Shut the computer down and start it again to finish {name}.",
+      "notUnloaded": "\"{service}\" was not unloaded: {why}",
+      "notLoaded": "it is not loaded.",
+      "notUnloadedBecause": "\"{service}\" was not unloaded. {why}",
+      "unloaded": "\"{service}\" was unloaded.",
+      "passwordClosed": "The password prompt was closed: nothing was changed.",
+      "notUnloadedCode": "\"{service}\" was not unloaded (modprobe exit code {code}).",
+      "pkexecDidNotStart": "pkexec did not start ({why})."
+    },
+    "cli": {
+      "invalidScope": "{value} (valid scopes: {valid})"
+    },
+    "macos": {
+      "profileNotRun": "The hardware profile (system_profiler) could not be run.",
+      "toolsNotRun": "The extension tools (kmutil, systemextensionsctl) could not be run.",
+      "profileUnreadable": "The hardware profile could not be read: {error}"
+    },
+    "startType": {
+      "boot": "Boot",
+      "system": "System",
+      "automatic": "Automatic",
+      "manual": "Manual",
+      "disabled": "Disabled",
+      "unknown": "Unknown",
+      "loaded": "Loaded",
+      "systemExtension": "System extension"
+    },
+    "description": {
+      "windows": "Installed drivers, their versions and available updates.",
+      "linux": "Installed drivers and their versions.",
+      "macos": "Devices, kernel and system extensions, their versions and signatures."
+    },
+    "needs": {
+      "windows": "Searching for driver updates needs the internet and the Windows Update service. Administrator rights are asked through UAC only to install, scan for hardware changes, unload drivers, remove driver packages, back up drivers, disable, enable, restart or roll back a device, and create a restore point (with PowerShell, pnputil and sc): do not start this app as administrator. Reading the lists, problems, signatures, driver store, security settings and filter drivers needs normal rights only. \nThe internet is also used by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256.",
+      "macos": "Reading the devices (the hardware profile), the loaded kernel extensions, the system extensions, their signatures and the security settings (SIP and Gatekeeper) needs normal rights only; nothing is changed. \nThe internet is used only by \"Look up on VirusTotal\", which is off by default and sends only a file's SHA-256."
+    },
+    "sys": {
+      "kernelDriversTile": {
+        "windows": "Registered with Windows",
+        "linux": "Kernel modules known to the system",
+        "macos": "Kernel and system extensions"
+      },
+      "kernelThirdPartyTile": {
+        "windows": "Not shipped by Microsoft",
+        "linux": "Not shipped with the system",
+        "macos": "Not from Apple"
+      },
+      "kernelReading": {
+        "windows": "Asking the service control manager for every driver registered on this machine.",
+        "linux": "Reading the kernel modules…",
+        "macos": "Reading the kernel and system extensions on this Mac…"
+      },
+      "nothingReported": {
+        "windows": "Windows published no driver registrations.",
+        "linux": "The system reported no drivers.",
+        "macos": "macOS reported no devices or extensions."
+      },
+      "storeNothingReported": {
+        "windows": "Windows reported no third-party driver packages.",
+        "linux": "The system reported no driver packages.",
+        "macos": "macOS reported no driver packages."
+      },
+      "storeInboxNote": {
+        "windows": "Inbox (Microsoft) package: not offered for removal.",
+        "linux": "Package of the system: not offered for removal.",
+        "macos": "Package of macOS: not offered for removal."
+      },
+      "storeStripNote": {
+        "windows": "Read without administrator rights. Microsoft inbox packages are never offered for removal.",
+        "linux": "Read without administrator rights. Packages of the system are never offered for removal.",
+        "macos": "Read without administrator rights. Packages of macOS are never offered for removal."
+      },
+      "shippedWithSystem": {
+        "windows": "With Windows"
+      },
+      "driverRow": {
+        "windows": "Service",
+        "linux": "Driver",
+        "macos": "Service"
+      },
+      "updateColumn": {
+        "windows": "Windows Update",
+        "linux": "Updates",
+        "macos": "Updates"
+      },
+      "restartToFinish": {
+        "windows": "Restart Windows to finish installing drivers.",
+        "linux": "Restart the computer to finish installing firmware updates.",
+        "macos": "Restart the Mac to finish installing drivers."
+      },
+      "adminPrompt": {
+        "windows": "Windows asks for administrator permission",
+        "linux": "The system asks for permission",
+        "macos": "macOS asks for administrator permission"
+      },
+      "unloadAsked": {
+        "windows": "Windows will be asked to stop \"{service}\".",
+        "linux": "The system will be asked to stop \"{service}\".",
+        "macos": "macOS will be asked to stop \"{service}\"."
+      },
+      "checkOnOpen": {
+        "windows": "Check Windows Update when the page opens",
+        "linux": "Check for firmware updates when the page opens",
+        "macos": "Check for driver updates when the page opens"
+      },
+      "selectHint": {
+        "windows": "Select a driver to see its details and what Windows Update offers for it.",
+        "linux": "Select a driver to see its details.",
+        "macos": "Select a driver to see its details and the update offered for it."
+      },
+      "allUpToDate": {
+        "windows": "All drivers are up to date on Windows Update",
+        "linux": "All devices have the latest firmware",
+        "macos": "All drivers are up to date"
+      },
+      "checkExplained": {
+        "windows": "Checking compares every driver with Windows Update. It takes up to a minute and needs no administrator rights.",
+        "linux": "Checking asks fwupd for firmware updates for this PC's devices, after fetching its latest list from the internet. It needs no administrator rights.",
+        "macos": "Checking compares every driver with the updates offered. It takes up to a minute and needs no administrator rights."
+      },
+      "searches": {
+        "windows": "Searches Windows Update",
+        "linux": "Searches for firmware updates",
+        "macos": "Searches for driver updates"
+      },
+      "downloadFrom": {
+        "windows": "From {provider}, released {date}. {size} download from Windows Update.",
+        "linux": "From {provider}, released {date}. {size} download.",
+        "macos": "From {provider}, released {date}. {size} download."
+      },
+      "alsoOffers": {
+        "windows": "Windows Update also offers {name} {version}, {comparison}",
+        "linux": "Also offered: {name} {version}, {comparison}",
+        "macos": "Also offered: {name} {version}, {comparison}"
+      },
+      "olderOffer": {
+        "windows": "Windows Update offers the older {version}",
+        "linux": "An older {version} is offered",
+        "macos": "An older {version} is offered"
+      },
+      "notCompared": {
+        "windows": "Not compared with Windows Update yet.",
+        "linux": "Not checked for updates yet.",
+        "macos": "Not checked for updates yet."
+      },
+      "newerAvailable": {
+        "windows": "A newer driver is on Windows Update",
+        "linux": "A newer driver is offered",
+        "macos": "A newer driver is offered"
+      },
+      "olderThanThis": {
+        "windows": "Windows Update offers {version}, which is older than this one.",
+        "linux": "The update offered, {version}, is older than this one.",
+        "macos": "The update offered, {version}, is older than this one."
+      },
+      "nothingNewer": {
+        "windows": "Nothing newer on Windows Update",
+        "linux": "Nothing newer is offered",
+        "macos": "Nothing newer is offered"
+      },
+      "offeredColumn": {
+        "windows": "On Windows Update",
+        "linux": "Offered",
+        "macos": "Offered"
+      },
+      "makerFirst": {
+        "windows": "Graphics drivers usually reach {maker}'s site before Windows Update.",
+        "linux": "Graphics drivers usually reach {maker}'s site before the system's updates.",
+        "macos": "Graphics drivers usually reach {maker}'s site before the system's updates."
+      },
+      "makerMay": {
+        "windows": "This driver is from {date}. Windows Update has nothing newer; the maker's site may.",
+        "linux": "This driver is from {date}. Nothing newer is offered; the maker's site may.",
+        "macos": "This driver is from {date}. Nothing newer is offered; the maker's site may."
+      },
+      "olderConfirm": {
+        "windows": "Windows Update offers {model} ({version}).",
+        "linux": "Offered: {model} ({version}).",
+        "macos": "Offered: {model} ({version})."
+      },
+      "detailsLine": {
+        "windows": "Windows Update offers: {title} ({version}, {comparison})",
+        "linux": "Update offered: {title} ({version}, {comparison})",
+        "macos": "Update offered: {title} ({version}, {comparison})"
+      },
+      "notChecked": {
+        "windows": "Drivers have not been checked for updates yet",
+        "linux": "Firmware has not been checked for updates yet",
+        "macos": "Drivers have not been checked for updates yet"
+      },
+      "installTitle": {
+        "windows": "Install driver updates?",
+        "linux": "Install firmware updates?",
+        "macos": "Install driver updates?"
+      },
+      "searching": {
+        "windows": "Checking Windows Update for driver updates…",
+        "linux": "Checking for firmware updates…",
+        "macos": "Checking for driver updates…"
+      },
+      "searchFailed": {
+        "windows": "Could not check Windows Update",
+        "linux": "Could not check for firmware updates",
+        "macos": "Could not check for driver updates"
+      },
+      "confirmPrompt": {
+        "windows": "confirm the Windows prompt",
+        "linux": "confirm the permission prompt",
+        "macos": "confirm the administrator prompt"
+      },
+      "startedAtBoot": {
+        "windows": "Not offered: Windows loaded it at boot, and the kernel refuses to stop a driver it started itself.",
+        "linux": "Not offered: the system loaded it at boot, and the kernel refuses to stop a driver it started itself.",
+        "macos": "Not offered: macOS loaded it at boot, and the kernel refuses to stop a driver it started itself."
+      },
+      "unloadAsksRights": {
+        "windows": "Needs administrator rights (Windows will ask); most drivers refuse the request while the system runs.",
+        "linux": "Needs administrator rights (the system will ask).",
+        "macos": "Needs administrator rights (macOS will ask); most drivers refuse the request while the system runs."
+      },
+      "enableConsequence": {
+        "windows": "Windows starts the device again.",
+        "linux": "The system starts the device again.",
+        "macos": "macOS starts the device again."
+      },
+      "rollbackConsequence": {
+        "windows": "Windows goes back to the previous driver it kept for this device.",
+        "linux": "The system goes back to the previous driver it kept for this device.",
+        "macos": "macOS goes back to the previous driver it kept for this device."
+      },
+      "systemRestarts": {
+        "windows": "Windows restarts",
+        "linux": "the computer restarts",
+        "macos": "the Mac restarts"
+      },
+      "shipsWithSystem": {
+        "windows": "it ships with Windows",
+        "linux": "it ships with the system",
+        "macos": "it ships with macOS"
+      },
+      "bothUnreadable": {
+        "windows": "Windows did not let us read these settings, so we do not guess.",
+        "linux": "These settings are not read on this system, so we do not guess.",
+        "macos": "macOS did not tell us these settings, so we do not guess."
+      },
+      "firstUnreadable": {
+        "windows": "Windows did not let us read Memory integrity, so we do not guess.",
+        "linux": "Driver signature checks could not be read, so we do not guess.",
+        "macos": "macOS did not tell us whether System Integrity Protection is on, so we do not guess."
+      },
+      "secondUnreadable": {
+        "windows": "Windows did not let us read the vulnerable driver blocklist, so we do not guess.",
+        "linux": "Kernel protection could not be read, so we do not guess.",
+        "macos": "macOS did not tell us whether Gatekeeper is on, so we do not guess."
+      },
+      "firstOff": {
+        "windows": "Memory integrity is off: Windows does not isolate the kernel from unsafe code.",
+        "linux": "Driver signature checks are off: drivers without a valid signature can load.",
+        "macos": "System Integrity Protection is off: macOS does not protect its own files and kernel from changes."
+      },
+      "secondOff": {
+        "windows": "The blocklist is off: Windows does not block known vulnerable drivers.",
+        "linux": "Kernel protection is off: the running kernel can be changed.",
+        "macos": "Gatekeeper is off: apps from anywhere open without a check."
+      },
+      "readOnly": {
+        "windows": "Read-only: change them in Windows Security.",
+        "linux": "Read-only: this page never changes them.",
+        "macos": "Read-only: change them in System Settings (SIP only from macOS Recovery)."
+      },
+      "noDriver": {
+        "linux": "None: no driver is bound to it"
+      },
+      "installWarning": {
+        "linux": "Do not disconnect the device or the power while it installs."
+      },
+      "first": {
+        "linux": "Driver signature checks",
+        "macos": "System Integrity Protection",
+        "windows": "Memory integrity"
+      },
+      "second": {
+        "linux": "Kernel protection",
+        "macos": "Gatekeeper",
+        "windows": "Vulnerable driver blocklist"
+      },
+      "link": {
+        "windows": "Open Windows Security",
+        "macos": "Open Privacy & Security"
+      },
+      "builtinTab": {
+        "windows": "Windows built-in",
+        "linux": "Built into the system",
+        "macos": "Built into the Mac"
+      },
+      "readyHeadline": {
+        "windows_one": "{count} newer driver is ready for this PC",
+        "windows_other": "{count} newer drivers are ready for this PC",
+        "linux_one": "{count} firmware update is ready for this PC",
+        "linux_other": "{count} firmware updates are ready for this PC",
+        "macos_one": "{count} newer driver is ready for this PC",
+        "macos_other": "{count} newer drivers are ready for this PC"
+      },
+      "installConfirm": {
+        "windows_one": "Windows Update will download and install {count} driver update.",
+        "windows_other": "Windows Update will download and install {count} driver updates.",
+        "linux_one": "{count} firmware update will be downloaded and installed.",
+        "linux_other": "{count} firmware updates will be downloaded and installed.",
+        "macos_one": "{count} driver update will be downloaded and installed.",
+        "macos_other": "{count} driver updates will be downloaded and installed."
+      },
+      "installing": {
+        "windows_one": "Installing {count} driver update",
+        "windows_other": "Installing {count} driver updates",
+        "linux_one": "Installing {count} firmware update",
+        "linux_other": "Installing {count} firmware updates",
+        "macos_one": "Installing {count} driver update",
+        "macos_other": "Installing {count} driver updates"
+      }
+    },
+    "summary": {
+      "newer_one": "{count} newer driver",
+      "newer_other": "{count} newer drivers"
+    },
+    "settings": {
+      "updates": "Updates",
+      "makerYears": "Suggest checking the maker's site for drivers older than",
+      "years": "years",
+      "kernelModules": "Kernel modules",
+      "offerVirusTotal": "Offer \"Look up on VirusTotal\"",
+      "offerVirusTotalHint": "Sends only the file's SHA-256 to VirusTotal after you agree once; the file is not uploaded",
+      "summary": "Summary",
+      "summaryTile": "Show a tile on Summary",
+      "summaryTileHint": "Newer drivers, after you check"
+    }
+  },
+  "diskSpace": {
+    "name": "Disk Space",
+    "description": "Free and used space on every drive, and the folders and files that take it.",
+    "note": "Reads every folder of the drive you scan, and saves each finished scan to its History.",
+    "use": {
+      "disk": "High while scanning",
+      "when": "Only when you start a scan"
+    },
+    "group": {
+      "fileSize": "File Size",
+      "fileType": "File Type",
+      "folderSize": "Folder Size"
+    },
+    "drawing": {
+      "balls": "Balls",
+      "block": "Block"
+    },
+    "category": {
+      "media": "Media",
+      "documents": "Documents",
+      "code": "Code",
+      "archives": "Archives",
+      "applications": "Applications",
+      "system": "System",
+      "other": "Other"
+    },
+    "phase": {
+      "idle": "Idle",
+      "running": "Measuring…",
+      "pausePending": "Pause pending",
+      "paused": "Paused",
+      "stopping": "Stopping…",
+      "finished": "Finished",
+      "stopped": "Partial"
+    },
+    "strip": {
+      "done": "Done {when}",
+      "partial": "Partial {when}",
+      "notScanned": "Not scanned",
+      "keepsRunning": "The scan keeps running if you switch tabs or hide the window."
+    },
+    "when": {
+      "dayAt": "{day} at {time}",
+      "today": "today",
+      "yesterday": "yesterday",
+      "daysAgo": "{days} days ago"
+    },
+    "stop": {
+      "title": "Stop scanning {root}?",
+      "textAt": "The scan is {percent} through. Stopping keeps what has been measured so far on screen, but does not save it to history.",
+      "textPartway": "The scan is partway through. Stopping keeps what has been measured so far on screen, but does not save it to history.",
+      "dontAsk": "Don't ask again",
+      "stopScanning": "Stop Scanning",
+      "keepScanning": "Keep Scanning"
+    },
+    "actions": {
+      "moved": "This item may have moved or been deleted since the scan.",
+      "unavailable": "Item unavailable",
+      "openFolder": "Open the folder",
+      "copyPath": "Copy path",
+      "notTrashable": "The scanned folder and the drives can't be moved to the trash.",
+      "trashCancelled": "Couldn't move the item to the trash: it was cancelled.",
+      "trashFailed": "Couldn't move the item to the trash.",
+      "trashFailedWhy": "Couldn't move the item to the trash. {why}",
+      "trashed": "Moved to the trash: {path}. Rescan to update the sizes.",
+      "seeIn": "See {item} in {page}",
+      "reveal": {
+        "windows": "Show in File Explorer",
+        "linux": "Open location",
+        "macos": "Open location"
+      },
+      "trash": {
+        "windows": "Move to trash",
+        "linux": "Move to trash",
+        "macos": "Move to trash"
+      },
+      "reasons": {
+        "gio": {
+          "linux": "needs gio"
+        }
+      }
+    },
+    "trash": {
+      "title": "Move to trash?",
+      "text": "Move \"{name}\"{size} to the trash?\n{path}",
+      "confirm": "Move to trash"
+    },
+    "clear": {
+      "confirm": "Clear History",
+      "cancel": "Cancel"
+    },
+    "menu": {
+      "start": "Start",
+      "pause": "Pause",
+      "resume": "Resume",
+      "stop": "Stop",
+      "target": "Target",
+      "chooseFolder": "Choose Folder…",
+      "group": "Group",
+      "view": "View",
+      "clearHistory": "Clear History…",
+      "measure": "Start: measure {name}",
+      "measureAgain": "Start: measure {name} again",
+      "pickTitle": "Choose a folder to measure",
+      "pickButton": "Choose"
+    },
+    "notice": "Disk Space finished measuring {root}: {size} in {files}.",
+    "mostly": "mostly {category}",
+    "history": {
+      "tooBig": "Couldn't save scan history because the retained result exceeds the 16 MiB safety limit.",
+      "noFolder": "Couldn't locate the scan history folder.",
+      "unreadableFolder": "The scan history folder could not be read.",
+      "badId": "Couldn't save scan history because the scan id is malformed.",
+      "tooMany": "Couldn't save scan history because its folder contains too many entries to manage safely.",
+      "notWritten": "Couldn't save scan history: the snapshot file could not be written.",
+      "empty": "Finished scans are saved here.",
+      "savedNote": "Saved to History when it finishes",
+      "saved": "Saved to History",
+      "clearTitle": "Clear the scan history?",
+      "leftOut_one": "One saved scan could not be read and was left out of History.",
+      "leftOut_other": "{count} saved scans could not be read and were left out of History.",
+      "clearText_one": "One saved scan will be removed. This cannot be undone.",
+      "clearText_other": "{count} saved scans will be removed. This cannot be undone."
+    },
+    "nav": {
+      "otherFiles_one": "{count} other file",
+      "otherFiles_other": "{count} other files",
+      "otherItems_one": "{count} other item",
+      "otherItems_other": "{count} other items",
+      "thisFolder": "this folder"
+    },
+    "page": {
+      "nothingYet": "Nothing measured yet.",
+      "veil": "Measure {name}",
+      "largestFolders_one": "Largest folder",
+      "largestFolders_other": "Largest {count} folders",
+      "largestFiles_one": "Largest file",
+      "largestFiles_other": "Largest {count} files",
+      "clickSelects": "A click selects the folder on the canvas; its actions are in the Selected card above.",
+      "noDrive": "No drive",
+      "groupBy": "Group: {name}",
+      "viewAs": "View: {name}",
+      "history": "History",
+      "availableAtEnd": "Available when the scan ends",
+      "measuring": "Measuring {root}",
+      "stopped": "Stopped while measuring {root}: {size} in {files}.",
+      "notSaved": "Stopped scans are not saved to History.",
+      "largestFolder": "Largest folder",
+      "largestFile": "Largest file",
+      "selected": "Selected",
+      "hideExamples": "Hide the examples",
+      "seeExamples": "See up to {count} examples",
+      "dismiss": "Dismiss",
+      "removable": "removable",
+      "driveSpace": "{free} free of {total}  ({used}% used)"
+    },
+    "canvas": {
+      "filesHere": "files here",
+      "restTip": "files here · {size} · loose files of {of} and items too small to draw",
+      "smallItems": "small items",
+      "smallTip": "small items · {size} · loose files of {of} and items too small to draw. Double click to look closer.",
+      "empty": "Nothing in this folder yet.",
+      "closedTip": "{tip}\nclosed: double click to see inside",
+      "thisLevel": "this level",
+      "files": "Files",
+      "closed": "Folders, closed",
+      "small": "Small items, grouped",
+      "balls_one": "{count} ball",
+      "balls_other": "{count} balls",
+      "dashedBalls_one": "{count} dashed ball",
+      "dashedBalls_other": "{count} dashed balls",
+      "oneFile": "one file",
+      "onePerFile": "one per file",
+      "filesSub": "{balls}, {what}",
+      "closedSub": "{balls} · double click one to see inside",
+      "smallSub": "{balls} · loose files and items too small to draw",
+      "stripTitle": "What the balls show of {of}",
+      "stripTotal": "{size} · every byte is in one of these three",
+      "kindHint": "Point at a kind to light up its balls on the canvas; a click keeps it lit.",
+      "enterHint": "Enter: {action}",
+      "veilHint": "Click or press Enter to start",
+      "parent": "Parent",
+      "thisFolderOnly": "This Folder Only"
+    },
+    "text": {
+      "files_one": "1 file",
+      "files_other": "{count} files",
+      "fileTypes_one": "1 file type",
+      "fileTypes_other": "{count} file types",
+      "progress": "{files} · {size} so far",
+      "finished": "Finished {day} at {time} after {duration}: {size} in {files}.",
+      "where": {
+        "nearlyAll": "{name} holds {size}, nearly all of what the scan counted on {root}.",
+        "most": "{name} holds {size}, most of what the scan counted on {root}.",
+        "overHalf": "{name} holds {size}, more than half of what the scan counted on {root}.",
+        "almostHalf": "{name} holds {size}, almost half of what the scan counted on {root}.",
+        "share": "{name} holds {size}, {share}% of what the scan counted on {root}."
+      },
+      "unmeasured": "{gap} of the {inUse} in use on {root} was not measured: snapshots, the filesystem's own data, or folders the scan could not read.",
+      "unreadable_one": "1 folder could not be read, so the total is a floor.",
+      "unreadable_other": "{count} folders could not be read, so the total is a floor.",
+      "unreadableUnknown": "Some items could not be read, so the total is a floor.",
+      "skippedHeading": "Scan finished with skipped items",
+      "skippedCount_one": "1 item could not be measured",
+      "skippedCount_other": "{count} items could not be measured",
+      "skippedSentence": "The scan has finished. These items could not be counted, so the total is incomplete.",
+      "left": "about {duration} left",
+      "example": "For example {example}.",
+      "exampleOneSystem": "For example {example}. It is readable only by the system.",
+      "exampleManySystem": "For example {example}. They are readable only by the system.",
+      "examplesNote": "Up to eight examples are shown. Some system-protected or unavailable items may still be skipped.",
+      "hardLinkLimit": "Hard-link tracking limit reached. Scan a smaller folder."
+    },
+    "target": {
+      "allDisks": "All disks",
+      "allDisksLabel_one": "{name}   {count} local drive",
+      "allDisksLabel_other": "{name}   {count} local drives",
+      "driveLabel": "{mount}   {used} used, {free} free",
+      "notConnectedLabel": "{mount}   not connected",
+      "noLocal": "No local drives.",
+      "notConnected": "{mount} is not connected."
+    },
+    "tile": {
+      "drive": "{mount}   {free} free of {total}",
+      "reading": "Reading drives…",
+      "last": "Last scan: {root} {when}",
+      "none": "No scan yet"
+    },
+    "settings": {
+      "scans": "Scans",
+      "askStop": "Ask before stopping a scan",
+      "listLength": "Items in the largest files and folders lists",
+      "items": "items",
+      "history": "History",
+      "keepLatest": "Keep only the latest scans",
+      "keepLatestHint": "Older scans are removed when the next one is saved",
+      "keep": "Scans to keep in History",
+      "scansUnit": "scans",
+      "folder": "History folder",
+      "reset": "Reset to default",
+      "pickTitle": "Choose the folder for the scan history",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "Free space and the last scan"
+    }
+  },
+  "benchmarks": {
+    "name": "Benchmarks",
+    "description": "Quick CPU, GPU, memory, disk and Internet speed tests.",
+    "note": "Uses the internet only for the Internet test, when you start it. The disk test needs free space in its test folder. Never asks for administrator rights.",
+    "use": {
+      "network": "Only during the Internet test",
+      "when": "Only when you start a test"
+    },
+    "tests": {
+      "cpu": "CPU",
+      "gpu": "GPU",
+      "memory": "Memory",
+      "disk": "Disk",
+      "internet": "Internet"
+    },
+    "views": {
+      "cpu": "CPU Benchmark",
+      "gpu": "GPU Benchmark",
+      "disk": "Disk Benchmark",
+      "internet": "Internet Benchmark",
+      "memory": "Memory Benchmark"
+    },
+    "about": {
+      "cpu": "Math on one core for 2 seconds, then on every core for 2 seconds.",
+      "gpu": "Runs a compute shader, then draws with a pixel shader, on the chosen video card: about 4 seconds.",
+      "memory": "Copies a 256 MB block eight times.",
+      "disk": "Writes and reads a 256 MB file in the test folder, then deletes it.",
+      "internet": "Downloads, then uploads, blocks of growing size. Only when you press Start."
+    },
+    "figures": {
+      "singleCore": "Single core",
+      "multiCore": "Multi core",
+      "copySpeed": "Copy speed",
+      "writeSpeed": "Write speed",
+      "readSpeed": "Read speed",
+      "compute": "Compute",
+      "graphics": "Graphics",
+      "download": "Download",
+      "upload": "Upload"
+    },
+    "phase": {
+      "oneCore": "Testing one CPU core",
+      "allCores": "Testing all CPU cores",
+      "memory": "Testing memory",
+      "gpuCompute": "Testing GPU compute",
+      "gpuGraphics": "Testing GPU graphics",
+      "diskWrite": "Writing test file",
+      "diskRead": "Reading test file",
+      "download": "Testing download speed",
+      "upload": "Testing upload speed"
+    },
+    "status": {
+      "cancelling": "Cancelling",
+      "complete": "Test complete",
+      "cancelled": "Cancelled",
+      "failed": "{test} test failed: {error}",
+      "stoppedUnexpectedly": "the test stopped unexpectedly"
+    },
+    "runAll": {
+      "button": "Run All Benchmarks",
+      "tooltip": "CPU → GPU → Disk → Internet, then the score",
+      "line": "CPU → GPU → Disk → Internet. The score is updated at the end.",
+      "testing": "testing {test}",
+      "done": "{test} done",
+      "failed": "{test} failed",
+      "cancelled": "{test} cancelled",
+      "now": "Running all benchmarks: now {now}",
+      "progress": "Running all benchmarks: {ended}, now {now}"
+    },
+    "band": {
+      "ready": "Ready",
+      "readyLine": "Pick a test and press Start, or run them all. 100 = the reference PC.",
+      "failedLine": "The previous results are kept.",
+      "cancelledLine": "Previous results are unchanged.",
+      "running": "{test}: {phase}"
+    },
+    "rail": {
+      "notRun": "Not run yet",
+      "waiting": "Waiting",
+      "running": "Running · {percent}%",
+      "failed": "Failed · last result kept",
+      "added": "Added",
+      "notAvailable": "Not available yet"
+    },
+    "when": {
+      "todayAt": "today at {time}",
+      "yesterdayAt": "yesterday at {time}",
+      "daysAgo_one": "{count} day ago",
+      "daysAgo_other": "{count} days ago"
+    },
+    "view": {
+      "start": "Start",
+      "cancel": "Cancel",
+      "cancelling": "Cancelling…",
+      "testedOn": "Tested on {hardware}",
+      "lastRun": "last run {when}",
+      "uses": "Uses {host}",
+      "referencePc": "Reference PC {value}",
+      "yourBest": "Your best {value}",
+      "lastRuns_one": "Last {count} run · {low} – {high}",
+      "lastRuns_other": "Last {count} runs · {low} – {high}",
+      "closeApps": "Close heavy apps for steadier results. CPU use now: {percent}%",
+      "free": "{size} free",
+      "chooseFolder": "Choose…"
+    },
+    "picker": {
+      "title": "Choose a folder on the drive to benchmark",
+      "button": "Choose"
+    },
+    "card": {
+      "label": "Video card",
+      "hint": "The card the video card test runs on"
+    },
+    "hardware": {
+      "cpu": "{cpu} · {cores} cores, {threads} threads",
+      "ram": "{size} RAM",
+      "testFolder": "Test folder {folder}",
+      "thisConnection": "This connection"
+    },
+    "score": {
+      "name": "Ultimate score",
+      "reference": "100 is the reference machine: an AMD Ryzen 5 7600X with an NVIDIA GeForce RTX 4080 and a Samsung 980 PRO.",
+      "note": "Score comparisons are valid only per version.",
+      "noScoreTests": "Internet and Memory have no score.",
+      "how": "Geometric mean of CPU, GPU and disk",
+      "hardware": "Reference PC = 100 · from the latest CPU, GPU and disk runs",
+      "rail": "CPU, GPU and disk vs 100",
+      "none": "No score",
+      "noneYet": "No score yet",
+      "figure": "Score {score}",
+      "lastRun": "Last run {date}"
+    },
+    "history": {
+      "title": "{test} history",
+      "runs_one": "{count} run",
+      "runs_other": "{count} runs",
+      "clear": "Clear History…",
+      "clearQuestion": "Clear {test} benchmark history?",
+      "cantUndo": "This can't be undone.",
+      "keep": "Keep",
+      "clearButton": "Clear",
+      "columns": {
+        "run": "Run",
+        "score": "Score",
+        "version": "Version"
+      },
+      "empty": "Benchmark runs will appear here as they complete.",
+      "ifFails": "If a test fails, the status band says why in red and the previous results stay.",
+      "gpuPurged": "Older GPU results were removed: the GPU test changed",
+      "unreadable": "The benchmark history could not be read ({error}); new runs will not be saved.",
+      "setAside": "The benchmark history could not be read. It was set aside as {file} and a new one was started.",
+      "notReplaced": "The benchmark history could not be read and could not be replaced ({error}).",
+      "purgeFailed": "Older GPU results could not be removed ({error}); they stay for now.",
+      "saveFailed": "Couldn't save the benchmark history: {error}"
+    },
+    "tips": {
+      "closeApps": "Close heavy apps and run it again.",
+      "gpu": "Update the video card driver, or choose another video card.",
+      "disk": "Choose a test folder you can write to, on a drive with 256 MB free.",
+      "internet": "Check the connection: the test needs speed.cloudflare.com."
+    },
+    "debug": {
+      "warning": "You are running a debug build, benchmarks are not valid",
+      "notSaved": "Runs are not saved."
+    },
+    "settings": {
+      "tests": "Tests",
+      "testFolder": "Test folder",
+      "testFolderHint": "The disk test runs on this folder's drive",
+      "summary": "Summary",
+      "tile": "Show a tile on Summary",
+      "tileHint": "The last score and its date"
+    },
+    "errors": {
+      "disk": {
+        "notEnoughSpace": "Not enough free space to run the test.",
+        "directIo": "This drive does not allow direct I/O.",
+        "create": "Unable to create the test file.",
+        "write": "Writing the test file failed.",
+        "flush": "Flushing the test file failed.",
+        "rewind": "Rewinding the test file failed.",
+        "read": "Reading the test file failed.",
+        "noDefaultFolder": {
+          "windows": "Windows could not locate the temporary folder.",
+          "linux": "Could not locate the cache folder.",
+          "macos": "Could not locate the temporary folder."
+        }
+      },
+      "gpu": {
+        "shaders": "The GPU benchmark shaders could not be compiled.",
+        "pipelines": "The GPU benchmark pipelines could not be created.",
+        "resources": "The GPU benchmark resources could not be allocated.",
+        "compute": "GPU compute work failed.",
+        "graphics": "GPU graphics work failed.",
+        "noGpu": {
+          "windows": "A hardware GPU with Direct3D 12 is unavailable on this system.",
+          "linux": "No hardware Vulkan GPU was found. Install your distribution's Vulkan driver for your video card.",
+          "macos": "A hardware Metal GPU is unavailable on this system."
+        },
+        "noCard": {
+          "windows": "No Direct3D 12 GPU found",
+          "linux": "No Vulkan GPU found: install your distribution's Vulkan driver",
+          "macos": "No Metal GPU found"
+        }
+      },
+      "internet": {
+        "request": "Unable to create a speed-test request.",
+        "connect": "Unable to connect to the speed-test service.",
+        "status": "The speed-test service rejected a transfer (HTTP {code}).",
+        "refusing": "The speed-test service kept refusing transfers.",
+        "downloadTimedOut": "The speed-test download timed out without receiving any data.",
+        "uploadTimedOut": "The speed-test upload timed out without sending any data.",
+        "incomplete": "The speed-test transfer did not complete.",
+        "certRevoked": "The server's certificate has been revoked.",
+        "certExpired": "The server's certificate has expired or is not valid yet. Check this computer's date and time.",
+        "certNotForServers": "The server's certificate is not valid for securing a server.",
+        "certInvalid": "The server's certificate is not valid.",
+        "certOtherName": "The server's certificate was issued for a different name.",
+        "certUntrusted": "The server's certificate was not trusted on this computer. A proxy, VPN or security program may be intercepting secure connections. Ask whoever manages it to exclude {host} from HTTPS inspection.",
+        "certRevocationUnknown": "Windows could not check whether the server's certificate has been revoked."
+      }
+    }
+  },
+  "packageManager": {
+    "name": "Package Manager",
+    "use": {
+      "network": "While checking, searching or installing",
+      "disk": "While installing",
+      "when": "Only while its page is open or a job runs"
+    },
+    "notice": {
+      "interrupted": "Package Manager: the last run was interrupted",
+      "interruptedDone": "{notice} ({done} of {total} done)",
+      "interruptedHover": "Open Package Manager to continue or ignore it",
+      "agreements": "License agreements are accepted automatically: installing accepts the package's and the catalog's agreements without asking. You can turn this off in Settings.",
+      "agreementsShown": "(shown until the first install)"
+    },
+    "exitCode": "exit code {code}",
+    "installSelected": "Install selected ({count})",
+    "openLog": "Open log",
+    "lastLines": "Last lines",
+    "lastLinesFrom": "Last lines from {name}",
+    "waitingNote": "Search, bundles and the installed list appear when {source} is ready.",
+    "search": {
+      "searching": "Searching the catalogs for “{query}”…",
+      "noMatch": "No package matches “{query}”.",
+      "installedUnknown": "Which packages are installed is not known: {error}",
+      "hint": "Search the catalogs and press Enter",
+      "prompt": "Type a name and press Enter. Nothing is searched until you do.",
+      "tickNote": "Tick several packages to install them one after another. Packages that need administrator go first."
+    },
+    "outcome": {
+      "notStarted": "{name} was not started: {why}",
+      "installedNotFound": "{name} was installed according to winget ({code}), but it is not found among the installed packages.",
+      "installed": "{name} was installed ({code}).",
+      "installedRestart": "{name} was installed; {words}.",
+      "skipped": "{name} was skipped: {words}.",
+      "cancelled": "{name} was cancelled: {words}.",
+      "failed": "{name} started installing but failed: {words}.",
+      "installedNotFoundReason": "installed according to winget ({code}), but not found among the installed packages"
+    },
+    "columns": {
+      "name": "Name",
+      "id": "Id",
+      "version": "Version",
+      "catalog": "Catalog",
+      "available": "Available"
+    },
+    "errors": {
+      "logFolder": "the log folder {folder} could not be made ({error}).",
+      "logFolderTitle": "The log folder {folder} could not be made ({error}).",
+      "stopped": "it was stopped.",
+      "unexpected": "Package Manager stopped unexpectedly",
+      "alreadyInstalled": "already installed",
+      "catalogUnavailable": "its catalog “{catalog}” is not available",
+      "turnedOff": "Package Manager was turned off",
+      "seriesStopped": "the series was stopped"
+    },
+    "busy": {
+      "installing": "Installing {name}…",
+      "building": "Building {name}…",
+      "uninstalling": "Uninstalling {name}…",
+      "installingAny": "Installing…",
+      "doingOne": "{doing} {name}…",
+      "doingMany_one": "{doing} {count} package…",
+      "doingMany_other": "{doing} {count} packages…",
+      "doingNth": "{doing} {name} ({index} of {total})…"
+    },
+    "queue": {
+      "holder": "Install queue: {doing}.",
+      "holderWaiting_one": "Install queue: {doing}; {count} item waits.",
+      "holderWaiting_other": "Install queue: {doing}; {count} items wait."
+    },
+    "catalogs": {
+      "updating": "Updating the catalogs… The first update can take a minute.",
+      "updated": "The catalogs are up to date.",
+      "failed": "Could not update the catalogs: {why}"
+    },
+    "close": {
+      "installs": "A series of installs is running ({done} of {total} done). Closing lets the current package finish and starts no other; the rest can be continued at the next start.",
+      "updates": "A series of updates is running ({done} of {total} done). Closing lets the current package finish and starts no other; the rest can be continued at the next start."
+    },
+    "settings": {
+      "installs": "Installs",
+      "acceptWhy": "Installs accept the package's and the catalog's agreements without asking, so a series does not stop on a question",
+      "accept": "Accept license agreements automatically",
+      "bundleFolder": "Bundle folder",
+      "reset": "Reset to default",
+      "chooseFolder": "Choose the folder for bundles",
+      "choose": "Choose"
+    },
+    "band": {
+      "checking": "Checking {source}…",
+      "checkingNote": "The check runs when this page opens, never when the app starts.",
+      "registering": "Registering App Installer…",
+      "registeringNote": "Runs Add-AppxPackage for your account through PowerShell. This takes a few seconds.",
+      "checkAgain": "Check again",
+      "installWait": "Install buttons wait until this one ends."
+    },
+    "scopes": {
+      "results": "Search results",
+      "installed": "Installed packages",
+      "bundles": "Bundles"
+    },
+    "result": {
+      "installed": "Installed",
+      "install": "Install"
+    },
+    "kind": {
+      "installing": "Installing",
+      "updating": "Updating",
+      "installed": "Installed",
+      "updated": "Updated"
+    },
+    "status": {
+      "waiting": "Waiting",
+      "running": "{doing}…",
+      "okRestart": "{done}; restart Windows to finish",
+      "skipped": "Skipped: {why}",
+      "cancelled": "Cancelled",
+      "failed": "Failed: {why}",
+      "notStarted": "Not started: {why}",
+      "manual": "To install by hand: {url}"
+    },
+    "series": {
+      "running": "{doing} {index} of {total}: {name}",
+      "progress": "{done} done · {waiting} waiting",
+      "stopping": "Stopping after the current package…",
+      "stopAfter": "Stop after this one",
+      "turningOff": "Package Manager turns off when the current package ends. The rest will not start.",
+      "retry": "Retry the failed ones",
+      "retryNote": "Retry runs the failed and the not-started packages again, in the same order.",
+      "headlineInstall": "{done} of {total} installed",
+      "headlineUpdate": "{done} of {total} updated",
+      "failed": " · {count} failed",
+      "notStarted": " · {count} not started",
+      "thisRun": "This run",
+      "thisSeries": "This series",
+      "packages_one": "{count} package",
+      "packages_other": "{count} packages",
+      "openSite": "Open the site",
+      "needsAdmin": "needs administrator",
+      "thePackage": "the package",
+      "openLogs": "Open the log folder"
+    },
+    "summary": {
+      "notDone": "{name} is not done yet.",
+      "installed": "{name} was installed.",
+      "updated": "{name} was updated.",
+      "installedRestart": "{name} was installed; restart Windows to finish.",
+      "updatedRestart": "{name} was updated; restart Windows to finish.",
+      "skipped": "{name} was skipped: {why}.",
+      "cancelled": "{name} was cancelled.",
+      "failed": "{name} failed: {why}.",
+      "notStarted": "{name} was not started: {why}.",
+      "manual": "{name} is to be installed by hand: {url}",
+      "allInstalled": "All {count} packages were installed.",
+      "allUpdated": "All {count} packages were updated.",
+      "class": "{class}: {list}.",
+      "classInstalled": "Installed",
+      "classInstalledRestart": "Installed, restart Windows to finish",
+      "classUpdated": "Updated",
+      "classUpdatedRestart": "Updated, restart Windows to finish",
+      "classSkipped": "Skipped",
+      "classCancelled": "Cancelled",
+      "classFailed": "Failed",
+      "classNotStarted": "Not started",
+      "classManual": "To install by hand"
+    },
+    "panel": {
+      "placeholder": "Select a single entry for detail information.",
+      "ticked": "packages ticked",
+      "tickedNote": "They install one after another. You can stop after any one; the rest are listed as not started.",
+      "clearTicks": "Clear ticks",
+      "fromCatalog": "from the {catalog} catalog",
+      "notInstalled": "Not installed",
+      "onThisPc": "On this PC",
+      "alreadyInstalled": "Already installed",
+      "install": "Install {name}",
+      "updateTo": "Update to {version}",
+      "aboutBundle": "About this bundle",
+      "entries": "Entries",
+      "entriesValue": "{count} · {ticked} ticked",
+      "byHand": "By hand",
+      "byHandValue": "{count} with a link",
+      "problems": "Problems",
+      "problemsValue": "{count} cannot install here",
+      "folder": "Folder",
+      "bundleNote": "Version empty means the latest. The default scope lets the installer decide."
+    },
+    "installed": {
+      "checkUpdates": "Check for updates",
+      "adminHint": "Uninstalling it needs administrator rights: restart the app as administrator and try again.",
+      "shortened_one": "{count} package is not shown: winget shortened its id.",
+      "shortened_other": "{count} packages are not shown: winget shortened their id.",
+      "updatedVersionNotFound": "updated according to winget ({code}), but version {version} is not found among the installed packages",
+      "updatedNotFound": "updated according to winget ({code}), but it is not found among the installed packages",
+      "needsAdmin": "{name} could not be uninstalled: {words}. {hint}",
+      "stillAfterUninstaller": "{name} is still installed after its uninstaller closed.",
+      "uninstalled": "{name} was uninstalled.",
+      "stillAfterWinget": "{name} is still installed after winget uninstalled it ({code}).",
+      "uninstalledRestart": "{name} was uninstalled; {words}.",
+      "notUninstalled": "{name} was not uninstalled: {words}.",
+      "couldNotUninstall": "{name} could not be uninstalled: {words}.",
+      "waitingUninstaller": "Waiting for the uninstaller of {name} — answer its questions in its own window…",
+      "stopWaiting": "Stop waiting",
+      "notRead": "Lists what winget sees on this PC and which packages have a newer version.",
+      "reading": "Listing the installed packages…",
+      "allCurrent": "Every package is up to date.",
+      "newer_one": "{count} package has a newer version",
+      "newer_other": "{count} packages have a newer version",
+      "updateAll": "Update all ({count})",
+      "uninstall": "Uninstall",
+      "update": "Update",
+      "newerGroup": "Newer version available",
+      "currentGroup": "Up to date",
+      "showFewer": "Show fewer",
+      "showAll": "Show all {count}"
+    },
+    "journal": {
+      "interrupted": "The last run was interrupted: {done} of {total} done.",
+      "ignore": "Ignore",
+      "continue": "Continue"
+    },
+    "bundle": {
+      "notABundleWhy": "This file is not a bundle: {why}.",
+      "notABundle": "This file is not a bundle.",
+      "noSchema": "This file is not a bundle: it has no schema_version.",
+      "noEntries": "This file is not a bundle: it has no list of entries.",
+      "entrySkipped": "Entry {index} was skipped: {why}.",
+      "notAnEntry": "it is not an entry",
+      "badManual": "its manual field is neither true nor false",
+      "notText": "its {field} is not text",
+      "manualNeedsName": "a manual entry needs a name",
+      "manualNeedsLink": "a manual entry needs a link",
+      "noCatalog": "it names no catalog",
+      "noId": "it has no id",
+      "badScope": "its scope “{scope}” is neither user nor machine",
+      "emptyField": "its {field} is empty",
+      "longField": "its {field} is too long (more than {max} characters)",
+      "badField": "its {field} “{value}” is not allowed",
+      "notWeb": "the link “{url}” is not a web address (http or https)",
+      "noEquivalent": "no equivalent on this system",
+      "catalogUnavailable": "catalog not available",
+      "sourceLeftOut": "{source}'s apps are not in the bundle: {error}",
+      "notAdded": "The entry was not added: {why}.",
+      "versionNotChanged": "The version was not changed: {why}.",
+      "saved": "Saved to {path}.",
+      "notSaved": "Could not save {path}: {error}",
+      "notRead": "{path} could not be read: {error}",
+      "newer": "A newer version of the app made this bundle: only the entries this version knows are shown.",
+      "create": "Create a bundle from the installed apps",
+      "open": "Open a bundle…",
+      "about": "A bundle is a list of packages, with version and scope, saved as a file you can open on another PC to install them all.",
+      "reading": "Reading the installed packages…",
+      "newTitle": "New bundle from this PC",
+      "save": "Save the bundle…",
+      "manualNote": "Add a program winget does not have; it is listed to install by hand, with its link.",
+      "link": "Link",
+      "add": "Add",
+      "openedTitle": "Opened bundle",
+      "opened": "Opened",
+      "entries_one": "{count} entry",
+      "entries_other": "{count} entries",
+      "close": "Close",
+      "export": "Export for winget…",
+      "idOrLink": "Id or link",
+      "scope": "Scope",
+      "installsAs": "installs as {catalog} {id}",
+      "manual": "manual",
+      "latest": "latest",
+      "byHand": "install by hand",
+      "defaultScope": "default scope",
+      "scopeUser": "user",
+      "scopeMachine": "machine"
+    },
+    "winget": {
+      "notAnExportWhy": "This file is not a winget export: {why}.",
+      "notAnExport": "This file is not a winget export.",
+      "noSources": "This file is not a winget export: it has no list of sources.",
+      "packageSkipped": "Package {index} was skipped: {why}.",
+      "noCatalog": "its source names no catalog",
+      "notExported": "Could not export {path}: {error}",
+      "exported": "Exported for winget to {path}.",
+      "manualLeftOut_one": " {count} manual entry was left out.",
+      "manualLeftOut_other": " {count} manual entries were left out."
+    },
+    "readiness": {
+      "missing": "winget is not installed",
+      "notRegistered": "winget is not registered",
+      "tooOld": "winget {version} is too old",
+      "ready": "{source} {version} is ready",
+      "notInstalled": "{source} is not installed",
+      "aurMissing": "No AUR helper is installed",
+      "aurReady": "AUR through {helper} is ready",
+      "missingDetail": "Package Manager needs winget, which comes with App Installer. Windows editions without the Microsoft Store (such as LTSC) do not include it: get it from Microsoft's page, then check again.",
+      "notRegisteredDetail": "App Installer is on this PC but winget does not start for your account. Registering App Installer again usually fixes it; no administrator rights are needed.",
+      "tooOldDetail": "Package Manager needs winget {version} or later. Update App Installer from the Microsoft Store, then check again.",
+      "readyDetail": "You can search and install programs from the winget catalogs.",
+      "homebrewMissingDetail": "Package Manager installs, updates and removes programs with Homebrew. Install Homebrew from its website, then check again.",
+      "homebrewReadyDetail": "You can search and install Homebrew formulae and casks.",
+      "flatpakMissingDetail": "Package Manager installs, updates and removes apps with Flatpak. Install the \"flatpak\" package with your distribution's package manager, then check again.",
+      "flatpakReadyDetail": "You can search and install Flatpak apps.",
+      "packageKitMissingDetail": "Package Manager installs, updates and removes your distribution's packages with PackageKit. Install the \"packagekit\" package with your distribution's package manager, then check again.",
+      "packageKitReadyDetail": "You can search and install your distribution's packages.",
+      "snapMissingDetail": "Snap apps are not offered: the snap command is not on this PC, or its snapd service does not answer. To add them, install the \"snapd\" package with your distribution's package manager and start its service, then check again.",
+      "snapReadyDetail": "You can search and install Snap apps.",
+      "aurMissingDetail": "AUR packages are offered on Arch-based systems with paru or yay installed.",
+      "aurReadyDetail": "You can search AUR packages; each is built only after you confirm you have read its PKGBUILD.",
+      "getAppInstaller": "Get App Installer",
+      "register": "Register App Installer",
+      "updateInStore": "Update in the Microsoft Store",
+      "getHomebrew": "Get Homebrew",
+      "setUpFlatpak": "Set up Flatpak",
+      "setUpSnap": "Set up Snap"
+    },
+    "catalog": {
+      "registerFailed": "Registering App Installer failed (exit code {code}). {output}",
+      "searchFailed": "The search failed: {why}.",
+      "notListed": "winget did not list the installed packages.",
+      "listFailed": "winget could not list the installed packages: {why}.",
+      "listUnreadable": "winget's list of installed packages could not be read: {error}"
+    },
+    "source": {
+      "didNotStart": "{program} did not start.",
+      "searchFailed": "The search failed (exit code {code}). {output}",
+      "notInstalled": "{name} is not installed.",
+      "dependents": "other packages depend on it: {names}. Nothing was changed.",
+      "promptClosed": "the permission prompt was closed, nothing was changed (exit code {code})",
+      "notAuthorised": "permission was not granted (exit code {code})",
+      "named": "{source}: {error}"
+    },
+    "aur": {
+      "readPkgbuild": "Read the PKGBUILD",
+      "page": "AUR page",
+      "reviewDetail": "Version {version}, last changed {changed}. Building runs its script as you and imports the PGP keys it names.",
+      "confirm": "I have read the PKGBUILD — build {name} {version}",
+      "needsReview": "needs review: AUR packages are build scripts written by their maintainers, which nobody checks. Read its PKGBUILD at {pkgbuild} (its page: {page}). Building it also imports the PGP keys its PKGBUILD names. Then choose “{confirm}”; installs and updates in a series never build it.",
+      "noHelper": "no AUR helper (paru or yay) is installed.",
+      "notAName": "\"{name}\" is not an AUR package name.",
+      "yayUnreadable": "yay's settings could not be read, so it is not known whether its sudoloop is off.",
+      "yaySudoloop": "yay's settings turn sudoloop on, which runs “pkexec -v” and fails. Set “sudoloop” to false in yay's config.json, then build it again.",
+      "yayUnknown": "yay's settings do not say whether its sudoloop is off.",
+      "paruUnreadable": "paru's settings could not be read, so it is not known whether SudoFlags is empty.",
+      "paruSudoFlags": "paru's settings set SudoFlags, which paru would pass to pkexec. Clear SudoFlags in your paru.conf, then build it again.",
+      "listFailed": "pacman could not list the AUR packages (exit code {code}). {output}",
+      "depUnchecked": "its dependency “{dependency}” can't be checked.",
+      "depsFailed": "pacman could not check its dependencies (exit code {code}). {output}",
+      "depUnmet": "its dependency “{dependency}” is not met: the repositories have {name} {version}.",
+      "depNoVersion": "its dependency “{dependency}” can't be checked: the repositories name no version of {name}.",
+      "settingsFailed": "{program} could not show its settings (exit code {code}).",
+      "notInAur": "{name} is not in the AUR.",
+      "needsAurPackages": "it needs these AUR packages, which are not installed: {names}. Install each first through its own AUR install, then this one."
+    },
+    "flatpak": {
+      "listFailed": "Flatpak could not list the installed apps (exit code {code}). {output}",
+      "notAnId": "\"{id}\" is not a Flatpak app id.",
+      "refreshFailed": "Flatpak could not update its remotes' app lists (exit code {code}). {output}"
+    },
+    "snap": {
+      "notAName": "\"{name}\" is not a snap name.",
+      "needsClassic": "{id} needs classic confinement: it can change the system outside the sandbox snaps usually run in, so this app does not install it. To install it anyway, run \"snap install --classic {id}\" in a terminal.",
+      "classic": "classic confinement",
+      "listFailed": "Snap could not list the installed snaps (exit code {code}). {output}"
+    },
+    "homebrew": {
+      "listFailed": "Homebrew could not list the installed packages (exit code {code}). {output}",
+      "listUnreadable": "Homebrew's list of installed packages could not be read: {error}",
+      "updateFailed": "Homebrew could not update (exit code {code}). {output}"
+    },
+    "packageKit": {
+      "notAName": "\"{id}\" is not a package of your distribution.",
+      "ended": "{what}: PackageKit ended with exit code {code}.",
+      "why": "{what}: {why}",
+      "listFailed": "PackageKit could not list the installed packages",
+      "updatesFailed": "PackageKit could not list the updates",
+      "notFound": "PackageKit could not find it",
+      "nothingToDo": "there was nothing to do (exit code {code})",
+      "cancelled": "permission was not given, nothing was changed (exit code {code})",
+      "needsConfirmation": "needs your confirmation in the system's software tool, nothing was changed (exit code {code})",
+      "untrusted": "a package is not signed by a key this system trusts, nothing was changed (exit code {code})",
+      "failed": "PackageKit could not do it (exit code {code})",
+      "searchFailed": "The search failed",
+      "notInRepos": "{id} is not in your distribution's repositories.",
+      "removalFailed": "PackageKit could not work out the removal"
+    },
+    "words": {
+      "description": {
+        "windows": "Install, update and remove programs from the winget catalogs.",
+        "linux": "Install, update and remove Flatpak apps, Snap apps, your distribution's packages and AUR packages.",
+        "macos": "Install, update and remove Homebrew formulae and casks."
+      },
+      "programs": {
+        "aur": {
+          "linux": "paru or yay (AUR)"
+        }
+      },
+      "needs": {
+        "windows": "Installing needs the internet and winget (App Installer). Some installers ask for administrator rights through their own UAC prompt; this app does not start as administrator.",
+        "linux": "Searching and installing needs the internet and Flatpak. Apps of your own Flatpak installation install without a prompt; changes to the system's installation ask for permission through pkexec. Your distribution's packages come through PackageKit, when it is installed: for their changes the system asks for permission itself. Snap apps come through snapd, when it is installed. AUR packages are offered when paru or yay is installed: each is built as you only after you confirm you have read its PKGBUILD, and installed through pkexec.",
+        "macos": "Searching and installing needs the internet and Homebrew (brew.sh). Homebrew runs with your own rights; an app's installer may ask for your password itself."
+      },
+      "reasons": {
+        "winget": {
+          "windows": "needs winget"
+        },
+        "homebrew": {
+          "windows": "needs Homebrew",
+          "linux": "needs Homebrew",
+          "macos": "needs Homebrew"
+        },
+        "flatpak": {
+          "windows": "needs Flatpak",
+          "linux": "needs Flatpak",
+          "macos": "needs Flatpak"
+        }
+      }
+    }
+  },
+  "systemReport": {
+    "generate": "Generate report",
+    "back": "Back to System Info",
+    "name": "System report",
+    "description": "A plain-text report of this PC for support: you pick the sections and the personal data to remove, see the exact text, then save or copy it.",
+    "note": "The report itself is always written in English, whatever the app's language, so support can read it.",
+    "use": {
+      "disk": "On save",
+      "when": "While its page is open"
+    },
+    "page": {
+      "pickOne": "Pick at least one section",
+      "ready_one": "Report ready: {count} section",
+      "ready_other": "Report ready: {count} sections",
+      "save": "Save report…",
+      "copy": "Copy",
+      "copied": "Copied",
+      "savedTo": "Saved to {path}",
+      "saved": "Saved {path}",
+      "saveFailed": "Could not save the report: {error}",
+      "whatGoesIn": "What goes in",
+      "addonOff": "The {name} add-on is off.",
+      "turnOn": "Turn it on",
+      "removePersonal": "Remove personal data",
+      "preview": "Preview",
+      "previewSub": "Exactly what is saved and copied",
+      "noneHere": "None in this report",
+      "valuesRemoved_one": "{count} value removed",
+      "valuesRemoved_other": "{count} values removed",
+      "valuesShown_one": "{count} value shown",
+      "valuesShown_other": "{count} values shown",
+      "noneRemoved": "No personal data is removed. Read the preview before you share it.",
+      "removed_one": "{count} personal value is removed. Read the preview before you share it.",
+      "removed_other": "{count} personal values are removed. Read the preview before you share it.",
+      "facts_one": "{count} fact about the hardware and the system",
+      "facts_other": "{count} facts about the hardware and the system",
+      "sensorsAbout": "Usage, temperatures, power and disk health now"
+    },
+    "sections": {
+      "systemInfo": "System Info",
+      "sensors": "Sensors",
+      "drivers": "Drivers with problems",
+      "installedApps": "Installed apps"
+    },
+    "personal": {
+      "userName": "User name",
+      "computerName": "Computer name",
+      "serialNumbers": "Serial numbers",
+      "macAddresses": "MAC addresses",
+      "ipAddresses": "IP addresses"
+    }
+  },
+  "shell": {
+    "pages": {
+      "summary": "Summary",
+      "performance": "Performance",
+      "processes": "Processes",
+      "systemInfo": "System Info",
+      "appHistory": "App history",
+      "startup": "Startup apps",
+      "users": "Users",
+      "services": "Services",
+      "settings": "Settings"
+    },
+    "nav": {
+      "addons": "Add-ons"
+    },
+    "menu": {
+      "file": "File",
+      "exit": "Exit",
+      "view": "View",
+      "refreshNow": "Refresh now",
+      "updateSpeed": "Update speed",
+      "alwaysOnTop": "Always on top",
+      "darkMode": "Dark mode",
+      "help": "Help",
+      "tagline": "Your own task manager, built from scratch."
+    },
+    "header": {
+      "refresh": "Refresh",
+      "refreshTip": "Refresh now (F5)"
+    },
+    "status": {
+      "paused": "Updates paused",
+      "healthy": "Native providers healthy",
+      "degraded": "Native providers degraded",
+      "unavailable": "Native providers unavailable",
+      "starting": "Starting…",
+      "processes_one": "{count} process",
+      "processes_other": "{count} processes",
+      "ip": "IP {ip}",
+      "generation": "Generation {generation}"
+    },
+    "run": {
+      "title": "Run new task",
+      "prompt": "Type the name of a program, folder, document or Internet resource, and it will open for you.",
+      "admin": "Create this task with administrator privileges",
+      "ok": "OK",
+      "cancel": "Cancel",
+      "asking": "Asking for administrator permission to start \"{name}\"",
+      "started": "Started \"{name}\""
+    },
+    "close": {
+      "title": "Close the app?",
+      "closing": "Closing when the current step ends…",
+      "close": "Close",
+      "cancel": "Cancel"
+    },
+    "unsaved": {
+      "turnOff": "Turn off {name}?",
+      "title": "{name} has unsaved work",
+      "save": "Save",
+      "discard": "Discard",
+      "cancel": "Cancel"
+    },
+    "notify": {
+      "ended": "Ended {name}",
+      "endedMany_one": "Ended {count} process",
+      "endedMany_other": "Ended {count} processes",
+      "suspended": "Suspended {name}",
+      "suspendedMany_one": "Suspended {count} process",
+      "suspendedMany_other": "Suspended {count} processes",
+      "resumed": "Resumed {name}",
+      "resumedMany_one": "Resumed {count} process",
+      "resumedMany_other": "Resumed {count} processes",
+      "efficiency": "Efficiency mode on for {name}",
+      "efficiencyMany_one": "Efficiency mode on for {count} process",
+      "efficiencyMany_other": "Efficiency mode on for {count} processes",
+      "affinity": "Processor affinity set for {name}",
+      "affinityMany_one": "Processor affinity set for {count} process",
+      "affinityMany_other": "Processor affinity set for {count} processes",
+      "priority": "Priority set to {priority}",
+      "saved": "Saved {path}",
+      "notSaved": "Could not save: {error}",
+      "copied": "Copied \"{text}\"",
+      "serviceStarted": "Started {name}",
+      "serviceStopped": "Stopped {name}",
+      "serviceRestarted": "Restarted {name}",
+      "serviceAtBoot": "{name} will start at boot",
+      "serviceNotAtBoot": "{name} will not start at boot",
+      "startupEnabled": "{name} enabled",
+      "startupDisabled": "{name} disabled",
+      "scheduledOn": "{name} turned on",
+      "scheduledOff": "{name} turned off",
+      "scheduledStarted": "Started {name}"
+    },
+    "errors": {
+      "fileDialog": "The file dialog could not be shown: {reason}.",
+      "reveal": "File Explorer could not reveal this item.",
+      "notificationQueue": "Could not queue the notification.",
+      "notificationThread": "Could not start the notification thread: {error}",
+      "notificationExit": "Could not show the notification ({tool} exit code {code}). {said}",
+      "notificationNotStarted": "Could not show the notification: {tool} did not start.",
+      "noNotificationService": "This desktop has no notification service."
+    },
+    "switch": {
+      "on": "On",
+      "off": "Off"
+    },
+    "confirm": {
+      "cancel": "Cancel"
+    }
+  },
+  "performance": {
+    "cpu": {
+      "handles": {
+        "windows": "Handles:",
+        "linux": "File descriptors:",
+        "macos": "Handles:"
+      }
+    },
+    "title": "Performance",
+    "menu": {
+      "changeGraph": "Change graph to",
+      "overall": "Overall utilization",
+      "logical": "Logical processors",
+      "kernel": "Show kernel times",
+      "copy": "Copy",
+      "copied": "Copied"
+    },
+    "devices": {
+      "cpu": "CPU",
+      "memory": "Memory",
+      "network": "Network",
+      "cpuPower": "CPU Power",
+      "disk": "Disk {number}",
+      "diskLetters": "Disk {number} ({letters})",
+      "logicalProcessors_one": "{count} logical processor",
+      "logicalProcessors_other": "{count} logical processors",
+      "interfaces_one": "{count} network interface",
+      "interfaces_other": "{count} network interfaces",
+      "interfacesCombined_one": "{count} network interface combined",
+      "interfacesCombined_other": "{count} network interfaces combined",
+      "sentReceived": "S: {sent}  R: {received}",
+      "gpuAdapter": "GPU adapter",
+      "cpuPackage": "CPU package"
+    },
+    "graphs": {
+      "utilization": "% Utilization",
+      "memory": "Memory utilization",
+      "activeTime": "% Active time",
+      "throughput": "Throughput",
+      "byEngine": "% Utilization by engine",
+      "packagePower": "CPU package power",
+      "byLogical": "% Utilization by logical processor",
+      "hardFaults": "Hard faults, pages read from disk (file-backed paging included)",
+      "diskTransfer": "Disk transfer rate",
+      "engines": "Engines",
+      "overall": "Overall",
+      "core": "CPU {index}",
+      "dedicated": "Dedicated GPU memory",
+      "shared": "Shared GPU memory"
+    },
+    "groups": {
+      "now": "Now",
+      "chip": "Chip",
+      "power": "Power",
+      "system": "System",
+      "swap": "Swap",
+      "modules": "Modules",
+      "sinceStart": "Since start",
+      "drive": "Drive",
+      "interfaces": "Interfaces",
+      "card": "Card"
+    },
+    "stats": {
+      "utilization": "Utilization",
+      "speed": "Speed",
+      "processes": "Processes",
+      "threads": "Threads",
+      "upTime": "Up time",
+      "fastStartup": "Fast Startup:",
+      "maxSpeed": "Max speed:",
+      "baseSpeed": "Base speed:",
+      "sockets": "Sockets:",
+      "physicalCores": "Physical cores:",
+      "performanceCores": "Performance cores:",
+      "efficiencyCores": "Efficiency cores:",
+      "logicalProcessors": "Logical processors:",
+      "virtualization": "Virtualization:",
+      "virtualMachine": "Virtual machine:",
+      "l1": "L1 cache:",
+      "l2": "L2 cache:",
+      "l3": "L3 cache:",
+      "frequencyDriver": "Frequency driver:",
+      "frequencyGovernor": "Frequency governor:",
+      "powerPreference": "Power preference:",
+      "pressure": "Pressure:",
+      "inUse": "In use",
+      "available": "Available",
+      "committed": "Committed",
+      "cached": "Cached",
+      "swapUsed": "Swap used",
+      "swapAvailable": "Swap available",
+      "slotsUsed": "Slots used",
+      "formFactor": "Form factor",
+      "type": "Type",
+      "compressed": "Compressed",
+      "pageIns": "Page ins",
+      "hardFaults": "Hard faults",
+      "wired": "Wired:",
+      "readSpeed": "Read speed",
+      "writeSpeed": "Write speed",
+      "totalRead": "Total read",
+      "totalWritten": "Total written",
+      "activeTime": "Active time",
+      "responseTime": "Avg. response time",
+      "capacity": "Capacity",
+      "formatted": "Formatted",
+      "systemDisk": "System disk",
+      "receive": "Receive",
+      "send": "Send",
+      "totalReceived": "Total received",
+      "totalSent": "Total sent",
+      "interfaceName": "Interface name",
+      "connectionType": "Connection type",
+      "hardwareAddress": "Hardware address",
+      "ipv4": "IPv4 address",
+      "ipv6": "IPv6 address",
+      "receiveBits": "Receive (bit rate):",
+      "sendBits": "Send (bit rate):",
+      "clockSpeed": "Clock speed",
+      "powerDraw": "Power draw",
+      "sharedMemory": "Shared GPU memory:",
+      "videoEncode": "Video encode:",
+      "videoDecode": "Video decode:",
+      "temperature": "Temperature:",
+      "graphicsApi": "Graphics API:",
+      "pciExpress": "PCI Express:",
+      "driverVersion": "Driver version:",
+      "physicalLocation": "Physical location:",
+      "average": "Average",
+      "peak": "Peak",
+      "source": "Source",
+      "machineFacts": "Machine facts:"
+    },
+    "values": {
+      "yes": "Yes",
+      "no": "No",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "unavailable": "Unavailable",
+      "multiple": "Multiple",
+      "allInterfaces": "All interfaces",
+      "combined": "Combined",
+      "notAvailable": "N/A",
+      "slotsOf": "{used} of {total}",
+      "pagesPerSecond": "{count} pages/s",
+      "milliseconds": "{value} ms",
+      "energyMeter": "Windows energy meter"
+    },
+    "pressure": {
+      "normal": "Normal",
+      "warning": "Warning",
+      "critical": "Critical"
+    }
+  },
+  "elevation": {
+    "cancelled": {
+      "windows": "Cancelled: Windows did not get administrator permission.",
+      "linux": "Cancelled: Linux did not get administrator permission.",
+      "macos": "Cancelled: macOS did not get administrator permission."
+    }
+  },
+  "services": {
+    "title": "Services",
+    "filter": "Filter services",
+    "readFailed": "The services could not be read",
+    "couldNotRead": "Could not read {notice}",
+    "protectedBySip": "Protected by System Integrity Protection: macOS does not let this job be changed.",
+    "sourceNote": {
+      "windows": "From the Service Control Manager, read when the page opens, on Refresh and after each start, stop or restart.",
+      "linux": "From the service managers of this system, read when the page opens and on Refresh.",
+      "macos": "From launchd, read when the page opens, on Refresh and after each start, stop or restart."
+    },
+    "headline": {
+      "count_one": "{count} service",
+      "count_other": "{count} services",
+      "running_one": "{count} running",
+      "running_other": "{count} running",
+      "stopped_one": "{count} stopped",
+      "stopped_other": "{count} stopped",
+      "failed_one": "{count} failed",
+      "failed_other": "{count} failed",
+      "withParts": "{services} ({parts})"
+    },
+    "columns": {
+      "name": "Name",
+      "pid": "PID",
+      "description": "Description",
+      "status": "Status",
+      "startType": "Start type",
+      "scope": "Scope",
+      "source": "Source"
+    },
+    "actions": {
+      "start": "Start",
+      "stop": "Stop",
+      "restart": "Restart",
+      "disableAtBoot": "Disable at boot",
+      "disableAtLogin": "Disable at login",
+      "enableAtBoot": "Enable at boot",
+      "enableAtLogin": "Enable at login",
+      "goToProcess": "Go to process",
+      "copyName": "Copy name",
+      "searchOnline": "Search online"
+    },
+    "value": {
+      "running": "Running",
+      "stopped": "Stopped",
+      "failed": "Failed",
+      "starting": "Starting",
+      "stopping": "Stopping",
+      "paused": "Paused",
+      "pausing": "Pausing",
+      "resuming": "Resuming",
+      "activating": "Activating",
+      "deactivating": "Deactivating",
+      "reloading": "Reloading",
+      "exited": "Exited",
+      "unknown": "Unknown",
+      "automatic": "Automatic",
+      "manual": "Manual",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "static": "Static",
+      "masked": "Masked",
+      "generated": "Generated",
+      "indirect": "Indirect",
+      "boot": "Boot",
+      "system": "System",
+      "user": "User",
+      "atBoot": "At boot",
+      "atLogin": "At login",
+      "disabledAtBoot": "Disabled at boot",
+      "disabledAtLogin": "Disabled at login",
+      "onDemand": "On demand",
+      "maintenance": "Maintenance",
+      "refreshing": "Refreshing",
+      "reload": "Reload",
+      "reloadSignal": "Reload-signal",
+      "reloadNotify": "Reload-notify",
+      "enabledRuntime": "Enabled-runtime",
+      "linked": "Linked",
+      "linkedRuntime": "Linked-runtime",
+      "alias": "Alias",
+      "maskedRuntime": "Masked-runtime",
+      "transient": "Transient",
+      "bad": "Bad",
+      "inactive": "Inactive",
+      "hotplugged": "Hotplugged",
+      "scheduled": "Scheduled"
+    },
+    "errors": {
+      "openList": "Can't open the service list.",
+      "readList": "Can't read the service list.",
+      "accessDenied": "Access denied for \"{name}\". Run the app as administrator to change services.",
+      "notAName": "\"{name}\" is not a service name.",
+      "unknownManager": "\"{name}\" belongs to a service manager this app does not know.",
+      "cannotControl": "Services of {source} cannot be started or stopped from here.",
+      "runitMissing": "The folder runit supervises its services from was not found.",
+      "notAnAction": "\"{action}\" is not something a service can be asked to do.",
+      "noServiceFolder": "\"{name}\" has no service folder to link to.",
+      "sipRefused": "macOS refused: this job is protected by System Integrity Protection.",
+      "keptAlive": "launchd keeps this job alive and would start it again at once. Disable it so it no longer starts at boot or login.",
+      "systemctlNotFound": "systemctl was not found on this system.",
+      "systemctlNotStarted": "systemctl could not be started: {error}",
+      "programFailed": "{program} failed (exit code {code}).",
+      "programEnded": "{program} ended with code {code}",
+      "programNotStarted": "{program} could not be started."
+    }
+  },
+  "startup": {
+    "title": "Startup apps",
+    "unavailable": "Startup apps are not listed on this system",
+    "couldNotRead": "Could not read {notice}",
+    "invalidTab": "{value} (valid tabs: apps, scheduled)",
+    "band": {
+      "sub": "{sources}, read when the page opens and on Refresh.",
+      "subWithOff_one": "{count} of them is turned off. {sources}, read when the page opens and on Refresh.",
+      "subWithOff_other": "{count} of them are turned off. {sources}, read when the page opens and on Refresh."
+    },
+    "headline": {
+      "none": "No startup apps were found",
+      "enabled_one": "{count} of {total} startup apps is enabled",
+      "enabled_other": "{count} of {total} startup apps are enabled"
+    },
+    "columns": {
+      "name": "Name",
+      "status": "Status",
+      "location": "Location",
+      "command": "Command"
+    },
+    "actions": {
+      "enable": "Enable",
+      "disable": "Disable",
+      "remove": "Remove",
+      "addBack": "Add back",
+      "openLocation": "Open file location",
+      "searchOnline": "Search online"
+    },
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "removed": "Removed"
+    },
+    "location": {
+      "loginItem": "Login Item",
+      "userLaunchAgent": "User LaunchAgent",
+      "macLaunchAgent": "Mac-wide LaunchAgent",
+      "launchDaemon": "LaunchDaemon",
+      "registryUser": "Registry (current user)",
+      "registryAll": "Registry (all users)",
+      "startupFolder": "Startup folder",
+      "userService": "User service",
+      "userAutostart": "User autostart",
+      "systemAutostart": "System autostart"
+    },
+    "sources": {
+      "windows": "From the Run keys and Startup folders",
+      "linux": "From the autostart folders of the user and the system, and the user's systemd services",
+      "macos": "From your Login Items, your LaunchAgents and the Mac-wide LaunchAgents and LaunchDaemons"
+    },
+    "notice": {
+      "autostartFolders": "autostart folders",
+      "systemdUserServices": "systemd user services",
+      "loginItems": "Login Items",
+      "yourLaunchAgents": "your LaunchAgents",
+      "macLaunchAgents": "Mac-wide LaunchAgents",
+      "launchDaemons": "LaunchDaemons"
+    },
+    "errors": {
+      "gone": "That startup app is no longer in the list",
+      "accessDenied": "Access denied. Run the app as administrator to change this entry.",
+      "rememberRemoved": "Could not remember the removed Login Item: {error}",
+      "programEnded": "{program} ended with code {code}",
+      "programFailed": "{program} failed (exit code {code}).",
+      "launchctlNotStarted": "launchctl could not be started.",
+      "osascriptNotStarted": "osascript could not be started.",
+      "notALaunchdJob": "\"{label}\" is not a launchd job.",
+      "notALoginItem": "\"{name}\" is not a Login Item.",
+      "automationDenied": "allow this app to control System Events in System Settings › Privacy & Security › Automation to see them",
+      "systemctlUnavailable": "systemctl is not available.",
+      "userManagerNotRunning": "The user service manager is not running.",
+      "userAutostartUnknown": "The user's autostart folder is not known.",
+      "couldNotChange": "Could not change {key}: {error}"
+    },
+    "tabs": {
+      "apps": "Apps",
+      "scheduled": "Scheduled"
+    },
+    "scheduled": {
+      "unavailable": "Scheduled tasks are not listed on this system",
+      "bandSub": "{sources}, read when the tab opens and on Refresh.",
+      "headline": {
+        "none": "No scheduled tasks were found",
+        "on_one": "{count} of {total} tasks is on",
+        "on_other": "{count} of {total} tasks are on",
+        "listed_one": "{count} task is listed",
+        "listed_other": "{count} tasks are listed"
+      },
+      "notShown_one": "{count} task is not shown: this account cannot read it",
+      "notShown_other": "{count} tasks are not shown: this account cannot read them",
+      "showSystem": "Show system tasks",
+      "columns": {
+        "name": "Name",
+        "unitStarted": "Unit started",
+        "program": "Program",
+        "lastRun": "Last run",
+        "nextRun": "Next run",
+        "status": "Status",
+        "trigger": "Trigger",
+        "lastResult": "Last result",
+        "publisher": "Publisher"
+      },
+      "status": {
+        "on": "On",
+        "off": "Off",
+        "none": "—"
+      },
+      "rowSpoken": "{name}, {status}",
+      "actions": {
+        "turnOff": "Turn off",
+        "turnOn": "Turn on",
+        "runNow": "Run now"
+      },
+      "sources": {
+        "macos": "From your LaunchAgents and the Mac-wide LaunchAgents and LaunchDaemons that run on a calendar or an interval",
+        "linux": "From the user's and the system's systemd timers and the cron tables the user can read",
+        "windows": "From Task Scheduler"
+      },
+      "notice": {
+        "systemdUserTimers": "systemd user timers",
+        "systemdSystemTimers": "systemd system timers",
+        "cronTables": "cron tables",
+        "taskScheduler": "Task Scheduler"
+      },
+      "viewOnly": {
+        "cron": "Cron jobs can only be viewed here: the app never changes a crontab."
+      },
+      "errors": {
+        "gone": "That scheduled task is no longer in the list",
+        "cannotChange": "{name} cannot be turned off or on",
+        "cannotRun": "{name} cannot be run now",
+        "notATimer": "That is not a systemd timer",
+        "noSystemd": "systemd is not running here",
+        "adminToChange": "An administrator is needed to change this task",
+        "adminToRun": "An administrator is needed to run this task",
+        "notATask": "That is not a Task Scheduler task",
+        "taskSchedulerUnreadable": "Task Scheduler could not be read: {error}",
+        "taskSchedulerSaid": "Task Scheduler said {code}",
+        "foldersNotRead_one": "{count} task folder this account cannot open",
+        "foldersNotRead_other": "{count} task folders this account cannot open"
+      },
+      "trigger": {
+        "onEvent": "On an event",
+        "oneTime": "One time",
+        "daily": "Daily",
+        "weekly": "Weekly",
+        "monthly": "Monthly",
+        "onIdle": "On idle",
+        "atCreation": "At task creation",
+        "atStartup": "At startup",
+        "atLogOn": "At log on",
+        "onSessionChange": "On session change",
+        "custom": "Custom"
+      },
+      "result": {
+        "success": "Success (0x0)",
+        "running": "Running (0x41301)"
+      },
+      "interval": {
+        "day_one": "Every day",
+        "day_other": "Every {count} days",
+        "hour_one": "Every hour",
+        "hour_other": "Every {count} hours",
+        "minute_one": "Every minute",
+        "minute_other": "Every {count} minutes",
+        "second_one": "Every second",
+        "second_other": "Every {count} seconds"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "Sundays",
+          "monday": "Mondays",
+          "tuesday": "Tuesdays",
+          "wednesday": "Wednesdays",
+          "thursday": "Thursdays",
+          "friday": "Fridays",
+          "saturday": "Saturdays"
+        },
+        "months": {
+          "january": "January",
+          "february": "February",
+          "march": "March",
+          "april": "April",
+          "may": "May",
+          "june": "June",
+          "july": "July",
+          "august": "August",
+          "september": "September",
+          "october": "October",
+          "november": "November",
+          "december": "December"
+        },
+        "dayOfMonth": "Day {day} of the month",
+        "inMonth": "in {month}",
+        "everyDay": "Every day",
+        "atTime": "at {time}",
+        "everyMinuteOfHour": "every minute from {from} to {to}",
+        "everyHourAt": "every hour at :{minute}",
+        "everyMinute": "every minute",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}, {time}"
+      }
+    }
+  },
+  "summary": {
+    "title": "Summary",
+    "headings": {
+      "resources": "Resources · last minute",
+      "devices": "Devices"
+    },
+    "metrics": {
+      "cpu": {
+        "title": "CPU",
+        "busy": "Your PC is busy: CPU at {value}",
+        "saturated": "Your PC is under load: the CPU is saturated",
+        "mostGoesTo": "Most CPU goes to {name} ({figure})",
+        "unused": "No process is using the CPU"
+      },
+      "memory": {
+        "title": "Memory",
+        "busy": "Your PC is busy: memory at {value}",
+        "saturated": "Your PC is under load: the memory is saturated",
+        "mostGoesTo": "Most memory goes to {name} ({figure})",
+        "unused": "No process is using the memory"
+      },
+      "disk": {
+        "title": "Disk",
+        "busy": "Your PC is busy: disk at {value}",
+        "saturated": "Your PC is under load: the disk is saturated",
+        "mostGoesTo": "Most disk goes to {name} ({figure})",
+        "unused": "No process is using the disk"
+      },
+      "network": {
+        "title": "Network",
+        "busy": "Your PC is busy: network at {value}",
+        "saturated": "Your PC is under load: the network is saturated",
+        "mostGoesTo": "Most network goes to {name} ({figure})",
+        "unused": "No process is using the network"
+      },
+      "gpu": {
+        "title": "GPU",
+        "busy": "Your PC is busy: GPU at {value}",
+        "saturated": "Your PC is under load: the GPU is saturated",
+        "mostGoesTo": "Most GPU goes to {name} ({figure})",
+        "unused": "No process is using the GPU"
+      }
+    },
+    "pressure": {
+      "calm": "Calm",
+      "busy": "Busy",
+      "saturated": "Saturated"
+    },
+    "chip": {
+      "calm": "All good",
+      "busy": "Busy",
+      "saturated": "Under load"
+    },
+    "verdict": {
+      "waiting": "Waiting for the first sample",
+      "nothing": "Nothing to judge by yet",
+      "calm": "Your PC is running smoothly"
+    },
+    "network": {
+      "noAdapter": "No adapter",
+      "adapters_one": "{count} adapter",
+      "adapters_other": "{count} adapters combined"
+    },
+    "disk": {
+      "readWrite": "R {read}  W {write}"
+    },
+    "cpu": {
+      "processors": "{count} logical processors",
+      "processorsAndSpeed": "{count} logical processors · Speed {speed}"
+    },
+    "memory": {
+      "footer": "Available {available} · Cached {cached} · Swap {swap}"
+    },
+    "band": {
+      "line": "CPU {cpu} · memory {memory} · {processes}",
+      "lineWithSpeed": "CPU {cpu} at {speed} · memory {memory} · {processes}",
+      "processes_one": "{count} process",
+      "processes_other": "{count} processes"
+    },
+    "consumers": {
+      "title": "Who is using it",
+      "disk": "Disk & I/O",
+      "diskNote": "process reads and writes",
+      "seeAll": "See every process →"
+    },
+    "tiles": {
+      "noReading": "No reading",
+      "noGpuReading": "temperature and power: no reading",
+      "readWrite": "Read {read}  Write {write}",
+      "active": "Active {active}",
+      "gpu": "GPU",
+      "gpus": "GPUs",
+      "cpuPackage": "CPU package",
+      "cpuPower": "CPU Power"
+    }
+  },
+  "systemInfo": {
+    "title": "System Info",
+    "header": {
+      "up": "{identity} · up {up}"
+    },
+    "copyAll": "Copy all",
+    "showText": "Show as text",
+    "hideText": "Hide text",
+    "sections": {
+      "memory": "Memory",
+      "storage": "Storage",
+      "board": "Motherboard & firmware",
+      "network": "Network",
+      "security": "Security"
+    },
+    "fields": {
+      "computerName": "Computer name",
+      "operatingSystem": "Operating system",
+      "version": "Version",
+      "kernel": "Kernel",
+      "architecture": "Architecture",
+      "processor": "Processor",
+      "cores": "Cores",
+      "logicalProcessors": "Logical processors",
+      "maxSpeed": "Max speed",
+      "baseSpeed": "Base speed",
+      "speed": "Speed",
+      "cache": "Cache",
+      "virtualization": "Virtualization",
+      "usableMemory": "Usable memory",
+      "installedMemory": "Installed memory",
+      "memoryType": "Memory type",
+      "slots": "Slots",
+      "swap": "Swap",
+      "pageFile": "Page file",
+      "graphics": "Graphics",
+      "disks": "Disks",
+      "localIp": "Local IP",
+      "networkAdapters": "Network adapters",
+      "upTime": "Up time",
+      "session": "Session",
+      "desktop": "Desktop",
+      "vendor": "Vendor",
+      "board": "Board",
+      "biosMaker": "BIOS maker",
+      "bios": "BIOS",
+      "model": "Model",
+      "sip": "System Integrity Protection",
+      "gatekeeper": "Gatekeeper"
+    },
+    "values": {
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "slotsUsed": "{used} of {total} used",
+      "driver": "driver {version}",
+      "systemDisk": "system disk",
+      "graphics": "Graphics",
+      "makerGraphics": "{maker} graphics"
+    },
+    "bands": {
+      "upTo": "up to {speed}",
+      "base": "base {speed}",
+      "cores": "{count} cores",
+      "threads": "{count} threads",
+      "slotsUsed": "{used} of {total} slots used",
+      "usable": "usable by the system",
+      "more": "plus {count} more",
+      "disks_one": "{count} disk",
+      "disks_other": "{count} disks",
+      "free": "{size} free",
+      "desktopOn": "{desktop} on {session}"
+    }
+  },
+  "users": {
+    "title": "Users",
+    "columns": {
+      "user": "User",
+      "cpu": "CPU",
+      "memory": "Memory",
+      "processes": "Processes"
+    },
+    "system": "System",
+    "band": {
+      "sub": "{processes} · CPU {cpu} · {memory} memory"
+    },
+    "processes_one": "{count} process",
+    "processes_other": "{count} processes",
+    "sessions_one": "{count} session",
+    "sessions_other": "{count} sessions",
+    "headline": {
+      "none": "No user sessions were reported",
+      "loggedIn_one": "{count} account is logged in",
+      "loggedIn_other": "{count} accounts are logged in",
+      "onlyOne": "Only {name} is running processes",
+      "running_one": "{count} account is running processes",
+      "running_other": "{count} accounts are running processes"
+    },
+    "pid": "PID {pid}",
+    "loggedIn": "Logged in",
+    "session": {
+      "id": "Session {id}",
+      "from": "from {host}",
+      "on": "on {seat}",
+      "local": "local",
+      "since": "since {time}",
+      "states": {
+        "active": "active",
+        "online": "online",
+        "closing": "closing",
+        "unknown": "unknown"
+      }
+    }
+  },
+  "history": {
+    "title": "App history",
+    "delete": "Delete usage history",
+    "question": "Delete the usage history? Every total counted so far is lost.",
+    "confirm": "Delete",
+    "cancel": "Cancel",
+    "sinceNow": "Resource usage since just now",
+    "since_one": "Resource usage since {count} minute ago",
+    "since_other": "Resource usage since {count} minutes ago",
+    "note": "Counted only while this app is open.",
+    "columns": {
+      "name": "Name",
+      "cpuTime": "CPU time",
+      "disk": "Disk read + write"
+    }
+  },
+  "processes": {
+    "title": "Processes",
+    "filter": "Filter by name, user, or PID",
+    "noMatch": "Clear the search box to restore all process rows.",
+    "view": {
+      "button": "Process View",
+      "tree": "Process tree",
+      "smooth": "Smooth CPU readings",
+      "showExited": "Show exited processes",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all"
+    },
+    "toolbar": {
+      "columns": "Columns {shown} of {total}",
+      "export": "Export to CSV",
+      "updateSpeed": "Update speed",
+      "pause": "Pause",
+      "resume": "Resume"
+    },
+    "columns": {
+      "name": "Name",
+      "pid": "PID",
+      "status": "Status",
+      "user": "User name",
+      "cpu": "CPU",
+      "memory": "Memory",
+      "diskRead": "Disk read",
+      "diskWrite": "Disk write",
+      "threads": "Threads",
+      "gpu": "GPU",
+      "peakMemory": "Peak memory",
+      "cpuTime": "CPU time",
+      "pageFaults": "Page faults",
+      "handles": "Handles",
+      "priority": "Priority",
+      "architecture": "Architecture",
+      "command": "Command",
+      "publisher": "Publisher",
+      "description": "Description"
+    },
+    "groups": {
+      "apps": "Apps ({count})",
+      "background": "Background processes ({count})"
+    },
+    "serviceRow": "Service: {name} ({display})",
+    "status": {
+      "running": "Running",
+      "suspended": "Suspended",
+      "notResponding": "Not responding",
+      "exited": "Exited"
+    },
+    "priorities": {
+      "realtime": "Realtime",
+      "high": "High",
+      "aboveNormal": "Above normal",
+      "normal": "Normal",
+      "belowNormal": "Below normal",
+      "low": "Low"
+    },
+    "band": {
+      "running": "Running now",
+      "noun_one": "process",
+      "noun_other": "processes",
+      "shown_one": "{count} shown for “{query}”",
+      "shown_other": "{count} shown for “{query}”",
+      "processor": "Processor",
+      "memory": "Memory",
+      "disk": "Disk",
+      "ghz": "{value} GHz",
+      "logical_one": "{count} logical processor",
+      "logical_other": "{count} logical processors",
+      "memoryOf": "{used} of {total}",
+      "diskRates": "read {read} · write {write}",
+      "busiest": "Busiest now",
+      "cpuFigure": "{value}% CPU",
+      "memoryFigure": "{value} memory"
+    },
+    "questions": {
+      "showMicrosoft": "Processes does not list this process while Hide Microsoft Services and Processes is on. Turn it off?",
+      "dump": "Show it in File Explorer?",
+      "efficiency": "Efficiency mode lowers this process's priority and power consumption. Continue?",
+      "realtime": "Realtime priority can make the system unresponsive. Continue?",
+      "dontAsk": "Don't ask again",
+      "yes": "Yes",
+      "no": "No",
+      "turnOff": "Turn off",
+      "cancel": "Cancel",
+      "continue": "Continue"
+    },
+    "end": {
+      "question_one": "End {count} selected process?",
+      "question_other": "End {count} selected processes?",
+      "questionOne": "End {name}?",
+      "forceQuit": "Force quit the selected task(s)?",
+      "tree": "End the selected process tree(s)?",
+      "noteMany": "Unsaved data in these processes may be lost.",
+      "noteOne": "Unsaved data in this process may be lost.",
+      "noteTree": "This ends the process and every process it started. Unsaved work may be lost."
+    },
+    "said": {
+      "explorerRestarted": "Restarted Windows Explorer"
+    },
+    "details": {
+      "pick": "Pick a process to see what it is, what it uses and what started it.",
+      "many": "{count} processes selected. Pick one to see its details.",
+      "pid": "PID {pid}",
+      "exitedParent": "{pid} (exited)",
+      "endTask": "End task",
+      "groups": {
+        "identity": "IDENTITY",
+        "processor": "PROCESSOR",
+        "memory": "MEMORY",
+        "io": "I/O",
+        "service": "SERVICE"
+      }
+    },
+    "fields": {
+      "process": "Process",
+      "pid": "PID",
+      "parent": "Parent",
+      "session": "Session",
+      "user": "User",
+      "status": "Status",
+      "architecture": "Architecture",
+      "imagePath": "Image path",
+      "group": "Group",
+      "threads": "Threads",
+      "cpuTime": "CPU time",
+      "kernelTime": "Kernel time",
+      "userTime": "User time",
+      "gpu": "GPU",
+      "priority": "Priority",
+      "basePriority": "Base priority",
+      "workingSet": "Working set",
+      "peakWorkingSet": "Peak working set",
+      "privateMemory": "Private memory",
+      "commitSize": "Commit size",
+      "pageFaults": "Page faults",
+      "handles": "Handles",
+      "diskRead": "Disk read",
+      "diskWrite": "Disk write",
+      "ioRead": "I/O read",
+      "ioWrite": "I/O write",
+      "ioOther": "I/O other",
+      "ioReadOps": "I/O read ops",
+      "ioWriteOps": "I/O write ops",
+      "serviceName": "Service name",
+      "displayName": "Display name",
+      "description": "Description",
+      "hostProcess": "Host process",
+      "registration": "Registration"
+    },
+    "menu": {
+      "inspect": "Inspect",
+      "endTask": "End task",
+      "forceQuit": "Force quit",
+      "endTree": "End process tree",
+      "forceQuitTree": "Force quit process tree",
+      "endTaskMany": "End selected tasks",
+      "forceQuitMany": "Force quit selected tasks",
+      "endTreeMany": "End selected process trees",
+      "forceQuitTreeMany": "Force quit selected process trees",
+      "suspend": "Suspend",
+      "suspendMany": "Suspend selected tasks",
+      "resume": "Resume",
+      "resumeMany": "Resume selected tasks",
+      "efficiency": "Efficiency mode",
+      "efficiencyMany": "Efficiency mode for selected tasks",
+      "restart": "Restart",
+      "follow": "Follow process",
+      "stopFollowing": "Stop following",
+      "goToServices": "Go to service(s)",
+      "view": "View",
+      "resourceValues": "Resource values",
+      "values": "Values",
+      "percents": "Percents",
+      "setPriority": "Set priority",
+      "setAffinity": "Set affinity",
+      "affinityAll": "All processors",
+      "affinityGroups": "Unavailable for this processor-group topology",
+      "affinityLast": "At least one processor must remain selected.",
+      "cpu": "CPU {n}",
+      "waitChain": "Analyze wait chain",
+      "fileActivity": "File activity",
+      "uac": "UAC virtualization",
+      "dump": "Create memory dump file",
+      "bringToFront": "Bring to front",
+      "openLocation": "Open file location",
+      "searchOnline": "Search online",
+      "copyName": "Copy process name"
+    },
+    "errors": {
+      "affinity": "Windows could not change the processor affinity.",
+      "dump": "Windows could not write the memory dump file.",
+      "uac": "Windows could not change UAC virtualization.",
+      "toolFailed": "{program} failed (exit code {code}).",
+      "toolMissing": "{program} was not found on this system.",
+      "toolNotStarted": "{program} could not be started: {error}",
+      "notAPriority": "\"{class}\" is not a priority.",
+      "lastProcessor": "A process must be allowed to run on at least one processor.",
+      "alreadyEnded": "The process has already ended.",
+      "notEnded": "The process could not be ended.",
+      "denied": "Access denied: this process can't be changed.",
+      "noSuspendCall": "Windows did not provide the call to suspend processes.",
+      "notSuspended": "The process could not be suspended ({code}).",
+      "notResumed": "The process could not be resumed ({code}).",
+      "explorerNotRestarted": "Task Manager ended Windows Explorer, but it did not start again. Use Run new task to start explorer.exe.",
+      "explorerNotEnded": "Task Manager could not end Windows Explorer."
+    },
+    "inspector": {
+      "title": "Process Inspector",
+      "exited": "The process exited before its details could be read.",
+      "denied": "Access denied",
+      "unavailable": "Unavailable",
+      "untitled": "Untitled window",
+      "noWindows": "No windows",
+      "titlesHidden": "Window titles are hidden: allow Screen Recording for this app in System Settings > Privacy & Security to see them.",
+      "resourcesLoading": "Open files and keys: Loading",
+      "loading": "Loading",
+      "openFile": "Open file",
+      "registryKey": "Registry key",
+      "socket": "Socket",
+      "property": "Property",
+      "value": "Value",
+      "variable": "Variable",
+      "type": "Type",
+      "name": "Name",
+      "commandLine": "Command line",
+      "workingFolder": "Working folder",
+      "windows": "Windows",
+      "environment": "Environment",
+      "filter": "Filter",
+      "copy": "Copy",
+      "copied_one": "Copied {count} environment variable",
+      "copied_other": "Copied {count} environment variables",
+      "openResources": "Open resources",
+      "resourcesWithKeys": "{files} files, {keys} keys, {sockets} pipes/sockets",
+      "resources": "{files} files, {sockets} pipes/sockets",
+      "windowCount_one": "{count} window",
+      "windowCount_other": "{count} windows"
+    },
+    "waitChain": {
+      "title": "Analyze wait chain",
+      "loading": "Loading",
+      "analyzed": "Threads analyzed",
+      "refused": "Threads refused",
+      "skipped": "Threads skipped",
+      "blocked": "Blocked wait chains",
+      "deadlocks": "Deadlock cycles",
+      "truncated": "Chains truncated"
+    },
+    "fileActivity": {
+      "title": "File activity",
+      "needsAdmin": "Administrator privileges required",
+      "restart": "Restart as Administrator",
+      "starting": "Starting the trace",
+      "tracingSince": "Tracing since {time}",
+      "stopped": "The trace has stopped.",
+      "failed": "The trace could not be started (error {code}).",
+      "noneYet": "No file activity seen yet.",
+      "noneMatch": "No file activity matches the filter.",
+      "lost_one": "1 event lost by the trace",
+      "lost_other": "{count} events lost by the trace",
+      "unnamed_one": "1 on files the trace never saw named",
+      "unnamed_other": "{count} on files the trace never saw named",
+      "unlisted_one": "1 more file not listed",
+      "unlisted_other": "{count} more files not listed",
+      "unlistedAtLeast_one": "at least 1 more file not listed",
+      "unlistedAtLeast_other": "at least {count} more files not listed",
+      "note": "Operations seen since the trace started, not the process's open handles; Inspect lists those.",
+      "copy": "Copy",
+      "clear": "Clear",
+      "copied_one": "Copied 1 file operation",
+      "copied_other": "Copied {count} file operations",
+      "recent": "Recent activity",
+      "filter": "Filter",
+      "totals": "Totals per file",
+      "ops": {
+        "open": "Open",
+        "read": "Read",
+        "write": "Write",
+        "delete": "Delete",
+        "rename": "Rename"
+      },
+      "columns": {
+        "time": "Time",
+        "operation": "Operation",
+        "bytes": "Bytes",
+        "path": "Path",
+        "read": "Read",
+        "written": "Written",
+        "operations": "Operations",
+        "lastSeen": "Last seen"
+      }
+    }
+  },
+  "availability": {
+    "unavailable": "Not available on this system: {reason}.",
+    "notRead": "Not available on this system.",
+    "reasons": {
+      "cpuClocksRoot": {
+        "macos": "needs root"
+      },
+      "processNetworkUsage": "the app does not read each process's network use"
+    }
+  },
+  "colors": {
+    "band": {
+      "default": "Your graph colours are the default palette",
+      "differ": "Your graph colours differ from the default palette",
+      "sub": "Every device has one fixed default colour. “Use default” puts a graph's back.",
+      "useDefaultEverywhere": "Use the default palette everywhere"
+    },
+    "palette": {
+      "pick": "Pick your own colour",
+      "same": "same",
+      "useDefault": "Use default",
+      "note": "You can pick your own colour for a graph from its row.",
+      "defaultIs": "Default {color}",
+      "subWithDefault": "{sub} · default {color}"
+    },
+    "panel": {
+      "title": "CPU graph",
+      "sub": "In the colour saved here"
+    },
+    "graphs": {
+      "cpu": "CPU",
+      "memory": "Memory",
+      "disk": "Disk",
+      "network": "Network",
+      "values": "Figures and values",
+      "cpuSub": "Graph frame",
+      "diskSub": "Read / active time",
+      "valuesSub": "Accent"
+    }
+  }
+}

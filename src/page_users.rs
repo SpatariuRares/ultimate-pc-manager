@@ -12,7 +12,9 @@ use crate::sampler::ProcRow;
 use crate::theme::{self, Theme};
 use crate::user_sessions::{self, Session};
 use crate::widgets::parts::{self, Mark, SidePanel, StatusBand};
-use crate::widgets::{fmt_bytes, fmt_mb};
+use crate::i18n::{t as tr, tf, tn};
+use crate::locale_format::Format;
+use crate::widgets::fmt_mb;
 
 /// How long the login sessions read stays good before the page reads again.
 const SESSIONS_EVERY: Duration = Duration::from_secs(5);
@@ -51,16 +53,21 @@ impl UsersPage {
 
 impl CorePage for UsersPage {
     fn title(&self) -> Option<&'static str> {
-        Some("Users")
+        Some(tr("users.title"))
     }
 
     fn draw(&mut self, ui: &mut Ui, ctx: &PageCtx, _actions: &mut Vec<Action>) {
         let t = ctx.settings.theme();
         let accounts = accounts_with_sessions(&ctx.snapshot.procs, self.sessions());
+        // A frame when the sessions are due again, not at the next sample.
+        if let Some(at) = self.read_at {
+            ui.ctx().request_repaint_after(SESSIONS_EVERY.saturating_sub(at.elapsed()));
+        }
         let n: usize = accounts.iter().map(|a| a.procs.len()).sum();
         let cpu: f32 = accounts.iter().map(|a| a.cpu).sum();
         let mem: u64 = accounts.iter().map(|a| a.mem).sum();
-        let sub = format!("{} \u{b7} CPU {cpu:.1}% \u{b7} {} memory", count(n, "process", "processes"), fmt_bytes(mem));
+        let f = Format::active();
+        let sub = tf("users.band.sub", &[("processes", &tn("users.processes", n as u64, &[])), ("cpu", &f.percent(cpu as f64, 1)), ("memory", &f.bytes(mem))]);
         StatusBand::new(Mark::None, &users_headline(&accounts)).sub(&sub).show(ui, |_, _| {});
         ui.add_space(14.0);
 
@@ -121,7 +128,7 @@ pub(crate) struct Account {
 pub(crate) fn accounts_with_sessions(procs: &[ProcRow], sessions: &[Session]) -> Vec<Account> {
     let mut by: BTreeMap<String, Account> = BTreeMap::new();
     for p in procs {
-        let name = if p.user.is_empty() { "System".to_string() } else { p.user.clone() };
+        let name = if p.user.is_empty() { tr("users.system").to_string() } else { p.user.clone() };
         let a = by.entry(name.clone()).or_insert_with(|| Account { name, cpu: 0.0, mem: 0, procs: Vec::new(), sessions: Vec::new() });
         a.cpu += p.cpu;
         a.mem += p.mem;
@@ -142,15 +149,11 @@ pub(crate) fn accounts_with_sessions(procs: &[ProcRow], sessions: &[Session]) ->
 pub(crate) fn users_headline(accounts: &[Account]) -> String {
     let running: Vec<&Account> = accounts.iter().filter(|a| !a.procs.is_empty()).collect();
     match (accounts, running.as_slice()) {
-        ([], _) => "No user sessions were reported".to_string(),
-        (_, []) => format!("{} logged in", count(accounts.len(), "account is", "accounts are")),
-        (_, [one]) => format!("Only {} is running processes", one.name),
-        (_, many) => format!("{} accounts are running processes", many.len()),
+        ([], _) => tr("users.headline.none").to_string(),
+        (_, []) => tn("users.headline.loggedIn", accounts.len() as u64, &[]),
+        (_, [one]) => tf("users.headline.onlyOne", &[("name", &one.name)]),
+        (_, many) => tn("users.headline.running", many.len() as u64, &[]),
     }
-}
-
-fn count(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// x of each Users column from the right edge: CPU, Memory, Processes.
@@ -162,9 +165,9 @@ fn user_head(ui: &mut Ui, t: &Theme, width: f32) {
     let y = rect.center().y;
     // The list is A to Z by account: "User" is the sorted column, in
     // semibold ink-text with its mark, as `parts::sort_heading` draws it.
-    let user = p.text(egui::pos2(rect.left() + 12.0, y), egui::Align2::LEFT_CENTER, "User", egui::FontId::new(12.0, theme::semibold()), t.text);
+    let user = p.text(egui::pos2(rect.left() + 12.0, y), egui::Align2::LEFT_CENTER, tr("users.columns.user"), egui::FontId::new(12.0, theme::semibold()), t.text);
     parts::sort_mark(p, egui::pos2(user.right() + 9.0, y), false);
-    for (label, x) in ["CPU", "Memory", "Processes"].iter().zip(USER_COLUMNS) {
+    for (label, x) in [tr("users.columns.cpu"), tr("users.columns.memory"), tr("users.columns.processes")].iter().zip(USER_COLUMNS) {
         p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, *label, t.fonts.label.clone(), t.label);
     }
     p.hline(rect.x_range(), rect.bottom(), egui::Stroke::new(1.0, t.line));
@@ -183,14 +186,15 @@ fn account_row(ui: &mut Ui, t: &Theme, width: f32, a: &Account, selected: bool, 
     let c = egui::pos2(rect.left() + 17.0, y);
     crate::widgets::disclosure(p, c, open);
     p.text(egui::pos2(rect.left() + 30.0, rect.top() + 13.0), egui::Align2::LEFT_CENTER, &a.name, t.fonts.panel_heading.clone(), ink);
-    let procs = (!a.procs.is_empty()).then(|| count(a.procs.len(), "process", "processes"));
-    let sessions = (!a.sessions.is_empty()).then(|| count(a.sessions.len(), "session", "sessions"));
+    let procs = (!a.procs.is_empty()).then(|| tn("users.processes", a.procs.len() as u64, &[]));
+    let sessions = (!a.sessions.is_empty()).then(|| tn("users.sessions", a.sessions.len() as u64, &[]));
     let line = [procs, sessions].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     p.text(egui::pos2(rect.left() + 30.0, rect.top() + 30.0), egui::Align2::LEFT_CENTER, &line, t.fonts.label.clone(), sub);
     // An account that runs nothing we list has no figures to show.
     if !a.procs.is_empty() {
         let part = |c| if selected { ink } else { c };
-        let figures = [(format!("{:.1}%", a.cpu), part(t.cpu_ink)), (fmt_bytes(a.mem), part(t.memory_ink)), (a.procs.len().to_string(), ink)];
+        let f = Format::active();
+        let figures = [(f.percent(a.cpu as f64, 1), part(t.cpu_ink)), (f.bytes(a.mem), part(t.memory_ink)), (f.number(a.procs.len() as f64, 0), ink)];
         for ((f, c), x) in figures.iter().zip(USER_COLUMNS) {
             p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, f, t.fonts.row.clone(), *c);
         }
@@ -206,8 +210,8 @@ fn member_row(ui: &mut Ui, t: &Theme, width: f32, proc: &ProcRow) {
     parts::row_fill(p, rect, false, resp.hovered());
     let y = rect.center().y;
     let name = p.text(egui::pos2(rect.left() + 40.0, y), egui::Align2::LEFT_CENTER, &proc.name, t.fonts.row.clone(), t.text);
-    p.text(egui::pos2(name.right() + 8.0, y), egui::Align2::LEFT_CENTER, format!("PID {}", proc.pid), t.fonts.label.clone(), t.faint);
-    let figures = [(format!("{:.1}%", proc.cpu), t.cpu_ink), (fmt_mb(proc.mem), t.memory_ink)];
+    p.text(egui::pos2(name.right() + 8.0, y), egui::Align2::LEFT_CENTER, tf("users.pid", &[("pid", &proc.pid)]), t.fonts.label.clone(), t.faint);
+    let figures = [(Format::active().percent(proc.cpu as f64, 1), t.cpu_ink), (fmt_mb(proc.mem), t.memory_ink)];
     for ((f, c), x) in figures.iter().zip(USER_COLUMNS) {
         p.text(egui::pos2(rect.right() - x, y), egui::Align2::RIGHT_CENTER, f, t.fonts.row.clone(), *c);
     }
@@ -219,10 +223,11 @@ fn account_detail(ui: &mut Ui, t: &Theme, a: &Account) {
     ui.add_space(4.0);
     if !a.procs.is_empty() {
         ui.columns(3, |cols| {
+        let f = Format::active();
         let figures = [
-            ("CPU", format!("{:.1}%", a.cpu), t.cpu_ink),
-            ("Memory", fmt_bytes(a.mem), t.memory_ink),
-            ("Processes", a.procs.len().to_string(), t.text),
+            (tr("users.columns.cpu"), f.percent(a.cpu as f64, 1), t.cpu_ink),
+            (tr("users.columns.memory"), f.bytes(a.mem), t.memory_ink),
+            (tr("users.columns.processes"), Format::active().number(a.procs.len() as f64, 0), t.text),
         ];
         for (ui, (label, value, ink)) in cols.iter_mut().zip(figures) {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -233,7 +238,7 @@ fn account_detail(ui: &mut Ui, t: &Theme, a: &Account) {
     }
     if !a.sessions.is_empty() {
         ui.add_space(12.0);
-        ui.label(RichText::new("Logged in").font(t.fonts.label.clone()).color(t.label));
+        ui.label(RichText::new(tr("users.loggedIn")).font(t.fonts.label.clone()).color(t.label));
         for s in &a.sessions {
             ui.label(RichText::new(s.describe()).font(t.fonts.row.clone()).color(t.text));
         }
@@ -265,6 +270,31 @@ mod tests {
         assert!(has("3 processes \u{b7} CPU 9.2% \u{b7} 2.8 GB memory"), "{:?}", drawn.texts);
         assert!(has("spata") && has("System"), "{:?}", drawn.texts);
         assert!(has("2 processes") && has("1 process"), "{:?}", drawn.texts);
+    }
+
+    #[test]
+    fn it_draws_its_words_in_italian() {
+        let snap = snapshot(&[("chrome.exe", "spata", 5.0, 2_000_000_000), ("Code.exe", "spata", 3.2, 1_000_000_000), ("svchost.exe", "", 1.0, 50_000_000)]);
+        crate::i18n::apply_choice("it");
+        let drawn = draw(&mut UsersPage::with_reader(fixture_sessions), &Settings::default(), &snap);
+        let title = UsersPage::default().title();
+        crate::i18n::apply_choice("");
+        let has = |t: &str| drawn.texts.iter().any(|s| s == t);
+        assert_eq!(title, Some("Utenti"));
+        for wanted in ["2 account stanno eseguendo processi", "3 processi \u{b7} CPU 9,2% \u{b7} memoria 2,8 GB", "Sistema", "Utente", "Memoria", "Processi", "2 processi \u{b7} 2 sessioni", "1 processo"] {
+            assert!(has(wanted), "{wanted} is drawn in Italian: {:?}", drawn.texts);
+        }
+        assert!(!has("System") && !has("User") && !has("Memory"), "{:?}", drawn.texts);
+    }
+
+    #[test]
+    fn a_session_is_described_in_italian() {
+        let s = Session { id: "2".into(), user: "spata".into(), active: true, state: "active".into(), tty: "tty2".into(), seat: "seat0".into(), remote_host: String::new(), since: None };
+        crate::i18n::apply_choice("it");
+        let described = s.describe();
+        crate::i18n::apply_choice("");
+        assert_eq!(described, "Sessione 2 \u{b7} su seat0 \u{b7} tty2 \u{b7} attiva");
+        assert_eq!(s.describe(), "Session 2 \u{b7} on seat0 \u{b7} tty2 \u{b7} active");
     }
 
     #[test]
@@ -351,6 +381,20 @@ mod tests {
             proc(16244, "Code.exe", "spata", 8.0, 4_300_000_000),
             proc(8944, "explorer.exe", "spata", 0.0, 470_000_000),
         ]
+    }
+
+    #[test]
+    fn the_page_asks_for_a_frame_when_the_sessions_are_due_again_whatever_the_update_speed() {
+        let ctx = crate::test_ui::context(crate::theme::Mode::Dark);
+        let settings = Settings::default();
+        let snap = Snapshot::default();
+        let lent = crate::core_page::testing::Lent::default();
+        let page_ctx = lent.ctx(&settings, &snap);
+        let mut page = UsersPage::with_reader(Vec::new);
+        crate::test_ui::run(&ctx, (1400.0, 900.0), vec![], |ui| page.draw(ui, &page_ctx, &mut Vec::new()));
+        let out = crate::test_ui::run(&ctx, (1400.0, 900.0), vec![], |ui| page.draw(ui, &page_ctx, &mut Vec::new()));
+        let wait = out.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);
+        assert!(wait <= SESSIONS_EVERY, "a frame reads the sessions again when due: {wait:?}");
     }
 
     /// The colours every text `s` was drawn in, in a frame of the Users

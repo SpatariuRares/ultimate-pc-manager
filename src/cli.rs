@@ -25,6 +25,16 @@ pub fn mode(args: &[String]) -> Mode {
     }
 }
 
+/// The value of `--startup-tab <tab>` (or `--startup-tab=<tab>`), if given.
+pub fn startup_tab(args: &[String]) -> Option<&str> {
+    let flags = args.get(1..).unwrap_or_default();
+    flags.iter().enumerate().find_map(|(i, a)| match a.strip_prefix("--startup-tab") {
+        Some("") => flags.get(i + 1).map(String::as_str),
+        Some(rest) => rest.strip_prefix('='),
+        None => None,
+    })
+}
+
 /// The `--help` text.
 pub const HELP: &str = "\
 Ultimate PC Manager: processes, performance, services and startup apps.
@@ -32,9 +42,10 @@ Ultimate PC Manager: processes, performance, services and startup apps.
 Usage: ultimate-pc-manager [options]
 
 Options:
-  --page \"<name>\"            Open the given page (a side menu name, Settings or Colors).
+  --page \"<name>\"            Open the given page (a side menu name or Settings).
   --drivers-scope <scope>    Open Drivers on Kernel modules with that scope
                              (all, loaded, not-loaded, third-party, file-system).
+  --startup-tab <tab>        Show Startup apps on that tab (apps, scheduled).
   --screenshot <file.png>    Save an image of the window after two samples, then close.
   --theme dark|light         Use that theme for this run only.
   --mcp                      Open no window: connect an AI client to the running app
@@ -70,8 +81,16 @@ mod tests {
     }
 
     #[test]
+    fn the_startup_tab_is_read_in_both_forms() {
+        assert_eq!(startup_tab(&args(&["--page", "startup", "--startup-tab", "scheduled"])), Some("scheduled"));
+        assert_eq!(startup_tab(&args(&["--startup-tab=apps"])), Some("apps"));
+        assert_eq!(startup_tab(&args(&["--startup-tab"])), None, "no value");
+        assert_eq!(startup_tab(&args(&["--page", "startup"])), None);
+    }
+
+    #[test]
     fn the_help_documents_mcp_and_the_existing_flags() {
-        for flag in ["--mcp", "--page", "--drivers-scope", "--screenshot", "--theme", "--help"] {
+        for flag in ["--mcp", "--page", "--drivers-scope", "--startup-tab", "--screenshot", "--theme", "--help"] {
             assert!(HELP.contains(flag), "{flag} in the help");
         }
         assert!(HELP.contains("Answer AI clients (MCP)"), "the help names the switch");

@@ -17,6 +17,10 @@ pub enum Action {
     Service(crate::system_lists::ServiceKey, &'static str),
     /// Enable or disable a startup entry, named by its stable id.
     Startup(String, bool),
+    /// Turn a scheduled task off or on, named by its stable id.
+    ScheduledEnable(String, bool),
+    /// Run a scheduled task now, named by its stable id.
+    RunScheduled(String),
     /// A short message in the status bar.
     Say(String),
     /// Opens Windows' Power Options (the app never changes the plan).
@@ -99,7 +103,7 @@ pub enum Action {
     /// that records sensors for other pages (see
     /// [`crate::addons::AddonHost::record_sensors`]); nothing when it is off.
     RecordSensors(bool),
-    /// Settings or Colors changed settings: the app keeps these, saves
+    /// Settings changed settings: the app keeps these, saves
     /// them and acts on what changed (the sampler's interval, the
     /// signatures Hide Microsoft Services and Processes needs).
     ChangeSettings(crate::settings::SettingsChange),
@@ -112,11 +116,12 @@ pub enum Action {
 }
 
 /// Said when Restart ends Windows Explorer but explorer.exe does not start
-/// again.
-pub const EXPLORER_NOT_RESTARTED: &str = "Task Manager ended Windows Explorer, but it did not start again. Use Run new task to start explorer.exe.";
+/// again (its catalog key).
+pub const EXPLORER_NOT_RESTARTED: &str = "processes.errors.explorerNotRestarted";
 
-/// Said, before the reason, when Restart cannot end Windows Explorer.
-pub const EXPLORER_NOT_ENDED: &str = "Task Manager could not end Windows Explorer.";
+/// Said, before the reason, when Restart cannot end Windows Explorer (its
+/// catalog key).
+pub const EXPLORER_NOT_ENDED: &str = "processes.errors.explorerNotEnded";
 
-/// Said when [`Action::ShowInExplorer`] fails.
-pub const REVEAL_FAILED: &str = "File Explorer could not reveal this item.";
+/// Said when [`Action::ShowInExplorer`] fails (its catalog key).
+pub const REVEAL_FAILED: &str = "shell.errors.reveal";

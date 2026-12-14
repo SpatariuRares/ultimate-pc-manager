@@ -16,8 +16,12 @@ use crate::perfdata::{counter, DiskLive};
 use crate::summary_view::GAP;
 use crate::sensors::model::{DeviceKind, Group};
 
+use crate::i18n::{t as tr, tf};
+
 /// What a tile shows when no sensor reads its figure.
-pub const NO_READING: &str = "No reading";
+pub fn no_reading() -> &'static str {
+    tr("summary.tiles.noReading")
+}
 
 /// Which device a tile stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,16 +41,16 @@ pub struct Tile {
     pub kind: TileKind,
     /// The tile's title (the device's name).
     pub label: String,
-    /// The figure; `None` when nothing reads it ([`NO_READING`]).
+    /// The figure; `None` when nothing reads it ([`no_reading`]).
     pub value: Option<String>,
     /// The lines under the figure, drawn on one line ([`Tile::note`]).
     pub lines: Vec<String>,
 }
 
 impl Tile {
-    /// The figure as drawn ([`NO_READING`] when there is none).
+    /// The figure as drawn ([`no_reading`] when there is none).
     pub fn value_text(&self) -> &str {
-        self.value.as_deref().unwrap_or(NO_READING)
+        self.value.as_deref().unwrap_or(no_reading())
     }
 
     /// The lines under the figure on one line, as drawn.
@@ -80,7 +84,7 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
         // Performance's "1 network interface" and 0 bps).
         let (value, lines) = match (waiting, adapters) {
             (true, _) => (GAP.to_string(), Vec::new()),
-            (false, 0) => (GAP.to_string(), vec!["No adapter".to_string()]),
+            (false, 0) => (GAP.to_string(), vec![tr("summary.network.noAdapter").to_string()]),
             (false, _) => (d.line2.clone(), vec![d.line1.clone()]),
         };
         tiles.push(Tile { kind: TileKind::Network, label: d.title.clone(), value: Some(value), lines });
@@ -95,11 +99,11 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
         let read_rate = figure(counter::DREAD, &|l| fmt_bytes_rate(l.read_bps));
         let write_rate = figure(counter::DWRITE, &|l| fmt_bytes_rate(l.write_bps));
         let active = figure(counter::IDLE, &|_| d.line2.clone());
-        let mut lines = vec![d.line1.clone(), format!("Read {read_rate}  Write {write_rate}")];
+        let mut lines = vec![d.line1.clone(), tf("summary.tiles.readWrite", &[("read", &read_rate), ("write", &write_rate)])];
         // The disk's health only when a sensor read it: never "Healthy"
         // for a disk nobody could ask.
         lines.extend(read(&format!("disk{n}.smart.health")).map(|h| format!("{}: {h}", Group::Smart.name())));
-        tiles.push(Tile { kind: TileKind::Disk(n), label: d.title.clone(), value: Some(format!("Active {active}")), lines });
+        tiles.push(Tile { kind: TileKind::Disk(n), label: d.title.clone(), value: Some(tf("summary.tiles.active", &[("active", &active)])), lines });
     }
     let gpus: Vec<_> = devices.iter().filter(|d| matches!(d.item, PerfItem::Gpu(_))).collect();
     if !gpus.is_empty() {
@@ -115,12 +119,12 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
                         [crate::sensors::gpu::TEMPERATURE, crate::sensors::gpu::BOARD_POWER].into_iter().filter_map(|what| read(&crate::sensors::gpu::metric(&c.device, what))).collect()
                     })
                     .unwrap_or_default();
-                let values = if values.is_empty() { format!("temperature and power: {}", NO_READING.to_lowercase()) } else { values.join(", ") };
+                let values = if values.is_empty() { tr("summary.tiles.noGpuReading").to_string() } else { values.join(", ") };
                 format!("{}: {}, {values}", d.title, d.line2)
             })
             .collect();
         let util: Vec<&str> = gpus.iter().map(|d| d.line2.as_str()).collect();
-        tiles.push(Tile { kind: TileKind::Gpus, label: if gpus.len() == 1 { "GPU".into() } else { "GPUs".into() }, value: Some(util.join(" / ")), lines });
+        tiles.push(Tile { kind: TileKind::Gpus, label: tr(if gpus.len() == 1 { "summary.tiles.gpu" } else { "summary.tiles.gpus" }).into(), value: Some(util.join(" / ")), lines });
     }
     // Performance's CPU Power device when the Windows energy meter reads
     // the package, else the sensors' package power, else a gap.
@@ -131,7 +135,7 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
         .map(|d| d.line2.clone())
         .or_else(|| read(crate::sensors::cpu::PACKAGE_POWER));
     if ctx.availability.is_available(crate::availability::SystemFacility::CpuPower) {
-        let mut lines = vec!["CPU package".to_string()];
+        let mut lines = vec![tr("summary.tiles.cpuPackage").to_string()];
         // Linux: a root-only energy counter gives the row's "needs
         // permission" state, never a gap or a zero.
         let needs_permission = frame.and_then(|f| f.reading(crate::sensors::cpu::PACKAGE_POWER)).is_some_and(|r| r.value.is_none() && r.gap == crate::sensors::model::Gap::NeedsPermission);
@@ -142,7 +146,7 @@ pub fn summary_tiles(ctx: &PageCtx, frame: Option<&Frame>) -> Vec<Tile> {
             }
             power => power,
         };
-        tiles.push(Tile { kind: TileKind::CpuPower, label: "CPU Power".into(), value: power, lines });
+        tiles.push(Tile { kind: TileKind::CpuPower, label: tr("summary.tiles.cpuPower").into(), value: power, lines });
     }
     tiles
 }
@@ -263,7 +267,7 @@ mod tests {
         let power = view.tiles.last().expect("tiles");
         assert_eq!(power.kind, TileKind::CpuPower, "CPU Power is always the last tile");
         assert_eq!(power.value, None);
-        assert_eq!(power.value_text(), NO_READING, "a clear line, not 0.0 W");
+        assert_eq!(power.value_text(), no_reading(), "a clear line, not 0.0 W");
         for disk in view.tiles.iter().filter(|t| matches!(t.kind, TileKind::Disk(_))) {
             assert!(!disk.lines.iter().any(|l| l.contains("S.M.A.R.T.")), "no sensor: no health text: {:?}", disk.lines);
         }
@@ -328,7 +332,7 @@ mod tests {
         let view = view_of(sample(None), Some(Frame::build(1, &[vec![package]], Vec::new())));
         let power = view.tiles.last().expect("tiles");
         assert_eq!(power.kind, TileKind::CpuPower);
-        assert_eq!(power.value_text(), rapl::PERMISSION_NEEDED, "the same state as the row, not {NO_READING} nor 0.0 W");
+        assert_eq!(power.value_text(), rapl::PERMISSION_NEEDED, "the same state as the row, not {} nor 0.0 W", no_reading());
         assert_eq!(power.lines, vec!["CPU package".to_string(), rapl::HOW_TO_GRANT.to_string()], "says how to grant it");
     }
 }

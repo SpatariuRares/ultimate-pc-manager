@@ -2,14 +2,25 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Update speeds and their samples per second, fastest first: Fast 4/sec,
-/// High 2/sec, Normal 1/sec, Slow 0.5/sec, Paused.
+/// Update speeds, by the catalog key of their name, and their interval in
+/// milliseconds, fastest first: Fast 4/sec, High 2/sec, Normal 1/sec,
+/// Slow 0.5/sec, Paused.
 pub const SPEEDS: [(&str, u64); 5] = [
-    ("Fast \u{2014} 4/sec", 250),
-    ("High \u{2014} 2/sec", 500),
-    ("Normal \u{2014} 1/sec", 1000),
-    ("Slow \u{2014} 0.5/sec", 2000),
-    ("Paused", 0),
+    ("settings.general.speeds.fast", 250),
+    ("settings.general.speeds.high", 500),
+    ("settings.general.speeds.normal", 1000),
+    ("settings.general.speeds.slow", 2000),
+    ("settings.general.speeds.paused", 0),
+];
+
+/// How often the process list refreshes while the window is minimized, by
+/// the catalog key of the choice's name, and the milliseconds between two
+/// refreshes (0: at the update speed). The second is the default.
+pub const MINIMIZED_PROCESS_RATES: [(&str, u64); 4] = [
+    ("settings.general.minimizedRates.updateSpeed", 0),
+    ("settings.general.minimizedRates.every5s", crate::sampler::MINIMIZED_PROCESS_MS),
+    ("settings.general.minimizedRates.every15s", 15_000),
+    ("settings.general.minimizedRates.every60s", 60_000),
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -17,7 +28,13 @@ pub const SPEEDS: [(&str, u64); 5] = [
 pub struct Settings {
     pub dark: bool,
     pub speed: usize,
+    /// "Process list while minimized": the index of the choice in
+    /// [`MINIMIZED_PROCESS_RATES`] (every 5 s by default).
+    pub minimized_process_list: usize,
     pub always_on_top: bool,
+    /// The interface language: a catalog code ("en", "it"), or empty to
+    /// follow the system (see `i18n::resolve`).
+    pub language: String,
     pub start_page: String,
     /// The page shown when the app was closed (the app reopens there).
     pub last_page: String,
@@ -160,7 +177,9 @@ impl Default for Settings {
         Settings {
             dark: true,
             speed: 2,
+            minimized_process_list: 1,
             always_on_top: false,
+            language: String::new(),
             start_page: "Last used".into(),
             last_page: "summary".into(),
             bits_per_second: true,
@@ -263,7 +282,7 @@ pub fn move_old_data_folders() {
     }
 }
 
-/// A graph colour the settings keep, one row on the Colors page. Its
+/// A graph colour the settings keep, one row in Settings › Appearance. Its
 /// default is the built-in palette (`theme::GraphPalette`); the user can
 /// still pick their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,24 +299,31 @@ impl GraphColor {
     pub const ALL: [GraphColor; 5] =
         [GraphColor::Cpu, GraphColor::Memory, GraphColor::Disk, GraphColor::Network, GraphColor::Values];
 
-    pub fn name(self) -> &'static str {
+    /// The catalog key of its name.
+    pub fn key(self) -> &'static str {
         match self {
-            GraphColor::Cpu => "CPU",
-            GraphColor::Memory => "Memory",
-            GraphColor::Disk => "Disk",
-            GraphColor::Network => "Network",
-            GraphColor::Values => "Figures and values",
+            GraphColor::Cpu => "colors.graphs.cpu",
+            GraphColor::Memory => "colors.graphs.memory",
+            GraphColor::Disk => "colors.graphs.disk",
+            GraphColor::Network => "colors.graphs.network",
+            GraphColor::Values => "colors.graphs.values",
         }
     }
 
-    /// What the colour paints, under its name.
-    pub fn sub(self) -> &'static str {
+    /// Its name, in the active language.
+    pub fn label(self) -> &'static str {
+        crate::i18n::t(self.key())
+    }
+
+    /// The catalog key of what the colour paints, under its name, if it
+    /// says it.
+    pub fn sub_key(self) -> Option<&'static str> {
         match self {
-            GraphColor::Cpu => "Graph frame",
-            GraphColor::Memory => "",
-            GraphColor::Disk => "Read / active time",
-            GraphColor::Network => "",
-            GraphColor::Values => "Accent",
+            GraphColor::Cpu => Some("colors.graphs.cpuSub"),
+            GraphColor::Memory => None,
+            GraphColor::Disk => Some("colors.graphs.diskSub"),
+            GraphColor::Network => None,
+            GraphColor::Values => Some("colors.graphs.valuesSub"),
         }
     }
 
@@ -452,7 +478,7 @@ impl Settings {
 
     /// The theme of the dark or light setting, its graph colours the saved
     /// ones (CPU, memory, disk, network and values). Pages draw graphs with
-    /// it, so a colour picked on Colors applies everywhere; the colours the
+    /// it, so a colour picked in Settings › Appearance applies everywhere; the colours the
     /// settings don't keep stay the built-in ones.
     pub fn theme(&self) -> crate::theme::Theme {
         let mut t = crate::theme::Theme::of(crate::theme::Mode::from_dark(self.dark));
@@ -469,251 +495,14 @@ impl Settings {
     pub fn interval_ms(&self) -> u64 {
         SPEEDS.get(self.speed).map(|s| s.1).unwrap_or(1000)
     }
+
+    /// The milliseconds between two refreshes of the process list while the
+    /// window is minimized (0: at the update speed); an unknown choice
+    /// gives the default, every 5 s.
+    pub fn minimized_process_ms(&self) -> u64 {
+        MINIMIZED_PROCESS_RATES.get(self.minimized_process_list).map(|r| r.1).unwrap_or(crate::sampler::MINIMIZED_PROCESS_MS)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn unknown_root_fields_survive_a_read_save_cycle() {
-        let text = r#"{ "dark": false, "from_a_newer_version": { "x": 1 }, "addons": {} }"#;
-        let s = Settings::from_json(text);
-        assert!(!s.dark);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["from_a_newer_version"], json!({ "x": 1 }));
-        assert_eq!(saved["dark"], json!(false));
-    }
-
-    #[test]
-    fn a_bad_global_field_does_not_erase_the_addons_or_unknown_fields() {
-        let text = r#"{ "speed": "fast", "kept": 7,
-            "addons": { "drivers": { "enabled": false, "settings": { "sort": "date" } } } }"#;
-        let s = Settings::from_json(text);
-        assert_eq!(s.speed, Settings::default().speed);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["addons"]["drivers"], json!({ "enabled": false, "settings": { "sort": "date" } }));
-        assert_eq!(saved["kept"], json!(7));
-    }
-
-    #[test]
-    fn the_process_tree_setting_is_saved_and_starts_on() {
-        assert!(Settings::default().process_tree, "a fresh install shows the tree");
-        let s = Settings::from_json(r#"{ "process_tree": false }"#);
-        assert!(!s.process_tree);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["process_tree"], json!(false));
-        assert!(Settings::from_json(r#"{ "process_tree": "yes" }"#).process_tree, "a bad value falls back to on");
-    }
-
-    #[test]
-    fn the_two_process_hiding_settings_start_off_and_are_saved() {
-        let d = Settings::default();
-        assert!(!d.show_self_in_reports && !d.hide_microsoft);
-        let s = Settings::from_json(r#"{ "show_self_in_reports": true, "hide_microsoft": true }"#);
-        assert!(s.show_self_in_reports && s.hide_microsoft);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!((saved["show_self_in_reports"].clone(), saved["hide_microsoft"].clone()), (json!(true), json!(true)));
-        assert!(!Settings::from_json(r#"{ "hide_microsoft": 3 }"#).hide_microsoft, "a bad value falls back to off");
-    }
-
-    #[test]
-    fn answer_ai_clients_starts_off_and_is_saved() {
-        assert!(!Settings::default().answer_ai_clients, "nothing is exposed until the user turns it on");
-        let s = Settings::from_json(r#"{ "answer_ai_clients": true }"#);
-        assert!(s.answer_ai_clients);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["answer_ai_clients"], json!(true));
-        assert!(!Settings::from_json(r#"{ "process_tree": false }"#).answer_ai_clients, "an older file gets it off");
-    }
-
-    #[test]
-    fn ask_before_applying_efficiency_mode_starts_on_and_is_saved() {
-        assert!(Settings::default().ask_efficiency, "a fresh install asks first");
-        let s = Settings::from_json(r#"{ "ask_efficiency": false }"#);
-        assert!(!s.ask_efficiency);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["ask_efficiency"], json!(false));
-        assert!(Settings::from_json(r#"{ "process_tree": false }"#).ask_efficiency, "an older file gets it on");
-    }
-
-    #[test]
-    fn the_show_exited_processes_setting_is_saved_and_starts_on() {
-        assert!(Settings::default().show_exited, "a fresh install keeps exited processes a moment");
-        let s = Settings::from_json(r#"{ "show_exited": false }"#);
-        assert!(!s.show_exited);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["show_exited"], json!(false));
-        assert!(Settings::from_json(r#"{ "process_tree": false }"#).show_exited, "an older file gets it on");
-    }
-
-    #[test]
-    fn the_smooth_cpu_readings_setting_is_saved_and_starts_off() {
-        assert!(!Settings::default().smooth_cpu, "a fresh install shows the last reading");
-        let s = Settings::from_json(r#"{ "smooth_cpu": true }"#);
-        assert!(s.smooth_cpu);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["smooth_cpu"], json!(true));
-        assert!(!Settings::from_json(r#"{ "process_tree": false }"#).smooth_cpu, "an older file gets it off");
-    }
-
-    #[test]
-    fn the_highlight_process_updates_setting_is_saved_and_starts_on() {
-        assert!(Settings::default().highlight_updates, "a fresh install lights changed rows");
-        let s = Settings::from_json(r#"{ "highlight_updates": false }"#);
-        assert!(!s.highlight_updates);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["highlight_updates"], json!(false));
-        assert!(Settings::from_json(r#"{ "process_tree": false }"#).highlight_updates, "an older file gets it on");
-    }
-
-    #[test]
-    fn the_resource_values_choice_is_saved_and_starts_on_values() {
-        assert!(!Settings::default().process_percents, "a fresh install shows values");
-        let s = Settings::from_json(r#"{ "process_percents": true }"#);
-        assert!(s.process_percents);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["process_percents"], json!(true));
-        assert!(!Settings::from_json(r#"{ "process_tree": false }"#).process_percents, "an older file gets values");
-    }
-
-    #[test]
-    fn the_inspector_width_survives_a_save_and_older_files_get_the_default() {
-        let mut s = Settings::default();
-        assert_eq!(s.process_table.inspector_width, INSPECTOR_WIDTH);
-        s.process_table.inspector_width = 744.0;
-        assert_eq!(Settings::from_json(&s.to_json()).process_table.inspector_width, 744.0);
-        let older = Settings::from_json(r#"{ "process_table": { "sort_column": "cpu" } }"#);
-        assert_eq!(older.process_table.inspector_width, INSPECTOR_WIDTH);
-        assert_eq!(older.process_table.sort_column, "cpu", "the other saved fields are kept");
-    }
-
-    #[test]
-    fn the_file_activity_width_survives_a_save_and_older_files_get_the_default() {
-        let mut s = Settings::default();
-        assert_eq!(s.process_table.file_activity_width, FILE_ACTIVITY_WIDTH);
-        s.process_table.file_activity_width = 812.0;
-        assert_eq!(Settings::from_json(&s.to_json()).process_table.file_activity_width, 812.0);
-        let older = Settings::from_json(r#"{ "process_table": { "inspector_width": 700.0 } }"#);
-        assert_eq!(older.process_table.file_activity_width, FILE_ACTIVITY_WIDTH);
-        assert_eq!(older.process_table.inspector_width, 700.0, "the other saved fields are kept");
-    }
-
-    fn hex(c: [u8; 3]) -> String {
-        format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
-    }
-
-    fn saved(s: &Settings) -> [String; 5] {
-        [hex(s.cpu_color), hex(s.mem_color), hex(s.disk_color), hex(s.net_color), hex(s.accent)]
-    }
-
-    const ORIGINAL: [&str; 5] = ["#7aa2ff", "#f2a65a", "#4fd1c5", "#c99bf5", "#7fd9b0"];
-
-    #[test]
-    fn the_default_graph_colours_are_the_built_in_palette() {
-        assert_eq!(saved(&Settings::default()), ORIGINAL);
-        let g = crate::theme::Theme::of(crate::theme::Mode::Dark).graphs;
-        let d = Settings::default();
-        let pairs = [(d.cpu_color, g.cpu), (d.mem_color, g.memory), (d.disk_color, g.disk), (d.net_color, g.network), (d.accent, g.value)];
-        for (saved, theme) in pairs {
-            assert_eq!(egui::Color32::from_rgb(saved[0], saved[1], saved[2]), theme, "settings and theme agree");
-        }
-    }
-
-    #[test]
-    fn the_old_default_colours_move_to_the_built_in_palette() {
-        let text = r#"{ "dark": false, "cpu_color": [17, 125, 187], "mem_color": [139, 18, 174],
-            "disk_color": [77, 166, 12], "net_color": [167, 79, 1], "accent": [96, 165, 250] }"#;
-        let s = Settings::from_json(text);
-        assert_eq!(saved(&s), ORIGINAL);
-        assert!(!s.dark, "the other settings stay");
-    }
-
-    #[test]
-    fn the_bright_palette_saved_by_the_previous_version_moves_to_the_mint_one() {
-        let text = r#"{ "cpu_color": [49, 209, 255], "mem_color": [190, 105, 255],
-            "disk_color": [54, 211, 102], "net_color": [57, 177, 255], "accent": [83, 190, 250] }"#;
-        assert_eq!(saved(&Settings::from_json(text)), ORIGINAL);
-    }
-
-    #[test]
-    fn a_colour_the_user_chose_is_kept() {
-        let text = r#"{ "cpu_color": [200, 10, 10], "mem_color": [139, 18, 174], "accent": [96, 165, 251] }"#;
-        let s = Settings::from_json(text);
-        assert_eq!(hex(s.cpu_color), "#c80a0a");
-        assert_eq!(hex(s.mem_color), "#f2a65a", "an old default next to it still moves");
-        assert_eq!(hex(s.accent), "#60a5fb", "one step off the old default is a choice");
-    }
-
-    #[test]
-    fn an_unreadable_colour_gives_the_original_without_losing_the_others() {
-        let text = r#"{ "cpu_color": "blue", "disk_color": [1, 2, 3], "net_color": [167, 79, 1], "speed": 0 }"#;
-        let s = Settings::from_json(text);
-        assert_eq!(saved(&s), ["#7aa2ff", "#f2a65a", "#010203", "#c99bf5", "#7fd9b0"]);
-        assert_eq!(s.speed, 0);
-    }
-
-    #[test]
-    fn use_original_puts_back_one_colour() {
-        let mut s = Settings::from_json(r#"{ "cpu_color": [1, 1, 1], "disk_color": [2, 2, 2] }"#);
-        GraphColor::Cpu.use_original(&mut s);
-        assert_eq!(hex(s.cpu_color), "#7aa2ff");
-        assert_eq!(hex(s.disk_color), "#020202", "the other rows stay");
-        assert!(GraphColor::Cpu.is_original(&s));
-        assert!(!GraphColor::Disk.is_original(&s));
-    }
-
-    #[test]
-    fn every_saved_colour_has_one_row() {
-        let names: Vec<&str> = GraphColor::ALL.iter().map(|c| c.name()).collect();
-        assert_eq!(names, ["CPU", "Memory", "Disk", "Network", "Figures and values"]);
-        let originals: Vec<String> = GraphColor::ALL.iter().map(|c| hex(c.original())).collect();
-        assert_eq!(originals, ORIGINAL);
-    }
-
-    #[test]
-    fn text_that_is_not_json_gives_the_defaults() {
-        let s = Settings::from_json("{ not json");
-        assert_eq!(s.speed, Settings::default().speed);
-        assert_eq!(s.addons, json!({}));
-    }
-
-    #[test]
-    fn a_theme_for_this_run_is_used_but_not_saved() {
-        let mut s = Settings::from_json(r#"{ "dark": true }"#);
-        s.theme_for_this_run(false);
-        assert!(!s.dark, "the run uses the asked theme");
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["dark"], json!(true), "the saved theme is kept");
-        s.speed = 0;
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!((saved["dark"].clone(), saved["speed"].clone()), (json!(true), json!(0)), "other changes are saved");
-    }
-
-    #[test]
-    fn the_theme_pages_draw_with_carries_the_saved_graph_colours() {
-        let mut s = Settings { dark: false, ..Settings::default() };
-        (s.cpu_color, s.mem_color, s.disk_color, s.net_color, s.accent) = ([1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12], [13, 14, 15]);
-        let t = s.theme();
-        let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
-        assert_eq!(t.mode, crate::theme::Mode::Light);
-        assert_eq!(
-            [rgb(t.graphs.cpu), rgb(t.graphs.memory), rgb(t.graphs.disk), rgb(t.graphs.network), rgb(t.graphs.value)],
-            [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12], [13, 14, 15]]
-        );
-        let original = crate::theme::GRAPHS;
-        assert_eq!((t.graphs.gpu, t.graphs.kernel, t.graphs.power), (original.gpu, original.kernel, original.power), "colours the settings don't keep stay");
-    }
-
-    #[test]
-    fn a_theme_the_user_picks_during_a_theme_run_is_saved() {
-        let mut s = Settings::from_json(r#"{ "dark": true }"#);
-        s.theme_for_this_run(false);
-        s.set_dark(true);
-        s.set_dark(false);
-        assert!(!s.dark);
-        let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
-        assert_eq!(saved["dark"], json!(false), "the user's choice replaces the saved theme");
-    }
-}
+mod tests;

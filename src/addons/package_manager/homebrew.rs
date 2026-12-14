@@ -5,6 +5,7 @@
 
 use std::sync::atomic::AtomicBool;
 
+use crate::i18n::tf;
 use crate::platform::{AddonContext, Ran};
 
 use super::catalog::{ExitClass, Found, InstalledPackage, PackageSource, Target};
@@ -54,7 +55,7 @@ impl Homebrew {
     fn ask(&self, ctx: &AddonContext, args: &[&str], stop: &AtomicBool) -> Option<Result<(i32, String), String>> {
         match super::readiness::ask(ctx, &self.program(), args, stop, super::readiness::Locale::User)? {
             super::readiness::Answer::Exited(code, text) => Some(Ok((code, text))),
-            super::readiness::Answer::NotStarted => Some(Err("Homebrew did not start.".into())),
+            super::readiness::Answer::NotStarted => Some(Err(tf("packageManager.source.didNotStart", &[("program", &"Homebrew")]))),
         }
     }
 
@@ -68,7 +69,7 @@ impl Homebrew {
         Some(match self.ask(ctx, &["search", kind_flag(catalog), query], stop)? {
             Ok((0, text)) => Ok(parse_search(&text, catalog)),
             Ok((_, text)) if text.contains(NOTHING_FOUND) => Ok(Vec::new()),
-            Ok((code, text)) => Err(format!("The search failed (exit code {code}). {}", text.trim())),
+            Ok((code, text)) => Err(tf("packageManager.source.searchFailed", &[("code", &code), ("output", &text.trim())])),
             Err(e) => Err(e),
         })
     }
@@ -77,7 +78,7 @@ impl Homebrew {
     fn installed(&self, ctx: &AddonContext, stop: &AtomicBool) -> Option<Result<Vec<Package>, String>> {
         Some(match self.ask(ctx, &["info", "--json=v2", "--installed"], stop)? {
             Ok((0, text)) => parse_installed(&text),
-            Ok((code, text)) => Err(format!("Homebrew could not list the installed packages (exit code {code}). {}", text.trim())),
+            Ok((code, text)) => Err(tf("packageManager.homebrew.listFailed", &[("code", &code), ("output", &text.trim())])),
             Err(e) => Err(e),
         })
     }
@@ -110,7 +111,7 @@ pub fn parse_search(text: &str, catalog: &str) -> Vec<Found> {
 /// The packages of `brew info --json=v2 --installed`: formulae and casks
 /// with the version installed and the newer one when it is outdated.
 pub fn parse_installed(json: &str) -> Result<Vec<Package>, String> {
-    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| format!("Homebrew's list of installed packages could not be read: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| tf("packageManager.homebrew.listUnreadable", &[("error", &e)]))?;
     let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
     let mut out = Vec::new();
     for f in v["formulae"].as_array().into_iter().flatten() {
@@ -157,7 +158,7 @@ impl PackageSource for Homebrew {
         }
     }
     fn describe(&self, code: i32) -> String {
-        format!("exit code {code}")
+        super::exit_code(code)
     }
     fn uninstall_needs_admin(&self, _code: i32) -> bool {
         false
@@ -173,7 +174,7 @@ impl PackageSource for Homebrew {
     fn refresh_catalogs(&self, ctx: &AddonContext, stop: &AtomicBool) -> Option<Result<(), String>> {
         Some(match self.ask(ctx, &["update"], stop)? {
             Ok((0, _)) => Ok(()),
-            Ok((code, text)) => Err(format!("Homebrew could not update (exit code {code}). {}", text.trim())),
+            Ok((code, text)) => Err(tf("packageManager.homebrew.updateFailed", &[("code", &code), ("output", &text.trim())])),
             Err(e) => Err(e),
         })
     }

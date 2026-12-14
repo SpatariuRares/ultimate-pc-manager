@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use super::{ServiceKey, ServiceList, ServiceRow, StartupList, StartupRow, SystemLists};
+use super::{ScheduledList, ScheduledRow, ServiceKey, ServiceList, ServiceRow, StartupList, StartupRow, SystemLists};
 
 struct State {
     services: Result<Vec<ServiceRow>, String>,
@@ -19,6 +19,15 @@ struct State {
     startup_reads: usize,
     startup_outcome: Result<(), String>,
     startup_requests: Vec<(String, bool)>,
+
+    scheduled: Vec<ScheduledRow>,
+    scheduled_notices: Vec<String>,
+    scheduled_not_shown: usize,
+    scheduled_reads: usize,
+    scheduled_change: Result<(), String>,
+    scheduled_requests: Vec<(String, bool)>,
+    scheduled_run: Result<(), String>,
+    scheduled_runs: Vec<String>,
 }
 
 pub struct FakeSystem {
@@ -41,6 +50,14 @@ impl Default for FakeSystem {
                 startup_reads: 0,
                 startup_outcome: Ok(()),
                 startup_requests: Vec::new(),
+                scheduled: Vec::new(),
+                scheduled_notices: Vec::new(),
+                scheduled_not_shown: 0,
+                scheduled_reads: 0,
+                scheduled_change: Ok(()),
+                scheduled_requests: Vec::new(),
+                scheduled_run: Ok(()),
+                scheduled_runs: Vec::new(),
             }),
         }
     }
@@ -106,6 +123,46 @@ impl FakeSystem {
     pub fn startup_requests(&self) -> Vec<(String, bool)> {
         self.state.lock().unwrap().startup_requests.clone()
     }
+
+    /// The tasks the next scheduled reads return.
+    pub fn script_scheduled(&self, rows: Vec<ScheduledRow>) {
+        self.state.lock().unwrap().scheduled = rows;
+    }
+
+    /// The notices the next scheduled reads carry.
+    pub fn script_scheduled_notices(&self, notices: Vec<String>) {
+        self.state.lock().unwrap().scheduled_notices = notices;
+    }
+
+    /// How many unreadable tasks the next scheduled reads count.
+    pub fn script_scheduled_not_shown(&self, count: usize) {
+        self.state.lock().unwrap().scheduled_not_shown = count;
+    }
+
+    /// How many times the scheduled tasks were read.
+    pub fn scheduled_reads(&self) -> usize {
+        self.state.lock().unwrap().scheduled_reads
+    }
+
+    /// Makes the next turning off or on of a scheduled task fail with `reason`.
+    pub fn fail_scheduled_change(&self, reason: &str) {
+        self.state.lock().unwrap().scheduled_change = Err(reason.into());
+    }
+
+    /// Makes the next Run now fail with `reason`.
+    pub fn fail_scheduled_run(&self, reason: &str) {
+        self.state.lock().unwrap().scheduled_run = Err(reason.into());
+    }
+
+    /// Every turning off or on asked for, as (task id, enable), in order.
+    pub fn scheduled_requests(&self) -> Vec<(String, bool)> {
+        self.state.lock().unwrap().scheduled_requests.clone()
+    }
+
+    /// Every Run now asked for, by task id, in order.
+    pub fn scheduled_runs(&self) -> Vec<String> {
+        self.state.lock().unwrap().scheduled_runs.clone()
+    }
 }
 
 impl SystemLists for FakeSystem {
@@ -132,5 +189,23 @@ impl SystemLists for FakeSystem {
         let mut s = self.state.lock().unwrap();
         s.startup_requests.push((id.to_string(), enable));
         s.startup_outcome.clone()
+    }
+
+    fn list_scheduled(&self) -> ScheduledList {
+        let mut s = self.state.lock().unwrap();
+        s.scheduled_reads += 1;
+        ScheduledList { rows: s.scheduled.clone(), notices: s.scheduled_notices.clone(), not_shown: s.scheduled_not_shown }
+    }
+
+    fn set_scheduled_enabled(&self, id: &str, enable: bool) -> Result<(), String> {
+        let mut s = self.state.lock().unwrap();
+        s.scheduled_requests.push((id.to_string(), enable));
+        s.scheduled_change.clone()
+    }
+
+    fn run_scheduled(&self, id: &str) -> Result<(), String> {
+        let mut s = self.state.lock().unwrap();
+        s.scheduled_runs.push(id.to_string());
+        s.scheduled_run.clone()
     }
 }

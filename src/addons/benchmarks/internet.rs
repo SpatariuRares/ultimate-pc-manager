@@ -7,13 +7,14 @@
 use std::time::Duration;
 
 use super::engine::{Probe, MBITS};
+use crate::i18n::{t as tr, tf};
 
 /// The speed-test service.
 pub const HOST: &str = "speed.cloudflare.com";
-/// The phases' names.
-pub const DOWNLOAD_PHASE: &str = "Testing download speed";
-pub const UPLOAD_PHASE: &str = "Testing upload speed";
-/// The figures.
+/// The phases' names (catalog keys).
+pub const DOWNLOAD_PHASE: &str = "benchmarks.phase.download";
+pub const UPLOAD_PHASE: &str = "benchmarks.phase.upload";
+/// The figures (their saved names; shown translated).
 pub const DOWNLOAD: &str = "Download";
 pub const UPLOAD: &str = "Upload";
 
@@ -58,34 +59,31 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// The message for this failure of a `direction` transfer.
+    /// The message for this failure of a `direction` transfer, in the
+    /// active language.
     pub fn message(self, direction: Direction) -> String {
-        let text = match self {
-            Failure::Request => "Unable to create a speed-test request.",
-            Failure::Connect => "Unable to connect to the speed-test service.",
-            Failure::Status(code) => return format!("The speed-test service rejected a transfer (HTTP {code})."),
-            Failure::Refusing => "The speed-test service kept refusing transfers.",
+        let key = match self {
+            Failure::Request => "benchmarks.errors.internet.request",
+            Failure::Connect => "benchmarks.errors.internet.connect",
+            Failure::Status(code) => return tf("benchmarks.errors.internet.status", &[("code", &code)]),
+            Failure::Refusing => "benchmarks.errors.internet.refusing",
             Failure::TimedOut { any_data: false } => match direction {
-                Direction::Download => "The speed-test download timed out without receiving any data.",
-                Direction::Upload => "The speed-test upload timed out without sending any data.",
+                Direction::Download => "benchmarks.errors.internet.downloadTimedOut",
+                Direction::Upload => "benchmarks.errors.internet.uploadTimedOut",
             },
-            Failure::TimedOut { any_data: true } | Failure::Incomplete => "The speed-test transfer did not complete.",
+            Failure::TimedOut { any_data: true } | Failure::Incomplete => "benchmarks.errors.internet.incomplete",
             Failure::Certificate(c) => match c {
-                Certificate::Revoked => "The server's certificate has been revoked.",
-                Certificate::Expired => "The server's certificate has expired or is not valid yet. Check this computer's date and time.",
-                Certificate::NotForServers => "The server's certificate is not valid for securing a server.",
-                Certificate::Invalid => "The server's certificate is not valid.",
-                Certificate::OtherName => "The server's certificate was issued for a different name.",
-                Certificate::Untrusted => {
-                    return format!(
-                        "The server's certificate was not trusted on this computer. A proxy, VPN or security program may be intercepting secure connections. Ask whoever manages it to exclude {HOST} from HTTPS inspection."
-                    )
-                }
-                Certificate::RevocationUnknown => "Windows could not check whether the server's certificate has been revoked.",
+                Certificate::Revoked => "benchmarks.errors.internet.certRevoked",
+                Certificate::Expired => "benchmarks.errors.internet.certExpired",
+                Certificate::NotForServers => "benchmarks.errors.internet.certNotForServers",
+                Certificate::Invalid => "benchmarks.errors.internet.certInvalid",
+                Certificate::OtherName => "benchmarks.errors.internet.certOtherName",
+                Certificate::Untrusted => return tf("benchmarks.errors.internet.certUntrusted", &[("host", &HOST)]),
+                Certificate::RevocationUnknown => "benchmarks.errors.internet.certRevocationUnknown",
             },
-            Failure::Cancelled => "Cancelled",
+            Failure::Cancelled => "benchmarks.status.cancelled",
         };
-        text.to_string()
+        tr(key).to_string()
     }
 }
 

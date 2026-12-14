@@ -13,15 +13,15 @@
 
 use super::Test;
 
-/// The score's name (provisional, until the app is renamed; #24).
-pub const NAME: &str = "Ultimate score";
+/// The score's name (provisional, until the app is renamed; #24), a
+/// catalog key.
+pub const NAME: &str = "benchmarks.score.name";
 
-/// The sentence that names the reference machine.
-pub const REFERENCE: &str =
-    "100 is the reference machine: an AMD Ryzen 5 7600X with an NVIDIA GeForce RTX 4080 and a Samsung 980 PRO.";
+/// The sentence that names the reference machine (a catalog key).
+pub const REFERENCE: &str = "benchmarks.score.reference";
 
-/// The note under the score.
-pub const NOTE: &str = "Score comparisons are valid only per version.";
+/// The note under the score (a catalog key).
+pub const NOTE: &str = "benchmarks.score.note";
 
 /// The tests that have a score, in the rail's order.
 pub const SCORED: [Test; 3] = [Test::Cpu, Test::Gpu, Test::Disk];
@@ -75,7 +75,7 @@ pub fn overall(scores: impl IntoIterator<Item = f64>) -> Option<f64> {
 
 /// A score as shown: "123".
 pub fn text(score: f64) -> String {
-    format!("{score:.0}")
+    crate::locale_format::Format::active().number(score, 0)
 }
 
 /// Where a score bar ends and where its 100 mark sits, both as fractions of
@@ -180,9 +180,10 @@ mod tests {
 
     #[test]
     fn the_texts_name_the_score_the_reference_machine_and_the_version_note() {
-        assert_eq!(NAME, "Ultimate score");
+        assert_eq!(crate::i18n::t(NAME), "Ultimate score");
         assert_eq!(text(123.4), "123");
-        assert!(REFERENCE.contains("AMD Ryzen 5 7600X") && REFERENCE.contains("RTX 4080") && REFERENCE.contains("Samsung 980 PRO"));
-        assert_eq!(NOTE, "Score comparisons are valid only per version.");
+        let reference = crate::i18n::t(REFERENCE);
+        assert!(reference.contains("AMD Ryzen 5 7600X") && reference.contains("RTX 4080") && reference.contains("Samsung 980 PRO"));
+        assert_eq!(crate::i18n::t(NOTE), "Score comparisons are valid only per version.");
     }
 }

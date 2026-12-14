@@ -2,6 +2,7 @@
 //! above 90 °C for 10 s") and the pure evaluator that turns frames into
 //! "triggered" and "cleared" transitions, one per crossing.
 
+use crate::i18n::{t as tr, tf};
 use crate::sensors::model::{fahrenheit_of, Frame, Reading, Unit};
 use std::time::{Duration, Instant};
 
@@ -27,8 +28,8 @@ impl Comparison {
     /// The word shown in Settings and in the notifications.
     pub fn word(self) -> &'static str {
         match self {
-            Comparison::Above => "above",
-            Comparison::Below => "below",
+            Comparison::Above => tr("powerFreq.alerts.above"),
+            Comparison::Below => tr("powerFreq.alerts.below"),
         }
     }
 }
@@ -75,21 +76,21 @@ fn when(at: i64, now: i64) -> String {
         return word;
     }
     let d = at.rem_euclid(86_400);
-    format!("{word} at {:02}:{:02}", d / 3600, (d % 3600) / 60)
+    tf("powerFreq.alerts.dayAt", &[("day", &word), ("time", &format!("{:02}:{:02}", d / 3600, (d % 3600) / 60))])
 }
 
 /// The state of a triggered alert: "Triggered", with when it did once
 /// known ("Triggered · today at 14:32").
 pub fn triggered_text(last_triggered: Option<i64>, now: i64) -> String {
     match last_triggered {
-        Some(at) => format!("Triggered · {}", when(at, now)),
-        None => "Triggered".into(),
+        Some(at) => tf("powerFreq.alerts.triggeredWhen", &[("when", &when(at, now))]),
+        None => tr("powerFreq.alerts.triggered").into(),
     }
 }
 
 /// The line of an alert that triggered and has cleared since.
 pub fn last_triggered_text(at: i64, now: i64) -> String {
-    format!("Last triggered {}", when(at, now))
+    tf("powerFreq.alerts.lastTriggered", &[("when", &when(at, now))])
 }
 
 /// The saved alerts, keeping every entry it can read (an unreadable one
@@ -145,8 +146,8 @@ pub struct Transition {
     pub value: f64,
 }
 
-/// Why a sensor that is not in the frame cannot be watched.
-pub const NOT_READ: &str = "This sensor is not read on this PC.";
+/// Why a sensor that is not in the frame cannot be watched (a catalog key).
+pub const NOT_READ: &str = "powerFreq.alerts.notRead";
 
 /// The alerts' new statuses and their transitions after `frame`, read at
 /// `at`, from the statuses `before` (in any order; an edited rule starts
@@ -171,8 +172,8 @@ pub fn evaluate(rules: &[Rule], before: &[Tracked], frame: &Frame, at: Instant) 
             None => {
                 status.since = None;
                 status.quiet = Some(match reading {
-                    Some(r) => r.unavailable.clone().unwrap_or_else(|| "Unavailable".into()),
-                    None => NOT_READ.into(),
+                    Some(r) => r.unavailable.clone().unwrap_or_else(|| tr("powerFreq.alerts.unavailable").into()),
+                    None => tr(NOT_READ).into(),
                 });
             }
             Some((r, value)) => {
@@ -209,19 +210,19 @@ impl Transition {
     pub fn message(&self, fahrenheit: bool) -> (String, String) {
         let threshold = self.unit.format_in(self.rule.threshold, fahrenheit);
         let now = self.unit.format_in(self.value, fahrenheit);
-        let word = self.rule.comparison.word();
         let wait = duration_text(self.rule.duration_s);
-        match self.change {
-            Change::Triggered => (format!("Alert: {}", self.sensor), format!("{} {threshold} for {wait} (now {now}).", capitalized(word))),
-            Change::Cleared => (format!("Alert cleared: {}", self.sensor), format!("No longer {word} {threshold} for {wait} (now {now}).")),
-        }
+        let body = match (self.change, self.rule.comparison) {
+            (Change::Triggered, Comparison::Above) => "powerFreq.alerts.triggeredAbove",
+            (Change::Triggered, Comparison::Below) => "powerFreq.alerts.triggeredBelow",
+            (Change::Cleared, Comparison::Above) => "powerFreq.alerts.clearedAbove",
+            (Change::Cleared, Comparison::Below) => "powerFreq.alerts.clearedBelow",
+        };
+        let title = match self.change {
+            Change::Triggered => "powerFreq.alerts.triggeredTitle",
+            Change::Cleared => "powerFreq.alerts.clearedTitle",
+        };
+        (tf(title, &[("sensor", &self.sensor)]), tf(body, &[("threshold", &threshold), ("duration", &wait), ("value", &now)]))
     }
-}
-
-/// `word` with its first letter in upper case ("Above").
-fn capitalized(word: &str) -> String {
-    let mut c = word.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
 /// "10 s", "2 min", "1 min 30 s", or "0 s" (at once).
@@ -374,7 +375,7 @@ mod tests {
         let missing = Rule { metric: "gpu0.hotspot".into(), ..above(90.0, 0) };
         let (seen, state) = run(&missing, &[hot]);
         assert!(seen.is_empty());
-        assert_eq!(state[0].status.quiet.as_deref(), Some(NOT_READ));
+        assert_eq!(state[0].status.quiet.as_deref(), Some(tr(NOT_READ)));
     }
 
     #[test]

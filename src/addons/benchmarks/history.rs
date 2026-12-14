@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{t as tr, tf};
+
 /// The history file's name, in the app's data folder.
 pub const FILE: &str = "benchmark-history.json";
 
@@ -18,11 +20,12 @@ pub const GPU_TEST_REVISION: u32 = 1;
 /// The name the GPU test's runs are saved under.
 const GPU_TEST: &str = "GPU";
 
-/// The one-time line shown after older GPU results were removed.
-pub const GPU_PURGED_NOTICE: &str = "Older GPU results were removed: the GPU test changed";
+/// The one-time line shown after older GPU results were removed (a
+/// catalog key).
+pub const GPU_PURGED_NOTICE: &str = "benchmarks.history.gpuPurged";
 
-/// What the history panel says while a test has no runs.
-pub const EMPTY: &str = "Benchmark runs will appear here as they complete.";
+/// What the history panel says while a test has no runs (a catalog key).
+pub const EMPTY: &str = "benchmarks.history.empty";
 
 /// One number a run measured, as saved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,7 +90,7 @@ impl History {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (History::current(Some(path)), None),
             Err(e) => {
                 // Not even readable: keep it in place, keep runs in memory.
-                return (History::current(None), Some(format!("The benchmark history could not be read ({e}); new runs will not be saved.")));
+                return (History::current(None), Some(tf("benchmarks.history.unreadable", &[("error", &e)])));
             }
         };
         if let Ok(saved) = serde_json::from_str::<Saved>(&text) {
@@ -98,11 +101,11 @@ impl History {
         let aside = set_aside_name(&path, crate::platform::local_secs());
         let history = History::current(Some(path.clone()));
         let warning = match std::fs::rename(&path, &aside).map_err(|e| e.to_string()).and_then(|_| history.write()) {
-            Ok(()) => format!(
-                "The benchmark history could not be read. It was set aside as {} and a new one was started.",
-                aside.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            Ok(()) => tf(
+                "benchmarks.history.setAside",
+                &[("file", &aside.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())],
             ),
-            Err(e) => format!("The benchmark history could not be read and could not be replaced ({e})."),
+            Err(e) => tf("benchmarks.history.notReplaced", &[("error", &e)]),
         };
         (history, Some(warning))
     }
@@ -127,11 +130,11 @@ impl History {
                 self.runs = purged.runs;
                 self.gpu_test = GPU_TEST_REVISION;
                 if removed {
-                    self.notice = Some(GPU_PURGED_NOTICE.to_string());
+                    self.notice = Some(tr(GPU_PURGED_NOTICE).to_string());
                 }
                 None
             }
-            Err(e) => Some(format!("Older GPU results could not be removed ({e}); they stay for now.")),
+            Err(e) => Some(tf("benchmarks.history.purgeFailed", &[("error", &e)])),
         }
     }
 
@@ -173,7 +176,7 @@ impl History {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("Couldn't save the benchmark history: {e}"))
+        std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| tf("benchmarks.history.saveFailed", &[("error", &e)]))
     }
 }
 

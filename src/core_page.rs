@@ -21,9 +21,9 @@ pub type PerfHistory = std::collections::BTreeMap<String, VecDeque<f32>>;
 /// Histories more than one page reads; the app owns them and lends them.
 #[derive(Clone, Copy)]
 pub struct Histories<'a> {
-    /// CPU total, in percent, per sample (Summary, Colors).
+    /// CPU total, in percent, per sample (Summary, Settings › Appearance).
     pub cpu: &'a VecDeque<f32>,
-    /// Memory used, in percent, per sample (Summary, Colors).
+    /// Memory used, in percent, per sample (Summary, Settings › Appearance).
     pub mem: &'a VecDeque<f32>,
     /// The Performance series (Performance, Summary).
     pub perf: &'a PerfHistory,
@@ -124,7 +124,6 @@ pub struct CorePages {
     pub users: crate::page_users::UsersPage,
     pub processes: crate::page_processes::ProcessesPage,
     pub settings: crate::page_settings::SettingsPage,
-    pub colors: crate::page_colors::ColorsPage,
     pub services: crate::page_services::ServicesPage,
     pub startup: crate::page_startup::StartupPage,
     pub app_history: crate::page_history::AppHistoryPage,
@@ -143,7 +142,6 @@ impl CorePages {
             (Core::Users, &mut self.users),
             (Core::Processes, &mut self.processes),
             (Core::Settings, &mut self.settings),
-            (Core::Colors, &mut self.colors),
             (Core::Services, &mut self.services),
             (Core::Startup, &mut self.startup),
             (Core::AppHistory, &mut self.app_history),
@@ -254,6 +252,12 @@ pub mod testing {
 
         pub fn ctx(&self) -> PageCtx<'_> {
             PageCtx { availability: self.availability, ..self.lent.ctx(&self.settings, &self.snapshot) }
+        }
+
+        /// Gives the page a signature cache that knows `microsoft` as signed
+        /// by Microsoft Windows and checks nothing else.
+        pub fn know_signatures(&mut self, microsoft: &[&str]) {
+            self.lent.standalone.signatures = crate::signature::Signatures::known(microsoft);
         }
     }
 

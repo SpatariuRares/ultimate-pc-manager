@@ -8,6 +8,7 @@ use std::sync::Arc;
 use egui::{vec2, CornerRadius, Margin, RichText, Ui};
 
 use crate::addons::AddonHost;
+use crate::i18n::{t as tr, tf, tn};
 use crate::core_page::{CorePage, PageCtx, SampleSlot};
 use crate::platform::{Action, PageContext};
 use crate::sensors::Frame;
@@ -36,8 +37,8 @@ impl SummaryPage {
         self.view = Some(SummaryView::build(ctx, self.frame.as_deref()));
     }
 
-    /// The view, rebuilt first if the pause, the network units or "Show Task
-    /// Manager in Reports" changed since it was built (the figures stay
+    /// The view, rebuilt first if the pause, the network units, "Show Task
+    /// Manager in Reports" or the language changed since it was built (the figures stay
     /// those of the last sample).
     pub fn view(&mut self, ctx: &PageCtx) -> &SummaryView {
         if self.view.as_ref().map(|v| v.built) != Some(Built::of(ctx.settings)) {
@@ -74,7 +75,7 @@ impl SummaryPage {
 
 impl CorePage for SummaryPage {
     fn title(&self) -> Option<&'static str> {
-        Some("Summary")
+        Some(tr("summary.title"))
     }
 
     fn sample_slot(&self) -> SampleSlot {
@@ -117,7 +118,7 @@ impl SummaryPage {
             verdict_panel(ui, &t, &view.verdict, &view.band.headline);
             ui.add_space(20.0);
             let mut resources = |ui: &mut Ui, actions: &mut Vec<Action>| {
-                heading(ui, &t, "Resources \u{b7} last minute");
+                heading(ui, &t, tr("summary.headings.resources"));
                 for c in view.cards() {
                     let detail = match c.metric {
                         Metric::Cpu => Some(view.cpu_footer.as_str()),
@@ -127,7 +128,7 @@ impl SummaryPage {
                     resource_row(ui, &t, c, colour(c.metric), detail);
                 }
                 ui.add_space(18.0);
-                heading(ui, &t, "Devices");
+                heading(ui, &t, tr("summary.headings.devices"));
                 // The devices' tiles, then the add-ons' after them.
                 crate::summary_tiles::tile_row(ui, &view.tiles);
                 if let Some(host) = host.as_deref_mut() {
@@ -208,10 +209,12 @@ fn verdict_panel(ui: &mut Ui, t: &Theme, v: &Verdict, sources: &str) {
 
 /// The verdict chip's words for a pressure; none while nothing is judged.
 fn verdict_chip(p: Option<Pressure>) -> Option<&'static str> {
-    p.map(|p| match p {
-        Pressure::Calm => "All good",
-        Pressure::Busy => "Busy",
-        Pressure::Saturated => "Under load",
+    p.map(|p| {
+        tr(match p {
+            Pressure::Calm => "summary.chip.calm",
+            Pressure::Busy => "summary.chip.busy",
+            Pressure::Saturated => "summary.chip.saturated",
+        })
     })
 }
 
@@ -237,11 +240,14 @@ fn pressure_ink(t: &Theme, p: Option<Pressure>) -> egui::Color32 {
     }
 }
 
+/// The width of a resource row's pressure word.
+const WORD_W: f32 = 96.0;
+
 /// One resource's row: its colour key and name with the line under it (and
 /// for the CPU and memory their details), the pressure word, the last
 /// minute and the figure, over a hairline.
 fn resource_row(ui: &mut Ui, t: &Theme, c: &Card, color: egui::Color32, detail: Option<&str>) {
-    let (name_w, word_w, value_w) = (170.0, 96.0, 120.0);
+    let (name_w, word_w, value_w) = (170.0, WORD_W, 120.0);
     let top = ui.cursor().top();
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -289,7 +295,7 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
     egui::Frame::new().fill(t.panel).corner_radius(CornerRadius::same(14)).inner_margin(Margin::symmetric(20, 18)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
-        ui.label(RichText::new("Who is using it").font(display_font(ui, 17.0)).color(t.text));
+        ui.label(RichText::new(tr("summary.consumers.title")).font(display_font(ui, 17.0)).color(t.text));
         ui.add_space(6.0);
         for g in groups {
             ui.horizontal(|ui| {
@@ -298,7 +304,7 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
                 // The disk group counts the processes' reads and writes,
                 // which can be more than the disks' own throughput.
                 let (title, note) = match g.metric {
-                    Metric::Disk => ("Disk & I/O", "process reads and writes"),
+                    Metric::Disk => (tr("summary.consumers.disk"), tr("summary.consumers.diskNote")),
                     m => (m.title(), ""),
                 };
                 ui.label(RichText::new(title).font(t.fonts.panel_heading.clone()).color(t.text));
@@ -307,7 +313,7 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
                 }
             });
             if g.top.is_empty() {
-                ui.label(RichText::new(format!("No process is using the {}", g.metric.noun())).font(t.fonts.label.clone()).color(t.label));
+                ui.label(RichText::new(g.metric.unused()).font(t.fonts.label.clone()).color(t.label));
             }
             // A process row: its name, its bar and its figure, with a gap
             // between each.
@@ -331,7 +337,7 @@ fn who_is_using_it(ui: &mut Ui, t: &Theme, groups: &[Consumers], colour: &dyn Fn
             }
             ui.add_space(8.0);
         }
-        if ui.link(RichText::new("See every process \u{2192}").font(t.fonts.row.clone())).clicked() {
+        if ui.link(RichText::new(tr("summary.consumers.seeAll")).font(t.fonts.row.clone())).clicked() {
             actions.push(Action::OpenCore(crate::addons::Core::Processes));
         }
     });
@@ -376,189 +382,16 @@ impl crate::app::TaskApp {
 /// Summary's band line: "CPU 15.4% at 4.90 GHz · memory 40.5% · 389
 /// processes" (no speed without a reading).
 pub(crate) fn summary_sub(cpu: f32, freq_mhz: u64, memory: f64, procs: usize) -> String {
-    let speed = if freq_mhz > 0 { format!(" at {}", crate::metrics::fmt_ghz(freq_mhz as f32)) } else { String::new() };
-    let procs = if procs == 1 { "1 process".to_string() } else { format!("{procs} processes") };
-    format!("CPU {cpu:.1}%{speed} \u{b7} memory {memory:.1}% \u{b7} {procs}")
+    let processes = tn("summary.band.processes", procs as u64, &[]);
+    let f = crate::locale_format::Format::active();
+    let (cpu, memory) = (f.percent(cpu as f64, 1), f.percent(memory, 1));
+    if freq_mhz > 0 {
+        let speed = crate::metrics::fmt_ghz(freq_mhz as f32);
+        tf("summary.band.lineWithSpeed", &[("cpu", &cpu), ("speed", &speed), ("memory", &memory), ("processes", &processes)])
+    } else {
+        tf("summary.band.line", &[("cpu", &cpu), ("memory", &memory), ("processes", &processes)])
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::sampler::ProcRow;
-    use crate::theme;
-    use crate::core_page::testing::{draw, draw_hosted_in, draw_in, Lent};
-    use crate::perfdata::PerfLive;
-    use crate::sampler::{NetRow, Snapshot};
-    use crate::settings::{Settings, SPEEDS};
-
-    fn proc(pid: u32, name: &str, user: &str, cpu: f32, mem: u64) -> ProcRow {
-        ProcRow { pid, name: name.into(), user: user.into(), cpu, mem, ..Default::default() }
-    }
-
-    fn procs() -> Vec<ProcRow> {
-        vec![
-            proc(0, "System Idle Process", "", 90.0, 0),
-            proc(4, "System", "", 0.4, 0),
-            proc(35308, "chrome.exe", "spata", 0.2, 6_000_000_000),
-            proc(16244, "Code.exe", "spata", 8.0, 4_300_000_000),
-            proc(8944, "explorer.exe", "spata", 0.0, 470_000_000),
-        ]
-    }
-
-    /// A sample with Code.exe busy and 2 MB/s on the network.
-    fn sample() -> Snapshot {
-        Snapshot {
-            seq: 1,
-            cpu_total: 15.4,
-            cpu_per_core: vec![20.0, 10.0],
-            mem_total: 64 << 30,
-            mem_used: 25 << 30,
-            perf: PerfLive { cpu_perf_pct: 110.0, ..Default::default() },
-            net: vec![NetRow { rx_bps: 1_500_000.0, tx_bps: 500_000.0, total_rx: 9, total_tx: 9 }],
-            procs: procs(),
-            ..Default::default()
-        }
-    }
-
-    fn has(texts: &[String], wanted: &str) -> bool {
-        texts.iter().any(|t| t == wanted)
-    }
-
-    #[test]
-    fn summary_draws_the_verdict_the_rows_and_who_is_using_each_resource_from_a_snapshot() {
-        let drawn = draw(&mut SummaryPage::default(), &Settings::default(), &sample());
-        for wanted in ["RESOURCES \u{b7} LAST MINUTE", "CPU", "Memory", "Disk", "Network", "15%", "Who is using it", "Code.exe", "8.0%", "chrome.exe", "5.6 GB", "Disk & I/O", "See every process \u{2192}"] {
-            assert!(has(&drawn.texts, wanted), "{wanted} is drawn: {:?}", drawn.texts);
-        }
-        assert!(drawn.actions.is_empty());
-    }
-
-    #[test]
-    fn the_verdict_chip_names_the_pressure_and_is_left_out_while_nothing_is_judged() {
-        let ctx = crate::test_ui::context(theme::Mode::Dark);
-        let t = Theme::of(theme::Mode::Dark);
-        let cases = [(Some(Pressure::Calm), Some("All good")), (Some(Pressure::Busy), Some("Busy")), (Some(Pressure::Saturated), Some("Under load")), (None, None)];
-        for (pressure, chip) in cases {
-            let v = Verdict { pressure, headline: "Headline".into(), reason: "Reason".into() };
-            let texts = crate::test_ui::texts(&crate::test_ui::run(&ctx, (900.0, 300.0), vec![], |ui| verdict_panel(ui, &t, &v, "Sources")));
-            assert!(has(&texts, "Headline") && has(&texts, "Reason") && has(&texts, "Sources"), "{texts:?}");
-            for word in ["All good", "Busy", "Under load"] {
-                assert_eq!(has(&texts, word), chip == Some(word), "{pressure:?}: {texts:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn summary_is_a_page_with_the_standard_header_that_a_sample_reaches_after_the_histories() {
-        let page = SummaryPage::default();
-        assert_eq!(page.title(), Some("Summary"));
-        assert_eq!(page.sample_slot(), SampleSlot::Summary);
-    }
-
-    #[test]
-    fn a_new_sample_changes_what_summary_draws() {
-        let settings = Settings::default();
-        let empty = Lent::default();
-        let first = sample();
-        let mut page = SummaryPage::default();
-        let ctx = crate::test_ui::context(theme::Mode::Dark);
-        let drawn = draw_in(&ctx, &mut page, &empty.ctx(&settings, &first));
-        assert!(has(&drawn.texts, "15%"));
-        let second = Snapshot { seq: 2, cpu_total: 99.0, ..sample() };
-        let page_ctx = empty.ctx(&settings, &second);
-        page.on_sample(&page_ctx);
-        let drawn = draw_in(&ctx, &mut page, &page_ctx);
-        assert!(has(&drawn.texts, "99%"), "the new sample is drawn: {:?}", drawn.texts);
-        assert!(!has(&drawn.texts, "15%"));
-    }
-
-    #[test]
-    fn summary_rebuilds_when_the_network_units_change_without_a_new_sample() {
-        let mut settings = Settings::default();
-        settings.bits_per_second = true;
-        let empty = Lent::default();
-        let snap = sample();
-        let mut page = SummaryPage::default();
-        let ctx = crate::test_ui::context(theme::Mode::Dark);
-        let before = draw_in(&ctx, &mut page, &empty.ctx(&settings, &snap));
-        assert!(has(&before.texts, "16.0 Mbps"), "{:?}", before.texts);
-        settings.bits_per_second = false;
-        let after = draw_in(&ctx, &mut page, &empty.ctx(&settings, &snap));
-        assert!(has(&after.texts, "1.9 MB/s"), "{:?}", after.texts);
-        assert!(!has(&after.texts, "16.0 Mbps"));
-    }
-
-    #[test]
-    fn paused_summary_says_so() {
-        let mut settings = Settings::default();
-        settings.speed = SPEEDS.iter().position(|s| s.1 == 0).expect("a Paused speed");
-        let drawn = draw(&mut SummaryPage::default(), &settings, &sample());
-        assert!(has(&drawn.texts, "Updates paused"), "{:?}", drawn.texts);
-    }
-
-    #[test]
-    fn a_custom_cpu_colour_reaches_summary() {
-        let (settings, cpu) = crate::test_ui::custom_cpu();
-        let snap = Snapshot::default();
-        let mut page = SummaryPage::default();
-        let ctx = crate::test_ui::context(theme::Mode::Dark);
-        let empty = Lent::default();
-        let page_ctx = empty.ctx(&settings, &snap);
-        let out = crate::test_ui::run(&ctx, (1200.0, 800.0), vec![], |ui| page.draw(ui, &page_ctx, &mut Vec::new()));
-        assert!(crate::test_ui::colours(&out).contains(&cpu));
-    }
-
-    /// The test add-on host: a made-up CPU, no real sensor.
-    fn host() -> crate::addons::AddonHost {
-        crate::addons::AddonHost::for_tests(&serde_json::json!({})).0
-    }
-
-    #[test]
-    fn summary_holds_the_sensors_only_while_it_is_drawn() {
-        let (settings, snap, empty) = (Settings::default(), sample(), Lent::default());
-        let mut addons = host();
-        let mut page = SummaryPage::default();
-        let ctx = crate::test_ui::context(theme::Mode::Dark);
-        draw_hosted_in(&ctx, &mut page, &empty.ctx(&settings, &snap), &mut addons);
-        crate::addons::until("the sensors run", || addons.context().sensors().threads() > 0);
-        addons.end_frame();
-        draw_hosted_in(&ctx, &mut page, &empty.ctx(&settings, &snap), &mut addons); // still drawn: kept
-        addons.end_frame();
-        assert!(addons.context().sensors().threads() > 0, "still drawn: kept");
-        addons.end_frame(); // another page: Summary did not ask
-        crate::addons::until("the sensors stop", || addons.context().sensors().threads() == 0);
-    }
-
-    #[test]
-    fn summary_fills_its_sensor_tiles_from_the_sensors_while_it_is_drawn() {
-        let (settings, snap, empty) = (Settings::default(), sample(), Lent::default());
-        let mut addons = host();
-        let mut page = SummaryPage::default();
-        let ctx = crate::test_ui::context(theme::Mode::Dark);
-        crate::addons::until("a sensor frame reaches the tiles", || {
-            draw_hosted_in(&ctx, &mut page, &empty.ctx(&settings, &snap), &mut addons);
-            page.has_frame()
-        });
-    }
-
-    #[test]
-    fn dropping_the_frame_when_summary_leaves_means_coming_back_never_shows_it() {
-        let (settings, snap, empty) = (Settings::default(), sample(), Lent::default());
-        let mut addons = host();
-        let mut page = SummaryPage::default();
-        let ctx = crate::test_ui::context(theme::Mode::Dark);
-        crate::addons::until("a sensor frame reaches the tiles", || {
-            draw_hosted_in(&ctx, &mut page, &empty.ctx(&settings, &snap), &mut addons);
-            page.has_frame()
-        });
-        page.drop_frame();
-        assert!(!page.has_frame(), "the old frame is gone");
-    }
-
-    #[test]
-    fn the_summary_band_sums_up_cpu_speed_memory_and_processes() {
-        assert_eq!(summary_sub(15.42, 4900, 40.5, 389), "CPU 15.4% at 4.90 GHz \u{b7} memory 40.5% \u{b7} 389 processes");
-        assert_eq!(summary_sub(0.0, 0, 0.0, 1), "CPU 0.0% \u{b7} memory 0.0% \u{b7} 1 process", "no speed reading: no speed");
-    }
-
-}
+mod tests;

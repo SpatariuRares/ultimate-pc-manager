@@ -19,18 +19,20 @@ impl Personal {
     /// Every kind, in the order the options list them.
     pub const ALL: [Personal; 5] = [Personal::UserName, Personal::ComputerName, Personal::SerialNumber, Personal::MacAddress, Personal::IpAddress];
 
-    /// The option's words ("User name").
+    /// The option's words ("User name"), in the active language: shown on
+    /// the page only, never in the report.
     pub fn label(self) -> &'static str {
-        match self {
-            Personal::UserName => "User name",
-            Personal::ComputerName => "Computer name",
-            Personal::SerialNumber => "Serial numbers",
-            Personal::MacAddress => "MAC addresses",
-            Personal::IpAddress => "IP addresses",
-        }
+        crate::i18n::t(match self {
+            Personal::UserName => "systemReport.personal.userName",
+            Personal::ComputerName => "systemReport.personal.computerName",
+            Personal::SerialNumber => "systemReport.personal.serialNumbers",
+            Personal::MacAddress => "systemReport.personal.macAddresses",
+            Personal::IpAddress => "systemReport.personal.ipAddresses",
+        })
     }
 
-    /// What the report shows in place of a removed value.
+    /// What the report shows in place of a removed value (English, as the
+    /// whole report).
     fn removed(self) -> &'static str {
         match self {
             Personal::UserName => "[user name removed]",

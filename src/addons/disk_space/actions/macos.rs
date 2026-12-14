@@ -9,15 +9,8 @@ pub const FACILITIES: &[SystemFacility] = &[SystemFacility::MoveToTrash];
 /// No reason to name: the Finder moves items to the Trash.
 pub const REASONS: &[(SystemFacility, &str)] = &[];
 
-/// The words of the action that shows an item in the system's file manager.
-pub fn reveal_label() -> &'static str {
-    "Open location"
-}
-
-/// The words of the action that moves an item to the trash.
-pub fn trash_label() -> &'static str {
-    "Move to trash"
-}
+/// The actions' words on this system.
+pub const WORDS: super::Words = super::Words { reveal: "diskSpace.actions.reveal.macos", trash: "diskSpace.actions.trash.macos" };
 
 /// The program and arguments that move `path` to the Trash: the Finder's
 /// own delete (through `osascript`), so the item can be put back from the

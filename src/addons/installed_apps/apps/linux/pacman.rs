@@ -40,7 +40,7 @@ pub(super) fn read(reading: &Reading) -> Read {
         return Read::Absent;
     }
     if let Err(e) = std::fs::read_dir(root.path(&local)) {
-        return Read::failed(format!("its local database could not be read ({e})"));
+        return Read::failed(crate::i18n::tf("installedApps.linux.pacmanUnread", &[("error", &e)]));
     }
     let entries = SystemEntries::read(reading);
     let mut apps = Vec::new();
@@ -74,7 +74,7 @@ pub(super) fn read(reading: &Reading) -> Read {
             ..Default::default()
         });
     }
-    let failed = (unreadable > 0).then(|| format!("the records of {} in its local database could not be read", crate::addons::plural(unreadable, "package")));
+    let failed = (unreadable > 0).then(|| crate::i18n::tn("installedApps.linux.pacmanRecords", unreadable as u64, &[]));
     Read::Found(apps, failed)
 }
 
@@ -113,7 +113,7 @@ pub(super) fn updates(ctx: &AddonContext, apps: &mut [App], unchecked: &mut Vec<
     };
     let checked = give_newer(apps, |a| a.source == Source::Pacman, check, |newer, a| newer.get(&a.package).cloned());
     if missing {
-        unchecked.push(Unchecked { source: Source::Pacman, why: "update checks need pacman-contrib (checkupdates is not installed)".into() });
+        unchecked.push(Unchecked { source: Source::Pacman, why: crate::i18n::t("installedApps.linux.noCheckupdates").into() });
     }
     checked
 }

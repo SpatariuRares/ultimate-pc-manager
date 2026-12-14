@@ -11,6 +11,9 @@ mod system;
 mod system_info;
 mod disks;
 mod fs_root;
+mod cjk_font;
+mod i18n;
+mod locale_format;
 #[cfg(target_os = "linux")]
 mod proc_fast;
 // Property lists: the launchd job files (read on macOS, tested everywhere).
@@ -21,7 +24,6 @@ mod availability;
 mod cli;
 mod core_page;
 mod page_summary;
-mod page_colors;
 mod page_settings;
 mod page_history;
 mod page_services;
@@ -54,16 +56,20 @@ mod signature;
 #[cfg(test)]
 mod test_paths;
 #[cfg(test)]
+mod test_sources;
+#[cfg(test)]
 mod test_ui;
 mod theme;
 mod version_info;
 mod wait_chain;
 mod widgets;
+mod window_state;
 mod file_description;
 mod long_path;
 mod process_actions;
 mod process_icons;
 mod run_open;
+mod scheduled_tasks;
 mod services;
 mod startup_entries;
 #[cfg(windows)]

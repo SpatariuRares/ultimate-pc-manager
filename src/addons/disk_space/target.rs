@@ -2,6 +2,7 @@
 //! folder; how it is saved and given on the command line, and what it
 //! means against the drives connected now. Pure: no egui, no Windows.
 
+use crate::i18n::{t as tr, tf, tn};
 use crate::sampler::DiskRow;
 
 /// What the Start button (or `--scan`) measures.
@@ -56,8 +57,19 @@ impl Target {
     }
 }
 
-/// The shown name of [`Target::AllDisks`], also the virtual root's name.
+/// The saved name of [`Target::AllDisks`], also the virtual root's name
+/// (History matches it): English, never translated; see [`shown_root`].
 pub const ALL_DISKS: &str = "All disks";
+
+/// A scanned root as shown: All disks' virtual root in the active
+/// language, any other root (a drive, a folder) as it is.
+pub fn shown_root(root: &str) -> &str {
+    if root == ALL_DISKS {
+        tr("diskSpace.target.allDisks")
+    } else {
+        root
+    }
+}
 
 /// A target as the drives connected now make it: where to walk.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,11 +95,11 @@ impl Target {
         match self {
             Target::AllDisks => {
                 let n = local_drives(disks).count();
-                format!("{ALL_DISKS}   {n} local drive{}", if n == 1 { "" } else { "s" })
+                tn("diskSpace.target.allDisksLabel", n as u64, &[("name", &self.shown_name())])
             }
             Target::Drive(mount) => match find(disks, mount) {
-                Some(d) => format!("{mount}   {} used, {} free", super::text::size(used(d)), super::text::size(d.free)),
-                None => format!("{mount}   not connected"),
+                Some(d) => tf("diskSpace.target.driveLabel", &[("mount", mount), ("used", &super::text::size(used(d))), ("free", &super::text::size(d.free))]),
+                None => tf("diskSpace.target.notConnectedLabel", &[("mount", mount)]),
             },
             Target::Folder(path) => path.clone(),
         }
@@ -99,6 +111,11 @@ impl Target {
             Target::AllDisks => ALL_DISKS,
             Target::Drive(p) | Target::Folder(p) => p,
         }
+    }
+
+    /// [`Target::name`] as shown: All disks in the active language.
+    pub fn shown_name(&self) -> &str {
+        shown_root(self.name())
     }
 
     /// The connected drives it lies on (the side panel's cards): its drive,
@@ -121,13 +138,13 @@ impl Target {
             Target::AllDisks => {
                 let drives: Vec<&DiskRow> = local_drives(disks).collect();
                 if drives.is_empty() {
-                    return Err("No local drives.".into());
+                    return Err(tr("diskSpace.target.noLocal").into());
                 }
                 Ok(Plan { roots: drives.iter().map(|d| d.mount.clone()).collect(), expected: Some(drives.iter().map(|d| used(d)).sum()) })
             }
             Target::Drive(mount) => match find(disks, mount) {
                 Some(d) => Ok(Plan { roots: vec![d.mount.clone()], expected: Some(used(d)) }),
-                None => Err(format!("{mount} is not connected.")),
+                None => Err(tf("diskSpace.target.notConnected", &[("mount", mount)])),
             },
             Target::Folder(path) => Ok(Plan { roots: vec![path.clone()], expected: None }),
         }

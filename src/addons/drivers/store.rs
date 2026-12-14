@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::engine::parse_version;
+use crate::i18n::{t as tr, tf, tn};
 
 /// A device that uses a package.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,20 +85,26 @@ impl Flags {
     }
 
     /// The words shown for the flags, in a fixed order.
+    /// The flags' catalog keys, translated where drawn.
     pub fn words(self) -> Vec<&'static str> {
         let mut w = Vec::new();
         if self.old {
-            w.push("Old");
+            w.push(OLD_FLAG);
         }
         if self.in_use {
-            w.push("In use");
+            w.push(IN_USE_FLAG);
         }
         if self.inbox {
-            w.push("Inbox");
+            w.push(INBOX_FLAG);
         }
         w
     }
 }
+
+/// The flags' catalog keys.
+pub const OLD_FLAG: &str = "drivers.store.flagOld";
+pub const IN_USE_FLAG: &str = "drivers.store.flagInUse";
+pub const INBOX_FLAG: &str = "drivers.store.flagInbox";
 
 /// Which package is newer: the higher version, then the later date.
 fn newer(a: &StorePackage, b: &StorePackage) -> Ordering {
@@ -256,9 +263,9 @@ pub fn third_party(packages: &[StorePackage]) -> Vec<String> {
 }
 
 /// Why a plain removal is refused, in the words of the outcome.
-pub const IN_USE_REASON: &str = "a device uses it";
+pub const IN_USE_REASON: &str = "drivers.store.inUseReason";
 /// Said where a package in use is shown: what a plain removal answers.
-pub const NOT_REMOVED_IN_USE: &str = "Not removed: a device uses it.";
+pub const NOT_REMOVED_IN_USE: &str = "drivers.store.notRemovedInUse";
 
 /// What a removal will run and what it refuses before running anything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -278,9 +285,9 @@ pub fn plan_removal(packages: &[StorePackage], names: &[String], force: bool) ->
     let mut seen = std::collections::HashSet::new();
     for name in names.iter().filter(|n| seen.insert(n.as_str())) {
         match packages.iter().find(|p| &p.published == name) {
-            None => plan.refused.push((name.clone(), "it is not in the driver store".into())),
-            Some(p) if p.inbox() => plan.refused.push((name.clone(), super::engine::words().ships_with_system.into())),
-            Some(p) if p.in_use() && !force => plan.refused.push((name.clone(), IN_USE_REASON.into())),
+            None => plan.refused.push((name.clone(), tr("drivers.store.notInStore").into())),
+            Some(p) if p.inbox() => plan.refused.push((name.clone(), tr(super::engine::words().ships_with_system).into())),
+            Some(p) if p.in_use() && !force => plan.refused.push((name.clone(), tr(IN_USE_REASON).into())),
             Some(_) => plan.run.push(name.clone()),
         }
     }
@@ -310,17 +317,18 @@ pub fn removal_outcome(refused: &[(String, String)], runs: &[PackageRun], size_o
     let mut lines = Vec::new();
     if !removed.is_empty() {
         let sizes: Vec<u64> = removed.iter().filter_map(|r| size_of(&r.name)).collect();
-        let mut line = format!("Removed {}", crate::addons::plural(removed.len(), "package"));
-        if !sizes.is_empty() {
-            line.push_str(&format!(", freed {}", crate::widgets::fmt_bytes(sizes.iter().sum())));
-        }
-        lines.push(line + ".");
+        let count = removed.len() as u64;
+        lines.push(if sizes.is_empty() {
+            tn("drivers.store.removed", count, &[])
+        } else {
+            tn("drivers.store.removedFreed", count, &[("size", &crate::widgets::fmt_bytes(sizes.iter().sum()))])
+        });
     }
     let failures = refused.iter().cloned().chain(runs.iter().filter_map(|r| r.result.clone().err().map(|why| (r.name.clone(), why))));
     let mut any_left = false;
     for (name, why) in failures {
         any_left = true;
-        lines.push(format!("Not removed: {name} ({why})"));
+        lines.push(tf("drivers.store.notRemoved", &[("name", &name), ("why", &why)]));
     }
     RemovalOutcome { message: (lines.join("\n"), removed.is_empty() && any_left), removed: removed.len() }
 }
@@ -332,7 +340,7 @@ pub fn backup_folder(picked: &str, (year, month, day): (i64, u32, u32)) -> Strin
 }
 
 /// The note on how a backup is used again.
-pub const BACKUP_RESTORE_NOTE: &str = "Restore a backup with \u{201c}Install from an INF file\u{2026}\u{201d}, one INF per package.";
+pub const BACKUP_RESTORE_NOTE: &str = "drivers.store.restoreNote";
 
 /// "Backed up N driver packages to <folder>." and one "Not backed up:
 /// <name> (<reason>)" per failure.
@@ -340,149 +348,14 @@ pub fn backup_outcome(folder: &str, runs: &[PackageRun]) -> (String, bool) {
     let done = runs.iter().filter(|r| r.result.is_ok()).count();
     let mut lines = Vec::new();
     if done > 0 {
-        lines.push(format!("Backed up {} to {folder}.", crate::addons::plural(done, "driver package")));
+        lines.push(tn("drivers.store.backedUp", done as u64, &[("folder", &folder)]));
     }
-    lines.extend(runs.iter().filter_map(|r| r.result.as_ref().err().map(|why| format!("Not backed up: {} ({why})", r.name))));
+    lines.extend(runs.iter().filter_map(|r| r.result.as_ref().err().map(|why| tf("drivers.store.notBackedUp", &[("name", &r.name), ("why", why)]))));
     (lines.join("\n"), done == 0)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `pnputil /enum-drivers /devices /format xml` on a real PC, cut down to
-    /// 16 packages and with the devices' serial numbers replaced.
-    const REAL: &str = include_str!("fixtures/pnputil-enum-drivers.xml");
-
-    /// The recording read by the Windows adapter's parser: a real store
-    /// to classify, count and list.
-    fn real() -> Vec<StorePackage> {
-        crate::addons::drivers::windows_listing::parse_store(REAL).expect("the recorded output parses")
-    }
-
-    fn package<'a>(list: &'a [StorePackage], published: &str) -> &'a StorePackage {
-        list.iter().find(|p| p.published == published).unwrap_or_else(|| panic!("{published} is in the recording"))
-    }
-
-    fn flags_of(list: &[StorePackage], published: &str) -> Flags {
-        let at = list.iter().position(|p| p.published == published).expect("in the recording");
-        classify(list)[at]
-    }
-
-    #[test]
-    fn an_old_package_has_a_newer_one_of_the_same_inf_and_provider() {
-        let list = real();
-        assert!(flags_of(&list, "oem81.inf").old, "amdgpio2 2019 has 2024");
-        assert!(!flags_of(&list, "oem130.inf").old, "the newest is not old");
-        assert!(!flags_of(&list, "oem146.inf").old, "a package alone is not old");
-        // The older version is the one in use here: still flagged old.
-        let f = flags_of(&list, "oem50.inf");
-        assert!(f.old && f.in_use);
-        assert!(!flags_of(&list, "oem185.inf").old);
-    }
-
-    #[test]
-    fn the_same_version_is_told_apart_by_date() {
-        let list = real();
-        // Three nvhda.inf packages share 1.4.5.7 and a newer version exists: all old.
-        for p in ["oem111.inf", "oem63.inf", "oem179.inf"] {
-            assert!(flags_of(&list, p).old, "{p}");
-        }
-        assert!(!flags_of(&list, "oem195.inf").old);
-
-        let pkg = |name: &str, version: &str, date: &str| StorePackage { published: name.into(), original: "x.inf".into(), provider: "P".into(), version: version.into(), date: date.into(), ..Default::default() };
-        let tied = [pkg("oem1.inf", "1.0.0.0", "2024-01-01"), pkg("oem2.inf", "1.0.0.0", "2025-01-01")];
-        assert_eq!(classify(&tied).iter().map(|f| f.old).collect::<Vec<_>>(), [true, false], "the later date wins a tie");
-        let twins = [pkg("oem1.inf", "1.0.0.0", "2024-01-01"), pkg("oem2.inf", "1.0.0.0", "2024-01-01")];
-        assert!(classify(&twins).iter().all(|f| !f.old), "identical packages are not old");
-    }
-
-    #[test]
-    fn versions_compare_by_number_not_by_text() {
-        let pkg = |name: &str, version: &str| StorePackage { published: name.into(), original: "x.inf".into(), provider: "P".into(), version: version.into(), date: "2024-01-01".into(), ..Default::default() };
-        let list = [pkg("oem1.inf", "10.0.0.0"), pkg("oem2.inf", "9.0.0.0"), pkg("oem3.inf", "10.0")];
-        let f = classify(&list);
-        assert_eq!((f[0].old, f[1].old, f[2].old), (false, true, false), "10.0 equals 10.0.0.0");
-    }
-
-    #[test]
-    fn another_provider_or_inf_is_another_family() {
-        let pkg = |name: &str, inf: &str, prov: &str, version: &str| StorePackage { published: name.into(), original: inf.into(), provider: prov.into(), version: version.into(), ..Default::default() };
-        let list = [pkg("oem1.inf", "a.inf", "Acme", "1.0.0.0"), pkg("oem2.inf", "a.inf", "Other", "2.0.0.0"), pkg("oem3.inf", "b.inf", "Acme", "2.0.0.0"), pkg("oem4.inf", "A.INF", "ACME", "3.0.0.0")];
-        let old: Vec<bool> = classify(&list).iter().map(|f| f.old).collect();
-        assert_eq!(old, [true, false, false, false], "case does not matter; only a.inf from Acme has a newer one");
-    }
-
-    #[test]
-    fn in_use_means_at_least_one_device() {
-        let list = real();
-        assert!(flags_of(&list, "oem146.inf").in_use);
-        assert!(!flags_of(&list, "oem185.inf").in_use);
-        assert!(flags_of(&list, "oem176.inf").in_use);
-    }
-
-    #[test]
-    fn microsoft_packages_are_flagged_inbox() {
-        let list = real();
-        for (name, inbox) in [("oem10.inf", true), ("oem172.inf", true), ("oem191.inf", true), ("oem101.inf", true), ("oem130.inf", false), ("oem178.inf", false)] {
-            assert_eq!(flags_of(&list, name).inbox, inbox, "{name}");
-        }
-        assert_eq!(Flags { old: true, in_use: true, inbox: true }.words(), ["Old", "In use", "Inbox"]);
-        assert!(Flags::default().words().is_empty());
-    }
-
-    #[test]
-    fn the_figures_count_the_store_as_a_whole() {
-        let mut list = real();
-        for (i, p) in list.iter_mut().enumerate() {
-            p.size = Some(1000 * (i as u64 + 1));
-        }
-        let flags = classify(&list);
-        let f = StoreFigures::of(&list, &flags);
-        assert_eq!(f.packages, 16);
-        assert_eq!(f.third_party, 12, "four Microsoft packages are inbox");
-        // Old, not in use, not inbox: oem81, oem111, oem63, oem179, oem29.
-        assert_eq!(f.old, 5);
-        assert_eq!(f.bytes, Some(1000 * (16 * 17 / 2)));
-        let freeable: u64 = ["oem81.inf", "oem111.inf", "oem63.inf", "oem179.inf", "oem29.inf"].iter().map(|n| package(&list, n).size.unwrap()).sum();
-        assert_eq!(f.freeable, Some(freeable));
-    }
-
-    #[test]
-    fn unknown_sizes_are_not_zero() {
-        let list = real();
-        let f = StoreFigures::of(&list, &classify(&list));
-        assert_eq!((f.bytes, f.freeable), (None, None), "no folder was measured");
-    }
-
-    #[test]
-    fn the_list_is_by_inf_newest_first_and_follows_the_filter() {
-        let packages: Arc<[StorePackage]> = real().into();
-        let all = StoreList::build(&packages, "");
-        assert_eq!(all.rows.len(), 16);
-        let names = |l: &StoreList| l.rows.iter().map(|&i| packages[i].published.clone()).collect::<Vec<_>>();
-        let nv = names(&StoreList::build(&packages, "nvhda"));
-        assert_eq!(nv, ["oem195.inf", "oem111.inf", "oem63.inf", "oem179.inf"], "newest first, ties by date");
-        // A device name, a provider, a class and a published name all match.
-        assert_eq!(names(&StoreList::build(&packages, " GIGABIT ")), ["oem50.inf"]);
-        assert_eq!(names(&StoreList::build(&packages, "oem10.inf")), ["oem10.inf"]);
-        assert!(!names(&StoreList::build(&packages, "steelseries")).is_empty());
-        assert!(names(&StoreList::build(&packages, "no such package")).is_empty());
-        // Figures describe the store, not the filter.
-        assert_eq!(StoreList::build(&packages, "nvhda").figures.packages, 16);
-    }
-
-    #[test]
-    fn a_list_is_reused_for_the_same_read_and_filter_only() {
-        let packages: Arc<[StorePackage]> = real().into();
-        let list = StoreList::build(&packages, "nv");
-        assert!(list.is_for(&packages, " NV "));
-        assert!(!list.is_for(&packages, "amd"));
-        let again: Arc<[StorePackage]> = real().into();
-        assert!(!list.is_for(&again, "nv"), "a new read");
-    }
-
-}
+mod tests;
 
 #[cfg(test)]
 mod removal_tests {
@@ -552,7 +425,7 @@ mod removal_tests {
             plan.refused,
             [
                 ("oem3.inf".to_string(), "a device uses it".to_string()),
-                ("oem4.inf".to_string(), super::super::engine::words().ships_with_system.to_string()),
+                ("oem4.inf".to_string(), crate::i18n::t(super::super::engine::words().ships_with_system).to_string()),
                 ("oem9.inf".to_string(), "it is not in the driver store".to_string())
             ]
         );
@@ -577,7 +450,7 @@ mod removal_tests {
     #[test]
     fn the_outcome_says_how_many_were_removed_how_much_was_freed_and_what_stayed() {
         let size = |n: &str| (n != "oem2.inf").then_some(3 * 1_048_576);
-        let out = removal_outcome(&[("oem3.inf".into(), IN_USE_REASON.into())], &[done("oem1.inf"), done("oem2.inf")], size);
+        let out = removal_outcome(&[("oem3.inf".into(), crate::i18n::t(IN_USE_REASON).into())], &[done("oem1.inf"), done("oem2.inf")], size);
         assert_eq!(out.message, ("Removed 2 packages, freed 3.0 MB.\nNot removed: oem3.inf (a device uses it)".to_string(), false));
         assert_eq!(out.removed, 2);
     }

@@ -12,28 +12,31 @@ use egui::{vec2, Align, Layout, RichText, TextStyle, Ui};
 use crate::app::Action;
 use crate::availability::{Availability, SystemFacility};
 use crate::page_perf::fmt_bytes_rate;
+use crate::i18n::{t as tr, tf, tn};
 use crate::proc_info::{self, Missing, ProcessWindows, Resource, ResourceKind};
 use crate::sampler::ProcRow;
 use crate::theme::{self, Theme};
 use crate::widgets::{fmt_bytes, fmt_cpu_time, fmt_mb, refresh_button};
 
+// The texts below are catalog keys, translated where drawn.
 /// The window's title, before the process's name and PID.
-pub const TITLE: &str = "Process Inspector";
+pub const TITLE: &str = "processes.inspector.title";
 /// Said instead of the details when the process is gone.
-pub const EXITED: &str = "The process exited before its details could be read.";
+pub const EXITED: &str = "processes.inspector.exited";
 /// A value the process may not be opened for.
-pub const DENIED: &str = "Access denied";
+pub const DENIED: &str = "processes.inspector.denied";
 /// A value Windows did not give.
-pub const UNAVAILABLE: &str = "Unavailable";
+pub const UNAVAILABLE: &str = "processes.inspector.unavailable";
 /// A window without a title, where the system shows titles.
-pub const UNTITLED: &str = "Untitled window";
+pub const UNTITLED: &str = "processes.inspector.untitled";
 /// Said when the process has no window.
-pub const NO_WINDOWS: &str = "No windows";
+pub const NO_WINDOWS: &str = "processes.inspector.noWindows";
 /// Said under the window count when macOS hides the titles.
-pub const TITLES_NEED_SCREEN_RECORDING: &str =
-    "Window titles are hidden: allow Screen Recording for this app in System Settings > Privacy & Security to see them.";
+pub const TITLES_NEED_SCREEN_RECORDING: &str = "processes.inspector.titlesHidden";
 /// The open resources while they are read.
-const RESOURCES_LOADING: &str = "Open files and keys: Loading";
+const RESOURCES_LOADING: &str = "processes.inspector.resourcesLoading";
+/// A part still being read.
+const LOADING: &str = "processes.inspector.loading";
 /// How long one handle's name may take before it is given up (a named
 /// pipe can block the query forever).
 pub const NAME_TIMEOUT: Duration = Duration::from_millis(100);
@@ -43,21 +46,21 @@ pub fn window_id(pid: u32) -> egui::Id {
     egui::Id::new(("process-inspector", pid))
 }
 
-/// The words for a part that could not be read.
+/// The words for a part that could not be read, in the active language.
 pub fn missing_text(m: Missing) -> &'static str {
-    match m {
+    tr(match m {
         Missing::Denied => DENIED,
         Missing::Unavailable => UNAVAILABLE,
         Missing::Exited => EXITED,
-    }
+    })
 }
 
 /// How the Inspector types an open resource's row.
 pub fn kind_label(kind: ResourceKind) -> &'static str {
     match kind {
-        ResourceKind::File => "Open file",
-        ResourceKind::Key => "Registry key",
-        ResourceKind::Socket => "Socket",
+        ResourceKind::File => tr("processes.inspector.openFile"),
+        ResourceKind::Key => tr("processes.inspector.registryKey"),
+        ResourceKind::Socket => tr("processes.inspector.socket"),
     }
 }
 
@@ -196,33 +199,34 @@ impl Inspector {
         let or = |v: &str, missing: &str| if v.is_empty() { missing.to_string() } else { v.to_string() };
         let private = match (&self.details, self.details.as_ref().and_then(|d| d.private_memory)) {
             (_, Some(bytes)) => fmt_mb(bytes),
-            (None, None) => "Loading".to_string(),
-            (Some(_), None) => UNAVAILABLE.to_string(),
+            (None, None) => tr(LOADING).to_string(),
+            (Some(_), None) => tr(UNAVAILABLE).to_string(),
         };
+        let (denied, unavailable) = (tr(DENIED), tr(UNAVAILABLE));
         vec![
-            ("Process", format!("{} ({})", p.name, p.pid)),
-            ("Parent", self.parent.clone()),
-            ("Session", p.session.to_string()),
-            ("User", or(&p.user, DENIED)),
-            ("Status", or(&p.status, UNAVAILABLE)),
-            ("Architecture", or(p.arch, UNAVAILABLE)),
-            ("Image path", or(&p.exe, DENIED)),
-            ("Threads", p.threads.to_string()),
-            ("CPU time", fmt_cpu_time(p.cpu_time)),
-            ("Kernel time", fmt_cpu_time(p.kernel_time)),
-            ("User time", fmt_cpu_time(p.user_time)),
-            ("Working set", fmt_mb(p.working_set)),
-            ("Peak working set", fmt_mb(p.peak_mem)),
-            ("Private memory", private),
-            ("Commit size", fmt_mb(p.commit)),
-            ("Page faults", p.page_faults.to_string()),
-            ("Handles", p.handles.to_string()),
-            ("Disk read", fmt_bytes_rate(p.disk_read)),
-            ("Disk write", fmt_bytes_rate(p.disk_write)),
-            ("I/O read", fmt_bytes(p.io_read)),
-            ("I/O write", fmt_bytes(p.io_write)),
-            ("Priority", or(p.priority, UNAVAILABLE)),
-            ("Base priority", p.base_priority.to_string()),
+            (tr("processes.fields.process"), format!("{} ({})", p.name, p.pid)),
+            (tr("processes.fields.parent"), self.parent.clone()),
+            (tr("processes.fields.session"), p.session.to_string()),
+            (tr("processes.fields.user"), or(&p.user, denied)),
+            (tr("processes.fields.status"), or(crate::process_view::status_label(&p.status), unavailable)),
+            (tr("processes.fields.architecture"), or(p.arch, unavailable)),
+            (tr("processes.fields.imagePath"), or(&p.exe, denied)),
+            (tr("processes.fields.threads"), p.threads.to_string()),
+            (tr("processes.fields.cpuTime"), fmt_cpu_time(p.cpu_time)),
+            (tr("processes.fields.kernelTime"), fmt_cpu_time(p.kernel_time)),
+            (tr("processes.fields.userTime"), fmt_cpu_time(p.user_time)),
+            (tr("processes.fields.workingSet"), fmt_mb(p.working_set)),
+            (tr("processes.fields.peakWorkingSet"), fmt_mb(p.peak_mem)),
+            (tr("processes.fields.privateMemory"), private),
+            (tr("processes.fields.commitSize"), fmt_mb(p.commit)),
+            (tr("processes.fields.pageFaults"), p.page_faults.to_string()),
+            (tr("processes.fields.handles"), p.handles.to_string()),
+            (tr("processes.fields.diskRead"), fmt_bytes_rate(p.disk_read)),
+            (tr("processes.fields.diskWrite"), fmt_bytes_rate(p.disk_write)),
+            (tr("processes.fields.ioRead"), fmt_bytes(p.io_read)),
+            (tr("processes.fields.ioWrite"), fmt_bytes(p.io_write)),
+            (tr("processes.fields.priority"), or(crate::process_actions::priority_label(p.priority), unavailable)),
+            (tr("processes.fields.basePriority"), p.base_priority.to_string()),
         ]
     }
 
@@ -247,7 +251,7 @@ impl Inspector {
         let name = self.row.as_ref().map_or(String::new(), |p| format!(" \u{b7} {} ({})", p.name, p.pid));
         let mut drawn = None;
         let mut refresh = false;
-        egui::Window::new(format!("{TITLE}{name}"))
+        egui::Window::new(format!("{}{name}", tr(TITLE)))
             .id(window_id(self.pid))
             .open(&mut open)
             .collapsible(false)
@@ -275,48 +279,48 @@ impl Inspector {
         let t = theme::of_ui(ui);
         let refresh = ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| refresh_button(ui).clicked()).inner).inner;
         if self.exited() {
-            ui.label(RichText::new(EXITED).font(t.fonts.row.clone()).color(t.text));
+            ui.label(RichText::new(tr(EXITED)).font(t.fonts.row.clone()).color(t.text));
             return refresh;
         }
         egui::ScrollArea::vertical().id_salt("inspector-body").auto_shrink([false, false]).show(ui, |ui| {
             let props = self.properties();
-            two_columns(ui, &t, "inspector-properties", ("Property", "Value"), props.iter().map(|(k, v)| (*k, v.as_str())));
-            heading(ui, &t, "Command line");
+            two_columns(ui, &t, "inspector-properties", (tr("processes.inspector.property"), tr("processes.inspector.value")), props.iter().map(|(k, v)| (*k, v.as_str())));
+            heading(ui, &t, tr("processes.inspector.commandLine"));
             let command = match self.details.as_ref().map(|d| &d.command_line) {
-                None => "Loading".to_string(),
+                None => tr(LOADING).to_string(),
                 Some(Ok(c)) => c.clone(),
                 Some(Err(m)) => missing_text(*m).to_string(),
             };
             ui.add(egui::TextEdit::multiline(&mut command.as_str()).desired_rows(2).desired_width(f32::INFINITY).font(TextStyle::Monospace));
             if let Some(folder) = self.details.as_ref().and_then(|d| d.working_folder.as_deref()) {
-                heading(ui, &t, "Working folder");
+                heading(ui, &t, tr("processes.inspector.workingFolder"));
                 ui.add(egui::TextEdit::singleline(&mut &*folder).desired_width(f32::INFINITY).font(TextStyle::Monospace));
             }
             if let Some(windows) = self.details.as_ref().and_then(|d| d.windows.as_ref()) {
-                heading(ui, &t, "Windows");
+                heading(ui, &t, tr("processes.inspector.windows"));
                 window_lines(ui, &t, windows);
             }
-            heading(ui, &t, "Environment");
+            heading(ui, &t, tr("processes.inspector.environment"));
             let shown = self.shown_environment();
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Filter").desired_width(220.0));
-                if ui.add_enabled(!shown.is_empty(), egui::Button::new("Copy")).clicked() {
+                ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text(tr("processes.inspector.filter")).desired_width(220.0));
+                if ui.add_enabled(!shown.is_empty(), egui::Button::new(tr("processes.inspector.copy"))).clicked() {
                     let text: Vec<String> = shown.iter().map(|(k, v)| format!("{k}={v}")).collect();
                     ui.ctx().copy_text(text.join(if cfg!(windows) { "\r\n" } else { "\n" }));
-                    actions.push(Action::Say(format!("Copied {} environment variables", shown.len())));
+                    actions.push(Action::Say(tn("processes.inspector.copied", shown.len() as u64, &[])));
                 }
             });
             match self.details.as_ref().map(|d| &d.environment) {
-                None => soft(ui, &t, "Loading"),
+                None => soft(ui, &t, tr(LOADING)),
                 Some(Err(m)) => soft(ui, &t, missing_text(*m)),
-                Some(Ok(_)) => two_columns(ui, &t, "inspector-environment", ("Variable", "Value"), shown.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
+                Some(Ok(_)) => two_columns(ui, &t, "inspector-environment", (tr("processes.inspector.variable"), tr("processes.inspector.value")), shown.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
             }
-            heading(ui, &t, "Open resources");
+            heading(ui, &t, tr("processes.inspector.openResources"));
             if let Some(why) = availability.unavailable_text(SystemFacility::OpenHandles) {
                 soft(ui, &t, &why);
             } else {
                 match self.details.as_ref().map(|d| &d.resources) {
-                    None => soft(ui, &t, RESOURCES_LOADING),
+                    None => soft(ui, &t, tr(RESOURCES_LOADING)),
                     Some(Err(m)) => soft(ui, &t, missing_text(*m)),
                     Some(Ok(list)) => {
                         // Registry keys exist only where the system has a registry.
@@ -324,12 +328,12 @@ impl Inspector {
                         let list: Vec<&Resource> = list.iter().filter(|r| keys || r.kind != ResourceKind::Key).collect();
                         let count = |k| list.iter().filter(|r| r.kind == k).count();
                         let sum = if keys {
-                            format!("{} files, {} keys, {} pipes/sockets", count(ResourceKind::File), count(ResourceKind::Key), count(ResourceKind::Socket))
+                            tf("processes.inspector.resourcesWithKeys", &[("files", &count(ResourceKind::File)), ("keys", &count(ResourceKind::Key)), ("sockets", &count(ResourceKind::Socket))])
                         } else {
-                            format!("{} files, {} pipes/sockets", count(ResourceKind::File), count(ResourceKind::Socket))
+                            tf("processes.inspector.resources", &[("files", &count(ResourceKind::File)), ("sockets", &count(ResourceKind::Socket))])
                         };
                         soft(ui, &t, &sum);
-                        two_columns(ui, &t, "inspector-resources", ("Type", "Name"), list.iter().map(|r| (kind_label(r.kind), r.name.as_str())));
+                        two_columns(ui, &t, "inspector-resources", (tr("processes.inspector.type"), tr("processes.inspector.name")), list.iter().map(|r| (kind_label(r.kind), r.name.as_str())));
                     }
                 }
             }
@@ -342,14 +346,14 @@ impl Inspector {
 /// titles, how many windows there are and the permission that shows them.
 fn window_lines(ui: &mut Ui, t: &Theme, windows: &ProcessWindows) {
     match windows.titles.len() {
-        0 => soft(ui, t, NO_WINDOWS),
+        0 => soft(ui, t, tr(NO_WINDOWS)),
         n if windows.titles_hidden => {
-            soft(ui, t, &if n == 1 { "1 window".to_string() } else { format!("{n} windows") });
-            soft(ui, t, TITLES_NEED_SCREEN_RECORDING);
+            soft(ui, t, &tn("processes.inspector.windowCount", n as u64, &[]));
+            soft(ui, t, tr(TITLES_NEED_SCREEN_RECORDING));
         }
         _ => {
             for title in &windows.titles {
-                ui.label(RichText::new(title.as_deref().unwrap_or(UNTITLED)).font(t.fonts.row.clone()).color(t.text));
+                ui.label(RichText::new(title.as_deref().unwrap_or(tr(UNTITLED))).font(t.fonts.row.clone()).color(t.text));
             }
         }
     }
@@ -381,300 +385,4 @@ fn two_columns<'a>(ui: &mut Ui, t: &Theme, id: &str, titles: (&str, &str), rows:
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme::Mode;
-
-    /// NordVPN.exe as the approved prototype shows it, its parent gone.
-    fn nordvpn() -> ProcRow {
-        ProcRow {
-            pid: 26920,
-            name: "NordVPN.exe".into(),
-            parent: Some(9916),
-            user: "spata".into(),
-            status: "Running".into(),
-            exe: r"C:\Program Files\NordVPN\NordVPN.exe".into(),
-            session: 1,
-            arch: "x64",
-            threads: 72,
-            cpu_time: Duration::from_millis(321_010),
-            kernel_time: Duration::from_millis(62_400),
-            user_time: Duration::from_millis(258_610),
-            working_set: 620_550_144,
-            peak_mem: 652_420_301,
-            commit: 349_175_808,
-            page_faults: 414_119,
-            handles: 1642,
-            io_read: 1_288_490_189,
-            io_write: 327_155_712,
-            priority: "Normal",
-            base_priority: 8,
-            ..Default::default()
-        }
-    }
-
-    fn read_ok() -> Details {
-        Details {
-            command_line: Ok(r#""C:\Program Files\NordVPN\NordVPN.exe" --auto-start"#.into()),
-            environment: Ok(vec![("OS".into(), "Windows_NT".into()), ("TEMP".into(), r"C:\Temp".into())]),
-            resources: Ok(vec![
-                Resource { kind: ResourceKind::File, name: r"C:\Program Files\NordVPN\nordvpn.log".into() },
-                Resource { kind: ResourceKind::Key, name: r"HKLM\SOFTWARE\NordVPN".into() },
-                Resource { kind: ResourceKind::Socket, name: r"\Device\Afd".into() },
-            ]),
-            private_memory: Some(349_175_808),
-            working_folder: None,
-            windows: None,
-        }
-    }
-
-    /// Where each text was drawn by one frame of the window (a window is
-    /// only sized on its first frame, so a first one is drawn unseen).
-    fn frame(ctx: &egui::Context, inspector: &mut Inspector, width: &mut f32, events: Vec<egui::Event>) -> Vec<(String, egui::Rect)> {
-        frame_as(ctx, inspector, width, events, Availability::everything())
-    }
-
-    /// The same on a system with only the facilities `availability` has.
-    fn frame_as(ctx: &egui::Context, inspector: &mut Inspector, width: &mut f32, events: Vec<egui::Event>, availability: Availability) -> Vec<(String, egui::Rect)> {
-        let procs = [nordvpn()];
-        if ctx.memory(|m| m.area_rect(window_id(inspector.pid)).is_none()) {
-            crate::test_ui::run(ctx, (1400.0, 1400.0), vec![], |ui| {
-                inspector.show(ui.ctx(), &procs, availability, width, &mut Vec::new());
-            });
-        }
-        let out = crate::test_ui::run(ctx, (1400.0, 1400.0), events, |ui| {
-            inspector.show(ui.ctx(), &procs, availability, width, &mut Vec::new());
-        });
-        crate::test_ui::flat_shapes(&out)
-            .iter()
-            .filter_map(|s| match s {
-                egui::Shape::Text(g) => Some((g.galley.text().to_string(), g.visual_bounding_rect())),
-                _ => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn unavailable_open_resources_show_as_unavailable_not_as_a_list() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        let without = Availability::everything_without(&[SystemFacility::OpenHandles]);
-        let texts: Vec<String> = frame_as(&ctx, &mut inspector, &mut 620.0, vec![], without).into_iter().map(|x| x.0).collect();
-        assert!(texts.iter().any(|t| t == "Open resources"), "the section stays: {texts:?}");
-        assert!(texts.iter().any(|t| t == "Not available on this system."), "{texts:?}");
-        assert!(!texts.iter().any(|t| t == "Open file" || t.contains("0 files")), "no list, not even an empty one: {texts:?}");
-    }
-
-    #[test]
-    fn the_inspector_lists_its_23_properties_then_the_command_line_environment_and_resources() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        let spots = frame(&ctx, &mut inspector, &mut 620.0, vec![]);
-        let top = |s: &str| spots.iter().find(|(t, _)| t == s).unwrap_or_else(|| panic!("{s} in {:?}", spots.iter().map(|x| &x.0).collect::<Vec<_>>())).1.top();
-        let labels = [
-            "Process", "Parent", "Session", "User", "Status", "Architecture", "Image path", "Threads", "CPU time", "Kernel time", "User time", "Working set",
-            "Peak working set", "Private memory", "Commit size", "Page faults", "Handles", "Disk read", "Disk write", "I/O read", "I/O write", "Priority",
-            "Base priority",
-        ];
-        assert_eq!(labels.len(), 23);
-        let tops: Vec<f32> = labels.iter().map(|l| top(l)).collect();
-        assert!(tops.windows(2).all(|w| w[0] < w[1]), "top to bottom in the listed order: {tops:?}");
-        for value in ["NordVPN.exe (26920)", "9916 (exited)", "0 B/sec", "Running", "Normal"] {
-            top(value);
-        }
-        let parts = ["Property", "Command line", "Environment", "Open resources"];
-        let part_tops: Vec<f32> = parts.iter().map(|p| top(p)).collect();
-        assert!(part_tops.windows(2).all(|w| w[0] < w[1]), "{parts:?} in order");
-        for shown in [r#""C:\Program Files\NordVPN\NordVPN.exe" --auto-start"#, "Variable", "Windows_NT", "Copy", "Open file", "Registry key", "Socket", r"HKLM\SOFTWARE\NordVPN"] {
-            top(shown);
-        }
-        assert!(spots.iter().any(|(t, _)| t.starts_with("Process Inspector") && t.contains("NordVPN.exe (26920)")), "the title names the process");
-    }
-
-    fn texts_with_windows(windows: Option<ProcessWindows>) -> Vec<String> {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut inspector = Inspector::with_details(26920, &[nordvpn()], Details { windows, ..read_ok() });
-        frame(&ctx, &mut inspector, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect()
-    }
-
-    #[test]
-    fn the_windows_of_a_process_are_listed_by_title_where_the_system_lists_them() {
-        let texts = texts_with_windows(Some(ProcessWindows { titles: vec![Some("Downloads".into()), None], titles_hidden: false }));
-        assert!(texts.iter().any(|t| t == "Windows"), "{texts:?}");
-        assert!(texts.iter().any(|t| t == "Downloads") && texts.iter().any(|t| t == UNTITLED), "{texts:?}");
-        assert!(!texts.iter().any(|t| t == TITLES_NEED_SCREEN_RECORDING));
-        let none = texts_with_windows(None);
-        assert!(!none.iter().any(|t| t == "Windows"), "no part where the system does not list windows: {none:?}");
-    }
-
-    #[test]
-    fn hidden_window_titles_are_counted_and_name_the_permission_that_shows_them() {
-        let texts = texts_with_windows(Some(ProcessWindows { titles: vec![None, None], titles_hidden: true }));
-        assert!(texts.iter().any(|t| t == "2 windows"), "{texts:?}");
-        assert!(texts.iter().any(|t| t == TITLES_NEED_SCREEN_RECORDING), "{texts:?}");
-        assert!(!texts.iter().any(|t| t == UNTITLED), "no made-up titles: {texts:?}");
-        let empty = texts_with_windows(Some(ProcessWindows { titles: vec![], titles_hidden: true }));
-        assert!(empty.iter().any(|t| t == NO_WINDOWS) && !empty.iter().any(|t| t == TITLES_NEED_SCREEN_RECORDING), "{empty:?}");
-    }
-
-    #[test]
-    fn parts_that_cannot_be_read_say_access_denied_or_unavailable() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let details = Details { command_line: Err(Missing::Denied), environment: Err(Missing::Denied), resources: Err(Missing::Unavailable), private_memory: None, working_folder: None, windows: None };
-        let mut inspector = Inspector::with_details(26920, &[ProcRow { user: String::new(), ..nordvpn() }], details);
-        let texts: Vec<String> = frame(&ctx, &mut inspector, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
-        let count = |s: &str| texts.iter().filter(|t| *t == s).count();
-        assert!(count(DENIED) >= 2, "the command line and the environment: {texts:?}");
-        assert!(count(UNAVAILABLE) >= 2, "the open resources and private memory: {texts:?}");
-    }
-
-    #[test]
-    fn an_inspector_of_a_process_that_has_gone_says_it_exited() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut gone = Inspector::open(4_000_000_001, &[nordvpn()]);
-        let texts: Vec<String> = frame(&ctx, &mut gone, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
-        assert!(texts.iter().any(|t| t == EXITED), "{texts:?}");
-        let ended = Details { command_line: Err(Missing::Exited), environment: Err(Missing::Exited), resources: Err(Missing::Exited), private_memory: None, working_folder: None, windows: None };
-        let mut read_too_late = Inspector::with_details(26920, &[nordvpn()], ended);
-        let texts: Vec<String> = frame(&ctx, &mut read_too_late, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
-        assert!(texts.iter().any(|t| t == EXITED), "{texts:?}");
-        assert!(!texts.iter().any(|t| t == "Private memory"), "no properties under the message");
-    }
-
-    #[test]
-    fn refresh_while_a_read_is_under_way_starts_no_second_read() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::RwLock;
-        static READS: AtomicUsize = AtomicUsize::new(0);
-        static GATE: RwLock<()> = RwLock::new(());
-        fn read(_pid: u32) -> Details {
-            READS.fetch_add(1, Ordering::SeqCst);
-            drop(GATE.read());
-            read_ok()
-        }
-        let procs = [nordvpn()];
-        let mut inspector = Inspector::with_details(26920, &procs, read_ok());
-        let shut = GATE.write().unwrap();
-        inspector.refresh_with(&procs, read);
-        inspector.refresh_with(&procs, read);
-        drop(shut);
-        let done = inspector.reading.as_ref().expect("a read under way").recv_timeout(Duration::from_secs(5));
-        assert_eq!(done, Ok(read_ok()));
-        std::thread::sleep(Duration::from_millis(200));
-        assert_eq!(READS.load(Ordering::SeqCst), 1, "one read for two clicks");
-        // Once that read is in, Refresh reads again.
-        inspector.reading = None;
-        inspector.refresh_with(&procs, read);
-        let again = inspector.reading.as_ref().expect("a second read").recv_timeout(Duration::from_secs(5));
-        assert_eq!(again, Ok(read_ok()));
-        assert_eq!(READS.load(Ordering::SeqCst), 2);
-    }
-
-    #[test]
-    fn a_read_whose_worker_dies_says_unavailable_instead_of_loading_for_ever() {
-        fn dies(_pid: u32) -> Details {
-            panic!("the worker dies (test)")
-        }
-        let procs = [nordvpn()];
-        let mut inspector = Inspector::with_details(26920, &procs, read_ok());
-        inspector.refresh_with(&procs, dies);
-        let until = std::time::Instant::now() + Duration::from_secs(5);
-        while inspector.reading.is_some() && std::time::Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-            inspector.poll();
-        }
-        assert!(inspector.reading.is_none(), "the read is over");
-        let d = inspector.details.as_ref().expect("details, not Loading");
-        assert_eq!(d.command_line, Err(Missing::Unavailable));
-        assert_eq!(d.resources, Err(Missing::Unavailable));
-    }
-
-    /// A Linux process as the Inspector reads it from /proc.
-    fn read_linux() -> Details {
-        Details {
-            command_line: Ok("/usr/lib/firefox/firefox --new-window https://example.org".into()),
-            environment: Ok(vec![("HOME".into(), "/home/user".into()), ("WAYLAND_DISPLAY".into(), "wayland-0".into())]),
-            resources: Ok(vec![
-                Resource { kind: ResourceKind::File, name: "/home/user/notes.txt".into() },
-                Resource { kind: ResourceKind::Socket, name: "TCP 127.0.0.1:8080 listening".into() },
-            ]),
-            private_memory: None,
-            working_folder: Some("/home/user/project".into()),
-            windows: None,
-        }
-    }
-
-    #[test]
-    fn the_working_folder_is_shown_when_the_system_tells_it_and_not_when_it_does_not() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut with = Inspector::with_details(26920, &[nordvpn()], read_linux());
-        let texts: Vec<String> = frame(&ctx, &mut with, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
-        assert!(texts.iter().any(|t| t == "Working folder") && texts.iter().any(|t| t == "/home/user/project"), "{texts:?}");
-        let mut without = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        let texts: Vec<String> = frame(&ctx, &mut without, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
-        assert!(!texts.iter().any(|t| t == "Working folder"), "Windows shows none: {texts:?}");
-    }
-
-    /// The open resources are listed on every system; only Windows lists the
-    /// registry keys a process holds.
-    #[test]
-    fn on_this_system_the_open_resources_are_listed_and_registry_keys_only_on_windows() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        let texts: Vec<String> = frame_as(&ctx, &mut inspector, &mut 620.0, vec![], Availability::this_system()).into_iter().map(|x| x.0).collect();
-        assert!(texts.iter().any(|t| t == "Open file") && !texts.iter().any(|t| t == "Not available on this system."), "{texts:?}");
-        assert_eq!(texts.iter().any(|t| t == "Registry key"), cfg!(windows), "{texts:?}");
-    }
-
-    #[test]
-    fn registry_keys_are_hidden_where_the_system_has_none_and_the_summary_does_not_count_them() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        let without = Availability::everything_without(&[SystemFacility::ProcessRegistryKeys]);
-        let texts: Vec<String> = frame_as(&ctx, &mut inspector, &mut 620.0, vec![], without).into_iter().map(|x| x.0).collect();
-        assert!(texts.iter().any(|t| t == "Open file") && texts.iter().any(|t| t == "Socket"), "{texts:?}");
-        assert!(!texts.iter().any(|t| t == "Registry key" || t.contains("HKLM") || t.contains("keys")), "{texts:?}");
-        assert!(texts.iter().any(|t| t == "1 files, 1 pipes/sockets"), "{texts:?}");
-    }
-
-    #[test]
-    fn a_linux_process_shows_its_command_line_environment_files_and_sockets() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_linux());
-        let texts: Vec<String> = frame(&ctx, &mut inspector, &mut 620.0, vec![]).into_iter().map(|x| x.0).collect();
-        for shown in ["/usr/lib/firefox/firefox --new-window https://example.org", "WAYLAND_DISPLAY", "wayland-0", "/home/user/notes.txt", "TCP 127.0.0.1:8080 listening", "Copy"] {
-            assert!(texts.iter().any(|t| t == shown), "{shown} in {texts:?}");
-        }
-        inspector.filter = "wayland".into();
-        let shown = inspector.shown_environment();
-        assert_eq!(shown, [("WAYLAND_DISPLAY".to_string(), "wayland-0".to_string())], "the filter works on a Linux environment");
-    }
-
-    #[test]
-    fn the_filter_keeps_the_variables_that_match() {
-        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        inspector.filter = "temp".into();
-        assert_eq!(inspector.shown_environment(), [("TEMP".to_string(), r"C:\Temp".to_string())]);
-    }
-
-    #[test]
-    fn the_inspector_opens_at_the_saved_width_and_a_resize_is_kept() {
-        let ctx = crate::test_ui::context(Mode::Dark);
-        let mut inspector = Inspector::with_details(26920, &[nordvpn()], read_ok());
-        let mut width = 700.0;
-        frame(&ctx, &mut inspector, &mut width, vec![]);
-        frame(&ctx, &mut inspector, &mut width, vec![]);
-        assert!((width - 700.0).abs() < 1.0, "opens at the saved width: {width}");
-        let rect = ctx.memory(|m| m.area_rect(window_id(26920))).expect("the window's area");
-        let edge = egui::pos2(rect.right() - 1.0, rect.center().y);
-        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        let to = edge + vec2(120.0, 0.0);
-        frame(&ctx, &mut inspector, &mut width, vec![egui::Event::PointerMoved(edge)]);
-        frame(&ctx, &mut inspector, &mut width, vec![button(edge, true)]);
-        frame(&ctx, &mut inspector, &mut width, vec![egui::Event::PointerMoved(edge + vec2(60.0, 0.0))]);
-        frame(&ctx, &mut inspector, &mut width, vec![egui::Event::PointerMoved(to)]);
-        frame(&ctx, &mut inspector, &mut width, vec![button(to, false)]);
-        frame(&ctx, &mut inspector, &mut width, vec![]);
-        assert!(width > 780.0, "the dragged width is written back: {width}");
-    }
-}
+mod tests;

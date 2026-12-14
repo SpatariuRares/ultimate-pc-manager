@@ -420,7 +420,7 @@ mod tests {
         last_opened(&AddonContext::system(crate::availability::Availability::this_system()), &mut apps);
         println!("last opened in {:?}", t.elapsed());
         for a in &apps {
-            println!("{:<40} {:<14} {:<14} {:<24} {:?}", a.name, a.version, a.source.label(), a.publisher, a.last_used.map(ymd));
+            println!("{:<40} {:<14} {:<14} {:<24} {:?}", a.name, a.version, a.source.english_label(), a.publisher, a.last_used.map(ymd));
         }
         assert!(!apps.is_empty());
     }

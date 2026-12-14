@@ -1,0 +1,3922 @@
+{
+  "language": {
+    "name": "Français"
+  },
+  "settings": {
+    "title": "Paramètres",
+    "search": "Rechercher un paramètre",
+    "noMatch": "Aucun paramètre ne correspond à « {query} ».",
+    "band": {
+      "title": "Chaque paramètre s'applique dès que vous le modifiez",
+      "sub": "Rien à enregistrer : les paramètres sont enregistrés automatiquement.",
+      "reset": "Rétablir les valeurs par défaut"
+    },
+    "categories": {
+      "app": "Application",
+      "general": "Général",
+      "appearance": "Apparence",
+      "addons": "Extensions",
+      "manage": "Gestion",
+      "about": "À propos et soutien"
+    },
+    "cards": {
+      "general": "Le démarrage de l'application et son actualisation.",
+      "appearance": "La langue, le thème, les unités d'affichage des valeurs et les couleurs des graphiques.",
+      "about": "Le projet vit grâce aux dons.",
+      "openAddon": "Ouvrir {name}"
+    },
+    "general": {
+      "startAndRefresh": "Démarrage et actualisation",
+      "speed": "Vitesse de mise à jour en temps réel",
+      "speedHint": "Fréquence de lecture du PC par les graphiques et les listes",
+      "speeds": {
+        "fast": "Rapide — 4/s",
+        "high": "Élevée — 2/s",
+        "normal": "Normale — 1/s",
+        "slow": "Lente — 0,5/s",
+        "paused": "En pause"
+      },
+      "minimizedProcessList": "Liste des processus si la fenêtre est réduite",
+      "minimizedProcessListHint": "Fréquence de lecture de la liste des processus lorsque la fenêtre est réduite",
+      "minimizedRates": {
+        "updateSpeed": "À la vitesse de mise à jour",
+        "every5s": "Toutes les 5 s",
+        "every15s": "Toutes les 15 s",
+        "every60s": "Toutes les 60 s"
+      },
+      "startPage": "Page de démarrage par défaut",
+      "startPageHint": "La page affichée à l'ouverture de l'application",
+      "lastUsed": "Dernière utilisée",
+      "processes": "Processus",
+      "highlightUpdates": "Mettre en évidence les mises à jour des processus",
+      "showSelf": "Afficher le Gestionnaire des tâches dans les rapports",
+      "hideMicrosoft": "Masquer les services et processus Microsoft",
+      "hideMicrosoftNote": "Masque les services et processus dont le fichier programme porte une signature Microsoft Windows vérifiée.",
+      "askEfficiency": "Demander avant d'appliquer le mode Efficacité",
+      "aiClients": {
+        "title": "Clients IA",
+        "answer": "Répondre aux clients IA (MCP)",
+        "answerNote": "Tant que l'application est ouverte, un client IA lancé avec --mcp peut lire ce PC (lecture seule, rien n'est envoyé sur le réseau)",
+        "status": "État",
+        "notAnswering": "Ne répond pas",
+        "waiting": "En attente d'un client IA",
+        "connected_one": "{count} client IA connecté",
+        "connected_other": "{count} clients IA connectés",
+        "couldNotStart": "Démarrage impossible",
+        "couldNotAnswer": "Impossible de répondre aux clients IA (MCP) : {error}",
+        "failedHint": "{why}. Désactivez puis réactivez l'interrupteur pour réessayer.",
+        "commandLine": "Ligne de commande",
+        "commandNote": "La commande à ajouter aux serveurs MCP de votre client IA",
+        "copy": "Copier",
+        "copied": "Copié"
+      },
+      "window": "Fenêtre",
+      "alwaysOnTop": "Toujours au premier plan",
+      "alwaysOnTopHint": "Garder l'application au-dessus des autres fenêtres"
+    },
+    "appearance": {
+      "language": "Langue",
+      "appLanguage": "Langue de l'application",
+      "appLanguageHint": "Suit la langue du système, sauf si vous en choisissez une",
+      "cjkFontMissing": "Aucune police chinoise n’a été trouvée sur ce système : le texte chinois s’affiche sous forme de carrés. Installez-en une (par exemple Noto Sans CJK SC), puis redémarrez l’application.",
+      "system": "Système ({language})",
+      "look": "Apparence",
+      "theme": "Thème de l'application",
+      "light": "Clair",
+      "dark": "Sombre",
+      "units": "Unités",
+      "temperature": "Température",
+      "celsius": "Celsius (°C)",
+      "fahrenheit": "Fahrenheit (°F)",
+      "networkSpeed": "Vitesse réseau",
+      "networkSpeedHint": "Bits par seconde (Mbit/s) ou octets par seconde (Mo/s)",
+      "bytes": "Mo/s",
+      "bits": "Mbit/s",
+      "graphColours": "Couleurs des graphiques"
+    },
+    "about": {
+      "donate": "Offrez-moi un café",
+      "github": "GitHub",
+      "donateLine": "Chaque extension est gratuite. Si l'application vous fait gagner du temps, un café aide à la faire vivre.",
+      "remembered": "Les paramètres sont enregistrés dans settings.json avec les données de l'application. La largeur des colonnes, l'ordre de tri et la position de la fenêtre sont mémorisés sans commande dédiée ici."
+    },
+    "addons": {
+      "title": "Extensions",
+      "core": "Cœur, toujours activé",
+      "on": "Activée",
+      "state": "Extension · {state}",
+      "needs": "Nécessite"
+    }
+  },
+  "addons": {
+    "tier": {
+      "free": "Gratuit",
+      "paid": "Payant"
+    },
+    "recordingOff": "Aucune extension d'enregistrement des capteurs n'est activée : activez-en une dans Paramètres › Extensions pour enregistrer.",
+    "lastChecked": "Dernière vérification à {time}",
+    "switch": {
+      "on": "Activée",
+      "off": "Désactivée",
+      "stopping": "Se désactivera à la fin de l'opération en cours",
+      "stoppingHint": "Une installation, une désinstallation ou une mise à jour est en cours et ne sera pas interrompue.",
+      "stoppingBadge": "Se désactivera à la fin"
+    },
+    "act": {
+      "turnOn": "Activer",
+      "turnOff": "Désactiver",
+      "openPage": "Ouvrir la page"
+    },
+    "needs": {
+      "admin": "Demande les droits administrateur pour certaines actions",
+      "internet": "Utilise Internet",
+      "programs": "Exécute {programs}",
+      "and": " et ",
+      "nothing": "Ne nécessite rien de plus"
+    },
+    "use": {
+      "cpu": "CPU",
+      "network": "Réseau",
+      "disk": "Disque",
+      "when": "Quand",
+      "none": "Aucun",
+      "low": "Faible",
+      "medium": "Moyen",
+      "highWhileRunning": "Élevé pendant l'exécution",
+      "onOpenAndActions": "À l'ouverture et lors de vos actions"
+    },
+    "overview": {
+      "banner_one": "{on} extension sur {count} activée",
+      "banner_other": "{on} extensions sur {count} activées",
+      "coreNote": "Les pages principales sont toujours activées.",
+      "saved": "Les modifications s'appliquent immédiatement et sont enregistrées.",
+      "oneStopping": "{name} se désactivera à la fin de l'opération en cours.",
+      "manyStopping": "{names} se désactiveront à la fin de leurs opérations en cours."
+    },
+    "queue": {
+      "installing_one": "{name} installe {count} élément",
+      "installing_other": "{name} installe {count} éléments",
+      "updating_one": "{name} met à jour {count} élément",
+      "updating_other": "{name} met à jour {count} éléments",
+      "uninstalling_one": "{name} désinstalle {count} élément",
+      "uninstalling_other": "{name} désinstalle {count} éléments",
+      "changing_one": "{name} modifie {count} élément",
+      "changing_other": "{name} modifie {count} éléments",
+      "repairing_one": "{name} répare {count} élément",
+      "repairing_other": "{name} répare {count} éléments",
+      "waiting": "{doing} ; cela démarrera une fois terminé…"
+    }
+  },
+  "powerFreq": {
+    "name": "Énergie et fréquence",
+    "description": "Capteurs matériels du CPU, des GPU, du NPU, des disques, de l'alimentation et de la batterie : fréquences, charge, températures, consommation et S.M.A.R.T.",
+    "use": {
+      "when": "Pendant l'affichage de sa page ou de sa vignette du résumé, ou tant qu'une alerte est définie"
+    },
+    "off": "Énergie et fréquence est désactivé.",
+    "waiting": "En attente des relevés de tous les capteurs…",
+    "band": {
+      "noClock": "La fréquence des cœurs n'est pas disponible",
+      "noBase": "Les cœurs fonctionnent à {clock}",
+      "above": "Les cœurs fonctionnent à {clock}, {percent} % au-dessus de la base de {base}",
+      "below": "Les cœurs fonctionnent à {clock}, {percent} % en dessous de la base de {base}",
+      "belowLimited": "Les cœurs fonctionnent à {clock}, {percent} % en dessous de la base de {base} : limite {reason}",
+      "at": "Les cœurs fonctionnent à {clock}, à la base de {base}",
+      "getAmdAddon": "Obtenir l'extension d'AMD",
+      "restartAsAdmin": "Relancer en administrateur",
+      "maxSeen": "max. relevé {clock}",
+      "tick": "tick = {clock} de base"
+    },
+    "details": {
+      "reported": "Annoncé {clock}",
+      "parked_one": "{count} processeur logique en veille",
+      "parked_other": "{count} processeurs logiques en veille",
+      "powerPlan": "Plan d'alimentation : {plan}",
+      "powerSource": "Source d'alimentation : {source}",
+      "package": "Boîtier {temperature}",
+      "notRead": "aucun fournisseur sur ce PC pour l'instant"
+    },
+    "tiles": {
+      "coreAverage": "Moyenne des cœurs",
+      "baseFrequency": "Fréquence de base",
+      "powerSource": "Source d'alimentation",
+      "thermalState": "État thermique",
+      "minMax": "Min {min} · Max {max}",
+      "logicalProcessors_one": "{count} processeur logique",
+      "logicalProcessors_other": "{count} processeurs logiques"
+    },
+    "summary": {
+      "coreAverage": "Moyenne des cœurs : {value}",
+      "packageTemperature": "Température du boîtier : {value}",
+      "packagePower": "Consommation du boîtier : {value}",
+      "powerMode": "Mode d'alimentation : {value}",
+      "unpin": "Détacher"
+    },
+    "tree": {
+      "thisPc": "Ce PC",
+      "stale": "(périmé)",
+      "sensor": "Capteur",
+      "value": "Valeur",
+      "min": "Min",
+      "avg": "Moy",
+      "max": "Max",
+      "alert": "Alerte",
+      "find": "Rechercher un capteur",
+      "resetStatistics": "Réinitialiser les statistiques",
+      "resetStatisticsHint": "Min, Moy et Max repartent de maintenant",
+      "statistics": "Statistiques {since}",
+      "collapseAll": "Tout réduire",
+      "expandAll": "Tout développer",
+      "noMatch": "Aucun capteur nommé « {query} »."
+    },
+    "record": {
+      "button": "Enregistrer avec l'enregistreur de vol",
+      "off": "L'enregistreur de vol est désactivé : activez-le dans Paramètres › Extensions pour enregistrer.",
+      "recording": "Enregistrement…",
+      "stop": "Arrêter",
+      "stopHint": "Arrêter l'enregistrement de l'enregistreur de vol"
+    },
+    "probe": {
+      "title": "Sonde S.M.A.R.T. manuelle",
+      "question": "Interroger une fois les données S.M.A.R.T. maintenant ?",
+      "probe": "Interroger",
+      "cancel": "Annuler"
+    },
+    "panel": {
+      "lastMinute": "Dernière minute",
+      "readFrom": "Lu depuis",
+      "copyReading": "Copier le relevé",
+      "pin": "Épingler au résumé",
+      "unpin": "Détacher du résumé",
+      "notOnThisPc": "absent de ce PC",
+      "sources": "Sources sur ce PC",
+      "working": "En fonctionnement",
+      "noValue": "aucune valeur",
+      "ecoqos": "Pour ralentir un seul programme (EcoQoS), utilisez Processus › Mode Efficacité.",
+      "graphCaption": "{shown} ; trait en pointillés = base de {clock}",
+      "copyStats": ", Min {min}, Moy {avg}, Max {max}, {since}",
+      "copySource": ", lu depuis {source}"
+    },
+    "notice": {
+      "newerAddon": "La température et la consommation des Ryzen nécessitent une extension plus récente d'AMD ; voir {site}",
+      "freeAddon": "La température et la consommation des Ryzen nécessitent une extension gratuite d'AMD ; voir {site}",
+      "restartForRyzen": "Relancez en administrateur pour lire la température et la consommation des Ryzen",
+      "someNeedAdmin": "Certains capteurs nécessitent les droits administrateur"
+    },
+    "settings": {
+      "readings": "Relevés",
+      "showUnavailable": "Afficher les relevés indisponibles",
+      "allowProbe": "Autoriser la sonde S.M.A.R.T. manuelle",
+      "summary": "Résumé",
+      "summaryTile": "Afficher une vignette dans le résumé",
+      "summaryTileNote": "Lit les capteurs pendant que le résumé est ouvert",
+      "graph": "Graphique des capteurs",
+      "graphShows": "Le graphique des capteurs affiche la",
+      "powerMode": "Mode d'alimentation"
+    },
+    "alerts": {
+      "title": "Alertes",
+      "about": "Une notification système lorsqu'un capteur reste au-delà d'une valeur pendant la durée définie, puis une autre une fois qu'il est revenu dans les limites pendant la même durée. Tant qu'une alerte existe, les capteurs sont lus en arrière-plan.",
+      "notIncluded": "Non incluse dans cette version.",
+      "above": "au-dessus de",
+      "below": "en dessous de",
+      "for": "pendant",
+      "delete": "Supprimer",
+      "add": "Ajouter une alerte",
+      "quiet": "Silencieuse : {reason}",
+      "triggered": "Déclenchée",
+      "triggeredWhen": "Déclenchée · {when}",
+      "lastTriggered": "Dernier déclenchement {when}",
+      "dayAt": "{day} à {time}",
+      "notRead": "Ce capteur n'est pas lu sur ce PC.",
+      "unavailable": "Indisponible",
+      "notStarted": "Les alertes n'ont pas pu être surveillées : leur thread n'a pas démarré ({error})",
+      "active_one": "{count} alerte déclenchée",
+      "active_other": "{count} alertes déclenchées",
+      "triggeredTitle": "Alerte : {sensor}",
+      "clearedTitle": "Alerte levée : {sensor}",
+      "triggeredAbove": "Au-dessus de {threshold} pendant {duration} (actuellement {value}).",
+      "triggeredBelow": "En dessous de {threshold} pendant {duration} (actuellement {value}).",
+      "clearedAbove": "Plus au-dessus de {threshold} pendant {duration} (actuellement {value}).",
+      "clearedBelow": "Plus en dessous de {threshold} pendant {duration} (actuellement {value})."
+    },
+    "words": {
+      "programs": {
+        "makers": {
+          "windows": "les bibliothèques des fabricants de matériel (NVML, ADLX, IGCL, SDK d'AMD, Intel DTT) si elles sont installées"
+        },
+        "nvml": {
+          "linux": "la bibliothèque de gestion NVIDIA (NVML) si elle est installée"
+        },
+        "gdbus": {
+          "linux": "gdbus, pour lire et changer le profil d'alimentation"
+        },
+        "smartctl": {
+          "linux": "smartctl (smartmontools) pour l'état de santé des disques, s'il est installé"
+        }
+      },
+      "note": {
+        "macos": "Fréquences, températures, ventilateurs et consommation du CPU et du GPU nécessitent root sous macOS : ils ne sont pas affichés."
+      },
+      "powerOptions": {
+        "windows": "Ouvrir les options d'alimentation de Windows",
+        "linux": "Ouvrir les paramètres d'alimentation",
+        "macos": "Ouvrir les réglages d'alimentation"
+      },
+      "smartProbeWarning": {
+        "windows": "Cette action envoie manuellement des requêtes de lecture seule au stockage aux pilotes des disques physiques et à leur micrologiciel. Certaines piles de stockage défectueuses ont figé Windows pendant ces requêtes.",
+        "linux": "Cette action lit l'état de santé de chaque disque une fois avec smartctl (de smartmontools), exécuté en administrateur : le système demande votre mot de passe pour chaque disque. Elle envoie des requêtes de lecture seule au micrologiciel des disques.",
+        "macos": "Cette action envoie manuellement des requêtes de lecture seule au stockage aux pilotes des disques et à leur micrologiciel. Certaines piles de stockage défectueuses ont figé le Mac pendant ces requêtes."
+      }
+    }
+  },
+  "flightRecorder": {
+    "name": "Enregistreur de vol",
+    "description": "Enregistre des relevés de performance pour revenir sur un ralentissement.",
+    "note": "Nécessite de l'espace disque pour les traces enregistrées (jusqu'à environ 64 Mo chacune).",
+    "use": {
+      "disk": "Seulement lors de l'enregistrement",
+      "when": "Chaque relevé pendant l'enregistrement"
+    },
+    "record": {
+      "button": "Enregistrer",
+      "hover": "Démarrer l'enregistrement",
+      "stop": "Arrêter",
+      "stopHover": "Arrêter l'enregistrement",
+      "alreadyRecording": "Une trace est déjà en cours d'enregistrement.",
+      "paused": "Les mises à jour sont en pause : choisissez une vitesse de mise à jour pour enregistrer.",
+      "saveOrDiscardFirst": "Enregistrez ou ignorez la dernière trace avant de relancer un enregistrement.",
+      "stopRecordingFirst": "Arrêtez l'enregistrement avant d'ouvrir une relecture.",
+      "closeReplayFirst": "Fermez la relecture avant de démarrer un enregistrement.",
+      "limitReached": "Limite de capture sûre atteinte : arrêtez pour enregistrer les relevés collectés.",
+      "limitShare": "Part de la limite de capture sûre utilisée ({samples})."
+    },
+    "save": {
+      "button": "Enregistrer…",
+      "failed": "La trace de l'enregistreur de vol n'a pas pu être enregistrée. Fermer et ignorer la trace capturée ?",
+      "discard": "Ignorer",
+      "cancel": "Annuler",
+      "noSamples": "L'enregistrement n'a capturé aucun relevé.",
+      "alreadyExists": "Un enregistrement existe déjà à ce chemin.",
+      "tooLarge": "L'enregistrement est trop volumineux pour être enregistré en toute sécurité.",
+      "folderNotCreated": "Le dossier de l'enregistrement n'a pas pu être créé.",
+      "notWritten": "Le fichier d'enregistrement n'a pas pu être écrit.",
+      "notPublished": "Le fichier d'enregistrement n'a pas pu être publié.",
+      "unsaved": "Trace de l'enregistreur de vol non enregistrée",
+      "saved": "Enregistré : {path}",
+      "couldNotSave": "Enregistrement impossible : {error}"
+    },
+    "off": {
+      "recording": "Un enregistrement est en cours. Enregistrer d'abord la trace ?",
+      "unsaved": "La dernière trace n'est pas enregistrée. L'enregistrer d'abord ?"
+    },
+    "export": {
+      "button": "Exporter en CSV",
+      "hover": "Exporter la trace en CSV",
+      "nothing": "Enregistrez ou ouvrez une trace pour l'exporter."
+    },
+    "replay": {
+      "button": "Relecture…",
+      "close": "Fermer la relecture",
+      "position": "Position de la relecture",
+      "recorded": "Enregistrée le {date}",
+      "unknownMachine": "Machine inconnue",
+      "nothingLive": "Relecture d'un enregistrement. Rien sur cette page n'est en direct tant que la relecture n'est pas fermée.",
+      "pickerTitle": "Choisir une trace de l'enregistreur de vol à relire",
+      "pickerFailed": "Le sélecteur de fichiers de la relecture n'a pas pu être ouvert.",
+      "otherPlatform": "Cette trace a été enregistrée sur une autre plateforme.",
+      "newerVersion": "Cette trace a été enregistrée par une version plus récente de l'application.",
+      "notATrace": "Ce fichier n'est pas une trace valide de l'enregistreur de vol.",
+      "tooManySamples": "Cette trace contient trop de relevés.",
+      "noSamples": "Cette trace ne contient aucun relevé.",
+      "notAtZero": "La trace doit commencer à l'horodatage zéro.",
+      "outOfOrder": "Les horodatages de la trace ne sont pas dans l'ordre.",
+      "invalidValue": "La trace contient une valeur non valide.",
+      "cellsMismatch": "Les relevés de la trace ne correspondent pas à son en-tête.",
+      "fileTooLarge": "Ce fichier de trace est trop volumineux pour être ouvert."
+    },
+    "mode": {
+      "live": "EN DIRECT",
+      "recording": "ENREGISTREMENT",
+      "replay": "RELECTURE"
+    },
+    "page": {
+      "thisMachine": "Cette machine",
+      "hardware": "{performance} cœurs de performance  •  {efficiency} cœurs d'efficacité  •  {gpu} moteurs GPU",
+      "legend": "Trait plein : charge en %. Pointillés : fréquence effective (cœurs) ou fréquence du GPU. Pointillés rouges : température, lorsque le capteur existe. Les cœurs d'efficacité n'apparaissent comme septième panneau que sur les processeurs hybrides.",
+      "recordings": "Enregistrements",
+      "format": "Format",
+      "name": "Nom",
+      "folder": "Dossier",
+      "limit": "Limite",
+      "formatLine": "Trace de l'enregistreur de vol (.{extension}) : un fichier JSON, en-tête et relevés à partir de 00:00",
+      "documents": "Documents (Paramètres › Extensions)",
+      "limitLine_one": "{samples} ({hours} heure à 1 s)",
+      "limitLine_other": "{samples} ({hours} heures à 1 s)",
+      "saving": "Enregistrement",
+      "opening": "Ouverture d'une trace",
+      "openingHint": "Relecture… vérifie le fichier avant de le lire et refuse un fichier endommagé en indiquant la raison, par ex. « {example} »",
+      "export": "Exporter",
+      "samples_one": "{samples} relevé",
+      "samples_other": "{samples} relevés",
+      "pressure": "Blocage (pression), 10 dernières s : {figures}"
+    },
+    "panels": {
+      "performanceCores": "Cœurs de performance",
+      "efficiencyCores": "Cœurs d'efficacité",
+      "gpuCores": "Cœurs GPU",
+      "neuralEngine": "Neural Engine",
+      "mediaEngine": "Media Engine",
+      "thermals": "Températures",
+      "memory": "Mémoire",
+      "logicalProcessors_one": "{count} processeur logique",
+      "logicalProcessors_other": "{count} processeurs logiques",
+      "coresNote": "Une cellule par cœur logique, plus claire = plus sollicité.",
+      "coresClock": "Pointillés : fréquence effective.",
+      "coresTemperature": "Pointillés : température du CPU.",
+      "coresNoTemperature": "Aucun capteur de température du CPU lu ici.",
+      "gpuNote_one": "{count} moteur signalé par {by}.",
+      "gpuNote_other": "Les {count} moteurs signalés par {by}.",
+      "gpuClock": "Pointillés : fréquence du GPU.",
+      "gpuTemperature": "Pointillés : température du GPU.",
+      "mediaNote": "Les moteurs vidéo, également comptés parmi les moteurs GPU.",
+      "memoryNote": "Utilisée, en part de la mémoire installée.",
+      "memoryValue": "{used} sur {total}",
+      "memoryInUse": "Mémoire utilisée",
+      "unavailable": "Indisponible",
+      "thermalsNote": "Une cellule par capteur ; le plus chaud est entouré. Suit °C / °F.",
+      "hottest": "{name} (le plus chaud)",
+      "sensors_one": "{count} capteur",
+      "sensors_other": "{count} capteurs"
+    },
+    "settings": {
+      "storage": "Stockage",
+      "saveIn": "Enregistrer les traces dans",
+      "useDocuments": "Utiliser Documents",
+      "chooseFolder": "Choisir le dossier des traces de l'enregistreur de vol",
+      "choose": "Choisir",
+      "summary": "Résumé",
+      "tile": "Afficher une vignette dans le résumé",
+      "tileHint": "Pendant l'enregistrement"
+    },
+    "traceFile": "Trace de l'enregistreur de vol",
+    "system": {
+      "explanation": {
+        "windows": "L'enregistrement capture toutes les séries de cette page pendant que vous travaillez ailleurs dans l'application. Les cœurs du CPU sont affichés individuellement ; les grilles GPU, Neural Engine et Media Engine montrent les moteurs matériels signalés par Windows.",
+        "linux": "L'enregistrement capture toutes les séries de cette page pendant que vous travaillez ailleurs dans l'application. Les cœurs du CPU sont affichés individuellement ; les grilles GPU, Neural Engine et Media Engine montrent les moteurs matériels signalés par le système.",
+        "macos": "L'enregistrement capture toutes les séries de cette page pendant que vous travaillez ailleurs dans l'application. Les cœurs du CPU sont affichés individuellement ; les grilles GPU, Neural Engine et Media Engine montrent les moteurs matériels signalés par macOS."
+      },
+      "npuNote": {
+        "windows": "Une cellule par NPU signalé par DXCore. Pointillés : fréquence du moteur. Pointillés : température du NPU, lorsqu'elle est signalée.",
+        "linux": "Une cellule par NPU signalé par le système. Pointillés : fréquence du moteur. Pointillés : température du NPU, lorsqu'elle est signalée.",
+        "macos": "Une cellule par NPU signalé par le système. Pointillés : fréquence du moteur. Pointillés : température du NPU, lorsqu'elle est signalée."
+      },
+      "noNpuNote": {
+        "windows": "Aucun adaptateur NPU signalé par DXCore : le panneau reste vide, et non à 0 %.",
+        "linux": "Aucun NPU signalé par le système : le panneau reste vide, et non à 0 %.",
+        "macos": "macOS ne signale aucune charge du Neural Engine sans droits root : le panneau reste vide, et non à 0 %."
+      },
+      "saveHint": {
+        "windows": "Arrêter ouvre la boîte de dialogue Enregistrer de Windows avec un nom daté. Si vous l'annulez, la trace attend ici, non enregistrée.",
+        "linux": "Arrêter ouvre la boîte de dialogue Enregistrer avec un nom daté. Si vous l'annulez, la trace attend ici, non enregistrée.",
+        "macos": "Arrêter ouvre le panneau Enregistrer avec un nom daté. Si vous l'annulez, la trace attend ici, non enregistrée."
+      },
+      "gpuEnginesBy": {
+        "windows": "Windows",
+        "linux": "le système",
+        "macos": "macOS"
+      }
+    }
+  },
+  "connections": {
+    "name": "Connexions",
+    "description": "Découvrez quels ports de votre ordinateur sont exposés à Internet",
+    "use": {
+      "when": "Seulement pendant l'affichage de la page, de sa vignette du résumé ou de sa colonne dans les processus"
+    },
+    "page": {
+      "subtitle": "Gestion des connexions",
+      "unknown": "inconnu",
+      "addition": "Ordre d’ajout",
+      "find": "Rechercher",
+      "findHint": "Rechercher une application, une adresse, un port, un état ou un PID",
+      "noMatch": "Aucune connexion ne correspond",
+      "groupingNote": "Les lignes sont regroupées selon le niveau d'exposition de chaque connexion.",
+      "sortHint": "Cliquer pour trier (addition)"
+    },
+    "scopes": {
+      "all": "Toutes",
+      "connected": "Connectées",
+      "listening": "En écoute",
+      "public": "Publiques",
+      "udp": "UDP",
+      "localIpc": "IPC locales"
+    },
+    "columns": {
+      "application": "Application",
+      "protocol": "Protocole",
+      "state": "État",
+      "local": "Point de terminaison local",
+      "remote": "Distant / service",
+      "exposure": "Exposition",
+      "type": "Type",
+      "pathOrName": "Chemin ou nom",
+      "executable": "Exécutable",
+      "user": "Utilisateur"
+    },
+    "states": {
+      "closed": "Fermée",
+      "listening": "En écoute",
+      "synSent": "SYN envoyé",
+      "synReceived": "SYN reçu",
+      "established": "Établie",
+      "finWait1": "FIN attente 1",
+      "finWait2": "FIN attente 2",
+      "closeWait": "Attente de fermeture",
+      "closing": "En fermeture",
+      "lastAck": "Dernier ACK",
+      "timeWait": "Attente temporisée",
+      "deleteTcb": "Suppression TCB",
+      "datagram": "Datagramme",
+      "unconnected": "Non connecté",
+      "connecting": "Connexion en cours",
+      "connected": "Connecté",
+      "disconnecting": "Déconnexion en cours"
+    },
+    "ipc": {
+      "stream": "Flux",
+      "datagram": "Datagramme",
+      "seqPacket": "Paquet séquentiel",
+      "unnamed": "(sans nom)",
+      "gap": {
+        "note": {
+          "windows": "indisponible sous Windows",
+          "macos": "non disponible sur ce système"
+        },
+        "summary": {
+          "windows": "L'inventaire des IPC locales est indisponible sous Windows.",
+          "macos": "L'inventaire des IPC locales n'est pas disponible sur ce système."
+        }
+      }
+    },
+    "exposure": {
+      "internet": "Internet",
+      "allInterfaces": "Toutes les interfaces",
+      "localNetwork": "Réseau local",
+      "loopback": "Boucle locale",
+      "unspecified": "Non spécifiée",
+      "notes": {
+        "allInterfaces": "Ce socket accepte le trafic sur toutes les interfaces réseau correspondantes. Les règles du pare-feu et du routeur déterminent toujours s'il est accessible.",
+        "loopback": "Ce socket est réservé aux logiciels exécutés sur cet ordinateur.",
+        "localNetwork": "Ce point de terminaison se trouve sur un réseau privé, à liaison locale ou IPv6 local.",
+        "internet": "Le point de terminaison distant est hors des plages d'adresses locales. Une adresse partagée ou CDN peut représenter plusieurs services.",
+        "unspecified": "Les données de socket disponibles ne suffisent pas à classer l'exposition.",
+        "localIpc": "Les sockets de domaine Unix assurent la communication locale entre processus et n'atteignent pas le réseau."
+      }
+    },
+    "status": {
+      "collecting": "Collecte de l'inventaire des connexions en cours.",
+      "unavailable": "L'inventaire des connexions est actuellement indisponible.",
+      "partialLimit": "Inventaire partiel · limité à 20 000 lignes",
+      "partial": "L'inventaire des connexions est partiel ou limité à 20 000 lignes.",
+      "full_other": "Inventaire complet : {count} lignes sur 20 000 au maximum"
+    },
+    "settings": {
+      "whenOpens": "À l'ouverture de la page",
+      "scope": "Ouvrir sur le périmètre",
+      "group": "Regrouper les lignes par exposition",
+      "sortBy": "Trier par",
+      "descending": "Ordre décroissant",
+      "descendingHint": "S'applique à Trier par",
+      "traffic": "Afficher le trafic système",
+      "summary": "Résumé",
+      "tile": "Afficher une vignette dans le résumé",
+      "tileHint": "Écouteurs et connexions publics"
+    },
+    "summary": {
+      "publicListeners_one": "{count} écouteur public",
+      "publicListeners_other": "{count} écouteurs publics",
+      "connections_one": "{count} connexion",
+      "connections_other": "{count} connexions",
+      "open": "Ouvrir les connexions"
+    },
+    "processColumn": {
+      "title": "Connexions",
+      "menuItem": "Aller aux connexions"
+    },
+    "grant": {
+      "offer": "Lire tous les propriétaires…",
+      "asking": "Demande des droits administrateur pour lire tous les propriétaires…",
+      "failed": "Les propriétaires n'ont pas pu être lus : {why}. Les tableaux sont inchangés.",
+      "unowned_one": "{count} connexion appartient au processus d'un autre utilisateur : son propriétaire peut être lu avec les droits administrateur, en une seule lecture.",
+      "unowned_other": "{count} connexions appartiennent aux processus d'autres utilisateurs : leurs propriétaires peuvent être lus avec les droits administrateur, en une seule lecture."
+    },
+    "band": {
+      "headlineNone": "Aucun socket n'écoute sur toutes les interfaces",
+      "headline_one": "{count} socket écoute sur toutes les interfaces",
+      "headline_other": "{count} sockets écoutent sur toutes les interfaces",
+      "subtitleNone": "Aucun programme n'accepte de connexions sur toutes les interfaces réseau.",
+      "subtitle_one": "Sur {ports}, depuis {processes} : {groups}. Les règles du pare-feu et du routeur déterminent toujours s'il est accessible.",
+      "subtitle_other": "Sur {ports}, depuis {processes} : {groups}. Les règles du pare-feu et du routeur déterminent toujours s'ils sont accessibles.",
+      "ports_one": "{count} port",
+      "ports_other": "{count} ports",
+      "processes_one": "{count} processus",
+      "processes_other": "{count} processus",
+      "windowsComponents_one": "{count} composant Windows",
+      "windowsComponents_other": "{count} composants Windows",
+      "otherPrograms_one": "{count} autre programme",
+      "otherPrograms_other": "{count} autres programmes",
+      "group": "{group} ({names})",
+      "namesAndMore": "{names} et {more} de plus",
+      "both": "{first} et {second}",
+      "showPublic": "Afficher le périmètre Publiques",
+      "tiles": {
+        "connections": "Connexions",
+        "listening": "En écoute",
+        "public": "Publiques",
+        "processes": "Processus",
+        "traffic": "Trafic système ↓/↑"
+      }
+    },
+    "groups": {
+      "show": "Afficher {hidden}",
+      "showMore": "Afficher {hidden} de plus",
+      "public": "Publiques : {tcp} et {udp}",
+      "tcpListeners_one": "{count} écouteur TCP",
+      "tcpListeners_other": "{count} écouteurs TCP",
+      "udpSockets_one": "{count} socket UDP",
+      "udpSockets_other": "{count} sockets UDP",
+      "internet": "connexions sortantes",
+      "home": "appareils à domicile",
+      "homeSubnet": "appareils à domicile, {subnet}.x",
+      "loopback": "programmes de cet ordinateur qui communiquent entre eux",
+      "unspecified": "données de socket insuffisantes pour classer"
+    },
+    "panel": {
+      "empty": "Sélectionnez une ligne pour voir son itinéraire et son propriétaire",
+      "otherNotes": "Les autres notes d'exposition",
+      "actions": "Actions",
+      "local": "Local",
+      "remote": "Distant",
+      "observed": "Observé",
+      "noOthers": "Aucune autre connexion de ce processus",
+      "others_one": "{count} autre connexion de ce processus",
+      "others_other": "{count} autres connexions de ce processus",
+      "seconds": "{seconds} s",
+      "hours": "{hours} h {minutes} min"
+    },
+    "actions": {
+      "end": "Terminer le processus…",
+      "goTo": "Aller au processus",
+      "copyDetails": "Copier les détails",
+      "copyAddress": "Copier l'adresse distante",
+      "search": "Rechercher en ligne",
+      "systemReason": "Il s'agit de Windows lui-même, il ne peut pas être terminé.",
+      "confirmTitle": "Terminer le processus ?",
+      "confirmQuestion": "Voulez-vous terminer « {name} » (PID {pid}) ?",
+      "confirmWarning": "Ses connexions se ferment avec lui. Les travaux non enregistrés peuvent être perdus.",
+      "confirmEnd": "Terminer le processus",
+      "cancel": "Annuler"
+    },
+    "globe": {
+      "title": "Connexions dans le monde",
+      "described": {
+        "unavailable": "Illustration des connexions mondiales. L'inventaire des connexions est actuellement indisponible.",
+        "partial": "Illustration des connexions mondiales. L'inventaire est partiel ou limité à 20 000 lignes. Sélectionnez une connexion pour voir son itinéraire et son propriétaire.",
+        "full": "Illustration des connexions mondiales. Sélectionnez une connexion pour voir son itinéraire et son propriétaire."
+      },
+      "partial": "L'inventaire est partiel ou limité à 20 000 lignes."
+    },
+    "a11y": {
+      "ipcSummary": "Périmètre {scope}. {sockets} sockets IPC locaux, {listening} en écoute, répartis sur {processes} processus.",
+      "ipcCount": "{count} sockets IPC locaux.",
+      "summary": "Périmètre {scope}. {connections} connexions, {listening} en écoute, {public} écouteurs publics, répartis sur {processes} processus. {ipc}",
+      "ipcRow": "{application}, PID {pid}. {type}, {state}. Chemin ou nom {name}. Propriétaire {owner}.",
+      "row": "{application}, PID {pid}. {protocol}, {state}. Local {local}. Distant {remote}. Exposition {exposure}. Propriétaire {owner}.",
+      "scope": "Périmètre des connexions : {scope}"
+    }
+  },
+  "installedApps": {
+    "name": "Applications installées",
+    "use": {
+      "network": "Lors des vérifications et des mises à jour",
+      "disk": "Lors de l'installation et de la désinstallation"
+    },
+    "newer_one": "{count} application a une version plus récente",
+    "newer_other": "{count} applications ont une version plus récente",
+    "settings": {
+      "updates": "Mises à jour",
+      "checkOnOpen": "Rechercher les mises à jour à l'ouverture de la page",
+      "list": "Liste",
+      "allPackages": "Lister tous les paquets installés",
+      "allPackagesHint": "Désactivé : seulement les applications de bureau, les paquets ayant une entrée dans le menu des applications",
+      "summary": "Résumé",
+      "tile": "Afficher une vignette dans le résumé",
+      "tileHint": "Applications ayant une version plus récente, après vérification"
+    },
+    "report": {
+      "about_one": "{count} application avec sa version et sa source",
+      "about_other": "{count} applications avec leur version et leur source"
+    },
+    "source": {
+      "registry": "Registre",
+      "bundle": "Paquet d'application",
+      "cask": "Cask Homebrew",
+      "desktopEntry": "Entrée de bureau"
+    },
+    "scope": {
+      "user": "Utilisateur actuel",
+      "machine": "Machine : tous les utilisateurs de ce PC"
+    },
+    "blocker": {
+      "noRemove": "Windows indique que {name} est une application qui ne peut pas être désinstallée."
+    },
+    "busy": {
+      "checking": "Demande à winget les versions plus récentes…",
+      "updating_one": "Mise à jour de {count} application : les programmes d'installation peuvent demander une autorisation…",
+      "updating_other": "Mise à jour de {count} applications : les programmes d'installation peuvent demander une autorisation…",
+      "updatingOne": "Mise à jour de {name} vers {version} : son programme d'installation peut demander une autorisation…",
+      "updatingOf": "Mise à jour de {name} ({index} sur {count}) : les programmes d'installation peuvent demander une autorisation…",
+      "updatingPackages_one": "Mise à jour de {count} application…",
+      "updatingPackages_other": "Mise à jour de {count} applications…",
+      "updatingWith": "Mise à jour de {names} avec {source}…",
+      "uninstalling_one": "Désinstallation de {count} application…",
+      "uninstalling_other": "Désinstallation de {count} applications…",
+      "uninstallingWith": "Désinstallation de {names} avec {source}…",
+      "waitingUninstaller": "En attente du désinstallateur de {name} : répondez à ses questions dans sa propre fenêtre…",
+      "uninstallingOf": "Désinstallation de {name} ({index} sur {count}) : répondez à ses questions dans sa propre fenêtre…",
+      "waitingSetup": "En attente de la fin de l'installation de {name}…",
+      "waitingRepair": "En attente de la fin de la réparation de {name}…"
+    },
+    "message": {
+      "wingetNoList": "winget n'a pas renvoyé de liste d'applications. Voir la sortie ci-dessous.",
+      "setupClosed": "L'installation de {name} s'est fermée.",
+      "repairClosed": "La réparation de {name} s'est fermée.",
+      "setupStopped": "Attente interrompue ; l'installation de {name} peut encore être ouverte.",
+      "repairStopped": "Attente interrompue ; la réparation de {name} peut encore être ouverte.",
+      "setupTimedOut": "L'installation de {name} tourne encore depuis plus d'une heure.",
+      "repairTimedOut": "La réparation de {name} tourne encore depuis plus d'une heure.",
+      "stillIn": "{name} se trouve toujours dans {folder}.",
+      "brewFailed": "Homebrew n'a pas pu désinstaller {name} (code de sortie {code}). {why}",
+      "brewNotStarted": "{name} n'a pas pu être désinstallée : Homebrew n'a pas démarré.",
+      "stoppedUninstalling": "Désinstallation de {name} interrompue."
+    },
+    "linux": {
+      "systemImage": "{name} fait partie de l'image du système : elle ne peut pas être désinstallée ni mise à jour ici.",
+      "exitCode": "{program} s'est terminé avec le code {code}",
+      "notRead": "{program} n'a pas pu lire ses registres ({why})",
+      "notStarted": "{program} n'a pas démarré",
+      "otherUser": "{name} appartient à un autre utilisateur : lui seul peut la désinstaller.",
+      "readOnlyStore": "{name} se trouve dans un dépôt en lecture seule, comme celui de Nix : l'outil qui l'a installée la supprime.",
+      "unsafeFolder": "Seul root peut supprimer {name}, mais depuis un dossier que vous pouvez modifier : elle n'est pas supprimée en tant que root à partir de là.",
+      "dpkgUnread": "son fichier d'état n'a pas pu être lu ({error})",
+      "newerBuild": "build plus récent",
+      "flatpakSystemUnread": "le dossier {kind} de l'installation système n'a pas pu être lu ({error})",
+      "flatpakUserUnread": "le dossier {kind} de votre installation n'a pas pu être lu ({error})",
+      "flatpakNamedUnread": "le dossier {kind} de l'installation {name} n'a pas pu être lu ({error})",
+      "flatpakMoved": "{name} se trouve dans l'installation système que FLATPAK_SYSTEM_DIR déplace vers {dir} : elle ne peut pas être désinstallée ni mise à jour ici, car la commande exécutée en root agirait sur /{system} à la place.",
+      "pacmanUnread": "sa base locale n'a pas pu être lue ({error})",
+      "pacmanRecords_one": "les enregistrements de {count} paquet de sa base locale n'ont pas pu être lus",
+      "pacmanRecords_other": "les enregistrements de {count} paquets de sa base locale n'ont pas pu être lus",
+      "noCheckupdates": "les vérifications de mises à jour nécessitent pacman-contrib (checkupdates n'est pas installé)",
+      "noFrontEnd": "Aucun gestionnaire de paquets pris en charge (dnf, yum ou zypper) n'a été trouvé : {name} ne peut pas être désinstallée ni mise à jour ici."
+    },
+    "page": {
+      "ago": {
+        "today": "Aujourd'hui",
+        "yesterday": "Hier",
+        "ago": "il y a {span}",
+        "days_one": "{count} jour",
+        "days_other": "{count} jours",
+        "months_one": "{count} mois",
+        "months_other": "{count} mois",
+        "years_one": "{count} an",
+        "years_other": "{count} ans"
+      },
+      "names": {
+        "last": "{names} et {last}",
+        "more": "{names} et {count} de plus"
+      },
+      "list": {
+        "scanning": "Analyse",
+        "reading": "Lecture de l'inventaire des applications de la machine et de l'utilisateur actuel.",
+        "noneReported": "Aucune application installée n'a été signalée",
+        "noMatch": "Aucune application ni aucun éditeur ne correspond à votre saisie.",
+        "noUpdate": "Aucune application n'a de version plus récente.",
+        "noApps": "Aucune application ici."
+      },
+      "kind": {
+        "msix": "Application du Microsoft Store",
+        "msi": "Windows Installer (MSI)",
+        "registry": "Programme d'installation classique",
+        "bundle": "Paquet d'application",
+        "appStore": "Application du Mac App Store",
+        "cask": "Cask Homebrew",
+        "pacman": "Paquet pacman",
+        "dpkg": "Paquet apt",
+        "rpm": "Paquet rpm",
+        "flatpak": "Application Flatpak",
+        "desktopEntry": "Entrée de bureau"
+      },
+      "details": {
+        "onWinget": "({version} sur winget)",
+        "notSeen": "non vu"
+      },
+      "moreActions": "Autres actions",
+      "exportCsv": "Exporter la liste en CSV…",
+      "checkingNewer": "Recherche de versions plus récentes…",
+      "output": "Sortie de la dernière exécution de winget",
+      "groups": {
+        "updates": "Mises à jour",
+        "all": "Toutes les applications",
+        "store": "Applications du Store"
+      },
+      "readingList": "Lecture de la liste…",
+      "measuring": "Mesure des dossiers d'applications, {done} sur {all}…",
+      "hidden_one": "{count} paquet masqué : seules les applications de bureau sont listées.",
+      "hidden_other": "{count} paquets masqués : seules les applications de bureau sont listées.",
+      "showAllPackages": "Afficher tous les paquets",
+      "search": "Rechercher une application ou un éditeur",
+      "incomplete": "La liste est incomplète : certaines sources n'ont pas pu être lues.",
+      "band": {
+        "notChecked": "Les applications n'ont pas encore été vérifiées pour des versions plus récentes",
+        "upToDate": "Toutes les applications connues de winget sont à jour",
+        "checkedAt": "Vérifié aujourd'hui à {time} avec winget",
+        "keepUsing": "Vous pouvez continuer à utiliser l'application pendant ce traitement.",
+        "checkExplain": "La vérification demande à winget (Programme d'installation d'application) lesquelles de vos applications ont une version plus récente. Cela prend quelques secondes et ne nécessite aucun droit administrateur.",
+        "stopWaiting": "Arrêter l'attente",
+        "check": "Rechercher les mises à jour",
+        "checkAgain": "Vérifier à nouveau",
+        "sourcesNotChecked": "Les versions plus récentes ne sont pas vérifiées sur ce PC",
+        "packagesUpToDate": "Tous les paquets sont à jour",
+        "asRoot": "Il s'exécute avec les droits administrateur : il ne peut pas être arrêté d'ici. Vous pouvez continuer à utiliser l'application pendant son exécution.",
+        "sourcesExplain": "Aucune des sources de ce PC ne peut le dire sans droits administrateur. Pour pacman, installez pacman-contrib (checkupdates).",
+        "stop": "Arrêter",
+        "updateAll": "Tout mettre à jour ({count})"
+      },
+      "cards": {
+        "recent": "ouvertes au cours des 6 derniers mois",
+        "tools": "outils et composants d'autres programmes",
+        "unused": "non ouvertes depuis plus de 6 mois",
+        "toolsBody": "{names}. Windows ne les a pas vues ouvertes depuis le menu Démarrer, donc d'autres programmes peuvent les utiliser.",
+        "unusedBody_one": "{names}. La désinstaller libère {size}.",
+        "unusedBody_other": "{names}. Les désinstaller libère {size}.",
+        "updateOne": "Mettre à jour {name}",
+        "updateThese": "Mettre à jour ces {count}",
+        "permission": "Les programmes d'installation peuvent demander une autorisation",
+        "review": "Examiner {count}"
+      },
+      "columns": {
+        "application": "Application",
+        "version": "Version",
+        "lastOpened": "Dernière ouverture",
+        "size": "Taille",
+        "lastOpenedHint": "Windows enregistre les applications ouvertes depuis le menu Démarrer, la barre des tâches ou l'Explorateur. Un tiret signifie qu'il n'a pas vu cette application ouverte de cette façon."
+      },
+      "tickAll": "Cocher toutes les applications affichées",
+      "sections": {
+        "recent": "Ouvertes au cours des 6 derniers mois",
+        "unused": "Non ouvertes depuis plus de 6 mois",
+        "unusedHint": "À désinstaller ?",
+        "tools": "Outils et composants d'autres programmes",
+        "toolsHint": "Jamais vus ouverts depuis le menu Démarrer"
+      },
+      "held": "bloqué",
+      "uninstallMenu": "Désinstaller…",
+      "openFolder": "Ouvrir le dossier",
+      "copyDetails": "Copier les détails",
+      "detailsCopied": "Détails copiés",
+      "showFewer": "En afficher moins",
+      "showMore": "Afficher {count} de plus",
+      "showAll": "Afficher les {count}",
+      "ticked": {
+        "count_one": "{count} application cochée",
+        "count_other": "{count} applications cochées",
+        "size": "{size} dans leurs dossiers",
+        "more": "et {count} de plus",
+        "update": "Mettre à jour les {count} ayant une version plus récente",
+        "uninstall": "Désinstaller {count} applications…",
+        "clear": "Décocher tout"
+      },
+      "side": {
+        "installedOn": "installée le {date}",
+        "installed": "Installée",
+        "from": "Depuis {source}",
+        "onWinget": "Sur winget",
+        "onWingetStore": "Sur winget (Microsoft Store)",
+        "version": "Version",
+        "noNewerFrom": "Pas de version plus récente depuis {source}.",
+        "sourceCantTell": "Sa source ne peut pas signaler de versions plus récentes sur ce PC.",
+        "upToDate": "À jour sur winget",
+        "wingetUnknown": "winget ne connaît pas cette application : impossible de savoir si une version plus récente existe.",
+        "notChecked": "Pas encore vérifiée pour une version plus récente.",
+        "notOpenedFor": "Non ouverte depuis {span} (dernière fois le {date}).",
+        "frees": "La désinstaller libère {size}.",
+        "lastOpened": "Dernière ouverture il y a {ago} ({date}).",
+        "neverSeen": "Windows ne l'a jamais vue ouverte depuis le menu Démarrer, la barre des tâches ou l'Explorateur. D'autres programmes peuvent encore l'utiliser.",
+        "updateToNewer": "Mettre à jour vers la version plus récente",
+        "updateTo": "Mettre à jour vers {version}",
+        "installerNote": "Le programme d'installation peut demander une autorisation. Fermez d'abord {name} si elle est ouverte.",
+        "modify": "Modifier",
+        "modifyHint": "Lance l'installation propre de l'application pour ajouter ou retirer des composants",
+        "repair": "Réparer",
+        "repairHint": "Windows Installer restaure les fichiers manquants ou endommagés",
+        "website": "Site web"
+      },
+      "facts": {
+        "publisher": "Éditeur",
+        "version": "Version",
+        "installed": "Installée",
+        "lastOpened": "Dernière ouverture",
+        "size": "Taille",
+        "sizeMeasured": "{size} dans son dossier",
+        "sizeReported": "{size} (indiqué par l'application)",
+        "unknown": "Inconnue",
+        "scope": "Portée",
+        "source": "Source",
+        "package": "Paquet",
+        "installation": "Installation",
+        "held": "Bloqué",
+        "desktopEntry": "Entrée de bureau",
+        "registryKey": "Clé de registre",
+        "folder": "Dossier",
+        "wingetId": "Identifiant winget",
+        "uninstall": "Désinstallation"
+      },
+      "dialog": {
+        "updateOne": "Mettre à jour {name} ?",
+        "updateMany": "Mettre à jour {count} applications ?",
+        "wingetNote": "winget télécharge et exécute chaque programme d'installation à tour de rôle. Les programmes d'installation peuvent demander les droits administrateur, et une application ouverte peut devoir être fermée au préalable.",
+        "update": "Mettre à jour",
+        "updateApps": "Mettre à jour {count} applications",
+        "cancel": "Annuler",
+        "uninstallOne": "Désinstaller {name} ?",
+        "uninstallMany": "Désinstaller {count} applications ?",
+        "sourcesNote": "Chaque source supprime ses paquets, ceux d'une même source en une seule commande ; elle demande d'abord votre mot de passe pour les paquets installés pour tous. Cette action est irréversible depuis cette page.",
+        "appsNote": "Elles sont supprimées l'une après l'autre : le désinstallateur propre à chaque application démarre à tour de rôle, et Windows supprime une application du Store pour votre compte. Un désinstallateur peut poser ses propres questions. Cette action est irréversible depuis cette page.",
+        "uninstall": "Désinstaller",
+        "uninstallApps": "Désinstaller {count} applications"
+      },
+      "saved": "Enregistré : {path}",
+      "notSaved": "Enregistrement impossible : {error}",
+      "notes": {
+        "updatePacman": "pacman synchronise ses bases et met à niveau tout le système avec ces paquets : Arch ne prend pas en charge les mises à niveau partielles. Il demande d'abord votre mot de passe.",
+        "updateSource": "Leur source les met à jour et demande d'abord votre mot de passe.",
+        "uninstallMsix": "Windows supprime cette application du Store pour votre compte. Cette action est irréversible depuis cette page.",
+        "uninstallBundle": "L'application est déplacée vers la corbeille ; le Finder demande votre mot de passe lorsque l'application ne vous appartient pas. Vous pouvez la restaurer depuis la corbeille.",
+        "uninstallCask": "Homebrew désinstalle ce cask ainsi que l'application qu'il a installée. Cette action est irréversible depuis cette page.",
+        "uninstallRegistry": "Le désinstallateur propre à l'application va démarrer. Il peut poser ses propres questions et décide de ce qui est supprimé. Cette action est irréversible depuis cette page.",
+        "uninstallEntryUser": "Les fichiers ci-dessous sont déplacés vers la corbeille ; aucun mot de passe n'est demandé. Vous pouvez les restaurer depuis la corbeille.",
+        "uninstallEntrySystem": "Les fichiers ci-dessous sont déplacés vers la corbeille de root une fois votre mot de passe saisi, et non vers la vôtre : vous ne pourrez pas les restaurer depuis votre corbeille. Cette action est irréversible depuis cette page.",
+        "uninstallPackageUser": "Il est supprimé de votre compte par sa propre source ; aucun mot de passe n'est demandé. Cette action est irréversible depuis cette page.",
+        "uninstallPackage": "Il est supprimé par sa propre source (pacman, apt, …), qui demande d'abord votre mot de passe. Cette action est irréversible depuis cette page.",
+        "trash": "Déplacé vers la corbeille :"
+      }
+    },
+    "words": {
+      "description": {
+        "windows": "Programmes installés, leurs mises à jour et leur désinstallation, via winget.",
+        "linux": "Paquets et applications installés depuis les sources du système, leurs mises à jour et leur désinstallation.",
+        "macos": "Applications installées, applications du Mac App Store et casks Homebrew, ainsi que leur désinstallation."
+      },
+      "programs": {
+        "apt": {
+          "linux": "apt (systèmes dpkg)"
+        },
+        "rpm": {
+          "linux": "rpm, dnf, yum ou zypper"
+        },
+        "checkupdates": {
+          "linux": "checkupdates (pacman-contrib, pour les mises à jour)"
+        },
+        "gio": {
+          "linux": "gio (pour déplacer vers la corbeille les entrées de bureau installées à la main)"
+        },
+        "homebrew": {
+          "macos": "Homebrew (pour les casks)"
+        }
+      },
+      "note": {
+        "windows": "Les mises à jour nécessitent Internet et winget (Programme d'installation d'application) ; les applications du Store sont lues avec PowerShell. Les droits administrateur sont demandés via UAC uniquement lorsqu'un programme d'installation ou de désinstallation en a besoin : ne lancez pas cette application en administrateur.",
+        "linux": "La liste est lue depuis la base locale de pacman, le fichier d'état de dpkg (apt supprime et met à jour ses paquets), les installations Flatpak, snap et la base de rpm (dnf, yum ou zypper supprime et met à jour ses paquets). Désinstaller ou mettre à jour un paquet installé pour tout le système demande votre mot de passe via pkexec : ne lancez pas cette application en root ; vos propres Flatpak ne demandent rien. Les versions plus récentes sont vérifiées avec checkupdates, qui nécessite Internet, avec snap, dans les listes de paquets déjà téléchargées par apt, dans les métadonnées déjà téléchargées par dnf, yum ou zypper, et pour les Flatpak dans les métadonnées déjà récupérées par Flatpak. Les entrées de bureau qu'aucun paquet ne possède (AppImages et autres applications installées à la main) sont aussi listées ; en désinstaller une la déplace, ainsi que son AppImage, vers votre corbeille (avec gio, sinon directement), ou vers la corbeille de root avec gio pour une installation pour tous. Sur les systèmes basés sur une image (rpm-ostree, ou un /usr en lecture seule), les paquets de l'image sont listés sans Désinstaller ni Mettre à jour.",
+        "macos": "Les applications sont lues depuis /Applications et ~/Applications, les casks depuis le Caskroom de Homebrew, et la date de dernière ouverture depuis Spotlight. Désinstaller déplace une application vers la corbeille via le Finder, qui demande votre mot de passe lorsque l'application ne vous appartient pas ; un cask est désinstallé avec Homebrew."
+      },
+      "nothingReported": {
+        "windows": "Windows n'a publié aucune entrée de désinstallation visible.",
+        "linux": "Les sources de paquets de ce PC ne listent aucun paquet.",
+        "macos": "Aucun paquet d'application ni cask Homebrew n'a été trouvé dans les dossiers d'applications."
+      },
+      "noSource": {
+        "linux": "Aucune source de paquets n'a été trouvée sur ce PC : ni base pacman, dpkg ou rpm, ni installation Flatpak, ni snapd."
+      },
+      "essentialPackage": {
+        "linux": "{name} est essentiel au système : apt ne le supprime pas."
+      },
+      "heldPackage": {
+        "linux": "apt le maintient à cette version : les mises à jour le laissent tel quel (apt-mark hold)."
+      },
+      "settingsLink": {
+        "windows": "Ouvrir Paramètres Windows › Applications installées"
+      }
+    }
+  },
+  "drivers": {
+    "name": "Pilotes",
+    "use": {
+      "network": "Lors des recherches de mises à jour",
+      "disk": "Lors de l'installation"
+    },
+    "kinds": {
+      "display": "Affichage",
+      "network": "Réseau",
+      "sound": "Son",
+      "input": "Souris, claviers et manettes",
+      "bluetooth": "Bluetooth",
+      "cameras": "Caméras",
+      "printers": "Imprimantes",
+      "storage": "Stockage",
+      "usb": "USB",
+      "system": "Chipset et système",
+      "software": "Composants logiciels",
+      "monitors": "Moniteurs",
+      "security": "Sécurité",
+      "ports": "Ports",
+      "other": "Autres"
+    },
+    "notes": {
+      "reading": "Lecture des pilotes…",
+      "failed": "Impossible d'énumérer les pilotes",
+      "nothingReported": "Aucun pilote signalé",
+      "noMatchingDrivers": "Aucun pilote correspondant.",
+      "noProblem": "Aucun périphérique n'a de problème.",
+      "noDriversHere": "Aucun pilote ici.",
+      "noMatch": "Aucun pilote ni fabricant ne correspond à votre saisie.",
+      "storeReading": "Lecture du magasin de pilotes…",
+      "storeFailed": "Le magasin de pilotes n'a pas pu être lu",
+      "storeNothingReported": "Le magasin de pilotes ne contient aucun paquet",
+      "noPackagesHere": "Aucun paquet ici.",
+      "storeNoMatch": "Aucun paquet, fichier INF, fournisseur ni périphérique ne correspond à votre saisie.",
+      "filtersReading": "Lecture des filtres…",
+      "filtersFailed": "Impossible de lister les filtres",
+      "filtersNoMatch": "Aucun filtre ne correspond à votre saisie.",
+      "noFilters": "Aucun filtre n'est chargé.",
+      "kernelNoMatch": "Aucun nom de pilote, nom d'affichage ni éditeur ne correspond au filtre."
+    },
+    "hints": {
+      "device": "Rechercher un pilote ou un fabricant",
+      "kernel": "Nom du pilote, service ou éditeur",
+      "filter": "Filtrer par nom",
+      "store": "Paquet, INF, fournisseur ou périphérique"
+    },
+    "panel": {
+      "selectDevice": "Sélectionnez un périphérique pour voir ses détails.",
+      "selectKernel": "Sélectionnez un module du noyau pour voir où il se trouve, la mémoire qu'il occupe et s'il peut être déchargé.",
+      "connected": "connecté, {status}",
+      "notConnected": "non connecté",
+      "installUpdate": "Installer la mise à jour",
+      "someNeedRestart": "{who}. Certains pilotes nécessitent un redémarrage.",
+      "installAnyway": "Installer tout de même {version}…",
+      "makerDownloads": "Ouvrir les téléchargements de pilotes de {maker}",
+      "searchNewer": "Rechercher un pilote plus récent",
+      "protected": "Il s'agit d'un {kind} : le désactiver, le redémarrer ou revenir en arrière demande une confirmation renforcée."
+    },
+    "band": {
+      "showThem": "Les afficher",
+      "keepUsing": "Vous pouvez continuer à utiliser l'application pendant ce traitement.",
+      "makerSite": "Les cartes graphiques et certains autres périphériques peuvent avoir des pilotes plus récents sur le site de leur fabricant.",
+      "showDriver": "Afficher ce pilote",
+      "needsRestart": "Nécessite un redémarrage pour se terminer.",
+      "needsShutdown": "Nécessite un arrêt complet pour se terminer : un redémarrage ne suffit pas.",
+      "andMore": "et {count} de plus",
+      "olderThanYours": "qui est plus ancien que la version {version} que vous avez : il est exclu.",
+      "notNewer": "qui n'est pas plus récent que le pilote installé : il est exclu.",
+      "installAnyway": "L'installer tout de même",
+      "check": "Rechercher les mises à jour",
+      "install_one": "Installer la mise à jour",
+      "install_other": "Installer {count} mises à jour",
+      "checkAgain": "Vérifier à nouveau",
+      "checkedAt": "Vérifié aujourd'hui à {time}"
+    },
+    "say": {
+      "noPath": "Le chemin de l'exécutable n'est pas disponible pour cet élément.",
+      "fileNotFound": "Le fichier {path} est introuvable.",
+      "shaCopied": "SHA-256 copié.",
+      "saved": "Enregistré : {path}",
+      "notSaved": "Enregistrement impossible : {error}"
+    },
+    "kernel": {
+      "unknownAmount": "une quantité inconnue",
+      "memoryNote": "La liste des modules du noyau chargés n'a pas pu être lue : la mémoire du noyau est inconnue.",
+      "shown_one": "{count} affiché",
+      "shown_other": "{count} affichés",
+      "updated": "Mis à jour {time}",
+      "drivers": "Pilotes",
+      "loaded": "Chargés",
+      "loadedSub": "Liés au noyau actuellement",
+      "thirdParty": "Tiers",
+      "memory": "Mémoire du noyau",
+      "memorySub": "Occupée par les images de pilotes chargées",
+      "serviceName": "Nom du service",
+      "kind": "Type",
+      "loadIndex": "Index de chargement",
+      "loadOrderGroup": "Groupe d'ordre de chargement",
+      "dependsOn": "Dépend de",
+      "location": "Emplacement",
+      "unload": "Décharger",
+      "group": "{group} (groupe)"
+    },
+    "menu": {
+      "more": "Autres actions",
+      "installInf": "Installer depuis un fichier INF…",
+      "scan": "Rechercher les modifications matérielles",
+      "exportCsv": "Exporter la liste en CSV…"
+    },
+    "page": {
+      "lastOutput": "Sortie du dernier outil",
+      "showDisconnected": "Afficher les périphériques déconnectés",
+      "security": "Sécurité"
+    },
+    "tabs": {
+      "hardware": "Pilotes matériels",
+      "problems": "Problèmes",
+      "kernel": "Modules du noyau",
+      "store": "Magasin de pilotes",
+      "filters": "Filtres de pilotes"
+    },
+    "columns": {
+      "class": "Classe",
+      "driver": "Pilote",
+      "maker": "Fabricant",
+      "version": "Version",
+      "date": "Date",
+      "name": "Nom",
+      "state": "État",
+      "startType": "Type de démarrage",
+      "type": "Type",
+      "vendor": "Éditeur",
+      "signature": "Signature",
+      "filter": "Filtre",
+      "altitude": "Altitude",
+      "instances": "Instances",
+      "frame": "Cadre",
+      "package": "Paquet",
+      "provider": "Fournisseur",
+      "signer": "Signataire",
+      "usedBy": "Utilisé par"
+    },
+    "list": {
+      "checkMaker_one": "{count} an : vérifiez auprès du fabricant",
+      "checkMaker_other": "{count} ans : vérifiez auprès du fabricant",
+      "folded_one": "{count} entrée regroupée en une",
+      "folded_other": "{count} entrées regroupées en une",
+      "notConnected": "Non connecté",
+      "new": "Nouveau : {version}",
+      "upToDate": "À jour"
+    },
+    "actions": {
+      "openFolder": "Ouvrir le dossier du pilote",
+      "copyDetails": "Copier les détails",
+      "searchOnline": "Rechercher en ligne",
+      "device": "Périphérique",
+      "openDeviceManager": "Ouvrir dans le Gestionnaire de périphériques",
+      "openFileLocation": "Ouvrir l'emplacement du fichier",
+      "openDeviceManagerShort": "Ouvrir le Gestionnaire de périphériques",
+      "advanced": "Avancé",
+      "copyService": "Copier le nom du service",
+      "copySha": "Copier le SHA-256",
+      "virusTotal": "Rechercher sur VirusTotal",
+      "unload": "Décharger…"
+    },
+    "details": {
+      "maker": "Fabricant",
+      "version": "Version",
+      "released": "Publié le",
+      "package": "Paquet",
+      "entries": "Entrées",
+      "identicalEntries_one": "{count} entrée identique",
+      "identicalEntries_other": "{count} entrées identiques"
+    },
+    "problems": {
+      "code": "Code {code} : {explanation}",
+      "try": "Essayez :",
+      "fixDriver": "Mettre à jour ou réinstaller le pilote",
+      "fixRestart": "Redémarrer le périphérique",
+      "fixEnable": "Activer le périphérique",
+      "unknown": "Windows a signalé un problème avec ce périphérique.",
+      "band_one": "{count} périphérique a un problème",
+      "band_other": "{count} périphériques ont un problème",
+      "code1": "Le périphérique n'est pas configuré correctement.",
+      "code3": "Le pilote est peut-être endommagé, ou le PC manque de mémoire.",
+      "code10": "Le périphérique ne peut pas démarrer.",
+      "code12": "Le périphérique ne trouve pas assez de ressources libres pour fonctionner.",
+      "code14": "Le périphérique ne peut pas fonctionner correctement avant le redémarrage du PC.",
+      "code16": "Windows ne peut pas identifier toutes les ressources utilisées par le périphérique.",
+      "code18": "Les pilotes de ce périphérique doivent être réinstallés.",
+      "code19": "Le registre contient des informations incomplètes ou endommagées sur le périphérique.",
+      "code21": "Windows est en train de retirer le périphérique.",
+      "code22": "Le périphérique est désactivé.",
+      "code24": "Le périphérique ne fonctionne pas correctement ou tous ses pilotes ne sont pas installés.",
+      "code28": "Aucun pilote n'est installé.",
+      "code29": "Le périphérique est désactivé car son micrologiciel ne lui a fourni aucune ressource.",
+      "code31": "Windows ne peut pas charger les pilotes dont ce périphérique a besoin.",
+      "code32": "Un service de pilote de ce périphérique est désactivé.",
+      "code33": "Windows ne peut pas déterminer les ressources dont le périphérique a besoin.",
+      "code34": "Windows ne peut pas déterminer les paramètres du périphérique.",
+      "code35": "Le micrologiciel de ce PC ne contient pas assez d'informations pour configurer le périphérique.",
+      "code36": "Le périphérique demande une interruption déjà utilisée.",
+      "code37": "Windows ne peut pas démarrer le pilote du périphérique.",
+      "code38": "Windows ne peut pas charger le pilote car une copie précédente est encore en mémoire.",
+      "code39": "Windows ne peut pas charger le pilote : il est peut-être endommagé ou manquant.",
+      "code40": "Windows ne peut pas atteindre le périphérique car son entrée de service dans le registre est absente ou incorrecte.",
+      "code41": "Windows a chargé le pilote mais ne trouve pas le périphérique.",
+      "code42": "Windows ne peut pas charger le pilote car un autre périphérique a le même identifiant.",
+      "code43": "Windows a arrêté le périphérique car il a signalé des problèmes.",
+      "code44": "Une application ou un service a arrêté le périphérique.",
+      "code45": "Le périphérique n'est pas connecté.",
+      "code46": "Windows ne peut pas utiliser le périphérique car le PC s'arrête.",
+      "code47": "Windows ne peut pas utiliser le périphérique car il a été préparé pour un retrait en toute sécurité.",
+      "code48": "Windows a bloqué le logiciel de ce périphérique en raison de problèmes connus.",
+      "code49": "Windows ne peut pas démarrer de nouveaux périphériques car ses paramètres système sont trop volumineux.",
+      "code50": "Windows ne peut pas appliquer toutes les propriétés du périphérique.",
+      "code51": "Le périphérique attend le démarrage d'un autre périphérique.",
+      "code52": "Windows ne peut pas vérifier la signature numérique du pilote.",
+      "code53": "Le périphérique est réservé au débogueur du noyau Windows.",
+      "code54": "Le périphérique a échoué et Windows le réinitialise."
+    },
+    "store": {
+      "devices_one": "{count} périphérique",
+      "devices_other": "{count} périphériques",
+      "removeCount": "Supprimer {count}…",
+      "removeOld": "Supprimer les anciens paquets",
+      "remove": "Supprimer…",
+      "backUpSelected": "Sauvegarder la sélection",
+      "backUpAll": "Sauvegarder les pilotes…",
+      "force": "Supprimer même s'ils sont utilisés…",
+      "removeSelectedNote": "Jamais forcé. Les paquets utilisés sont refusés.",
+      "removeOldNote": "Uniquement les paquets marqués Ancien et non En cours d'utilisation.",
+      "unknown": "inconnu",
+      "packages": "paquets",
+      "thirdParty": "tiers",
+      "old": "ancien",
+      "used": "utilisé",
+      "canBeFreed": "peut être libéré",
+      "noDevice": "Aucun périphérique",
+      "originalInf": "INF d'origine",
+      "size": "Taille",
+      "flags": "Indicateurs",
+      "flagOld": "Ancien",
+      "flagInUse": "En cours d'utilisation",
+      "flagInbox": "Intégré",
+      "inUseReason": "un périphérique l'utilise",
+      "notRemovedInUse": "Non supprimé : un périphérique l'utilise.",
+      "notInStore": "il n'est pas dans le magasin de pilotes",
+      "removed_one": "{count} paquet supprimé.",
+      "removed_other": "{count} paquets supprimés.",
+      "removedFreed_one": "{count} paquet supprimé, {size} libérés.",
+      "removedFreed_other": "{count} paquets supprimés, {size} libérés.",
+      "notRemoved": "Non supprimé : {name} ({why})",
+      "restoreNote": "Restaurez une sauvegarde avec « Installer depuis un fichier INF… », un fichier INF par paquet.",
+      "backedUp_one": "{count} paquet de pilotes sauvegardé dans {folder}.",
+      "backedUp_other": "{count} paquets de pilotes sauvegardés dans {folder}.",
+      "notBackedUp": "Non sauvegardé : {name} ({why})"
+    },
+    "dialogs": {
+      "sendSha": "Envoyer le SHA-256",
+      "sendShaAsk": "Envoyer le SHA-256 de ce fichier à VirusTotal ? Le fichier lui-même n'est pas envoyé.",
+      "askedOnce": "Demandé une fois. Désactivé par défaut dans Paramètres › Extensions › Pilotes.",
+      "unloadTitle": "Décharger ce pilote ?",
+      "unload": "Décharger",
+      "unloadEffect": "Les périphériques qui l'utilisent cessent de fonctionner jusqu'à son rechargement ou {restart}.",
+      "installVersion": "Installer {version}",
+      "olderTitle": "Installer un pilote plus ancien ?",
+      "olderNote": "Il n'est pas plus récent que le pilote que vous avez. Installez-le uniquement pour revenir à cette version.",
+      "install": "Installer",
+      "infTitle": "Installer ce paquet de pilotes ?",
+      "infWhat": "{path} sera ajouté et installé sur les périphériques correspondants.",
+      "restoreTitle": "Point de restauration non créé",
+      "continue": "Continuer",
+      "restoreAsk": "Continuer sans nouveau point de restauration ?",
+      "removeOld_one": "Supprimer {count} ancien paquet ?",
+      "removeOld_other": "Supprimer {count} anciens paquets ?",
+      "removeForced": "Supprimer {name} même s'il est utilisé ?",
+      "removeOne": "Supprimer {name} ?",
+      "removePackages_one": "Supprimer {count} paquet de pilotes ?",
+      "removePackages_other": "Supprimer {count} paquets de pilotes ?",
+      "removeEvenInUse": "Supprimer même s'il est utilisé",
+      "remove": "Supprimer",
+      "aDeviceStops": "Un périphérique cesse de fonctionner et pourrait ne pas revenir avant la réinstallation de son pilote.",
+      "devicesStop": "{devices} cessent de fonctionner et pourraient ne pas revenir avant la réinstallation de leur pilote.",
+      "inUseRefused": "Utilisé : sera refusé",
+      "runsPnputil": "Exécute pnputil /delete-driver {name} /uninstall /force.",
+      "backUpAll": "Sauvegarder chaque pilote tiers",
+      "backUpSelected_one": "Sauvegarder {count} paquet sélectionné",
+      "backUpSelected_other": "Sauvegarder {count} paquets sélectionnés",
+      "backUp_one": "Sauvegarder {count} paquet",
+      "backUp_other": "Sauvegarder {count} paquets",
+      "folder": "Dossier",
+      "chooseFolder": "Choisir un dossier",
+      "browse": "Parcourir…",
+      "datedSubfolder": "Un sous-dossier daté est créé ({folder}).",
+      "backUpTo": "Sauvegarder les pilotes dans",
+      "choose": "Choisir"
+    },
+    "compare": {
+      "installed": "Installé",
+      "download": "Téléchargement",
+      "onThisPc": "Sur ce PC"
+    },
+    "copy": {
+      "device": "Périphérique",
+      "class": "Classe",
+      "manufacturer": "Fabricant",
+      "service": "Service",
+      "status": "État",
+      "instanceId": "ID d'instance",
+      "hardwareIds": "ID matériels",
+      "newer": "plus récent",
+      "notNewer": "pas plus récent"
+    },
+    "status": {
+      "notConnected": "Non connecté",
+      "disabled": "Désactivé",
+      "problem": "Problème (code {code})",
+      "working": "Fonctionne",
+      "notStarted": "Non démarré"
+    },
+    "state": {
+      "stopped": "Arrêté",
+      "startPending": "Démarrage en attente",
+      "stopPending": "Arrêt en attente",
+      "running": "En cours",
+      "continuePending": "Reprise en attente",
+      "pausePending": "Mise en pause en attente",
+      "paused": "En pause"
+    },
+    "unload": {
+      "notLoaded": "Non chargé.",
+      "offered": "Proposé.",
+      "unreadable": "Non proposé : sa configuration n'a pas pu être lue.",
+      "mostRefuse": "Proposé : la plupart des pilotes refusent la demande pendant que le système fonctionne."
+    },
+    "scope": {
+      "all": "Tous",
+      "loaded": "Chargés",
+      "notLoaded": "Non chargés",
+      "thirdParty": "Tiers",
+      "unsigned": "Non signés"
+    },
+    "kind": {
+      "kernel": "Noyau",
+      "fileSystem": "Système de fichiers",
+      "recognizer": "Reconnaissance",
+      "adapter": "Adaptateur"
+    },
+    "device": {
+      "disable": "Désactiver le périphérique",
+      "enable": "Activer le périphérique",
+      "restart": "Redémarrer le périphérique",
+      "rollback": "Revenir au pilote précédent",
+      "askDisable": "Désactiver {name} ?",
+      "askEnable": "Activer {name} ?",
+      "askRestart": "Redémarrer {name} ?",
+      "askRollback": "Revenir au pilote précédent de {name} ?",
+      "disableConsequence": "Le périphérique cesse de fonctionner jusqu'à ce que vous le réactiviez.",
+      "restartConsequence": "Le périphérique s'arrête un instant puis redémarre.",
+      "storage": "périphérique de stockage",
+      "display": "adaptateur d'affichage",
+      "system": "périphérique système",
+      "strongWarning": "Il s'agit d'un {kind} : vous pourriez perdre votre écran ou votre disque de démarrage jusqu'à {restart}."
+    },
+    "engine": {
+      "busy": "Une autre tâche sur les pilotes est en cours. Attendez sa fin.",
+      "installingPackage": "Installation du paquet de pilotes",
+      "removing_one": "Suppression de {count} paquet de pilotes",
+      "removing_other": "Suppression de {count} paquets de pilotes",
+      "removalFailed": "Échec de la suppression : {error}",
+      "nothingToBackUp": "Il n'y a aucun paquet de pilotes tiers à sauvegarder.",
+      "backingUp_one": "Sauvegarde de {count} paquet de pilotes",
+      "backingUp_other": "Sauvegarde de {count} paquets de pilotes",
+      "backupFailed": "Échec de la sauvegarde : {error}",
+      "cancelled": "Annulé : rien n'a été modifié.",
+      "disabling": "Désactivation du périphérique",
+      "enabling": "Activation du périphérique",
+      "restarting": "Redémarrage du périphérique",
+      "rollingBack": "Retour au pilote précédent",
+      "scanning": "Recherche des modifications matérielles",
+      "unloading": "Demande de déchargement du pilote",
+      "cannotRead": "Impossible de lire {path} : {error}",
+      "unsupported": "Ce système ne peut pas faire cela.",
+      "readingSecurity": "Lecture des paramètres de sécurité…"
+    },
+    "setting": {
+      "on": "Activé",
+      "off": "Désactivé",
+      "unreadable": "n'a pas pu être lu"
+    },
+    "filters": {
+      "needsAdmin": "Les droits administrateur sont nécessaires pour lister les filtres.",
+      "intro": "Minifiltres du système de fichiers chargés actuellement, tels qu'affichés par fltmc.",
+      "readOnly": "Lecture seule : décharger un filtre peut désactiver un logiciel de sécurité.",
+      "side": "Les pilotes de filtre ne sont listés qu'à titre informatif.",
+      "answered": "Le gestionnaire de filtres a répondu {code}."
+    },
+    "signature": {
+      "signed": "Signé",
+      "unsigned": "Non signé",
+      "couldNotCheck": "Vérification impossible : {reason}",
+      "notChecked": "Non vérifiée",
+      "doesNotVerify": "la signature ne se vérifie pas ({why})"
+    },
+    "win": {
+      "cancelled": "Annulé à l'invite de Windows : rien n'a été modifié.",
+      "restoreCreated": "Point de restauration créé.",
+      "restoreOff": "La Restauration du système est désactivée sur le lecteur {drive}.",
+      "restoreRecent": "Windows a déjà créé un point de restauration au cours des dernières 24 heures.",
+      "restoreFailedWhy": "Le point de restauration n'a pas pu être créé : {error}",
+      "restoreFailed": "Le point de restauration n'a pas pu être créé.",
+      "installFailed": "Échec de l'installation : {error}",
+      "aborted": "{title} (interrompu)",
+      "installedFailed": "{count} installé(s) ; échec : {failed}",
+      "installedWithErrors_one": "{count} mise à jour de pilote installée ({errors} avec erreurs).",
+      "installedWithErrors_other": "{count} mises à jour de pilotes installées ({errors} avec erreurs).",
+      "installed_one": "{count} mise à jour de pilote installée.",
+      "installed_other": "{count} mises à jour de pilotes installées.",
+      "noPreviousDriver": "Aucun pilote précédent n'est conservé pour ce périphérique.",
+      "done": "Terminé.",
+      "restartToFinish": "Redémarrez Windows pour terminer.",
+      "refused": "Windows a refusé : {why}",
+      "doneRestart": "Terminé. Redémarrez Windows pour terminer.",
+      "infInstalled": "Paquet de pilotes installé.",
+      "infNotNeeded": "Le paquet a été ajouté, mais aucun périphérique n'en avait besoin (son pilote n'est pas plus récent ou ne correspond pas).",
+      "scanFinished": "Recherche matérielle terminée.",
+      "unloadAsked": "Le pilote a été invité à se décharger.",
+      "notLoaded": "Le pilote n'est pas chargé.",
+      "refusedUnload": "Le pilote a refusé de se décharger ; il reste chargé jusqu'au redémarrage de Windows.",
+      "dependents": "Non déchargé : d'autres pilotes en dépendent.",
+      "finishedWithCode": "Terminé avec le code {code}. Voir la sortie ci-dessous."
+    },
+    "linux": {
+      "modulesUnread": "La liste des modules chargés du noyau n'a pas pu être lue.",
+      "otherModulesUseIt": "Non proposé : d'autres modules l'utilisent.",
+      "inUse": "Non proposé : il est en cours d'utilisation.",
+      "cannotUnload": "Non proposé : le noyau ne peut pas le décharger.",
+      "notSettled": "Non proposé : il est en cours de chargement ou de déchargement.",
+      "mounted": "Non proposé : un système de fichiers monté l'utilise.",
+      "storage": "Non proposé : il pilote un périphérique de stockage.",
+      "graphics": "Non proposé : il pilote une carte graphique en cours d'utilisation.",
+      "network": "Non proposé : il pilote une connexion réseau en cours d'utilisation.",
+      "fwupdMissing": "Les mises à jour du micrologiciel nécessitent fwupd, qui n'est pas installé : installez le paquet « fwupd ».",
+      "exitCode": "Code de sortie de fwupdmgr : {code}.",
+      "didNotStart": "fwupdmgr n'a pas démarré ({why}).",
+      "stopped": "il a été arrêté.",
+      "problem": {
+        "acPower": "branchez l'ordinateur sur secteur",
+        "battery": "chargez d'abord la batterie",
+        "lid": "ouvrez le capot de l'ordinateur portable",
+        "pending": "une mise à jour attend déjà le redémarrage de l'ordinateur",
+        "inProgress": "une autre mise à jour de ce périphérique est en cours",
+        "inUse": "le périphérique est utilisé",
+        "display": "branchez un écran",
+        "unreachable": "le périphérique est injoignable",
+        "locked": "son micrologiciel est verrouillé",
+        "insecure": "les paramètres du micrologiciel du système ne sont pas sécurisés",
+        "lowerPriority": "un autre périphérique installe cette mise à jour",
+        "license": "le périphérique n'a pas de licence pour cette mise à jour",
+        "emulated": "le périphérique est émulé",
+        "other": "Non proposé pour le moment : fwupd signale « {problem} ».",
+        "notNow": "Non proposé pour le moment : {why}."
+      },
+      "devicesUnread": "La liste des périphériques du noyau n'a pas pu être lue.",
+      "refreshFailed": "La liste des mises à jour du micrologiciel n'a pas pu être actualisée : {why}",
+      "checkFailed": "La recherche de mises à jour du micrologiciel a échoué : {why}",
+      "badId": "« {id} » n'est pas un identifiant de périphérique de micrologiciel : rien n'a été installé.",
+      "rereadFailed": "Les mises à jour du micrologiciel n'ont pas pu être relues : {why} Rien n'a été installé.",
+      "noLongerOffered": "Le périphérique {id} n'a pas été mis à jour : fwupd ne propose plus de mise à jour pour lui.",
+      "notUpdatedWhy": "{name} n'a pas été mis à jour. {why}",
+      "promptClosedNothing": "La demande d'autorisation a été fermée : rien n'a été installé.",
+      "promptClosedFor": "La demande d'autorisation a été fermée pour {name} : il n'a pas été mis à jour.",
+      "notUpdated": "{name} n'a pas été mis à jour : {why}",
+      "mayNotBeUpdated": "{name} n'a peut-être pas été mis à jour : les périphériques de fwupd n'ont pas pu être relus.",
+      "leftAt": "{name} n'a pas été mis à jour : fwupd l'a laissé à la version {version}.",
+      "installed_one": "{count} mise à jour du micrologiciel installée.",
+      "installed_other": "{count} mises à jour du micrologiciel installées.",
+      "shutDown": "Éteignez l'ordinateur puis redémarrez-le pour terminer {name}.",
+      "notUnloaded": "« {service} » n'a pas été déchargé : {why}",
+      "notLoaded": "il n'est pas chargé.",
+      "notUnloadedBecause": "« {service} » n'a pas été déchargé. {why}",
+      "unloaded": "« {service} » a été déchargé.",
+      "passwordClosed": "La demande de mot de passe a été fermée : rien n'a été modifié.",
+      "notUnloadedCode": "« {service} » n'a pas été déchargé (code de sortie de modprobe {code}).",
+      "pkexecDidNotStart": "pkexec n'a pas démarré ({why})."
+    },
+    "cli": {
+      "invalidScope": "{value} (portées valides : {valid})"
+    },
+    "macos": {
+      "profileNotRun": "Le profil matériel (system_profiler) n'a pas pu être exécuté.",
+      "toolsNotRun": "Les outils d'extension (kmutil, systemextensionsctl) n'ont pas pu être exécutés.",
+      "profileUnreadable": "Le profil matériel n'a pas pu être lu : {error}"
+    },
+    "startType": {
+      "boot": "Démarrage",
+      "system": "Système",
+      "automatic": "Automatique",
+      "manual": "Manuel",
+      "disabled": "Désactivé",
+      "unknown": "Inconnu",
+      "loaded": "Chargé",
+      "systemExtension": "Extension système"
+    },
+    "description": {
+      "windows": "Pilotes installés, leurs versions et les mises à jour disponibles.",
+      "linux": "Pilotes installés et leurs versions.",
+      "macos": "Périphériques, extensions du noyau et du système, leurs versions et signatures."
+    },
+    "needs": {
+      "windows": "La recherche de mises à jour de pilotes nécessite Internet et le service Windows Update. Les droits administrateur ne sont demandés via UAC que pour installer, rechercher les modifications matérielles, décharger des pilotes, supprimer des paquets de pilotes, sauvegarder des pilotes, désactiver, activer, redémarrer ou revenir en arrière sur un périphérique, et créer un point de restauration (avec PowerShell, pnputil et sc) : ne lancez pas cette application en administrateur. La lecture des listes, des problèmes, des signatures, du magasin de pilotes, des paramètres de sécurité et des pilotes de filtre ne nécessite que les droits normaux. \nInternet est également utilisé par « Rechercher sur VirusTotal », désactivé par défaut, qui n'envoie que le SHA-256 d'un fichier.",
+      "macos": "La lecture des périphériques (profil matériel), des extensions du noyau chargées, des extensions système, de leurs signatures et des paramètres de sécurité (SIP et Gatekeeper) ne nécessite que les droits normaux ; rien n'est modifié. \nInternet n'est utilisé que par « Rechercher sur VirusTotal », désactivé par défaut, qui n'envoie que le SHA-256 d'un fichier."
+    },
+    "sys": {
+      "kernelDriversTile": {
+        "windows": "Enregistrés auprès de Windows",
+        "linux": "Modules du noyau connus du système",
+        "macos": "Extensions du noyau et du système"
+      },
+      "kernelThirdPartyTile": {
+        "windows": "Non fournis par Microsoft",
+        "linux": "Non fournis avec le système",
+        "macos": "Non fournies par Apple"
+      },
+      "kernelReading": {
+        "windows": "Demande au gestionnaire de contrôle des services la liste de chaque pilote enregistré sur cette machine.",
+        "linux": "Lecture des modules du noyau…",
+        "macos": "Lecture des extensions du noyau et du système sur ce Mac…"
+      },
+      "nothingReported": {
+        "windows": "Windows n'a publié aucun enregistrement de pilote.",
+        "linux": "Le système n'a signalé aucun pilote.",
+        "macos": "macOS n'a signalé aucun périphérique ni extension."
+      },
+      "storeNothingReported": {
+        "windows": "Windows n'a signalé aucun paquet de pilotes tiers.",
+        "linux": "Le système n'a signalé aucun paquet de pilotes.",
+        "macos": "macOS n'a signalé aucun paquet de pilotes."
+      },
+      "storeInboxNote": {
+        "windows": "Paquet intégré (Microsoft) : non proposé à la suppression.",
+        "linux": "Paquet du système : non proposé à la suppression.",
+        "macos": "Paquet de macOS : non proposé à la suppression."
+      },
+      "storeStripNote": {
+        "windows": "Lecture sans droits administrateur. Les paquets intégrés de Microsoft ne sont jamais proposés à la suppression.",
+        "linux": "Lecture sans droits administrateur. Les paquets du système ne sont jamais proposés à la suppression.",
+        "macos": "Lecture sans droits administrateur. Les paquets de macOS ne sont jamais proposés à la suppression."
+      },
+      "shippedWithSystem": {
+        "windows": "Fourni avec Windows"
+      },
+      "driverRow": {
+        "windows": "Service",
+        "linux": "Pilote",
+        "macos": "Service"
+      },
+      "updateColumn": {
+        "windows": "Windows Update",
+        "linux": "Mises à jour",
+        "macos": "Mises à jour"
+      },
+      "restartToFinish": {
+        "windows": "Redémarrez Windows pour terminer l'installation des pilotes.",
+        "linux": "Redémarrez l'ordinateur pour terminer l'installation des mises à jour du micrologiciel.",
+        "macos": "Redémarrez le Mac pour terminer l'installation des pilotes."
+      },
+      "adminPrompt": {
+        "windows": "Windows demande l'autorisation administrateur",
+        "linux": "Le système demande l'autorisation",
+        "macos": "macOS demande l'autorisation administrateur"
+      },
+      "unloadAsked": {
+        "windows": "Windows sera invité à arrêter « {service} ».",
+        "linux": "Le système sera invité à arrêter « {service} ».",
+        "macos": "macOS sera invité à arrêter « {service} »."
+      },
+      "checkOnOpen": {
+        "windows": "Vérifier Windows Update à l'ouverture de la page",
+        "linux": "Rechercher les mises à jour du micrologiciel à l'ouverture de la page",
+        "macos": "Rechercher les mises à jour de pilotes à l'ouverture de la page"
+      },
+      "selectHint": {
+        "windows": "Sélectionnez un pilote pour voir ses détails et la mise à jour que Windows Update lui propose.",
+        "linux": "Sélectionnez un pilote pour voir ses détails.",
+        "macos": "Sélectionnez un pilote pour voir ses détails et la mise à jour qui lui est proposée."
+      },
+      "allUpToDate": {
+        "windows": "Tous les pilotes sont à jour sur Windows Update",
+        "linux": "Tous les périphériques ont le dernier micrologiciel",
+        "macos": "Tous les pilotes sont à jour"
+      },
+      "checkExplained": {
+        "windows": "La vérification compare chaque pilote avec Windows Update. Cela prend jusqu'à une minute et ne nécessite aucun droit administrateur.",
+        "linux": "La vérification demande à fwupd les mises à jour du micrologiciel des périphériques de ce PC, après avoir récupéré sa dernière liste sur Internet. Aucun droit administrateur n'est nécessaire.",
+        "macos": "La vérification compare chaque pilote avec les mises à jour proposées. Cela prend jusqu'à une minute et ne nécessite aucun droit administrateur."
+      },
+      "searches": {
+        "windows": "Recherche sur Windows Update",
+        "linux": "Recherche de mises à jour du micrologiciel",
+        "macos": "Recherche de mises à jour de pilotes"
+      },
+      "downloadFrom": {
+        "windows": "De {provider}, publié le {date}. Téléchargement de {size} depuis Windows Update.",
+        "linux": "De {provider}, publié le {date}. Téléchargement de {size}.",
+        "macos": "De {provider}, publié le {date}. Téléchargement de {size}."
+      },
+      "alsoOffers": {
+        "windows": "Windows Update propose aussi {name} {version}, {comparison}",
+        "linux": "Proposé également : {name} {version}, {comparison}",
+        "macos": "Proposé également : {name} {version}, {comparison}"
+      },
+      "olderOffer": {
+        "windows": "Windows Update propose la version plus ancienne {version}",
+        "linux": "Une version plus ancienne, {version}, est proposée",
+        "macos": "Une version plus ancienne, {version}, est proposée"
+      },
+      "notCompared": {
+        "windows": "Pas encore comparé à Windows Update.",
+        "linux": "Pas encore vérifié pour des mises à jour.",
+        "macos": "Pas encore vérifié pour des mises à jour."
+      },
+      "newerAvailable": {
+        "windows": "Un pilote plus récent est disponible sur Windows Update",
+        "linux": "Un pilote plus récent est proposé",
+        "macos": "Un pilote plus récent est proposé"
+      },
+      "olderThanThis": {
+        "windows": "Windows Update propose {version}, plus ancienne que celle-ci.",
+        "linux": "La mise à jour proposée, {version}, est plus ancienne que celle-ci.",
+        "macos": "La mise à jour proposée, {version}, est plus ancienne que celle-ci."
+      },
+      "nothingNewer": {
+        "windows": "Rien de plus récent sur Windows Update",
+        "linux": "Rien de plus récent n'est proposé",
+        "macos": "Rien de plus récent n'est proposé"
+      },
+      "offeredColumn": {
+        "windows": "Sur Windows Update",
+        "linux": "Proposé",
+        "macos": "Proposé"
+      },
+      "makerFirst": {
+        "windows": "Les pilotes graphiques atteignent généralement le site de {maker} avant Windows Update.",
+        "linux": "Les pilotes graphiques atteignent généralement le site de {maker} avant les mises à jour du système.",
+        "macos": "Les pilotes graphiques atteignent généralement le site de {maker} avant les mises à jour du système."
+      },
+      "makerMay": {
+        "windows": "Ce pilote date du {date}. Windows Update n'a rien de plus récent ; le site du fabricant peut en avoir.",
+        "linux": "Ce pilote date du {date}. Rien de plus récent n'est proposé ; le site du fabricant peut en avoir.",
+        "macos": "Ce pilote date du {date}. Rien de plus récent n'est proposé ; le site du fabricant peut en avoir."
+      },
+      "olderConfirm": {
+        "windows": "Windows Update propose {model} ({version}).",
+        "linux": "Proposé : {model} ({version}).",
+        "macos": "Proposé : {model} ({version})."
+      },
+      "detailsLine": {
+        "windows": "Windows Update propose : {title} ({version}, {comparison})",
+        "linux": "Mise à jour proposée : {title} ({version}, {comparison})",
+        "macos": "Mise à jour proposée : {title} ({version}, {comparison})"
+      },
+      "notChecked": {
+        "windows": "Les pilotes n'ont pas encore été vérifiés pour des mises à jour",
+        "linux": "Le micrologiciel n'a pas encore été vérifié pour des mises à jour",
+        "macos": "Les pilotes n'ont pas encore été vérifiés pour des mises à jour"
+      },
+      "installTitle": {
+        "windows": "Installer les mises à jour de pilotes ?",
+        "linux": "Installer les mises à jour du micrologiciel ?",
+        "macos": "Installer les mises à jour de pilotes ?"
+      },
+      "searching": {
+        "windows": "Vérification des mises à jour de pilotes sur Windows Update…",
+        "linux": "Recherche de mises à jour du micrologiciel…",
+        "macos": "Recherche de mises à jour de pilotes…"
+      },
+      "searchFailed": {
+        "windows": "Impossible de vérifier Windows Update",
+        "linux": "Impossible de rechercher les mises à jour du micrologiciel",
+        "macos": "Impossible de rechercher les mises à jour de pilotes"
+      },
+      "confirmPrompt": {
+        "windows": "confirmez l'invite de Windows",
+        "linux": "confirmez la demande d'autorisation",
+        "macos": "confirmez l'invite administrateur"
+      },
+      "startedAtBoot": {
+        "windows": "Non proposé : Windows l'a chargé au démarrage, et le noyau refuse d'arrêter un pilote qu'il a lancé lui-même.",
+        "linux": "Non proposé : le système l'a chargé au démarrage, et le noyau refuse d'arrêter un pilote qu'il a lancé lui-même.",
+        "macos": "Non proposé : macOS l'a chargé au démarrage, et le noyau refuse d'arrêter un pilote qu'il a lancé lui-même."
+      },
+      "unloadAsksRights": {
+        "windows": "Nécessite les droits administrateur (Windows demandera) ; la plupart des pilotes refusent la demande pendant que le système fonctionne.",
+        "linux": "Nécessite les droits administrateur (le système demandera).",
+        "macos": "Nécessite les droits administrateur (macOS demandera) ; la plupart des pilotes refusent la demande pendant que le système fonctionne."
+      },
+      "enableConsequence": {
+        "windows": "Windows redémarre le périphérique.",
+        "linux": "Le système redémarre le périphérique.",
+        "macos": "macOS redémarre le périphérique."
+      },
+      "rollbackConsequence": {
+        "windows": "Windows revient au pilote précédent qu'il a conservé pour ce périphérique.",
+        "linux": "Le système revient au pilote précédent qu'il a conservé pour ce périphérique.",
+        "macos": "macOS revient au pilote précédent qu'il a conservé pour ce périphérique."
+      },
+      "systemRestarts": {
+        "windows": "Windows redémarre",
+        "linux": "l'ordinateur redémarre",
+        "macos": "le Mac redémarre"
+      },
+      "shipsWithSystem": {
+        "windows": "il est fourni avec Windows",
+        "linux": "il est fourni avec le système",
+        "macos": "il est fourni avec macOS"
+      },
+      "bothUnreadable": {
+        "windows": "Windows ne nous a pas laissé lire ces paramètres : nous ne devinons pas.",
+        "linux": "Ces paramètres ne sont pas lus sur ce système : nous ne devinons pas.",
+        "macos": "macOS ne nous a pas indiqué ces paramètres : nous ne devinons pas."
+      },
+      "firstUnreadable": {
+        "windows": "Windows ne nous a pas laissé lire l'intégrité de la mémoire : nous ne devinons pas.",
+        "linux": "Les vérifications de signature des pilotes n'ont pas pu être lues : nous ne devinons pas.",
+        "macos": "macOS ne nous a pas indiqué si la protection de l'intégrité système est activée : nous ne devinons pas."
+      },
+      "secondUnreadable": {
+        "windows": "Windows ne nous a pas laissé lire la liste de blocage des pilotes vulnérables : nous ne devinons pas.",
+        "linux": "La protection du noyau n'a pas pu être lue : nous ne devinons pas.",
+        "macos": "macOS ne nous a pas indiqué si Gatekeeper est activé : nous ne devinons pas."
+      },
+      "firstOff": {
+        "windows": "L'intégrité de la mémoire est désactivée : Windows n'isole pas le noyau du code non sûr.",
+        "linux": "Les vérifications de signature des pilotes sont désactivées : des pilotes sans signature valide peuvent être chargés.",
+        "macos": "La protection de l'intégrité système est désactivée : macOS ne protège pas ses propres fichiers et son noyau contre les modifications."
+      },
+      "secondOff": {
+        "windows": "La liste de blocage est désactivée : Windows ne bloque pas les pilotes vulnérables connus.",
+        "linux": "La protection du noyau est désactivée : le noyau en cours d'exécution peut être modifié.",
+        "macos": "Gatekeeper est désactivé : les applications de n'importe quelle source s'ouvrent sans vérification."
+      },
+      "readOnly": {
+        "windows": "Lecture seule : modifiez-les dans Sécurité Windows.",
+        "linux": "Lecture seule : cette page ne les modifie jamais.",
+        "macos": "Lecture seule : modifiez-les dans Réglages système (SIP uniquement depuis la récupération macOS)."
+      },
+      "noDriver": {
+        "linux": "Aucun : aucun pilote n'y est rattaché"
+      },
+      "installWarning": {
+        "linux": "Ne débranchez pas le périphérique et n'éteignez pas pendant l'installation."
+      },
+      "first": {
+        "linux": "Vérifications de signature des pilotes",
+        "macos": "Protection de l'intégrité système",
+        "windows": "Intégrité de la mémoire"
+      },
+      "second": {
+        "linux": "Protection du noyau",
+        "macos": "Gatekeeper",
+        "windows": "Liste de blocage des pilotes vulnérables"
+      },
+      "link": {
+        "windows": "Ouvrir Sécurité Windows",
+        "macos": "Ouvrir Confidentialité et sécurité"
+      },
+      "builtinTab": {
+        "windows": "Intégrés à Windows",
+        "linux": "Intégrés au système",
+        "macos": "Intégrés au Mac"
+      },
+      "readyHeadline": {
+        "windows_one": "{count} pilote plus récent est prêt pour ce PC",
+        "windows_other": "{count} pilotes plus récents sont prêts pour ce PC",
+        "linux_one": "{count} mise à jour du micrologiciel est prête pour ce PC",
+        "linux_other": "{count} mises à jour du micrologiciel sont prêtes pour ce PC",
+        "macos_one": "{count} pilote plus récent est prêt pour ce PC",
+        "macos_other": "{count} pilotes plus récents sont prêts pour ce PC"
+      },
+      "installConfirm": {
+        "windows_one": "Windows Update téléchargera et installera {count} mise à jour de pilote.",
+        "windows_other": "Windows Update téléchargera et installera {count} mises à jour de pilotes.",
+        "linux_one": "{count} mise à jour du micrologiciel sera téléchargée et installée.",
+        "linux_other": "{count} mises à jour du micrologiciel seront téléchargées et installées.",
+        "macos_one": "{count} mise à jour de pilote sera téléchargée et installée.",
+        "macos_other": "{count} mises à jour de pilotes seront téléchargées et installées."
+      },
+      "installing": {
+        "windows_one": "Installation de {count} mise à jour de pilote",
+        "windows_other": "Installation de {count} mises à jour de pilotes",
+        "linux_one": "Installation de {count} mise à jour du micrologiciel",
+        "linux_other": "Installation de {count} mises à jour du micrologiciel",
+        "macos_one": "Installation de {count} mise à jour de pilote",
+        "macos_other": "Installation de {count} mises à jour de pilotes"
+      }
+    },
+    "summary": {
+      "newer_one": "{count} pilote plus récent",
+      "newer_other": "{count} pilotes plus récents"
+    },
+    "settings": {
+      "updates": "Mises à jour",
+      "makerYears": "Suggérer de vérifier le site du fabricant pour les pilotes plus anciens que",
+      "years": "ans",
+      "kernelModules": "Modules du noyau",
+      "offerVirusTotal": "Proposer « Rechercher sur VirusTotal »",
+      "offerVirusTotalHint": "N'envoie à VirusTotal que le SHA-256 du fichier, après votre accord unique ; le fichier n'est pas envoyé",
+      "summary": "Résumé",
+      "summaryTile": "Afficher une vignette dans le résumé",
+      "summaryTileHint": "Pilotes plus récents, après vérification"
+    }
+  },
+  "diskSpace": {
+    "name": "Espace disque",
+    "description": "Espace libre et utilisé sur chaque lecteur, ainsi que les dossiers et fichiers qui l'occupent.",
+    "note": "Lit chaque dossier du lecteur analysé et enregistre chaque analyse terminée dans son historique.",
+    "use": {
+      "disk": "Élevée pendant l'analyse",
+      "when": "Seulement quand vous lancez une analyse"
+    },
+    "group": {
+      "fileSize": "Taille des fichiers",
+      "fileType": "Type de fichier",
+      "folderSize": "Taille des dossiers"
+    },
+    "drawing": {
+      "balls": "Billes",
+      "block": "Bloc"
+    },
+    "category": {
+      "media": "Médias",
+      "documents": "Documents",
+      "code": "Code",
+      "archives": "Archives",
+      "applications": "Applications",
+      "system": "Système",
+      "other": "Autre"
+    },
+    "phase": {
+      "idle": "Inactif",
+      "running": "Mesure en cours…",
+      "pausePending": "Pause en attente",
+      "paused": "En pause",
+      "stopping": "Arrêt en cours…",
+      "finished": "Terminée",
+      "stopped": "Partielle"
+    },
+    "strip": {
+      "done": "Terminée {when}",
+      "partial": "Partielle {when}",
+      "notScanned": "Non analysé",
+      "keepsRunning": "L'analyse continue si vous changez d'onglet ou masquez la fenêtre."
+    },
+    "when": {
+      "dayAt": "{day} à {time}",
+      "today": "aujourd'hui",
+      "yesterday": "hier",
+      "daysAgo": "il y a {days} jours"
+    },
+    "stop": {
+      "title": "Arrêter l'analyse de {root} ?",
+      "textAt": "L'analyse est terminée à {percent}. L'arrêt conserve à l'écran ce qui a été mesuré jusqu'ici, mais ne l'enregistre pas dans l'historique.",
+      "textPartway": "L'analyse est en cours. L'arrêt conserve à l'écran ce qui a été mesuré jusqu'ici, mais ne l'enregistre pas dans l'historique.",
+      "dontAsk": "Ne plus demander",
+      "stopScanning": "Arrêter l'analyse",
+      "keepScanning": "Poursuivre l'analyse"
+    },
+    "actions": {
+      "moved": "Cet élément a peut-être été déplacé ou supprimé depuis l'analyse.",
+      "unavailable": "Élément indisponible",
+      "openFolder": "Ouvrir le dossier",
+      "copyPath": "Copier le chemin",
+      "notTrashable": "Le dossier analysé et les lecteurs ne peuvent pas être déplacés vers la corbeille.",
+      "trashCancelled": "Impossible de déplacer l'élément vers la corbeille : l'opération a été annulée.",
+      "trashFailed": "Impossible de déplacer l'élément vers la corbeille.",
+      "trashFailedWhy": "Impossible de déplacer l'élément vers la corbeille. {why}",
+      "trashed": "Déplacé vers la corbeille : {path}. Relancez l'analyse pour mettre les tailles à jour.",
+      "seeIn": "Voir {item} dans {page}",
+      "reveal": {
+        "windows": "Afficher dans l'Explorateur de fichiers",
+        "linux": "Ouvrir l'emplacement",
+        "macos": "Ouvrir l'emplacement"
+      },
+      "trash": {
+        "windows": "Mettre à la corbeille",
+        "linux": "Mettre à la corbeille",
+        "macos": "Mettre à la corbeille"
+      },
+      "reasons": {
+        "gio": {
+          "linux": "nécessite gio"
+        }
+      }
+    },
+    "trash": {
+      "title": "Mettre à la corbeille ?",
+      "text": "Mettre \"{name}\"{size} à la corbeille ?\n{path}",
+      "confirm": "Mettre à la corbeille"
+    },
+    "clear": {
+      "confirm": "Vider l'historique",
+      "cancel": "Annuler"
+    },
+    "menu": {
+      "start": "Démarrer",
+      "pause": "Mettre en pause",
+      "resume": "Reprendre",
+      "stop": "Arrêter",
+      "target": "Cible",
+      "chooseFolder": "Choisir un dossier…",
+      "group": "Regrouper",
+      "view": "Affichage",
+      "clearHistory": "Vider l'historique…",
+      "measure": "Démarrer : mesurer {name}",
+      "measureAgain": "Démarrer : mesurer {name} à nouveau",
+      "pickTitle": "Choisir un dossier à mesurer",
+      "pickButton": "Choisir"
+    },
+    "notice": "Espace disque a terminé la mesure de {root} : {size} dans {files}.",
+    "mostly": "surtout {category}",
+    "history": {
+      "tooBig": "Impossible d'enregistrer l'historique des analyses, car le résultat conservé dépasse la limite de sécurité de 16 Mio.",
+      "noFolder": "Impossible de trouver le dossier de l'historique des analyses.",
+      "unreadableFolder": "Le dossier de l'historique des analyses n'a pas pu être lu.",
+      "badId": "Impossible d'enregistrer l'historique des analyses : l'identifiant de l'analyse est mal formé.",
+      "tooMany": "Impossible d'enregistrer l'historique des analyses : son dossier contient trop d'entrées pour être géré en toute sécurité.",
+      "notWritten": "Impossible d'enregistrer l'historique des analyses : le fichier d'instantané n'a pas pu être écrit.",
+      "empty": "Les analyses terminées sont enregistrées ici.",
+      "savedNote": "Enregistrée dans l'historique à la fin",
+      "saved": "Enregistrée dans l'historique",
+      "clearTitle": "Vider l'historique des analyses ?",
+      "leftOut_one": "Une analyse enregistrée n'a pas pu être lue et a été exclue de l'historique.",
+      "leftOut_other": "{count} analyses enregistrées n'ont pas pu être lues et ont été exclues de l'historique.",
+      "clearText_one": "Une analyse enregistrée sera supprimée. Cette action est irréversible.",
+      "clearText_other": "{count} analyses enregistrées seront supprimées. Cette action est irréversible."
+    },
+    "nav": {
+      "otherFiles_one": "{count} autre fichier",
+      "otherFiles_other": "{count} autres fichiers",
+      "otherItems_one": "{count} autre élément",
+      "otherItems_other": "{count} autres éléments",
+      "thisFolder": "ce dossier"
+    },
+    "page": {
+      "nothingYet": "Rien n'a encore été mesuré.",
+      "veil": "Mesurer {name}",
+      "largestFolders_one": "Plus grand dossier",
+      "largestFolders_other": "Les {count} plus grands dossiers",
+      "largestFiles_one": "Plus gros fichier",
+      "largestFiles_other": "Les {count} plus gros fichiers",
+      "clickSelects": "Un clic sélectionne le dossier sur la zone de dessin ; ses actions sont dans la carte « Sélection » ci-dessus.",
+      "noDrive": "Aucun lecteur",
+      "groupBy": "Regroupement : {name}",
+      "viewAs": "Affichage : {name}",
+      "history": "Historique",
+      "availableAtEnd": "Disponible à la fin de l'analyse",
+      "measuring": "Mesure de {root}",
+      "stopped": "Arrêtée pendant la mesure de {root} : {size} dans {files}.",
+      "notSaved": "Les analyses arrêtées ne sont pas enregistrées dans l'historique.",
+      "largestFolder": "Plus grand dossier",
+      "largestFile": "Plus gros fichier",
+      "selected": "Sélection",
+      "hideExamples": "Masquer les exemples",
+      "seeExamples": "Voir jusqu'à {count} exemples",
+      "dismiss": "Ignorer",
+      "removable": "amovible",
+      "driveSpace": "{free} libres sur {total}  ({used} % utilisés)"
+    },
+    "canvas": {
+      "filesHere": "fichiers ici",
+      "restTip": "fichiers ici · {size} · fichiers isolés de {of} et éléments trop petits pour être dessinés",
+      "smallItems": "petits éléments",
+      "smallTip": "petits éléments · {size} · fichiers isolés de {of} et éléments trop petits pour être dessinés. Double-cliquez pour voir de plus près.",
+      "empty": "Rien dans ce dossier pour l'instant.",
+      "closedTip": "{tip}\nfermé : double-cliquez pour voir son contenu",
+      "thisLevel": "ce niveau",
+      "files": "Fichiers",
+      "closed": "Dossiers, fermés",
+      "small": "Petits éléments, regroupés",
+      "balls_one": "{count} bille",
+      "balls_other": "{count} billes",
+      "dashedBalls_one": "{count} bille en pointillés",
+      "dashedBalls_other": "{count} billes en pointillés",
+      "oneFile": "un fichier",
+      "onePerFile": "une par fichier",
+      "filesSub": "{balls}, {what}",
+      "closedSub": "{balls} · double-cliquez sur une bille pour voir son contenu",
+      "smallSub": "{balls} · fichiers isolés et éléments trop petits pour être dessinés",
+      "stripTitle": "Ce que représentent les billes de {of}",
+      "stripTotal": "{size} · chaque octet appartient à l'une de ces trois catégories",
+      "kindHint": "Survolez un type pour faire ressortir ses billes sur la zone de dessin ; un clic le maintient en surbrillance.",
+      "enterHint": "Entrée : {action}",
+      "veilHint": "Cliquez ou appuyez sur Entrée pour commencer",
+      "parent": "Dossier parent",
+      "thisFolderOnly": "Ce dossier uniquement"
+    },
+    "text": {
+      "files_one": "1 fichier",
+      "files_other": "{count} fichiers",
+      "fileTypes_one": "1 type de fichier",
+      "fileTypes_other": "{count} types de fichiers",
+      "progress": "{files} · {size} jusqu'ici",
+      "finished": "Terminée le {day} à {time} après {duration} : {size} dans {files}.",
+      "where": {
+        "nearlyAll": "{name} occupe {size}, presque tout ce que l'analyse a compté sur {root}.",
+        "most": "{name} occupe {size}, la plus grande part de ce que l'analyse a compté sur {root}.",
+        "overHalf": "{name} occupe {size}, plus de la moitié de ce que l'analyse a compté sur {root}.",
+        "almostHalf": "{name} occupe {size}, presque la moitié de ce que l'analyse a compté sur {root}.",
+        "share": "{name} occupe {size}, soit {share} % de ce que l'analyse a compté sur {root}."
+      },
+      "unmeasured": "{gap} des {inUse} utilisés sur {root} n'ont pas été mesurés : instantanés, données propres au système de fichiers, ou dossiers que l'analyse n'a pas pu lire.",
+      "unreadable_one": "1 dossier n'a pas pu être lu, le total est donc un minimum.",
+      "unreadable_other": "{count} dossiers n'ont pas pu être lus, le total est donc un minimum.",
+      "unreadableUnknown": "Certains éléments n'ont pas pu être lus, le total est donc un minimum.",
+      "skippedHeading": "Analyse terminée avec des éléments ignorés",
+      "skippedCount_one": "1 élément n'a pas pu être mesuré",
+      "skippedCount_other": "{count} éléments n'ont pas pu être mesurés",
+      "skippedSentence": "L'analyse est terminée. Ces éléments n'ont pas pu être comptés, le total est donc incomplet.",
+      "left": "environ {duration} restantes",
+      "example": "Par exemple {example}.",
+      "exampleOneSystem": "Par exemple {example}. Il n'est lisible que par le système.",
+      "exampleManySystem": "Par exemple {example}. Ils ne sont lisibles que par le système.",
+      "examplesNote": "Jusqu'à huit exemples sont affichés. Certains éléments protégés par le système ou indisponibles peuvent encore être ignorés.",
+      "hardLinkLimit": "Limite de suivi des liens physiques atteinte. Analysez un dossier plus petit."
+    },
+    "target": {
+      "allDisks": "Tous les disques",
+      "allDisksLabel_one": "{name}   {count} lecteur local",
+      "allDisksLabel_other": "{name}   {count} lecteurs locaux",
+      "driveLabel": "{mount}   {used} utilisés, {free} libres",
+      "notConnectedLabel": "{mount}   non connecté",
+      "noLocal": "Aucun lecteur local.",
+      "notConnected": "{mount} n'est pas connecté."
+    },
+    "tile": {
+      "drive": "{mount}   {free} libres sur {total}",
+      "reading": "Lecture des lecteurs…",
+      "last": "Dernière analyse : {root} {when}",
+      "none": "Aucune analyse pour l'instant"
+    },
+    "settings": {
+      "scans": "Analyses",
+      "askStop": "Demander avant d'arrêter une analyse",
+      "listLength": "Éléments dans les listes des plus gros fichiers et dossiers",
+      "items": "éléments",
+      "history": "Historique",
+      "keepLatest": "Ne garder que les dernières analyses",
+      "keepLatestHint": "Les analyses plus anciennes sont supprimées lors de l'enregistrement de la suivante",
+      "keep": "Analyses à conserver dans l'historique",
+      "scansUnit": "analyses",
+      "folder": "Dossier de l'historique",
+      "reset": "Rétablir la valeur par défaut",
+      "pickTitle": "Choisir le dossier de l'historique des analyses",
+      "summary": "Résumé",
+      "tile": "Afficher une vignette dans le résumé",
+      "tileHint": "Espace libre et dernière analyse"
+    }
+  },
+  "benchmarks": {
+    "name": "Tests de performance",
+    "description": "Tests rapides de vitesse du CPU, du GPU, de la mémoire, du disque et d'Internet.",
+    "note": "Utilise Internet uniquement pour le test Internet, lorsque vous le lancez. Le test du disque nécessite de l'espace libre dans son dossier de test. Ne demande jamais les droits administrateur.",
+    "use": {
+      "network": "Uniquement pendant le test Internet",
+      "when": "Uniquement lorsque vous lancez un test"
+    },
+    "tests": {
+      "cpu": "CPU",
+      "gpu": "GPU",
+      "memory": "Mémoire",
+      "disk": "Disque",
+      "internet": "Internet"
+    },
+    "views": {
+      "cpu": "Test du CPU",
+      "gpu": "Test du GPU",
+      "disk": "Test du disque",
+      "internet": "Test d'Internet",
+      "memory": "Test de la mémoire"
+    },
+    "about": {
+      "cpu": "Calcul sur un cœur pendant 2 secondes, puis sur tous les cœurs pendant 2 secondes.",
+      "gpu": "Exécute un shader de calcul, puis dessine avec un shader de pixels, sur la carte graphique choisie : environ 4 secondes.",
+      "memory": "Copie un bloc de 256 Mo huit fois.",
+      "disk": "Écrit et lit un fichier de 256 Mo dans le dossier de test, puis le supprime.",
+      "internet": "Télécharge puis envoie des blocs de taille croissante. Uniquement lorsque vous appuyez sur Démarrer."
+    },
+    "figures": {
+      "singleCore": "Un cœur",
+      "multiCore": "Multi-cœur",
+      "copySpeed": "Vitesse de copie",
+      "writeSpeed": "Vitesse d'écriture",
+      "readSpeed": "Vitesse de lecture",
+      "compute": "Calcul",
+      "graphics": "Graphismes",
+      "download": "Téléchargement",
+      "upload": "Envoi"
+    },
+    "phase": {
+      "oneCore": "Test d'un cœur du CPU",
+      "allCores": "Test de tous les cœurs du CPU",
+      "memory": "Test de la mémoire",
+      "gpuCompute": "Test du calcul GPU",
+      "gpuGraphics": "Test graphique du GPU",
+      "diskWrite": "Écriture du fichier de test",
+      "diskRead": "Lecture du fichier de test",
+      "download": "Test de la vitesse de téléchargement",
+      "upload": "Test de la vitesse d'envoi"
+    },
+    "status": {
+      "cancelling": "Annulation en cours",
+      "complete": "Test terminé",
+      "cancelled": "Annulé",
+      "failed": "Échec du test {test} : {error}",
+      "stoppedUnexpectedly": "le test s'est arrêté de façon inattendue"
+    },
+    "runAll": {
+      "button": "Lancer tous les tests",
+      "tooltip": "CPU → GPU → Disque → Internet, puis le score",
+      "line": "CPU → GPU → Disque → Internet. Le score est mis à jour à la fin.",
+      "testing": "test {test} en cours",
+      "done": "{test} terminé",
+      "failed": "{test} en échec",
+      "cancelled": "{test} annulé",
+      "now": "Tous les tests en cours : maintenant {now}",
+      "progress": "Tous les tests en cours : {ended}, maintenant {now}"
+    },
+    "band": {
+      "ready": "Prêt",
+      "readyLine": "Choisissez un test et appuyez sur Démarrer, ou lancez-les tous. 100 = le PC de référence.",
+      "failedLine": "Les résultats précédents sont conservés.",
+      "cancelledLine": "Les résultats précédents sont inchangés.",
+      "running": "{test} : {phase}"
+    },
+    "rail": {
+      "notRun": "Pas encore lancé",
+      "waiting": "En attente",
+      "running": "En cours · {percent} %",
+      "failed": "Échec · dernier résultat conservé",
+      "added": "Ajouté",
+      "notAvailable": "Pas encore disponible"
+    },
+    "when": {
+      "todayAt": "aujourd'hui à {time}",
+      "yesterdayAt": "hier à {time}",
+      "daysAgo_one": "il y a {count} jour",
+      "daysAgo_other": "il y a {count} jours"
+    },
+    "view": {
+      "start": "Démarrer",
+      "cancel": "Annuler",
+      "cancelling": "Annulation…",
+      "testedOn": "Testé sur {hardware}",
+      "lastRun": "dernier test {when}",
+      "uses": "Utilise {host}",
+      "referencePc": "PC de référence {value}",
+      "yourBest": "Votre meilleur {value}",
+      "lastRuns_one": "Dernier test ({count}) · {low} – {high}",
+      "lastRuns_other": "{count} derniers tests · {low} – {high}",
+      "closeApps": "Fermez les applications gourmandes pour des résultats plus stables. Utilisation actuelle du CPU : {percent} %",
+      "free": "{size} libres",
+      "chooseFolder": "Choisir…"
+    },
+    "picker": {
+      "title": "Choisir un dossier sur le lecteur à tester",
+      "button": "Choisir"
+    },
+    "card": {
+      "label": "Carte graphique",
+      "hint": "La carte sur laquelle s'exécute le test de carte graphique"
+    },
+    "hardware": {
+      "cpu": "{cpu} · {cores} cœurs, {threads} threads",
+      "ram": "{size} de RAM",
+      "testFolder": "Dossier de test {folder}",
+      "thisConnection": "Cette connexion"
+    },
+    "score": {
+      "name": "Score ultime",
+      "reference": "100 correspond à la machine de référence : un AMD Ryzen 5 7600X avec une NVIDIA GeForce RTX 4080 et un Samsung 980 PRO.",
+      "note": "Les comparaisons de scores ne sont valables que par version.",
+      "noScoreTests": "Internet et Mémoire n'ont pas de score.",
+      "how": "Moyenne géométrique du CPU, du GPU et du disque",
+      "hardware": "PC de référence = 100 · d'après les derniers tests du CPU, du GPU et du disque",
+      "rail": "CPU, GPU et disque par rapport à 100",
+      "none": "Aucun score",
+      "noneYet": "Pas encore de score",
+      "figure": "Score {score}",
+      "lastRun": "Dernier test {date}"
+    },
+    "history": {
+      "title": "Historique : {test}",
+      "runs_one": "{count} test",
+      "runs_other": "{count} tests",
+      "clear": "Vider l'historique…",
+      "clearQuestion": "Vider l'historique du test {test} ?",
+      "cantUndo": "Cette action est irréversible.",
+      "keep": "Conserver",
+      "clearButton": "Vider",
+      "columns": {
+        "run": "Test",
+        "score": "Score",
+        "version": "Version"
+      },
+      "empty": "Les résultats des tests apparaîtront ici à mesure qu'ils se terminent.",
+      "ifFails": "Si un test échoue, la bande d'état indique la raison en rouge et les résultats précédents sont conservés.",
+      "gpuPurged": "Les anciens résultats GPU ont été supprimés : le test GPU a changé",
+      "unreadable": "L'historique des tests n'a pas pu être lu ({error}) ; les nouveaux tests ne seront pas enregistrés.",
+      "setAside": "L'historique des tests n'a pas pu être lu. Il a été mis de côté sous le nom {file} et un nouveau a été créé.",
+      "notReplaced": "L'historique des tests n'a pas pu être lu ni remplacé ({error}).",
+      "purgeFailed": "Les anciens résultats GPU n'ont pas pu être supprimés ({error}) ; ils sont conservés pour l'instant.",
+      "saveFailed": "Impossible d'enregistrer l'historique des tests : {error}"
+    },
+    "tips": {
+      "closeApps": "Fermez les applications gourmandes et relancez le test.",
+      "gpu": "Mettez à jour le pilote de la carte graphique, ou choisissez une autre carte.",
+      "disk": "Choisissez un dossier de test accessible en écriture, sur un lecteur avec 256 Mo libres.",
+      "internet": "Vérifiez la connexion : le test nécessite speed.cloudflare.com."
+    },
+    "debug": {
+      "warning": "Vous utilisez une version de débogage, les tests ne sont pas valides",
+      "notSaved": "Les résultats ne sont pas enregistrés."
+    },
+    "settings": {
+      "tests": "Tests",
+      "testFolder": "Dossier de test",
+      "testFolderHint": "Le test du disque s'exécute sur le lecteur de ce dossier",
+      "summary": "Résumé",
+      "tile": "Afficher une vignette dans le résumé",
+      "tileHint": "Le dernier score et sa date"
+    },
+    "errors": {
+      "disk": {
+        "notEnoughSpace": "Espace libre insuffisant pour lancer le test.",
+        "directIo": "Ce lecteur n'autorise pas les E/S directes.",
+        "create": "Impossible de créer le fichier de test.",
+        "write": "L'écriture du fichier de test a échoué.",
+        "flush": "La vidange du fichier de test a échoué.",
+        "rewind": "Le retour au début du fichier de test a échoué.",
+        "read": "La lecture du fichier de test a échoué.",
+        "noDefaultFolder": {
+          "windows": "Windows n'a pas pu trouver le dossier temporaire.",
+          "linux": "Impossible de trouver le dossier de cache.",
+          "macos": "Impossible de trouver le dossier temporaire."
+        }
+      },
+      "gpu": {
+        "shaders": "Les shaders du test GPU n'ont pas pu être compilés.",
+        "pipelines": "Les pipelines du test GPU n'ont pas pu être créés.",
+        "resources": "Les ressources du test GPU n'ont pas pu être allouées.",
+        "compute": "Le calcul sur GPU a échoué.",
+        "graphics": "Le traitement graphique du GPU a échoué.",
+        "noGpu": {
+          "windows": "Un GPU matériel compatible Direct3D 12 est indisponible sur ce système.",
+          "linux": "Aucun GPU matériel Vulkan trouvé. Installez le pilote Vulkan de votre distribution pour votre carte graphique.",
+          "macos": "Un GPU matériel Metal est indisponible sur ce système."
+        },
+        "noCard": {
+          "windows": "Aucun GPU Direct3D 12 trouvé",
+          "linux": "Aucun GPU Vulkan trouvé : installez le pilote Vulkan de votre distribution",
+          "macos": "Aucun GPU Metal trouvé"
+        }
+      },
+      "internet": {
+        "request": "Impossible de créer une requête de test de débit.",
+        "connect": "Impossible de se connecter au service de test de débit.",
+        "status": "Le service de test de débit a rejeté un transfert (HTTP {code}).",
+        "refusing": "Le service de test de débit a continué de refuser les transferts.",
+        "downloadTimedOut": "Le téléchargement du test de débit a expiré sans recevoir aucune donnée.",
+        "uploadTimedOut": "L'envoi du test de débit a expiré sans transmettre aucune donnée.",
+        "incomplete": "Le transfert du test de débit ne s'est pas terminé.",
+        "certRevoked": "Le certificat du serveur a été révoqué.",
+        "certExpired": "Le certificat du serveur a expiré ou n'est pas encore valide. Vérifiez la date et l'heure de cet ordinateur.",
+        "certNotForServers": "Le certificat du serveur n'est pas valide pour sécuriser un serveur.",
+        "certInvalid": "Le certificat du serveur n'est pas valide.",
+        "certOtherName": "Le certificat du serveur a été délivré pour un autre nom.",
+        "certUntrusted": "Le certificat du serveur n'est pas approuvé sur cet ordinateur. Un proxy, un VPN ou un logiciel de sécurité intercepte peut-être les connexions sécurisées. Demandez à son administrateur d'exclure {host} de l'inspection HTTPS.",
+        "certRevocationUnknown": "Windows n'a pas pu vérifier si le certificat du serveur a été révoqué."
+      }
+    }
+  },
+  "packageManager": {
+    "name": "Gestionnaire de paquets",
+    "use": {
+      "network": "Pendant la vérification, la recherche ou l'installation",
+      "disk": "Pendant l'installation",
+      "when": "Uniquement pendant l'affichage de sa page ou l'exécution d'une tâche"
+    },
+    "notice": {
+      "interrupted": "Gestionnaire de paquets : la dernière exécution a été interrompue",
+      "interruptedDone": "{notice} ({done} sur {total} terminés)",
+      "interruptedHover": "Ouvrez le Gestionnaire de paquets pour la poursuivre ou l'ignorer",
+      "agreements": "Les contrats de licence sont acceptés automatiquement : l'installation accepte ceux du paquet et du catalogue sans demander. Vous pouvez désactiver cette option dans les paramètres.",
+      "agreementsShown": "(affiché jusqu'à la première installation)"
+    },
+    "exitCode": "code de sortie {code}",
+    "installSelected": "Installer la sélection ({count})",
+    "openLog": "Ouvrir le journal",
+    "lastLines": "Dernières lignes",
+    "lastLinesFrom": "Dernières lignes de {name}",
+    "waitingNote": "La recherche, les lots et la liste des paquets installés apparaîtront lorsque {source} sera prêt.",
+    "search": {
+      "searching": "Recherche de « {query} » dans les catalogues…",
+      "noMatch": "Aucun paquet ne correspond à « {query} ».",
+      "installedUnknown": "Les paquets installés ne sont pas connus : {error}",
+      "hint": "Recherchez dans les catalogues et appuyez sur Entrée",
+      "prompt": "Saisissez un nom et appuyez sur Entrée. Rien n'est recherché tant que vous ne l'avez pas fait.",
+      "tickNote": "Cochez plusieurs paquets pour les installer l'un après l'autre. Les paquets qui demandent les droits administrateur passent en premier."
+    },
+    "outcome": {
+      "notStarted": "{name} n'a pas été lancé : {why}",
+      "installedNotFound": "{name} a été installé selon winget ({code}), mais il est introuvable parmi les paquets installés.",
+      "installed": "{name} a été installé ({code}).",
+      "installedRestart": "{name} a été installé ; {words}.",
+      "skipped": "{name} a été ignoré : {words}.",
+      "cancelled": "{name} a été annulé : {words}.",
+      "failed": "L'installation de {name} a commencé mais a échoué : {words}.",
+      "installedNotFoundReason": "installé selon winget ({code}), mais introuvable parmi les paquets installés"
+    },
+    "columns": {
+      "name": "Nom",
+      "id": "Identifiant",
+      "version": "Version",
+      "catalog": "Catalogue",
+      "available": "Disponible"
+    },
+    "errors": {
+      "logFolder": "le dossier de journaux {folder} n'a pas pu être créé ({error}).",
+      "logFolderTitle": "Le dossier de journaux {folder} n'a pas pu être créé ({error}).",
+      "stopped": "il a été arrêté.",
+      "unexpected": "Le Gestionnaire de paquets s'est arrêté de façon inattendue",
+      "alreadyInstalled": "déjà installé",
+      "catalogUnavailable": "son catalogue « {catalog} » n'est pas disponible",
+      "turnedOff": "Le Gestionnaire de paquets a été désactivé",
+      "seriesStopped": "la série a été arrêtée"
+    },
+    "busy": {
+      "installing": "Installation de {name}…",
+      "building": "Compilation de {name}…",
+      "uninstalling": "Désinstallation de {name}…",
+      "installingAny": "Installation…",
+      "doingOne": "{doing} {name}…",
+      "doingMany_one": "{doing} {count} paquet…",
+      "doingMany_other": "{doing} {count} paquets…",
+      "doingNth": "{doing} {name} ({index} sur {total})…"
+    },
+    "queue": {
+      "holder": "File d'installation : {doing}.",
+      "holderWaiting_one": "File d'installation : {doing} ; {count} élément attend.",
+      "holderWaiting_other": "File d'installation : {doing} ; {count} éléments attendent."
+    },
+    "catalogs": {
+      "updating": "Mise à jour des catalogues… La première mise à jour peut prendre une minute.",
+      "updated": "Les catalogues sont à jour.",
+      "failed": "Impossible de mettre à jour les catalogues : {why}"
+    },
+    "close": {
+      "installs": "Une série d'installations est en cours ({done} sur {total} terminés). En fermant, le paquet en cours se termine et aucun autre ne démarre ; le reste pourra être repris au prochain lancement.",
+      "updates": "Une série de mises à jour est en cours ({done} sur {total} terminées). En fermant, le paquet en cours se termine et aucun autre ne démarre ; le reste pourra être repris au prochain lancement."
+    },
+    "settings": {
+      "installs": "Installations",
+      "acceptWhy": "Les installations acceptent sans demander les contrats du paquet et du catalogue, afin qu'une série ne s'arrête pas sur une question",
+      "accept": "Accepter automatiquement les contrats de licence",
+      "bundleFolder": "Dossier des lots",
+      "reset": "Rétablir la valeur par défaut",
+      "chooseFolder": "Choisir le dossier des lots",
+      "choose": "Choisir"
+    },
+    "band": {
+      "checking": "Vérification de {source}…",
+      "checkingNote": "La vérification a lieu à l'ouverture de cette page, jamais au démarrage de l'application.",
+      "registering": "Enregistrement du Programme d'installation d'application…",
+      "registeringNote": "Exécute Add-AppxPackage pour votre compte via PowerShell. Cela prend quelques secondes.",
+      "checkAgain": "Vérifier à nouveau",
+      "installWait": "Les boutons d'installation attendent la fin de celle-ci."
+    },
+    "scopes": {
+      "results": "Résultats de recherche",
+      "installed": "Paquets installés",
+      "bundles": "Lots"
+    },
+    "result": {
+      "installed": "Installé",
+      "install": "Installer"
+    },
+    "kind": {
+      "installing": "Installation",
+      "updating": "Mise à jour",
+      "installed": "Installé",
+      "updated": "Mis à jour"
+    },
+    "status": {
+      "waiting": "En attente",
+      "running": "{doing}…",
+      "okRestart": "{done} ; redémarrez Windows pour terminer",
+      "skipped": "Ignoré : {why}",
+      "cancelled": "Annulé",
+      "failed": "Échec : {why}",
+      "notStarted": "Non lancé : {why}",
+      "manual": "À installer manuellement : {url}"
+    },
+    "series": {
+      "running": "{doing} {index} sur {total} : {name}",
+      "progress": "{done} terminés · {waiting} en attente",
+      "stopping": "Arrêt après le paquet en cours…",
+      "stopAfter": "Arrêter après celui-ci",
+      "turningOff": "Le Gestionnaire de paquets se désactive à la fin du paquet en cours. Les autres ne démarreront pas.",
+      "retry": "Réessayer ceux en échec",
+      "retryNote": "Réessayer relance les paquets en échec et non lancés, dans le même ordre.",
+      "headlineInstall": "{done} sur {total} installés",
+      "headlineUpdate": "{done} sur {total} mis à jour",
+      "failed": " · {count} en échec",
+      "notStarted": " · {count} non lancés",
+      "thisRun": "Cette exécution",
+      "thisSeries": "Cette série",
+      "packages_one": "{count} paquet",
+      "packages_other": "{count} paquets",
+      "openSite": "Ouvrir le site",
+      "needsAdmin": "nécessite les droits administrateur",
+      "thePackage": "le paquet",
+      "openLogs": "Ouvrir le dossier des journaux"
+    },
+    "summary": {
+      "notDone": "{name} n'est pas encore terminé.",
+      "installed": "{name} a été installé.",
+      "updated": "{name} a été mis à jour.",
+      "installedRestart": "{name} a été installé ; redémarrez Windows pour terminer.",
+      "updatedRestart": "{name} a été mis à jour ; redémarrez Windows pour terminer.",
+      "skipped": "{name} a été ignoré : {why}.",
+      "cancelled": "{name} a été annulé.",
+      "failed": "Échec de {name} : {why}.",
+      "notStarted": "{name} n'a pas été lancé : {why}.",
+      "manual": "{name} est à installer manuellement : {url}",
+      "allInstalled": "Les {count} paquets ont été installés.",
+      "allUpdated": "Les {count} paquets ont été mis à jour.",
+      "class": "{class} : {list}.",
+      "classInstalled": "Installés",
+      "classInstalledRestart": "Installés, redémarrez Windows pour terminer",
+      "classUpdated": "Mis à jour",
+      "classUpdatedRestart": "Mis à jour, redémarrez Windows pour terminer",
+      "classSkipped": "Ignorés",
+      "classCancelled": "Annulés",
+      "classFailed": "En échec",
+      "classNotStarted": "Non lancés",
+      "classManual": "À installer manuellement"
+    },
+    "panel": {
+      "placeholder": "Sélectionnez une seule entrée pour voir les informations détaillées.",
+      "ticked": "paquets cochés",
+      "tickedNote": "Ils sont installés l'un après l'autre. Vous pouvez arrêter après n'importe lequel ; les autres sont listés comme non lancés.",
+      "clearTicks": "Décocher tout",
+      "fromCatalog": "du catalogue {catalog}",
+      "notInstalled": "Non installé",
+      "onThisPc": "Sur ce PC",
+      "alreadyInstalled": "Déjà installé",
+      "install": "Installer {name}",
+      "updateTo": "Mettre à jour vers {version}",
+      "aboutBundle": "À propos de ce lot",
+      "entries": "Entrées",
+      "entriesValue": "{count} · {ticked} cochées",
+      "byHand": "Manuelles",
+      "byHandValue": "{count} avec un lien",
+      "problems": "Problèmes",
+      "problemsValue": "{count} ne peuvent pas être installés ici",
+      "folder": "Dossier",
+      "bundleNote": "Une version vide signifie la plus récente. La portée par défaut laisse le programme d'installation décider."
+    },
+    "installed": {
+      "checkUpdates": "Rechercher les mises à jour",
+      "adminHint": "La désinstallation nécessite les droits administrateur : relancez l'application en administrateur et réessayez.",
+      "shortened_one": "{count} paquet n'est pas affiché : winget a raccourci son identifiant.",
+      "shortened_other": "{count} paquets ne sont pas affichés : winget a raccourci leur identifiant.",
+      "updatedVersionNotFound": "mis à jour selon winget ({code}), mais la version {version} est introuvable parmi les paquets installés",
+      "updatedNotFound": "mis à jour selon winget ({code}), mais il est introuvable parmi les paquets installés",
+      "needsAdmin": "{name} n'a pas pu être désinstallé : {words}. {hint}",
+      "stillAfterUninstaller": "{name} est toujours installé après la fermeture de son désinstallateur.",
+      "uninstalled": "{name} a été désinstallé.",
+      "stillAfterWinget": "{name} est toujours installé après sa désinstallation par winget ({code}).",
+      "uninstalledRestart": "{name} a été désinstallé ; {words}.",
+      "notUninstalled": "{name} n'a pas été désinstallé : {words}.",
+      "couldNotUninstall": "{name} n'a pas pu être désinstallé : {words}.",
+      "waitingUninstaller": "En attente du désinstallateur de {name} : répondez à ses questions dans sa propre fenêtre…",
+      "stopWaiting": "Arrêter l'attente",
+      "notRead": "Liste ce que winget voit sur ce PC et les paquets qui ont une version plus récente.",
+      "reading": "Liste des paquets installés…",
+      "allCurrent": "Tous les paquets sont à jour.",
+      "newer_one": "{count} paquet a une version plus récente",
+      "newer_other": "{count} paquets ont une version plus récente",
+      "updateAll": "Tout mettre à jour ({count})",
+      "uninstall": "Désinstaller",
+      "update": "Mettre à jour",
+      "newerGroup": "Version plus récente disponible",
+      "currentGroup": "À jour",
+      "showFewer": "En afficher moins",
+      "showAll": "Afficher les {count}"
+    },
+    "journal": {
+      "interrupted": "La dernière exécution a été interrompue : {done} sur {total} terminés.",
+      "ignore": "Ignorer",
+      "continue": "Continuer"
+    },
+    "bundle": {
+      "notABundleWhy": "Ce fichier n'est pas un lot : {why}.",
+      "notABundle": "Ce fichier n'est pas un lot.",
+      "noSchema": "Ce fichier n'est pas un lot : il n'a pas de schema_version.",
+      "noEntries": "Ce fichier n'est pas un lot : il n'a pas de liste d'entrées.",
+      "entrySkipped": "L'entrée {index} a été ignorée : {why}.",
+      "notAnEntry": "ce n'est pas une entrée",
+      "badManual": "son champ manual n'est ni vrai ni faux",
+      "notText": "son champ {field} n'est pas du texte",
+      "manualNeedsName": "une entrée manuelle a besoin d'un nom",
+      "manualNeedsLink": "une entrée manuelle a besoin d'un lien",
+      "noCatalog": "il ne nomme aucun catalogue",
+      "noId": "il n'a pas d'identifiant",
+      "badScope": "sa portée « {scope} » n'est ni user ni machine",
+      "emptyField": "son champ {field} est vide",
+      "longField": "son champ {field} est trop long (plus de {max} caractères)",
+      "badField": "son champ {field} « {value} » n'est pas autorisé",
+      "notWeb": "le lien « {url} » n'est pas une adresse web (http ou https)",
+      "noEquivalent": "aucun équivalent sur ce système",
+      "catalogUnavailable": "catalogue indisponible",
+      "sourceLeftOut": "les applications de {source} ne sont pas dans le lot : {error}",
+      "notAdded": "L'entrée n'a pas été ajoutée : {why}.",
+      "versionNotChanged": "La version n'a pas été modifiée : {why}.",
+      "saved": "Enregistré dans {path}.",
+      "notSaved": "Impossible d'enregistrer {path} : {error}",
+      "notRead": "{path} n'a pas pu être lu : {error}",
+      "newer": "Une version plus récente de l'application a créé ce lot : seules les entrées que cette version connaît sont affichées.",
+      "create": "Créer un lot à partir des applications installées",
+      "open": "Ouvrir un lot…",
+      "about": "Un lot est une liste de paquets, avec version et portée, enregistrée dans un fichier que vous pouvez ouvrir sur un autre PC pour tous les installer.",
+      "reading": "Lecture des paquets installés…",
+      "newTitle": "Nouveau lot depuis ce PC",
+      "save": "Enregistrer le lot…",
+      "manualNote": "Ajoutez un programme que winget ne possède pas ; il est listé à installer manuellement, avec son lien.",
+      "link": "Lien",
+      "add": "Ajouter",
+      "openedTitle": "Lot ouvert",
+      "opened": "Ouvert",
+      "entries_one": "{count} entrée",
+      "entries_other": "{count} entrées",
+      "close": "Fermer",
+      "export": "Exporter pour winget…",
+      "idOrLink": "Identifiant ou lien",
+      "scope": "Portée",
+      "installsAs": "s'installe comme {catalog} {id}",
+      "manual": "manuel",
+      "latest": "la plus récente",
+      "byHand": "à installer manuellement",
+      "defaultScope": "portée par défaut",
+      "scopeUser": "utilisateur",
+      "scopeMachine": "machine"
+    },
+    "winget": {
+      "notAnExportWhy": "Ce fichier n'est pas un export winget : {why}.",
+      "notAnExport": "Ce fichier n'est pas un export winget.",
+      "noSources": "Ce fichier n'est pas un export winget : il n'a pas de liste de sources.",
+      "packageSkipped": "Le paquet {index} a été ignoré : {why}.",
+      "noCatalog": "sa source ne nomme aucun catalogue",
+      "notExported": "Impossible d'exporter {path} : {error}",
+      "exported": "Exporté pour winget vers {path}.",
+      "manualLeftOut_one": " {count} entrée manuelle a été exclue.",
+      "manualLeftOut_other": " {count} entrées manuelles ont été exclues."
+    },
+    "readiness": {
+      "missing": "winget n'est pas installé",
+      "notRegistered": "winget n'est pas enregistré",
+      "tooOld": "winget {version} est trop ancien",
+      "ready": "{source} {version} est prêt",
+      "notInstalled": "{source} n'est pas installé",
+      "aurMissing": "Aucun assistant AUR n'est installé",
+      "aurReady": "AUR via {helper} est prêt",
+      "missingDetail": "Le Gestionnaire de paquets a besoin de winget, qui est fourni avec le Programme d'installation d'application. Les éditions de Windows sans Microsoft Store (comme LTSC) ne l'incluent pas : téléchargez-le depuis la page de Microsoft, puis vérifiez à nouveau.",
+      "notRegisteredDetail": "Le Programme d'installation d'application est présent sur ce PC, mais winget ne démarre pas pour votre compte. Enregistrer à nouveau le Programme d'installation d'application règle généralement le problème ; aucun droit administrateur n'est nécessaire.",
+      "tooOldDetail": "Le Gestionnaire de paquets nécessite winget {version} ou une version ultérieure. Mettez à jour le Programme d'installation d'application depuis le Microsoft Store, puis vérifiez à nouveau.",
+      "readyDetail": "Vous pouvez rechercher et installer des programmes depuis les catalogues winget.",
+      "homebrewMissingDetail": "Le Gestionnaire de paquets installe, met à jour et supprime des programmes avec Homebrew. Installez Homebrew depuis son site, puis vérifiez à nouveau.",
+      "homebrewReadyDetail": "Vous pouvez rechercher et installer des formules et des casks Homebrew.",
+      "flatpakMissingDetail": "Le Gestionnaire de paquets installe, met à jour et supprime des applications avec Flatpak. Installez le paquet « flatpak » avec le gestionnaire de paquets de votre distribution, puis vérifiez à nouveau.",
+      "flatpakReadyDetail": "Vous pouvez rechercher et installer des applications Flatpak.",
+      "packageKitMissingDetail": "Le Gestionnaire de paquets installe, met à jour et supprime les paquets de votre distribution avec PackageKit. Installez le paquet « packagekit » avec le gestionnaire de paquets de votre distribution, puis vérifiez à nouveau.",
+      "packageKitReadyDetail": "Vous pouvez rechercher et installer les paquets de votre distribution.",
+      "snapMissingDetail": "Les applications Snap ne sont pas proposées : la commande snap n'est pas présente sur ce PC, ou son service snapd ne répond pas. Pour les ajouter, installez le paquet « snapd » avec le gestionnaire de paquets de votre distribution et démarrez son service, puis vérifiez à nouveau.",
+      "snapReadyDetail": "Vous pouvez rechercher et installer des applications Snap.",
+      "aurMissingDetail": "Les paquets AUR sont proposés sur les systèmes basés sur Arch lorsque paru ou yay est installé.",
+      "aurReadyDetail": "Vous pouvez rechercher des paquets AUR ; chacun n'est compilé qu'après que vous avez confirmé avoir lu son PKGBUILD.",
+      "getAppInstaller": "Obtenir le Programme d'installation d'application",
+      "register": "Enregistrer le Programme d'installation d'application",
+      "updateInStore": "Mettre à jour dans le Microsoft Store",
+      "getHomebrew": "Obtenir Homebrew",
+      "setUpFlatpak": "Configurer Flatpak",
+      "setUpSnap": "Configurer Snap"
+    },
+    "catalog": {
+      "registerFailed": "L'enregistrement du Programme d'installation d'application a échoué (code de sortie {code}). {output}",
+      "searchFailed": "La recherche a échoué : {why}.",
+      "notListed": "winget n'a pas listé les paquets installés.",
+      "listFailed": "winget n'a pas pu lister les paquets installés : {why}.",
+      "listUnreadable": "La liste des paquets installés de winget n'a pas pu être lue : {error}"
+    },
+    "source": {
+      "didNotStart": "{program} n'a pas démarré.",
+      "searchFailed": "La recherche a échoué (code de sortie {code}). {output}",
+      "notInstalled": "{name} n'est pas installé.",
+      "dependents": "d'autres paquets en dépendent : {names}. Rien n'a été modifié.",
+      "promptClosed": "la demande d'autorisation a été fermée, rien n'a été modifié (code de sortie {code})",
+      "notAuthorised": "l'autorisation n'a pas été accordée (code de sortie {code})",
+      "named": "{source} : {error}"
+    },
+    "aur": {
+      "readPkgbuild": "Lire le PKGBUILD",
+      "page": "Page AUR",
+      "reviewDetail": "Version {version}, dernière modification le {changed}. La compilation exécute son script avec votre compte et importe les clés PGP qu'il nomme.",
+      "confirm": "J'ai lu le PKGBUILD — compiler {name} {version}",
+      "needsReview": "à vérifier : les paquets AUR sont des scripts de compilation écrits par leurs mainteneurs, que personne ne contrôle. Lisez son PKGBUILD à {pkgbuild} (sa page : {page}). Sa compilation importe aussi les clés PGP que son PKGBUILD nomme. Puis choisissez « {confirm} » ; les installations et mises à jour en série ne le compilent jamais.",
+      "noHelper": "aucun assistant AUR (paru ou yay) n'est installé.",
+      "notAName": "« {name} » n'est pas le nom d'un paquet AUR.",
+      "yayUnreadable": "Les paramètres de yay n'ont pas pu être lus : on ne sait pas si son sudoloop est désactivé.",
+      "yaySudoloop": "Les paramètres de yay activent sudoloop, ce qui exécute « pkexec -v » et échoue. Mettez « sudoloop » à false dans le config.json de yay, puis recompilez-le.",
+      "yayUnknown": "Les paramètres de yay ne disent pas si son sudoloop est désactivé.",
+      "paruUnreadable": "Les paramètres de paru n'ont pas pu être lus : on ne sait pas si SudoFlags est vide.",
+      "paruSudoFlags": "Les paramètres de paru définissent SudoFlags, que paru transmettrait à pkexec. Videz SudoFlags dans votre paru.conf, puis recompilez-le.",
+      "listFailed": "pacman n'a pas pu lister les paquets AUR (code de sortie {code}). {output}",
+      "depUnchecked": "sa dépendance « {dependency} » ne peut pas être vérifiée.",
+      "depsFailed": "pacman n'a pas pu vérifier ses dépendances (code de sortie {code}). {output}",
+      "depUnmet": "sa dépendance « {dependency} » n'est pas satisfaite : les dépôts proposent {name} {version}.",
+      "depNoVersion": "sa dépendance « {dependency} » ne peut pas être vérifiée : les dépôts ne nomment aucune version de {name}.",
+      "settingsFailed": "{program} n'a pas pu afficher ses paramètres (code de sortie {code}).",
+      "notInAur": "{name} n'est pas dans l'AUR.",
+      "needsAurPackages": "il nécessite ces paquets AUR, qui ne sont pas installés : {names}. Installez d'abord chacun par son propre installateur AUR, puis celui-ci."
+    },
+    "flatpak": {
+      "listFailed": "Flatpak n'a pas pu lister les applications installées (code de sortie {code}). {output}",
+      "notAnId": "« {id} » n'est pas un identifiant d'application Flatpak.",
+      "refreshFailed": "Flatpak n'a pas pu mettre à jour les listes d'applications de ses dépôts distants (code de sortie {code}). {output}"
+    },
+    "snap": {
+      "notAName": "« {name} » n'est pas un nom de snap.",
+      "needsClassic": "{id} nécessite le confinement classique : il peut modifier le système en dehors du bac à sable dans lequel les snaps s'exécutent habituellement, donc cette application ne l'installe pas. Pour l'installer malgré tout, exécutez « snap install --classic {id} » dans un terminal.",
+      "classic": "confinement classique",
+      "listFailed": "Snap n'a pas pu lister les snaps installés (code de sortie {code}). {output}"
+    },
+    "homebrew": {
+      "listFailed": "Homebrew n'a pas pu lister les paquets installés (code de sortie {code}). {output}",
+      "listUnreadable": "La liste des paquets installés de Homebrew n'a pas pu être lue : {error}",
+      "updateFailed": "Homebrew n'a pas pu se mettre à jour (code de sortie {code}). {output}"
+    },
+    "packageKit": {
+      "notAName": "« {id} » n'est pas un paquet de votre distribution.",
+      "ended": "{what} : PackageKit s'est terminé avec le code de sortie {code}.",
+      "why": "{what} : {why}",
+      "listFailed": "PackageKit n'a pas pu lister les paquets installés",
+      "updatesFailed": "PackageKit n'a pas pu lister les mises à jour",
+      "notFound": "PackageKit n'a pas pu le trouver",
+      "nothingToDo": "il n'y avait rien à faire (code de sortie {code})",
+      "cancelled": "l'autorisation n'a pas été accordée, rien n'a été modifié (code de sortie {code})",
+      "needsConfirmation": "nécessite votre confirmation dans l'outil logiciel du système, rien n'a été modifié (code de sortie {code})",
+      "untrusted": "un paquet n'est pas signé par une clé de confiance pour ce système, rien n'a été modifié (code de sortie {code})",
+      "failed": "PackageKit n'a pas pu le faire (code de sortie {code})",
+      "searchFailed": "La recherche a échoué",
+      "notInRepos": "{id} ne se trouve pas dans les dépôts de votre distribution.",
+      "removalFailed": "PackageKit n'a pas pu déterminer la suppression"
+    },
+    "words": {
+      "description": {
+        "windows": "Installez, mettez à jour et supprimez des programmes depuis les catalogues winget.",
+        "linux": "Installez, mettez à jour et supprimez des applications Flatpak, des applications Snap, les paquets de votre distribution et les paquets AUR.",
+        "macos": "Installez, mettez à jour et supprimez des formules et des casks Homebrew."
+      },
+      "programs": {
+        "aur": {
+          "linux": "paru ou yay (AUR)"
+        }
+      },
+      "needs": {
+        "windows": "L'installation nécessite Internet et winget (Programme d'installation d'application). Certains programmes d'installation demandent les droits administrateur via leur propre invite UAC ; cette application ne démarre pas en administrateur.",
+        "linux": "La recherche et l'installation nécessitent Internet et Flatpak. Les applications de votre propre installation Flatpak s'installent sans invite ; les modifications de l'installation système demandent l'autorisation via pkexec. Les paquets de votre distribution passent par PackageKit, lorsqu'il est installé : pour leurs modifications, le système demande lui-même l'autorisation. Les applications Snap passent par snapd, lorsqu'il est installé. Les paquets AUR sont proposés lorsque paru ou yay est installé : chacun n'est compilé par vous qu'après confirmation de la lecture de son PKGBUILD, puis installé via pkexec.",
+        "macos": "La recherche et l'installation nécessitent Internet et Homebrew (brew.sh). Homebrew s'exécute avec vos droits ; le programme d'installation d'une application peut lui-même demander votre mot de passe."
+      },
+      "reasons": {
+        "winget": {
+          "windows": "nécessite winget"
+        },
+        "homebrew": {
+          "windows": "nécessite Homebrew",
+          "linux": "nécessite Homebrew",
+          "macos": "nécessite Homebrew"
+        },
+        "flatpak": {
+          "windows": "nécessite Flatpak",
+          "linux": "nécessite Flatpak",
+          "macos": "nécessite Flatpak"
+        }
+      }
+    }
+  },
+  "systemReport": {
+    "generate": "Générer le rapport",
+    "back": "Retour aux informations système",
+    "name": "Rapport système",
+    "description": "Un rapport en texte brut sur ce PC, destiné au support : vous choisissez les sections et les données personnelles à retirer, consultez le texte exact, puis l'enregistrez ou le copiez.",
+    "note": "Le rapport lui-même est toujours rédigé en anglais, quelle que soit la langue de l'application, afin que le support puisse le lire.",
+    "use": {
+      "disk": "À l'enregistrement",
+      "when": "Pendant l'affichage de sa page"
+    },
+    "page": {
+      "pickOne": "Choisissez au moins une section",
+      "ready_one": "Rapport prêt : {count} section",
+      "ready_other": "Rapport prêt : {count} sections",
+      "save": "Enregistrer le rapport…",
+      "copy": "Copier",
+      "copied": "Copié",
+      "savedTo": "Enregistré dans {path}",
+      "saved": "Enregistré : {path}",
+      "saveFailed": "Impossible d'enregistrer le rapport : {error}",
+      "whatGoesIn": "Contenu du rapport",
+      "addonOff": "L'extension {name} est désactivée.",
+      "turnOn": "L'activer",
+      "removePersonal": "Supprimer les données personnelles",
+      "preview": "Aperçu",
+      "previewSub": "Exactement ce qui est enregistré et copié",
+      "noneHere": "Aucune dans ce rapport",
+      "valuesRemoved_one": "{count} valeur supprimée",
+      "valuesRemoved_other": "{count} valeurs supprimées",
+      "valuesShown_one": "{count} valeur affichée",
+      "valuesShown_other": "{count} valeurs affichées",
+      "noneRemoved": "Aucune donnée personnelle n'est supprimée. Relisez l'aperçu avant de le partager.",
+      "removed_one": "{count} valeur personnelle est supprimée. Relisez l'aperçu avant de le partager.",
+      "removed_other": "{count} valeurs personnelles sont supprimées. Relisez l'aperçu avant de le partager.",
+      "facts_one": "{count} information sur le matériel et le système",
+      "facts_other": "{count} informations sur le matériel et le système",
+      "sensorsAbout": "Utilisation, températures, consommation et état des disques en ce moment"
+    },
+    "sections": {
+      "systemInfo": "Informations système",
+      "sensors": "Capteurs",
+      "drivers": "Pilotes en erreur",
+      "installedApps": "Applications installées"
+    },
+    "personal": {
+      "userName": "Nom d'utilisateur",
+      "computerName": "Nom de l'ordinateur",
+      "serialNumbers": "Numéros de série",
+      "macAddresses": "Adresses MAC",
+      "ipAddresses": "Adresses IP"
+    }
+  },
+  "shell": {
+    "pages": {
+      "summary": "Résumé",
+      "performance": "Performances",
+      "processes": "Processus",
+      "systemInfo": "Informations système",
+      "appHistory": "Historique des applications",
+      "startup": "Applications au démarrage",
+      "users": "Utilisateurs",
+      "services": "Services",
+      "settings": "Paramètres"
+    },
+    "nav": {
+      "addons": "Extensions"
+    },
+    "menu": {
+      "file": "Fichier",
+      "exit": "Quitter",
+      "view": "Affichage",
+      "refreshNow": "Actualiser maintenant",
+      "updateSpeed": "Vitesse de mise à jour",
+      "alwaysOnTop": "Toujours au premier plan",
+      "darkMode": "Mode sombre",
+      "help": "Aide",
+      "tagline": "Votre gestionnaire des tâches, conçu de zéro."
+    },
+    "header": {
+      "refresh": "Actualiser",
+      "refreshTip": "Actualiser maintenant (F5)"
+    },
+    "status": {
+      "paused": "Mises à jour en pause",
+      "healthy": "Fournisseurs natifs opérationnels",
+      "degraded": "Fournisseurs natifs dégradés",
+      "unavailable": "Fournisseurs natifs indisponibles",
+      "starting": "Démarrage…",
+      "processes_one": "{count} processus",
+      "processes_other": "{count} processus",
+      "ip": "IP {ip}",
+      "generation": "Génération {generation}"
+    },
+    "run": {
+      "title": "Exécuter une nouvelle tâche",
+      "prompt": "Saisissez le nom d'un programme, d'un dossier, d'un document ou d'une ressource Internet : il s'ouvrira pour vous.",
+      "admin": "Créer cette tâche avec les privilèges administrateur",
+      "ok": "OK",
+      "cancel": "Annuler",
+      "asking": "Demande des droits administrateur pour lancer « {name} »",
+      "started": "« {name} » lancé"
+    },
+    "close": {
+      "title": "Fermer l'application ?",
+      "closing": "Fermeture à la fin de l'étape en cours…",
+      "close": "Fermer",
+      "cancel": "Annuler"
+    },
+    "unsaved": {
+      "turnOff": "Désactiver {name} ?",
+      "title": "{name} contient des travaux non enregistrés",
+      "save": "Enregistrer",
+      "discard": "Ignorer",
+      "cancel": "Annuler"
+    },
+    "notify": {
+      "ended": "{name} terminé",
+      "endedMany_one": "{count} processus terminé",
+      "endedMany_other": "{count} processus terminés",
+      "suspended": "{name} suspendu",
+      "suspendedMany_one": "{count} processus suspendu",
+      "suspendedMany_other": "{count} processus suspendus",
+      "resumed": "{name} repris",
+      "resumedMany_one": "{count} processus repris",
+      "resumedMany_other": "{count} processus repris",
+      "efficiency": "Mode Efficacité activé pour {name}",
+      "efficiencyMany_one": "Mode Efficacité activé pour {count} processus",
+      "efficiencyMany_other": "Mode Efficacité activé pour {count} processus",
+      "affinity": "Affinité processeur définie pour {name}",
+      "affinityMany_one": "Affinité processeur définie pour {count} processus",
+      "affinityMany_other": "Affinité processeur définie pour {count} processus",
+      "priority": "Priorité définie sur {priority}",
+      "saved": "Enregistré : {path}",
+      "notSaved": "Enregistrement impossible : {error}",
+      "copied": "« {text} » copié",
+      "serviceStarted": "{name} démarré",
+      "serviceStopped": "{name} arrêté",
+      "serviceRestarted": "{name} redémarré",
+      "serviceAtBoot": "{name} démarrera avec le système",
+      "serviceNotAtBoot": "{name} ne démarrera pas avec le système",
+      "startupEnabled": "{name} activé",
+      "startupDisabled": "{name} désactivé",
+      "scheduledOn": "{name} activé",
+      "scheduledOff": "{name} désactivé",
+      "scheduledStarted": "{name} lancé"
+    },
+    "errors": {
+      "fileDialog": "La boîte de dialogue de fichier n'a pas pu s'afficher : {reason}.",
+      "reveal": "L'Explorateur de fichiers n'a pas pu afficher cet élément.",
+      "notificationQueue": "Impossible de mettre la notification en file d'attente.",
+      "notificationThread": "Impossible de démarrer le thread de notification : {error}",
+      "notificationExit": "Impossible d'afficher la notification ({tool}, code de sortie {code}). {said}",
+      "notificationNotStarted": "Impossible d'afficher la notification : {tool} n'a pas démarré.",
+      "noNotificationService": "Ce bureau ne dispose d'aucun service de notifications."
+    },
+    "switch": {
+      "on": "Activée",
+      "off": "Désactivée"
+    },
+    "confirm": {
+      "cancel": "Annuler"
+    }
+  },
+  "performance": {
+    "cpu": {
+      "handles": {
+        "windows": "Handles :",
+        "linux": "Descripteurs de fichiers :",
+        "macos": "Handles :"
+      }
+    },
+    "title": "Performances",
+    "menu": {
+      "changeGraph": "Changer le graphique en",
+      "overall": "Utilisation globale",
+      "logical": "Processeurs logiques",
+      "kernel": "Afficher les temps noyau",
+      "copy": "Copier",
+      "copied": "Copié"
+    },
+    "devices": {
+      "cpu": "CPU",
+      "memory": "Mémoire",
+      "network": "Réseau",
+      "cpuPower": "Puissance CPU",
+      "disk": "Disque {number}",
+      "diskLetters": "Disque {number} ({letters})",
+      "logicalProcessors_one": "{count} processeur logique",
+      "logicalProcessors_other": "{count} processeurs logiques",
+      "interfaces_one": "{count} interface réseau",
+      "interfaces_other": "{count} interfaces réseau",
+      "interfacesCombined_one": "{count} interface réseau combinée",
+      "interfacesCombined_other": "{count} interfaces réseau combinées",
+      "sentReceived": "Env. : {sent}  Rec. : {received}",
+      "gpuAdapter": "Adaptateur GPU",
+      "cpuPackage": "Boîtier CPU"
+    },
+    "graphs": {
+      "utilization": "% d'utilisation",
+      "memory": "Utilisation de la mémoire",
+      "activeTime": "% de temps actif",
+      "throughput": "Débit",
+      "byEngine": "% d'utilisation par moteur",
+      "packagePower": "Puissance du boîtier CPU",
+      "byLogical": "% d'utilisation par processeur logique",
+      "hardFaults": "Défauts de page matériels, pages lues depuis le disque (pagination sur fichier incluse)",
+      "diskTransfer": "Taux de transfert du disque",
+      "engines": "Moteurs",
+      "overall": "Global",
+      "core": "CPU {index}",
+      "dedicated": "Mémoire GPU dédiée",
+      "shared": "Mémoire GPU partagée"
+    },
+    "groups": {
+      "now": "Maintenant",
+      "chip": "Puce",
+      "power": "Alimentation",
+      "system": "Système",
+      "swap": "Swap",
+      "modules": "Barrettes",
+      "sinceStart": "Depuis le démarrage",
+      "drive": "Lecteur",
+      "interfaces": "Interfaces",
+      "card": "Carte"
+    },
+    "stats": {
+      "utilization": "Utilisation",
+      "speed": "Vitesse",
+      "processes": "Processus",
+      "threads": "Threads",
+      "upTime": "Durée de fonctionnement",
+      "fastStartup": "Démarrage rapide :",
+      "maxSpeed": "Vitesse max. :",
+      "baseSpeed": "Vitesse de base :",
+      "sockets": "Sockets :",
+      "physicalCores": "Cœurs physiques :",
+      "performanceCores": "Cœurs de performance :",
+      "efficiencyCores": "Cœurs d'efficacité :",
+      "logicalProcessors": "Processeurs logiques :",
+      "virtualization": "Virtualisation :",
+      "virtualMachine": "Machine virtuelle :",
+      "l1": "Cache L1 :",
+      "l2": "Cache L2 :",
+      "l3": "Cache L3 :",
+      "frequencyDriver": "Pilote de fréquence :",
+      "frequencyGovernor": "Régulateur de fréquence :",
+      "powerPreference": "Préférence d'alimentation :",
+      "pressure": "Pression :",
+      "inUse": "Utilisée",
+      "available": "Disponible",
+      "committed": "Engagée",
+      "cached": "En cache",
+      "swapUsed": "Swap utilisé",
+      "swapAvailable": "Swap disponible",
+      "slotsUsed": "Emplacements utilisés",
+      "formFactor": "Format",
+      "type": "Type",
+      "compressed": "Compressée",
+      "pageIns": "Pages chargées",
+      "hardFaults": "Défauts de page matériels",
+      "wired": "Mémoire fixe :",
+      "readSpeed": "Vitesse de lecture",
+      "writeSpeed": "Vitesse d'écriture",
+      "totalRead": "Total lu",
+      "totalWritten": "Total écrit",
+      "activeTime": "Temps d'activité",
+      "responseTime": "Temps de réponse moyen",
+      "capacity": "Capacité",
+      "formatted": "Formaté",
+      "systemDisk": "Disque système",
+      "receive": "Réception",
+      "send": "Envoi",
+      "totalReceived": "Total reçu",
+      "totalSent": "Total envoyé",
+      "interfaceName": "Nom de l'interface",
+      "connectionType": "Type de connexion",
+      "hardwareAddress": "Adresse matérielle",
+      "ipv4": "Adresse IPv4",
+      "ipv6": "Adresse IPv6",
+      "receiveBits": "Réception (débit) :",
+      "sendBits": "Envoi (débit) :",
+      "clockSpeed": "Fréquence",
+      "powerDraw": "Consommation",
+      "sharedMemory": "Mémoire GPU partagée :",
+      "videoEncode": "Encodage vidéo :",
+      "videoDecode": "Décodage vidéo :",
+      "temperature": "Température :",
+      "graphicsApi": "API graphique :",
+      "pciExpress": "PCI Express :",
+      "driverVersion": "Version du pilote :",
+      "physicalLocation": "Emplacement physique :",
+      "average": "Moyenne",
+      "peak": "Pic",
+      "source": "Source",
+      "machineFacts": "Informations matérielles :"
+    },
+    "values": {
+      "yes": "Oui",
+      "no": "Non",
+      "enabled": "Activé",
+      "disabled": "Désactivé",
+      "unavailable": "Indisponible",
+      "multiple": "Multiple",
+      "allInterfaces": "Toutes les interfaces",
+      "combined": "Combiné",
+      "notAvailable": "N/A",
+      "slotsOf": "{used} sur {total}",
+      "pagesPerSecond": "{count} pages/s",
+      "milliseconds": "{value} ms",
+      "energyMeter": "Compteur d'énergie Windows"
+    },
+    "pressure": {
+      "normal": "Normale",
+      "warning": "Avertissement",
+      "critical": "Critique"
+    }
+  },
+  "elevation": {
+    "cancelled": {
+      "windows": "Annulé : Windows n'a pas obtenu l'autorisation administrateur.",
+      "linux": "Annulé : Linux n'a pas obtenu l'autorisation administrateur.",
+      "macos": "Annulé : macOS n'a pas obtenu l'autorisation administrateur."
+    }
+  },
+  "services": {
+    "title": "Services",
+    "filter": "Filtrer les services",
+    "readFailed": "Impossible de lire les services",
+    "couldNotRead": "Impossible de lire {notice}",
+    "protectedBySip": "Protégé par la protection de l'intégrité système : macOS ne permet pas de modifier cette tâche.",
+    "sourceNote": {
+      "windows": "Issu du Gestionnaire de contrôle des services, lu à l'ouverture de la page, lors de l'actualisation et après chaque démarrage, arrêt ou redémarrage.",
+      "linux": "Issu des gestionnaires de services de ce système, lu à l'ouverture de la page et lors de l'actualisation.",
+      "macos": "Issu de launchd, lu à l'ouverture de la page, lors de l'actualisation et après chaque démarrage, arrêt ou redémarrage."
+    },
+    "headline": {
+      "count_one": "{count} service",
+      "count_other": "{count} services",
+      "running_one": "{count} en cours",
+      "running_other": "{count} en cours",
+      "stopped_one": "{count} arrêté",
+      "stopped_other": "{count} arrêtés",
+      "failed_one": "{count} en échec",
+      "failed_other": "{count} en échec",
+      "withParts": "{services} ({parts})"
+    },
+    "columns": {
+      "name": "Nom",
+      "pid": "PID",
+      "description": "Description",
+      "status": "État",
+      "startType": "Type de démarrage",
+      "scope": "Portée",
+      "source": "Source"
+    },
+    "actions": {
+      "start": "Démarrer",
+      "stop": "Arrêter",
+      "restart": "Redémarrer",
+      "disableAtBoot": "Désactiver au démarrage",
+      "disableAtLogin": "Désactiver à la connexion",
+      "enableAtBoot": "Activer au démarrage",
+      "enableAtLogin": "Activer à la connexion",
+      "goToProcess": "Aller au processus",
+      "copyName": "Copier le nom",
+      "searchOnline": "Rechercher en ligne"
+    },
+    "value": {
+      "running": "En cours",
+      "stopped": "Arrêté",
+      "failed": "En échec",
+      "starting": "Démarrage en cours",
+      "stopping": "Arrêt en cours",
+      "paused": "En pause",
+      "pausing": "Mise en pause",
+      "resuming": "Reprise",
+      "activating": "Activation",
+      "deactivating": "Désactivation",
+      "reloading": "Rechargement",
+      "exited": "Terminé",
+      "unknown": "Inconnu",
+      "automatic": "Automatique",
+      "manual": "Manuel",
+      "enabled": "Activé",
+      "disabled": "Désactivé",
+      "static": "Statique",
+      "masked": "Masqué",
+      "generated": "Généré",
+      "indirect": "Indirect",
+      "boot": "Démarrage",
+      "system": "Système",
+      "user": "Utilisateur",
+      "atBoot": "Au démarrage",
+      "atLogin": "À la connexion",
+      "disabledAtBoot": "Désactivé au démarrage",
+      "disabledAtLogin": "Désactivé à la connexion",
+      "onDemand": "À la demande",
+      "maintenance": "Maintenance",
+      "refreshing": "Actualisation",
+      "reload": "Recharger",
+      "reloadSignal": "Signal de rechargement",
+      "reloadNotify": "Notification de rechargement",
+      "enabledRuntime": "Activé à l'exécution",
+      "linked": "Lié",
+      "linkedRuntime": "Lié à l'exécution",
+      "alias": "Alias",
+      "maskedRuntime": "Masqué à l'exécution",
+      "transient": "Transitoire",
+      "bad": "Défectueux",
+      "inactive": "Inactif",
+      "hotplugged": "À chaud",
+      "scheduled": "Planifié"
+    },
+    "errors": {
+      "openList": "Impossible d'ouvrir la liste des services.",
+      "readList": "Impossible de lire la liste des services.",
+      "accessDenied": "Accès refusé pour « {name} ». Lancez l'application en tant qu'administrateur pour modifier les services.",
+      "notAName": "« {name} » n'est pas un nom de service.",
+      "unknownManager": "« {name} » appartient à un gestionnaire de services que cette application ne connaît pas.",
+      "cannotControl": "Les services de {source} ne peuvent pas être démarrés ou arrêtés depuis cette page.",
+      "runitMissing": "Le dossier depuis lequel runit supervise ses services est introuvable.",
+      "notAnAction": "« {action} » n'est pas une action possible pour un service.",
+      "noServiceFolder": "« {name} » n'a pas de dossier de service auquel se lier.",
+      "sipRefused": "macOS a refusé : cette tâche est protégée par la protection de l'intégrité système.",
+      "keptAlive": "launchd maintient cette tâche active et la relancerait aussitôt. Désactivez-la pour qu'elle ne démarre plus au lancement du système ni à la connexion.",
+      "systemctlNotFound": "systemctl est introuvable sur ce système.",
+      "systemctlNotStarted": "systemctl n'a pas pu être lancé : {error}",
+      "programFailed": "{program} a échoué (code de sortie {code}).",
+      "programEnded": "{program} s'est terminé avec le code {code}",
+      "programNotStarted": "{program} n'a pas pu être lancé."
+    }
+  },
+  "startup": {
+    "title": "Applications au démarrage",
+    "unavailable": "Les applications au démarrage ne sont pas listées sur ce système",
+    "couldNotRead": "Impossible de lire {notice}",
+    "invalidTab": "{value} (onglets valides : apps, scheduled)",
+    "band": {
+      "sub": "{sources}, lu à l'ouverture de la page et lors de l'actualisation.",
+      "subWithOff_one": "{count} d'entre elles est désactivée. {sources}, lu à l'ouverture de la page et lors de l'actualisation.",
+      "subWithOff_other": "{count} d'entre elles sont désactivées. {sources}, lu à l'ouverture de la page et lors de l'actualisation."
+    },
+    "headline": {
+      "none": "Aucune application au démarrage trouvée",
+      "enabled_one": "{count} application au démarrage sur {total} est activée",
+      "enabled_other": "{count} applications au démarrage sur {total} sont activées"
+    },
+    "columns": {
+      "name": "Nom",
+      "status": "État",
+      "location": "Emplacement",
+      "command": "Commande"
+    },
+    "actions": {
+      "enable": "Activer",
+      "disable": "Désactiver",
+      "remove": "Supprimer",
+      "addBack": "Rajouter",
+      "openLocation": "Ouvrir l'emplacement du fichier",
+      "searchOnline": "Rechercher en ligne"
+    },
+    "status": {
+      "enabled": "Activée",
+      "disabled": "Désactivée",
+      "removed": "Supprimée"
+    },
+    "location": {
+      "loginItem": "Élément de connexion",
+      "userLaunchAgent": "LaunchAgent utilisateur",
+      "macLaunchAgent": "LaunchAgent à l'échelle du Mac",
+      "launchDaemon": "LaunchDaemon",
+      "registryUser": "Registre (utilisateur actuel)",
+      "registryAll": "Registre (tous les utilisateurs)",
+      "startupFolder": "Dossier de démarrage",
+      "userService": "Service utilisateur",
+      "userAutostart": "Démarrage automatique utilisateur",
+      "systemAutostart": "Démarrage automatique système"
+    },
+    "sources": {
+      "windows": "Issues des clés Run et des dossiers de démarrage",
+      "linux": "Issues des dossiers de démarrage automatique de l'utilisateur et du système, et des services systemd de l'utilisateur",
+      "macos": "Issues de vos éléments de connexion, de vos LaunchAgents, ainsi que des LaunchAgents et LaunchDaemons à l'échelle du Mac"
+    },
+    "notice": {
+      "autostartFolders": "dossiers de démarrage automatique",
+      "systemdUserServices": "services utilisateur systemd",
+      "loginItems": "éléments de connexion",
+      "yourLaunchAgents": "vos LaunchAgents",
+      "macLaunchAgents": "LaunchAgents à l'échelle du Mac",
+      "launchDaemons": "LaunchDaemons"
+    },
+    "errors": {
+      "gone": "Cette application au démarrage n'est plus dans la liste",
+      "accessDenied": "Accès refusé. Lancez l'application en tant qu'administrateur pour modifier cette entrée.",
+      "rememberRemoved": "Impossible de mémoriser l'élément de connexion supprimé : {error}",
+      "programEnded": "{program} s'est terminé avec le code {code}",
+      "programFailed": "{program} a échoué (code de sortie {code}).",
+      "launchctlNotStarted": "launchctl n'a pas pu être lancé.",
+      "osascriptNotStarted": "osascript n'a pas pu être lancé.",
+      "notALaunchdJob": "« {label} » n'est pas une tâche launchd.",
+      "notALoginItem": "« {name} » n'est pas un élément de connexion.",
+      "automationDenied": "autorisez cette application à contrôler System Events dans Réglages système › Confidentialité et sécurité › Automatisation pour les voir",
+      "systemctlUnavailable": "systemctl n'est pas disponible.",
+      "userManagerNotRunning": "Le gestionnaire de services utilisateur n'est pas en cours d'exécution.",
+      "userAutostartUnknown": "Le dossier de démarrage automatique de l'utilisateur est inconnu.",
+      "couldNotChange": "Impossible de modifier {key} : {error}"
+    },
+    "tabs": {
+      "apps": "Applications",
+      "scheduled": "Tâches planifiées"
+    },
+    "scheduled": {
+      "unavailable": "Les tâches planifiées ne sont pas listées sur ce système",
+      "bandSub": "{sources}, lu à l'ouverture de la page et lors de l'actualisation.",
+      "headline": {
+        "none": "Aucune tâche planifiée trouvée",
+        "on_one": "{count} tâche sur {total} est activée",
+        "on_other": "{count} tâches sur {total} sont activées",
+        "listed_one": "{count} tâche est listée",
+        "listed_other": "{count} tâches sont listées"
+      },
+      "notShown_one": "{count} tâche n'est pas affichée : ce compte ne peut pas la lire",
+      "notShown_other": "{count} tâches ne sont pas affichées : ce compte ne peut pas les lire",
+      "showSystem": "Afficher les tâches système",
+      "columns": {
+        "name": "Nom",
+        "unitStarted": "Unité lancée",
+        "program": "Programme",
+        "lastRun": "Dernière exécution",
+        "nextRun": "Prochaine exécution",
+        "status": "État",
+        "trigger": "Déclencheur",
+        "lastResult": "Dernier résultat",
+        "publisher": "Éditeur"
+      },
+      "status": {
+        "on": "Activée",
+        "off": "Désactivée",
+        "none": "—"
+      },
+      "rowSpoken": "{name}, {status}",
+      "actions": {
+        "turnOff": "Désactiver",
+        "turnOn": "Activer",
+        "runNow": "Exécuter maintenant"
+      },
+      "sources": {
+        "macos": "Issues de vos LaunchAgents et des LaunchAgents et LaunchDaemons à l'échelle du Mac qui s'exécutent selon un calendrier ou un intervalle",
+        "linux": "Issues des minuteurs systemd de l'utilisateur et du système, et des tables cron que l'utilisateur peut lire",
+        "windows": "Issues du Planificateur de tâches"
+      },
+      "notice": {
+        "systemdUserTimers": "minuteurs systemd utilisateur",
+        "systemdSystemTimers": "minuteurs systemd système",
+        "cronTables": "tables cron",
+        "taskScheduler": "Planificateur de tâches"
+      },
+      "viewOnly": {
+        "cron": "Les tâches cron ne peuvent être que consultées ici : l'application ne modifie jamais une crontab."
+      },
+      "errors": {
+        "gone": "Cette tâche planifiée n'est plus dans la liste",
+        "cannotChange": "{name} ne peut pas être désactivé ou activé",
+        "cannotRun": "{name} ne peut pas être exécuté maintenant",
+        "notATimer": "Ce n'est pas un minuteur systemd",
+        "noSystemd": "systemd n'est pas en cours d'exécution ici",
+        "adminToChange": "Droits administrateur nécessaires pour modifier cette tâche",
+        "adminToRun": "Droits administrateur nécessaires pour exécuter cette tâche",
+        "notATask": "Ce n'est pas une tâche du Planificateur de tâches",
+        "taskSchedulerUnreadable": "Le Planificateur de tâches n'a pas pu être lu : {error}",
+        "taskSchedulerSaid": "Le Planificateur de tâches a répondu {code}",
+        "foldersNotRead_one": "{count} dossier de tâches auquel ce compte ne peut pas accéder",
+        "foldersNotRead_other": "{count} dossiers de tâches auxquels ce compte ne peut pas accéder"
+      },
+      "trigger": {
+        "onEvent": "Sur un événement",
+        "oneTime": "Une seule fois",
+        "daily": "Quotidien",
+        "weekly": "Hebdomadaire",
+        "monthly": "Mensuel",
+        "onIdle": "À l'inactivité",
+        "atCreation": "À la création de la tâche",
+        "atStartup": "Au démarrage",
+        "atLogOn": "À la connexion",
+        "onSessionChange": "Au changement de session",
+        "custom": "Personnalisé"
+      },
+      "result": {
+        "success": "Réussi (0x0)",
+        "running": "En cours (0x41301)"
+      },
+      "interval": {
+        "day_one": "Chaque jour",
+        "day_other": "Tous les {count} jours",
+        "hour_one": "Chaque heure",
+        "hour_other": "Toutes les {count} heures",
+        "minute_one": "Chaque minute",
+        "minute_other": "Toutes les {count} minutes",
+        "second_one": "Chaque seconde",
+        "second_other": "Toutes les {count} secondes"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "Dimanches",
+          "monday": "Lundis",
+          "tuesday": "Mardis",
+          "wednesday": "Mercredis",
+          "thursday": "Jeudis",
+          "friday": "Vendredis",
+          "saturday": "Samedis"
+        },
+        "months": {
+          "january": "janvier",
+          "february": "février",
+          "march": "mars",
+          "april": "avril",
+          "may": "mai",
+          "june": "juin",
+          "july": "juillet",
+          "august": "août",
+          "september": "septembre",
+          "october": "octobre",
+          "november": "novembre",
+          "december": "décembre"
+        },
+        "dayOfMonth": "Le {day} du mois",
+        "inMonth": "en {month}",
+        "everyDay": "Tous les jours",
+        "atTime": "à {time}",
+        "everyMinuteOfHour": "chaque minute de {from} à {to}",
+        "everyHourAt": "toutes les heures à :{minute}",
+        "everyMinute": "chaque minute",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}, {time}"
+      }
+    }
+  },
+  "summary": {
+    "title": "Résumé",
+    "headings": {
+      "resources": "Ressources · dernière minute",
+      "devices": "Périphériques"
+    },
+    "metrics": {
+      "cpu": {
+        "title": "CPU",
+        "busy": "Votre PC est sollicité : CPU à {value}",
+        "saturated": "Votre PC est sous forte charge : le CPU est saturé",
+        "mostGoesTo": "La plus grande part du CPU va à {name} ({figure})",
+        "unused": "Aucun processus n'utilise le CPU"
+      },
+      "memory": {
+        "title": "Mémoire",
+        "busy": "Votre PC est sollicité : mémoire à {value}",
+        "saturated": "Votre PC est sous forte charge : la mémoire est saturée",
+        "mostGoesTo": "La plus grande part de la mémoire va à {name} ({figure})",
+        "unused": "Aucun processus n'utilise la mémoire"
+      },
+      "disk": {
+        "title": "Disque",
+        "busy": "Votre PC est sollicité : disque à {value}",
+        "saturated": "Votre PC est sous forte charge : le disque est saturé",
+        "mostGoesTo": "La plus grande part du disque va à {name} ({figure})",
+        "unused": "Aucun processus n'utilise le disque"
+      },
+      "network": {
+        "title": "Réseau",
+        "busy": "Votre PC est sollicité : réseau à {value}",
+        "saturated": "Votre PC est sous forte charge : le réseau est saturé",
+        "mostGoesTo": "La plus grande part du réseau va à {name} ({figure})",
+        "unused": "Aucun processus n'utilise le réseau"
+      },
+      "gpu": {
+        "title": "GPU",
+        "busy": "Votre PC est sollicité : GPU à {value}",
+        "saturated": "Votre PC est sous forte charge : le GPU est saturé",
+        "mostGoesTo": "La plus grande part du GPU va à {name} ({figure})",
+        "unused": "Aucun processus n'utilise le GPU"
+      }
+    },
+    "pressure": {
+      "calm": "Calme",
+      "busy": "Sollicité",
+      "saturated": "Saturé"
+    },
+    "chip": {
+      "calm": "Tout va bien",
+      "busy": "Sollicité",
+      "saturated": "Sous charge"
+    },
+    "verdict": {
+      "waiting": "En attente du premier relevé",
+      "nothing": "Pas encore assez de données pour juger",
+      "calm": "Votre PC fonctionne sans problème"
+    },
+    "network": {
+      "noAdapter": "Aucun adaptateur",
+      "adapters_one": "{count} adaptateur",
+      "adapters_other": "{count} adaptateurs combinés"
+    },
+    "disk": {
+      "readWrite": "L {read}  É {write}"
+    },
+    "cpu": {
+      "processors": "{count} processeurs logiques",
+      "processorsAndSpeed": "{count} processeurs logiques · Vitesse {speed}"
+    },
+    "memory": {
+      "footer": "Disponible {available} · En cache {cached} · Swap {swap}"
+    },
+    "band": {
+      "line": "CPU {cpu} · mémoire {memory} · {processes}",
+      "lineWithSpeed": "CPU {cpu} à {speed} · mémoire {memory} · {processes}",
+      "processes_one": "{count} processus",
+      "processes_other": "{count} processus"
+    },
+    "consumers": {
+      "title": "Qui l'utilise",
+      "disk": "Disque et E/S",
+      "diskNote": "lectures et écritures des processus",
+      "seeAll": "Voir tous les processus →"
+    },
+    "tiles": {
+      "noReading": "Aucune mesure",
+      "noGpuReading": "température et consommation : aucune mesure",
+      "readWrite": "Lecture {read}  Écriture {write}",
+      "active": "Actif {active}",
+      "gpu": "GPU",
+      "gpus": "GPU",
+      "cpuPackage": "Boîtier CPU",
+      "cpuPower": "Puissance CPU"
+    }
+  },
+  "systemInfo": {
+    "title": "Informations système",
+    "header": {
+      "up": "{identity} · en marche depuis {up}"
+    },
+    "copyAll": "Tout copier",
+    "showText": "Afficher en texte",
+    "hideText": "Masquer le texte",
+    "sections": {
+      "memory": "Mémoire",
+      "storage": "Stockage",
+      "board": "Carte mère et micrologiciel",
+      "network": "Réseau",
+      "security": "Sécurité"
+    },
+    "fields": {
+      "computerName": "Nom de l'ordinateur",
+      "operatingSystem": "Système d'exploitation",
+      "version": "Version",
+      "kernel": "Noyau",
+      "architecture": "Architecture",
+      "processor": "Processeur",
+      "cores": "Cœurs",
+      "logicalProcessors": "Processeurs logiques",
+      "maxSpeed": "Vitesse max.",
+      "baseSpeed": "Vitesse de base",
+      "speed": "Vitesse",
+      "cache": "Cache",
+      "virtualization": "Virtualisation",
+      "usableMemory": "Mémoire utilisable",
+      "installedMemory": "Mémoire installée",
+      "memoryType": "Type de mémoire",
+      "slots": "Emplacements",
+      "swap": "Swap",
+      "pageFile": "Fichier d'échange",
+      "graphics": "Carte graphique",
+      "disks": "Disques",
+      "localIp": "IP locale",
+      "networkAdapters": "Adaptateurs réseau",
+      "upTime": "Durée de fonctionnement",
+      "session": "Session",
+      "desktop": "Bureau",
+      "vendor": "Fabricant",
+      "board": "Carte",
+      "biosMaker": "Fabricant du BIOS",
+      "bios": "BIOS",
+      "model": "Modèle",
+      "sip": "Protection de l'intégrité système",
+      "gatekeeper": "Gatekeeper"
+    },
+    "values": {
+      "enabled": "Activée",
+      "disabled": "Désactivée",
+      "slotsUsed": "{used} sur {total} utilisés",
+      "driver": "pilote {version}",
+      "systemDisk": "disque système",
+      "graphics": "Graphique",
+      "makerGraphics": "Carte graphique {maker}"
+    },
+    "bands": {
+      "upTo": "jusqu'à {speed}",
+      "base": "base {speed}",
+      "cores": "{count} cœurs",
+      "threads": "{count} threads",
+      "slotsUsed": "{used} emplacements sur {total} utilisés",
+      "usable": "utilisable par le système",
+      "more": "plus {count}",
+      "disks_one": "{count} disque",
+      "disks_other": "{count} disques",
+      "free": "{size} libres",
+      "desktopOn": "{desktop} sur {session}"
+    }
+  },
+  "users": {
+    "title": "Utilisateurs",
+    "columns": {
+      "user": "Utilisateur",
+      "cpu": "CPU",
+      "memory": "Mémoire",
+      "processes": "Processus"
+    },
+    "system": "Système",
+    "band": {
+      "sub": "{processes} · CPU {cpu} · mémoire {memory}"
+    },
+    "processes_one": "{count} processus",
+    "processes_other": "{count} processus",
+    "sessions_one": "{count} session",
+    "sessions_other": "{count} sessions",
+    "headline": {
+      "none": "Aucune session utilisateur signalée",
+      "loggedIn_one": "{count} compte est connecté",
+      "loggedIn_other": "{count} comptes sont connectés",
+      "onlyOne": "Seul {name} exécute des processus",
+      "running_one": "{count} compte exécute des processus",
+      "running_other": "{count} comptes exécutent des processus"
+    },
+    "pid": "PID {pid}",
+    "loggedIn": "Connecté",
+    "session": {
+      "id": "Session {id}",
+      "from": "depuis {host}",
+      "on": "sur {seat}",
+      "local": "local",
+      "since": "depuis {time}",
+      "states": {
+        "active": "active",
+        "online": "en ligne",
+        "closing": "en fermeture",
+        "unknown": "inconnu"
+      }
+    }
+  },
+  "history": {
+    "title": "Historique des applications",
+    "delete": "Supprimer l'historique d'utilisation",
+    "question": "Supprimer l'historique d'utilisation ? Tous les totaux comptabilisés jusqu'ici seront perdus.",
+    "confirm": "Supprimer",
+    "cancel": "Annuler",
+    "sinceNow": "Utilisation des ressources depuis l'instant",
+    "since_one": "Utilisation des ressources depuis {count} minute",
+    "since_other": "Utilisation des ressources depuis {count} minutes",
+    "note": "Comptabilisé uniquement pendant que cette application est ouverte.",
+    "columns": {
+      "name": "Nom",
+      "cpuTime": "Temps CPU",
+      "disk": "Lecture + écriture disque"
+    }
+  },
+  "processes": {
+    "title": "Processus",
+    "filter": "Filtrer par nom, utilisateur ou PID",
+    "noMatch": "Effacez la zone de recherche pour afficher à nouveau toutes les lignes de processus.",
+    "view": {
+      "button": "Affichage des processus",
+      "tree": "Arborescence des processus",
+      "smooth": "Lectures du CPU lissées",
+      "showExited": "Afficher les processus terminés",
+      "expandAll": "Tout développer",
+      "collapseAll": "Tout réduire"
+    },
+    "toolbar": {
+      "columns": "Colonnes : {shown} sur {total}",
+      "export": "Exporter en CSV",
+      "updateSpeed": "Vitesse de mise à jour",
+      "pause": "Mettre en pause",
+      "resume": "Reprendre"
+    },
+    "columns": {
+      "name": "Nom",
+      "pid": "PID",
+      "status": "État",
+      "user": "Nom d'utilisateur",
+      "cpu": "CPU",
+      "memory": "Mémoire",
+      "diskRead": "Lecture disque",
+      "diskWrite": "Écriture disque",
+      "threads": "Threads",
+      "gpu": "GPU",
+      "peakMemory": "Pic de mémoire",
+      "cpuTime": "Temps CPU",
+      "pageFaults": "Erreurs de page",
+      "handles": "Handles",
+      "priority": "Priorité",
+      "architecture": "Architecture",
+      "command": "Commande",
+      "publisher": "Éditeur",
+      "description": "Description"
+    },
+    "groups": {
+      "apps": "Applications ({count})",
+      "background": "Processus en arrière-plan ({count})"
+    },
+    "serviceRow": "Service : {name} ({display})",
+    "status": {
+      "running": "En cours",
+      "suspended": "Suspendu",
+      "notResponding": "Ne répond pas",
+      "exited": "Terminé"
+    },
+    "priorities": {
+      "realtime": "Temps réel",
+      "high": "Élevée",
+      "aboveNormal": "Au-dessus de la normale",
+      "normal": "Normale",
+      "belowNormal": "En dessous de la normale",
+      "low": "Faible"
+    },
+    "band": {
+      "running": "En cours d'exécution",
+      "noun_one": "processus",
+      "noun_other": "processus",
+      "shown_one": "{count} affiché pour « {query} »",
+      "shown_other": "{count} affichés pour « {query} »",
+      "processor": "Processeur",
+      "memory": "Mémoire",
+      "disk": "Disque",
+      "ghz": "{value} GHz",
+      "logical_one": "{count} processeur logique",
+      "logical_other": "{count} processeurs logiques",
+      "memoryOf": "{used} sur {total}",
+      "diskRates": "lecture {read} · écriture {write}",
+      "busiest": "Le plus sollicité",
+      "cpuFigure": "{value} % CPU",
+      "memoryFigure": "{value} de mémoire"
+    },
+    "questions": {
+      "showMicrosoft": "Processus n'affiche pas ce processus tant que l'option Masquer les services et processus Microsoft est activée. La désactiver ?",
+      "dump": "L'afficher dans l'Explorateur de fichiers ?",
+      "efficiency": "Le mode Efficacité réduit la priorité et la consommation de ce processus. Continuer ?",
+      "realtime": "La priorité temps réel peut rendre le système inutilisable. Continuer ?",
+      "dontAsk": "Ne plus demander",
+      "yes": "Oui",
+      "no": "Non",
+      "turnOff": "Désactiver",
+      "cancel": "Annuler",
+      "continue": "Continuer"
+    },
+    "end": {
+      "question_one": "Terminer {count} processus sélectionné ?",
+      "question_other": "Terminer les {count} processus sélectionnés ?",
+      "questionOne": "Terminer {name} ?",
+      "forceQuit": "Forcer l'arrêt des tâches sélectionnées ?",
+      "tree": "Terminer les arborescences de processus sélectionnées ?",
+      "noteMany": "Les données non enregistrées de ces processus peuvent être perdues.",
+      "noteOne": "Les données non enregistrées de ce processus peuvent être perdues.",
+      "noteTree": "Cela termine le processus et tous les processus qu'il a lancés. Les travaux non enregistrés peuvent être perdus."
+    },
+    "said": {
+      "explorerRestarted": "Explorateur Windows redémarré"
+    },
+    "details": {
+      "pick": "Sélectionnez un processus pour voir ce qu'il est, ce qu'il utilise et ce qui l'a lancé.",
+      "many": "{count} processus sélectionnés. Choisissez-en un pour voir ses détails.",
+      "pid": "PID {pid}",
+      "exitedParent": "{pid} (terminé)",
+      "endTask": "Fin de tâche",
+      "groups": {
+        "identity": "IDENTITÉ",
+        "processor": "PROCESSEUR",
+        "memory": "MÉMOIRE",
+        "io": "E/S",
+        "service": "SERVICE"
+      }
+    },
+    "fields": {
+      "process": "Processus",
+      "pid": "PID",
+      "parent": "Parent",
+      "session": "Session",
+      "user": "Utilisateur",
+      "status": "État",
+      "architecture": "Architecture",
+      "imagePath": "Chemin de l'image",
+      "group": "Groupe",
+      "threads": "Threads",
+      "cpuTime": "Temps CPU",
+      "kernelTime": "Temps noyau",
+      "userTime": "Temps utilisateur",
+      "gpu": "GPU",
+      "priority": "Priorité",
+      "basePriority": "Priorité de base",
+      "workingSet": "Jeu de travail",
+      "peakWorkingSet": "Pic du jeu de travail",
+      "privateMemory": "Mémoire privée",
+      "commitSize": "Taille de validation",
+      "pageFaults": "Erreurs de page",
+      "handles": "Handles",
+      "diskRead": "Lecture disque",
+      "diskWrite": "Écriture disque",
+      "ioRead": "Lecture E/S",
+      "ioWrite": "Écriture E/S",
+      "ioOther": "Autres E/S",
+      "ioReadOps": "Opérations de lecture E/S",
+      "ioWriteOps": "Opérations d'écriture E/S",
+      "serviceName": "Nom du service",
+      "displayName": "Nom d'affichage",
+      "description": "Description",
+      "hostProcess": "Processus hôte",
+      "registration": "Enregistrement"
+    },
+    "menu": {
+      "inspect": "Inspecter",
+      "endTask": "Fin de tâche",
+      "forceQuit": "Forcer l'arrêt",
+      "endTree": "Terminer l'arborescence des processus",
+      "forceQuitTree": "Forcer l'arrêt de l'arborescence des processus",
+      "endTaskMany": "Fin des tâches sélectionnées",
+      "forceQuitMany": "Forcer l'arrêt des tâches sélectionnées",
+      "endTreeMany": "Terminer les arborescences de processus sélectionnées",
+      "forceQuitTreeMany": "Forcer l'arrêt des arborescences de processus sélectionnées",
+      "suspend": "Suspendre",
+      "suspendMany": "Suspendre les tâches sélectionnées",
+      "resume": "Reprendre",
+      "resumeMany": "Reprendre les tâches sélectionnées",
+      "efficiency": "Mode Efficacité",
+      "efficiencyMany": "Mode Efficacité pour les tâches sélectionnées",
+      "restart": "Redémarrer",
+      "follow": "Suivre le processus",
+      "stopFollowing": "Arrêter le suivi",
+      "goToServices": "Aller au(x) service(s)",
+      "view": "Affichage",
+      "resourceValues": "Valeurs des ressources",
+      "values": "Valeurs",
+      "percents": "Pourcentages",
+      "setPriority": "Définir la priorité",
+      "setAffinity": "Définir l'affinité",
+      "affinityAll": "Tous les processeurs",
+      "affinityGroups": "Indisponible pour cette topologie de groupes de processeurs",
+      "affinityLast": "Au moins un processeur doit rester sélectionné.",
+      "cpu": "CPU {n}",
+      "waitChain": "Analyser la chaîne d'attente",
+      "fileActivity": "Activité des fichiers",
+      "uac": "Virtualisation UAC",
+      "dump": "Créer un fichier de vidage mémoire",
+      "bringToFront": "Mettre au premier plan",
+      "openLocation": "Ouvrir l'emplacement du fichier",
+      "searchOnline": "Rechercher en ligne",
+      "copyName": "Copier le nom du processus"
+    },
+    "errors": {
+      "affinity": "Windows n'a pas pu modifier l'affinité du processeur.",
+      "dump": "Windows n'a pas pu écrire le fichier de vidage mémoire.",
+      "uac": "Windows n'a pas pu modifier la virtualisation UAC.",
+      "toolFailed": "{program} a échoué (code de sortie {code}).",
+      "toolMissing": "{program} est introuvable sur ce système.",
+      "toolNotStarted": "{program} n'a pas pu être lancé : {error}",
+      "notAPriority": "« {class} » n'est pas une priorité.",
+      "lastProcessor": "Un processus doit pouvoir s'exécuter sur au moins un processeur.",
+      "alreadyEnded": "Le processus s'est déjà terminé.",
+      "notEnded": "Le processus n'a pas pu être terminé.",
+      "denied": "Accès refusé : ce processus ne peut pas être modifié.",
+      "noSuspendCall": "Windows n'a pas fourni l'appel permettant de suspendre les processus.",
+      "notSuspended": "Le processus n'a pas pu être suspendu ({code}).",
+      "notResumed": "Le processus n'a pas pu être repris ({code}).",
+      "explorerNotRestarted": "Le Gestionnaire des tâches a arrêté l'Explorateur Windows, mais il n'a pas redémarré. Utilisez Exécuter une nouvelle tâche pour lancer explorer.exe.",
+      "explorerNotEnded": "Le Gestionnaire des tâches n'a pas pu arrêter l'Explorateur Windows."
+    },
+    "inspector": {
+      "title": "Inspecteur de processus",
+      "exited": "Le processus s'est terminé avant que ses détails puissent être lus.",
+      "denied": "Accès refusé",
+      "unavailable": "Indisponible",
+      "untitled": "Fenêtre sans titre",
+      "noWindows": "Aucune fenêtre",
+      "titlesHidden": "Les titres des fenêtres sont masqués : autorisez l'enregistrement de l'écran pour cette application dans Réglages système > Confidentialité et sécurité pour les voir.",
+      "resourcesLoading": "Fichiers et clés ouverts : chargement",
+      "loading": "Chargement",
+      "openFile": "Fichier ouvert",
+      "registryKey": "Clé de registre",
+      "socket": "Socket",
+      "property": "Propriété",
+      "value": "Valeur",
+      "variable": "Variable",
+      "type": "Type",
+      "name": "Nom",
+      "commandLine": "Ligne de commande",
+      "workingFolder": "Dossier de travail",
+      "windows": "Fenêtres",
+      "environment": "Environnement",
+      "filter": "Filtrer",
+      "copy": "Copier",
+      "copied_one": "{count} variable d'environnement copiée",
+      "copied_other": "{count} variables d'environnement copiées",
+      "openResources": "Ressources ouvertes",
+      "resourcesWithKeys": "{files} fichiers, {keys} clés, {sockets} tubes/sockets",
+      "resources": "{files} fichiers, {sockets} tubes/sockets",
+      "windowCount_one": "{count} fenêtre",
+      "windowCount_other": "{count} fenêtres"
+    },
+    "waitChain": {
+      "title": "Analyser la chaîne d'attente",
+      "loading": "Chargement",
+      "analyzed": "Threads analysés",
+      "refused": "Threads refusés",
+      "skipped": "Threads ignorés",
+      "blocked": "Chaînes d'attente bloquées",
+      "deadlocks": "Cycles d'interblocage",
+      "truncated": "Chaînes tronquées"
+    },
+    "fileActivity": {
+      "title": "Activité des fichiers",
+      "needsAdmin": "Privilèges administrateur requis",
+      "restart": "Relancer en administrateur",
+      "starting": "Démarrage de la trace",
+      "tracingSince": "Trace depuis {time}",
+      "stopped": "La trace s'est arrêtée.",
+      "failed": "La trace n'a pas pu démarrer (erreur {code}).",
+      "noneYet": "Aucune activité de fichier observée pour l'instant.",
+      "noneMatch": "Aucune activité de fichier ne correspond au filtre.",
+      "lost_one": "1 événement perdu par la trace",
+      "lost_other": "{count} événements perdus par la trace",
+      "unnamed_one": "1 sur des fichiers que la trace n'a jamais vus nommés",
+      "unnamed_other": "{count} sur des fichiers que la trace n'a jamais vus nommés",
+      "unlisted_one": "1 fichier supplémentaire non listé",
+      "unlisted_other": "{count} fichiers supplémentaires non listés",
+      "unlistedAtLeast_one": "au moins 1 fichier supplémentaire non listé",
+      "unlistedAtLeast_other": "au moins {count} fichiers supplémentaires non listés",
+      "note": "Opérations observées depuis le début de la trace, et non les handles ouverts du processus : Inspecter les affiche.",
+      "copy": "Copier",
+      "clear": "Effacer",
+      "copied_one": "1 opération sur fichier copiée",
+      "copied_other": "{count} opérations sur fichiers copiées",
+      "recent": "Activité récente",
+      "filter": "Filtrer",
+      "totals": "Totaux par fichier",
+      "ops": {
+        "open": "Ouverture",
+        "read": "Lecture",
+        "write": "Écriture",
+        "delete": "Suppression",
+        "rename": "Renommage"
+      },
+      "columns": {
+        "time": "Heure",
+        "operation": "Opération",
+        "bytes": "Octets",
+        "path": "Chemin",
+        "read": "Lu",
+        "written": "Écrit",
+        "operations": "Opérations",
+        "lastSeen": "Dernière activité"
+      }
+    }
+  },
+  "availability": {
+    "unavailable": "Non disponible sur ce système : {reason}.",
+    "notRead": "Non disponible sur ce système.",
+    "reasons": {
+      "cpuClocksRoot": {
+        "macos": "nécessite les droits root"
+      },
+      "processNetworkUsage": "l'application ne lit pas l'utilisation réseau de chaque processus"
+    }
+  },
+  "colors": {
+    "band": {
+      "default": "Les couleurs de vos graphiques sont la palette par défaut",
+      "differ": "Les couleurs de vos graphiques diffèrent de la palette par défaut",
+      "sub": "Chaque appareil a une couleur par défaut fixe. « Utiliser la couleur par défaut » rétablit celle d'un graphique.",
+      "useDefaultEverywhere": "Utiliser la palette par défaut partout"
+    },
+    "palette": {
+      "pick": "Choisir votre propre couleur",
+      "same": "identique",
+      "useDefault": "Utiliser la couleur par défaut",
+      "note": "Vous pouvez choisir votre propre couleur pour un graphique depuis sa ligne.",
+      "defaultIs": "Par défaut : {color}",
+      "subWithDefault": "{sub} · par défaut : {color}"
+    },
+    "panel": {
+      "title": "Graphique CPU",
+      "sub": "Dans la couleur enregistrée ici"
+    },
+    "graphs": {
+      "cpu": "CPU",
+      "memory": "Mémoire",
+      "disk": "Disque",
+      "network": "Réseau",
+      "values": "Valeurs et chiffres",
+      "cpuSub": "Cadre du graphique",
+      "diskSub": "Lecture / temps d'activité",
+      "valuesSub": "Accent"
+    }
+  }
+}

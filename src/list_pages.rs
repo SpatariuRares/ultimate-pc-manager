@@ -47,6 +47,11 @@ impl TaskApp {
     pub fn reload_startup(&mut self) {
         self.pages.startup.reload(&*self.system, self.availability);
     }
+
+    /// The same for the scheduled tasks (a timer turned off or on, or run).
+    pub fn reload_scheduled(&mut self) {
+        self.pages.startup.reload_scheduled(&*self.system, self.availability);
+    }
 }
 
 /// Helpers for testing the three pages through the interface.

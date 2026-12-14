@@ -56,7 +56,7 @@ pub(super) fn system_powershell() -> Result<String, String> {
 /// (UAC asks) and waits: its exit code.
 pub fn run_program_elevated(program: &str, args: &[&str]) -> Result<i32, String> {
     runas_and_wait(program, &command_line(args)).map_err(|error| match error {
-        None => ELEVATION_CANCELLED.into(),
+        None => elevation_cancelled().into(),
         Some(code) => format!("Could not start {program} as administrator (error {code})."),
     })
 }
@@ -158,7 +158,7 @@ pub fn restart_elevated(args: &[&str]) -> Result<(), String> {
         info.nShow = 1; // SW_SHOWNORMAL
         if ShellExecuteExW(&mut info) == 0 {
             return Err(if GetLastError() == 1223 {
-                ELEVATION_CANCELLED.into()
+                elevation_cancelled().into()
             } else {
                 format!("Could not restart as administrator (error {}).", GetLastError())
             });

@@ -3,7 +3,7 @@
 //! set, decoded once per context and drawn with mipmaps so they stay clean
 //! at 14-18 px.
 //! - Page icons (`assets/icons`): the sidebar, the page titles and the
-//!   Settings and Colors buttons.
+//!   Settings button.
 //! - Glyphs (`assets/glyphs`): sensors, devices, actions and marks inside
 //!   the pages (search fields, Refresh, the UAC shield, ticks...).
 
@@ -26,7 +26,7 @@ macro_rules! icon_set {
 pub const ICONS: &[(&str, &[u8], &[u8])] = icon_set!["icons":
     "summary", "performance", "processes", "system-info", "app-history", "startup-apps", "users", "services",
     "power-freq", "flight-recorder", "connections", "installed-apps", "drivers", "disk-space", "benchmarks",
-    "package-manager", "system-report", "settings", "colors",
+    "package-manager", "system-report", "settings",
 ];
 
 /// Each glyph name with its dark-theme and light-theme PNG.
@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn every_page_has_a_square_icon_in_both_themes() {
         let mut ids: Vec<&str> = crate::addons::registry().iter().map(|e| e.id()).filter(|id| *id != "fake").collect();
-        ids.extend(["settings", "colors"]);
+        ids.push("settings");
         for id in ids {
             for dark in [true, false] {
                 let image = png(id, dark).and_then(decode).unwrap_or_else(|| panic!("{id} has a {} icon", if dark { "dark" } else { "light" }));

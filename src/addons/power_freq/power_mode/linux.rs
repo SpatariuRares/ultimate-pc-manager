@@ -109,7 +109,7 @@ pub fn control(ui: &mut egui::Ui, id: &str, switcher: &Switcher, enabled: bool) 
     let running = switcher.running();
     let mut chosen = None;
     ui.horizontal(|ui| {
-        ui.label("Power mode");
+        ui.label(crate::i18n::t("powerFreq.settings.powerMode"));
         ui.add_enabled_ui(!running && enabled, |ui| {
             egui::ComboBox::from_id_salt(("power_mode", id)).selected_text(profile_words(&service.profiles.active)).show_ui(ui, |ui| {
                 for name in &service.profiles.offered {

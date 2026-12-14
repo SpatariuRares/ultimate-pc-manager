@@ -1,0 +1,3922 @@
+{
+  "language": {
+    "name": "Română"
+  },
+  "settings": {
+    "title": "Setări",
+    "search": "Caută o setare",
+    "noMatch": "Nicio setare nu se potrivește cu „{query}”.",
+    "band": {
+      "title": "Fiecare setare se aplică imediat ce o modifici",
+      "sub": "Nu există nimic de salvat: setările se salvează automat.",
+      "reset": "Revino la valorile implicite"
+    },
+    "categories": {
+      "app": "Aplicație",
+      "general": "General",
+      "appearance": "Aspect",
+      "addons": "Add-on-uri",
+      "manage": "Gestionare",
+      "about": "Despre și suport"
+    },
+    "cards": {
+      "general": "Cum pornește aplicația și cum se reîmprospătează.",
+      "appearance": "Limba, tema, unitățile în care sunt afișate cifrele și culorile graficelor.",
+      "about": "Proiectul trăiește din donații.",
+      "openAddon": "Deschide {name}"
+    },
+    "general": {
+      "startAndRefresh": "Pornire și reîmprospătare",
+      "speed": "Viteza de actualizare în timp real",
+      "speedHint": "Cât de des citesc graficele și listele PC-ul",
+      "speeds": {
+        "fast": "Rapidă — 4/sec",
+        "high": "Ridicată — 2/sec",
+        "normal": "Normală — 1/sec",
+        "slow": "Lentă — 0,5/sec",
+        "paused": "În pauză"
+      },
+      "minimizedProcessList": "Lista proceselor când fereastra este minimizată",
+      "minimizedProcessListHint": "Cât de des este citită lista proceselor cât timp fereastra este minimizată",
+      "minimizedRates": {
+        "updateSpeed": "La viteza de actualizare",
+        "every5s": "La fiecare 5 s",
+        "every15s": "La fiecare 15 s",
+        "every60s": "La fiecare 60 s"
+      },
+      "startPage": "Pagina de pornire implicită",
+      "startPageHint": "Pagina afișată când se deschide aplicația",
+      "lastUsed": "Ultima folosită",
+      "processes": "Procese",
+      "highlightUpdates": "Evidențiază actualizările proceselor",
+      "showSelf": "Arată Managerul de activități în rapoarte",
+      "hideMicrosoft": "Ascunde serviciile și procesele Microsoft",
+      "hideMicrosoftNote": "Ascunde serviciile și procesele al căror fișier de program are o semnătură Microsoft Windows verificată.",
+      "askEfficiency": "Întreabă înainte să aplici modul Eficiență",
+      "aiClients": {
+        "title": "Clienți AI",
+        "answer": "Răspunde clienților AI (MCP)",
+        "answerNote": "Cât timp aplicația este deschisă, un client AI pornit cu --mcp poate citi acest PC (doar citire, nimic nu este trimis prin rețea)",
+        "status": "Stare",
+        "notAnswering": "Nu răspunde",
+        "waiting": "Se așteaptă un client AI",
+        "connected_one": "{count} client AI conectat",
+        "connected_other": "{count} clienți AI conectați",
+        "couldNotStart": "Nu a putut porni",
+        "couldNotAnswer": "Nu s-a putut răspunde clienților AI (MCP): {error}",
+        "failedHint": "{why}. Oprește și pornește comutatorul pentru a încerca din nou.",
+        "commandLine": "Linie de comandă",
+        "commandNote": "Comanda de adăugat la serverele MCP ale clientului AI",
+        "copy": "Copiază",
+        "copied": "Copiat"
+      },
+      "window": "Fereastră",
+      "alwaysOnTop": "Mereu deasupra",
+      "alwaysOnTopHint": "Ține aplicația deasupra celorlalte ferestre"
+    },
+    "appearance": {
+      "language": "Limbă",
+      "appLanguage": "Limba aplicației",
+      "appLanguageHint": "Urmează sistemul, dacă nu alegi una",
+      "cjkFontMissing": "Nu a fost găsit niciun font chinezesc pe acest sistem, așa că textul în chineză apare ca pătrățele. Instalează unul (de exemplu Noto Sans CJK SC), apoi repornește aplicația.",
+      "system": "Sistem ({language})",
+      "look": "Aspect",
+      "theme": "Tema aplicației",
+      "light": "Luminoasă",
+      "dark": "Întunecată",
+      "units": "Unități",
+      "temperature": "Temperatură",
+      "celsius": "Celsius (°C)",
+      "fahrenheit": "Fahrenheit (°F)",
+      "networkSpeed": "Viteza rețelei",
+      "networkSpeedHint": "Biți pe secundă (Mbps) sau octeți pe secundă (MB/sec)",
+      "bytes": "MB/sec",
+      "bits": "Mbps",
+      "graphColours": "Culorile graficelor"
+    },
+    "about": {
+      "donate": "Cumpără-mi o cafea",
+      "github": "GitHub",
+      "donateLine": "Fiecare add-on este gratuit. Dacă aplicația îți economisește timp, o cafea ajută să o menținem.",
+      "remembered": "Setările se salvează în settings.json, împreună cu datele aplicației. Lățimile coloanelor, ordinea de sortare și poziția ferestrei sunt reținute fără un control aici."
+    },
+    "addons": {
+      "title": "Add-on-uri",
+      "core": "Nucleu, mereu pornit",
+      "on": "Pornit",
+      "state": "Add-on · {state}",
+      "needs": "Necesită"
+    }
+  },
+  "addons": {
+    "tier": {
+      "free": "Gratuit",
+      "paid": "Plătit"
+    },
+    "recordingOff": "Niciun add-on care înregistrează senzorii nu este pornit: pornește unul din Setări › Add-ons ca să înregistrezi.",
+    "lastChecked": "Ultima verificare la {time}",
+    "switch": {
+      "on": "Pornit",
+      "off": "Oprit",
+      "stopping": "Se oprește când se termină operația curentă",
+      "stoppingHint": "O instalare, dezinstalare sau actualizare rulează și nu va fi întreruptă.",
+      "stoppingBadge": "Se oprește la final"
+    },
+    "act": {
+      "turnOn": "Pornește",
+      "turnOff": "Oprește",
+      "openPage": "Deschide pagina"
+    },
+    "needs": {
+      "admin": "Cere drepturi de administrator pentru unele acțiuni",
+      "internet": "Folosește internetul",
+      "programs": "Rulează {programs}",
+      "and": " și ",
+      "nothing": "Nu necesită nimic în plus"
+    },
+    "use": {
+      "cpu": "CPU",
+      "network": "Rețea",
+      "disk": "Disc",
+      "when": "Când",
+      "none": "Niciuna",
+      "low": "Scăzută",
+      "medium": "Medie",
+      "highWhileRunning": "Ridicată cât timp rulează",
+      "onOpenAndActions": "La deschidere și la acțiunile tale"
+    },
+    "overview": {
+      "banner_one": "{on} din {count} add-on pornit",
+      "banner_other": "{on} din {count} add-on-uri pornite",
+      "coreNote": "Paginile de bază sunt mereu pornite.",
+      "saved": "Modificările se aplică imediat și sunt salvate.",
+      "oneStopping": "{name} se oprește când se termină operația curentă.",
+      "manyStopping": "{names} se opresc când se termină operațiile curente."
+    },
+    "queue": {
+      "installing_one": "{name} instalează {count} element",
+      "installing_other": "{name} instalează {count} elemente",
+      "updating_one": "{name} actualizează {count} element",
+      "updating_other": "{name} actualizează {count} elemente",
+      "uninstalling_one": "{name} dezinstalează {count} element",
+      "uninstalling_other": "{name} dezinstalează {count} elemente",
+      "changing_one": "{name} modifică {count} element",
+      "changing_other": "{name} modifică {count} elemente",
+      "repairing_one": "{name} repară {count} element",
+      "repairing_other": "{name} repară {count} elemente",
+      "waiting": "{doing}; începe când se termină…"
+    }
+  },
+  "powerFreq": {
+    "name": "Putere și frecvență",
+    "description": "Senzori hardware ai procesorului, GPU-urilor, NPU-ului, discurilor, alimentării și bateriei: frecvențe, încărcare, temperaturi, putere și S.M.A.R.T.",
+    "use": {
+      "when": "Cât timp este afișată pagina lui sau cartela din Sumar, ori cât timp este setată o alertă"
+    },
+    "off": "Putere și frecvență este oprită.",
+    "waiting": "Se așteaptă ca toți senzorii să raporteze...",
+    "band": {
+      "noClock": "Frecvența nucleelor nu este disponibilă",
+      "noBase": "Nucleele rulează la {clock}",
+      "above": "Nucleele rulează la {clock}, cu {percent}% peste frecvența de bază de {base}",
+      "below": "Nucleele rulează la {clock}, cu {percent}% sub frecvența de bază de {base}",
+      "belowLimited": "Nucleele rulează la {clock}, cu {percent}% sub frecvența de bază de {base}: limită {reason}",
+      "at": "Nucleele rulează la {clock}, la frecvența de bază de {base}",
+      "getAmdAddon": "Obține add-on-ul AMD",
+      "restartAsAdmin": "Repornește ca administrator",
+      "maxSeen": "maximul văzut {clock}",
+      "tick": "tick = {clock} bază"
+    },
+    "details": {
+      "reported": "Raportată {clock}",
+      "parked_one": "{count} procesor logic oprit",
+      "parked_other": "{count} procesoare logice oprite",
+      "powerPlan": "Plan de alimentare: {plan}",
+      "powerSource": "Sursă de alimentare: {source}",
+      "package": "Pachet {temperature}",
+      "notRead": "niciun furnizor pe acest PC încă"
+    },
+    "tiles": {
+      "coreAverage": "Media nucleelor",
+      "baseFrequency": "Frecvența de bază",
+      "powerSource": "Sursa de alimentare",
+      "thermalState": "Starea termică",
+      "minMax": "Min {min} · Max {max}",
+      "logicalProcessors_one": "{count} procesor logic",
+      "logicalProcessors_other": "{count} procesoare logice"
+    },
+    "summary": {
+      "coreAverage": "Media nucleelor: {value}",
+      "packageTemperature": "Temperatura pachetului: {value}",
+      "packagePower": "Puterea pachetului: {value}",
+      "powerMode": "Mod de alimentare: {value}",
+      "unpin": "Dezafixează"
+    },
+    "tree": {
+      "thisPc": "Acest PC",
+      "stale": "(vechi)",
+      "sensor": "Senzor",
+      "value": "Valoare",
+      "min": "Min",
+      "avg": "Medie",
+      "max": "Max",
+      "alert": "Alertă",
+      "find": "Caută un senzor",
+      "resetStatistics": "Resetează statisticile",
+      "resetStatisticsHint": "Min, Medie și Max încep din nou de acum",
+      "statistics": "Statistici {since}",
+      "collapseAll": "Restrânge tot",
+      "expandAll": "Extinde tot",
+      "noMatch": "Niciun senzor numit „{query}”."
+    },
+    "record": {
+      "button": "Înregistrează cu Flight Recorder",
+      "off": "Flight Recorder este oprit: pornește-l din Setări › Add-on-uri ca să înregistrezi.",
+      "recording": "Se înregistrează…",
+      "stop": "Oprește",
+      "stopHint": "Oprește înregistrarea Flight Recorder"
+    },
+    "probe": {
+      "title": "Sondă SMART manuală",
+      "question": "Sondezi acum datele SMART o singură dată?",
+      "probe": "Sondează",
+      "cancel": "Anulează"
+    },
+    "panel": {
+      "lastMinute": "Ultimul minut",
+      "readFrom": "Citit din",
+      "copyReading": "Copiază citirea",
+      "pin": "Fixează în Sumar",
+      "unpin": "Scoate din Sumar",
+      "notOnThisPc": "nu există pe acest PC",
+      "sources": "Surse pe acest PC",
+      "working": "Se lucrează",
+      "noValue": "nicio valoare",
+      "ecoqos": "Ca să încetinești un singur program (EcoQoS), folosește Procese › Modul Eficiență.",
+      "graphCaption": "{shown}; linia punctată = frecvența de bază {clock}",
+      "copyStats": ", Min {min}, Medie {avg}, Max {max}, {since}",
+      "copySource": ", citit din {source}"
+    },
+    "notice": {
+      "newerAddon": "Temperatura și puterea Ryzen au nevoie de un add-on mai nou de la AMD; vezi {site}",
+      "freeAddon": "Temperatura și puterea Ryzen au nevoie de un add-on gratuit de la AMD; vezi {site}",
+      "restartForRyzen": "Repornește ca administrator ca să citești temperatura și puterea Ryzen",
+      "someNeedAdmin": "Unii senzori au nevoie de administrator"
+    },
+    "settings": {
+      "readings": "Citiri",
+      "showUnavailable": "Arată citirile care nu sunt disponibile",
+      "allowProbe": "Permite Sonda SMART manuală",
+      "summary": "Sumar",
+      "summaryTile": "Arată o cartelă în Sumar",
+      "summaryTileNote": "Citește senzorii cât timp Sumarul este deschis",
+      "graph": "Graficul senzorilor",
+      "graphShows": "Graficul senzorilor arată",
+      "powerMode": "Modul de alimentare"
+    },
+    "alerts": {
+      "title": "Alerte",
+      "about": "O notificare de sistem când un senzor rămâne peste o valoare pentru timpul setat, și alta când revine sub ea pentru același timp. Cât timp există o alertă, senzorii sunt citiți în fundal.",
+      "notIncluded": "Nu este inclusă în această versiune.",
+      "above": "peste",
+      "below": "sub",
+      "for": "timp de",
+      "delete": "Șterge",
+      "add": "Adaugă alertă",
+      "quiet": "Liniștită: {reason}",
+      "triggered": "Declanșată",
+      "triggeredWhen": "Declanșată · {when}",
+      "lastTriggered": "Ultima declanșare {when}",
+      "dayAt": "{day} la {time}",
+      "notRead": "Acest senzor nu este citit pe acest PC.",
+      "unavailable": "Indisponibilă",
+      "notStarted": "Alertele nu au putut fi urmărite: firul lor de execuție nu a pornit ({error})",
+      "active_one": "{count} alertă declanșată",
+      "active_other": "{count} alerte declanșate",
+      "triggeredTitle": "Alertă: {sensor}",
+      "clearedTitle": "Alertă anulată: {sensor}",
+      "triggeredAbove": "Peste {threshold} timp de {duration} (acum {value}).",
+      "triggeredBelow": "Sub {threshold} timp de {duration} (acum {value}).",
+      "clearedAbove": "Nu mai este peste {threshold} timp de {duration} (acum {value}).",
+      "clearedBelow": "Nu mai este sub {threshold} timp de {duration} (acum {value})."
+    },
+    "words": {
+      "programs": {
+        "makers": {
+          "windows": "bibliotecile producătorilor de hardware (NVML, ADLX, IGCL, SDK-ul AMD, Intel DTT), dacă sunt instalate"
+        },
+        "nvml": {
+          "linux": "biblioteca de management NVIDIA (NVML), dacă este instalată"
+        },
+        "gdbus": {
+          "linux": "gdbus, ca să citească și să schimbe profilul de alimentare"
+        },
+        "smartctl": {
+          "linux": "smartctl (smartmontools) pentru starea discurilor, dacă este instalat"
+        }
+      },
+      "note": {
+        "macos": "Frecvențele, temperaturile, ventilatoarele și puterea CPU și GPU necesită root pe macOS: nu sunt afișate."
+      },
+      "powerOptions": {
+        "windows": "Deschide opțiunile de alimentare Windows",
+        "linux": "Deschide setările de alimentare",
+        "macos": "Deschide setările de alimentare"
+      },
+      "smartProbeWarning": {
+        "windows": "Aceasta trimite manual interogări doar de citire către driverele și firmware-ul discurilor fizice. Unele stive de stocare defecte au înghețat Windows în timpul acestor interogări.",
+        "linux": "Aceasta citește starea fiecărui disc o dată, cu smartctl (din smartmontools), rulat ca administrator: sistemul îți cere parola pentru fiecare disc. Trimite interogări doar de citire către firmware-ul discurilor.",
+        "macos": "Aceasta trimite manual interogări doar de citire către driverele și firmware-ul discurilor. Unele stive de stocare defecte au înghețat Mac-ul în timpul acestor interogări."
+      }
+    }
+  },
+  "flightRecorder": {
+    "name": "Flight Recorder",
+    "description": "Înregistrează mostre de performanță ca să poți reveni asupra unei încetiniri.",
+    "note": "Are nevoie de spațiu pe disc pentru urmele salvate (până la aproximativ 64 MB fiecare).",
+    "use": {
+      "disk": "Doar la salvare",
+      "when": "Fiecare mostră cât timp înregistrează"
+    },
+    "record": {
+      "button": "Înregistrează",
+      "hover": "Pornește înregistrarea",
+      "stop": "Oprește",
+      "stopHover": "Oprește înregistrarea",
+      "alreadyRecording": "O urmă este deja înregistrată.",
+      "paused": "Actualizările sunt în pauză: alege o viteză de actualizare ca să înregistrezi.",
+      "saveOrDiscardFirst": "Salvează sau renunță la ultima urmă înainte să înregistrezi din nou.",
+      "stopRecordingFirst": "Oprește înregistrarea înainte să deschizi o redare.",
+      "closeReplayFirst": "Închide redarea înainte să pornești o înregistrare.",
+      "limitReached": "Limita sigură de captură a fost atinsă; oprește ca să salvezi mostrele colectate.",
+      "limitShare": "Partea din limita sigură de captură folosită ({samples})."
+    },
+    "save": {
+      "button": "Salvează…",
+      "failed": "Urma Flight Recorder nu a putut fi salvată. Închizi și renunți la urma capturată?",
+      "discard": "Renunță",
+      "cancel": "Anulează",
+      "noSamples": "Înregistrarea nu a capturat nicio mostră.",
+      "alreadyExists": "Există deja o înregistrare la acea cale.",
+      "tooLarge": "Înregistrarea este prea mare ca să fie salvată în siguranță.",
+      "folderNotCreated": "Dosarul înregistrării nu a putut fi creat.",
+      "notWritten": "Fișierul înregistrării nu a putut fi scris.",
+      "notPublished": "Fișierul înregistrării nu a putut fi publicat.",
+      "unsaved": "Urmă Flight Recorder nesalvată",
+      "saved": "Salvat {path}",
+      "couldNotSave": "Nu s-a putut salva: {error}"
+    },
+    "off": {
+      "recording": "Rulează o înregistrare. Salvezi mai întâi urma?",
+      "unsaved": "Ultima urmă nu este salvată. O salvezi mai întâi?"
+    },
+    "export": {
+      "button": "Exportă ca CSV",
+      "hover": "Exportă urma ca CSV",
+      "nothing": "Înregistrează sau deschide o urmă ca s-o exporți."
+    },
+    "replay": {
+      "button": "Redare…",
+      "close": "Închide redarea",
+      "position": "Poziția redării",
+      "recorded": "Înregistrată {date}",
+      "unknownMachine": "Calculator necunoscut",
+      "nothingLive": "Redai o execuție înregistrată. Nimic din această pagină nu este live până când închizi redarea.",
+      "pickerTitle": "Alege o urmă Flight Recorder de redat",
+      "pickerFailed": "Selectorul de fișiere pentru redare nu a putut fi deschis.",
+      "otherPlatform": "Urma aceasta a fost înregistrată pe o altă platformă.",
+      "newerVersion": "Urma aceasta a fost salvată de o versiune mai nouă a aplicației.",
+      "notATrace": "Fișierul acesta nu este o urmă Flight Recorder validă.",
+      "tooManySamples": "Urma aceasta conține prea multe mostre.",
+      "noSamples": "Urma aceasta nu conține nicio mostră.",
+      "notAtZero": "Urma trebuie să înceapă de la marca de timp zero.",
+      "outOfOrder": "Mărcile de timp ale urmei sunt în ordine greșită.",
+      "invalidValue": "Urma conține o valoare invalidă.",
+      "cellsMismatch": "Mostrele urmei nu corespund antetului ei.",
+      "fileTooLarge": "Fișierul urmei este prea mare ca să fie deschis."
+    },
+    "mode": {
+      "live": "LIVE",
+      "recording": "ÎNREGISTRARE",
+      "replay": "REDARE"
+    },
+    "page": {
+      "thisMachine": "Acest calculator",
+      "hardware": "{performance} nuclee de performanță  •  {efficiency} nuclee de eficiență  •  {gpu} motoare GPU",
+      "legend": "Linie continuă: încărcare %. Punctată: frecvența efectivă (nuclee) sau frecvența GPU. Roșu punctat: temperatura, acolo unde există senzorul. Nucleele de eficiență apar ca al șaptelea panou doar pe procesoarele hibride.",
+      "recordings": "Înregistrări",
+      "format": "Format",
+      "name": "Nume",
+      "folder": "Dosar",
+      "limit": "Limită",
+      "formatLine": "Urmă Flight Recorder (.{extension}): un fișier JSON, cu antet și mostre de la 00:00",
+      "documents": "Documente (Setări › Add-on-uri)",
+      "limitLine_one": "{samples} ({hours} oră la 1 s)",
+      "limitLine_other": "{samples} ({hours} ore la 1 s)",
+      "saving": "Se salvează",
+      "opening": "Se deschide o urmă",
+      "openingHint": "Redare… verifică fișierul înainte să îl redea și refuză unul defect, cu motivul, de ex. „{example}”",
+      "export": "Exportă",
+      "samples_one": "{samples} mostră",
+      "samples_other": "{samples} mostre",
+      "pressure": "Blocaj de presiune, ultimele 10 s: {figures}"
+    },
+    "panels": {
+      "performanceCores": "Nuclee de performanță",
+      "efficiencyCores": "Nuclee de eficiență",
+      "gpuCores": "Nuclee GPU",
+      "neuralEngine": "Neural Engine",
+      "mediaEngine": "Media Engine",
+      "thermals": "Temperaturi",
+      "memory": "Memorie",
+      "logicalProcessors_one": "{count} procesor logic",
+      "logicalProcessors_other": "{count} procesoare logice",
+      "coresNote": "O celulă pentru fiecare nucleu logic, mai luminoasă = mai ocupat.",
+      "coresClock": "Punctat: frecvența efectivă.",
+      "coresTemperature": "Punctat: temperatura procesorului.",
+      "coresNoTemperature": "Niciun senzor de temperatură al procesorului nu a fost citit aici.",
+      "gpuNote_one": "Motorul {count} raportat de {by}.",
+      "gpuNote_other": "Toate cele {count} motoare raportate de {by}.",
+      "gpuClock": "Punctat: frecvența GPU.",
+      "gpuTemperature": "Punctat: temperatura GPU.",
+      "mediaNote": "Motoarele video, numărate și printre motoarele GPU.",
+      "memoryNote": "În uz, ca parte din memoria instalată.",
+      "memoryValue": "{used} din {total}",
+      "memoryInUse": "Memorie în uz",
+      "unavailable": "Indisponibil",
+      "thermalsNote": "O celulă pentru fiecare senzor; cel mai fierbinte este încercuit. Urmează °C / °F.",
+      "hottest": "{name} (cel mai fierbinte)",
+      "sensors_one": "{count} senzor",
+      "sensors_other": "{count} senzori"
+    },
+    "settings": {
+      "storage": "Stocare",
+      "saveIn": "Salvează urmele în",
+      "useDocuments": "Folosește Documente",
+      "chooseFolder": "Alege dosarul pentru urmele Flight Recorder",
+      "choose": "Alege",
+      "summary": "Sumar",
+      "tile": "Arată o cartelă în Sumar",
+      "tileHint": "Cât timp înregistrează"
+    },
+    "traceFile": "Urmă Flight Recorder",
+    "system": {
+      "explanation": {
+        "windows": "Înregistrarea capturează toate seriile din această pagină cât timp lucrezi în altă parte a aplicației. Nucleele CPU sunt afișate individual; grilele GPU, Neural Engine și Media Engine arată motoarele hardware raportate de Windows.",
+        "linux": "Înregistrarea capturează toate seriile din această pagină cât timp lucrezi în altă parte a aplicației. Nucleele CPU sunt afișate individual; grilele GPU, Neural Engine și Media Engine arată motoarele hardware raportate de sistem.",
+        "macos": "Înregistrarea capturează toate seriile din această pagină cât timp lucrezi în altă parte a aplicației. Nucleele CPU sunt afișate individual; grilele GPU, Neural Engine și Media Engine arată motoarele hardware raportate de macOS."
+      },
+      "npuNote": {
+        "windows": "O celulă pentru fiecare NPU raportat de DXCore. Punctat: frecvența motorului. Punctat: temperatura NPU-ului, acolo unde este raportată.",
+        "linux": "O celulă pentru fiecare NPU raportat de sistem. Punctat: frecvența motorului. Punctat: temperatura NPU-ului, acolo unde este raportată.",
+        "macos": "O celulă pentru fiecare NPU raportat de sistem. Punctat: frecvența motorului. Punctat: temperatura NPU-ului, acolo unde este raportată."
+      },
+      "noNpuNote": {
+        "windows": "DXCore nu a raportat niciun adaptor NPU: panoul rămâne gol, nu la 0%.",
+        "linux": "Sistemul nu a raportat niciun NPU: panoul rămâne gol, nu la 0%.",
+        "macos": "macOS nu raportează încărcarea Neural Engine fără root: panoul rămâne gol, nu la 0%."
+      },
+      "saveHint": {
+        "windows": "Oprirea deschide fereastra de salvare a Windows cu un nume datat. Dacă o anulezi, urma rămâne aici ca nesalvată.",
+        "linux": "Oprirea deschide fereastra de salvare cu un nume datat. Dacă o anulezi, urma rămâne aici ca nesalvată.",
+        "macos": "Oprirea deschide panoul de salvare cu un nume datat. Dacă îl anulezi, urma rămâne aici ca nesalvată."
+      },
+      "gpuEnginesBy": {
+        "windows": "Windows",
+        "linux": "sistemul",
+        "macos": "macOS"
+      }
+    }
+  },
+  "connections": {
+    "name": "Conexiuni",
+    "description": "Află ce porturi expune calculatorul tău către internet",
+    "use": {
+      "when": "Doar cât timp este afișată pagina, cartela ei din Sumar sau coloana din Procese"
+    },
+    "page": {
+      "subtitle": "Gestionarea conexiunilor",
+      "unknown": "necunoscut",
+      "addition": "Adăugare",
+      "find": "Caută",
+      "findHint": "Caută aplicație, adresă, port, stare sau PID",
+      "noMatch": "Nicio conexiune nu corespunde",
+      "groupingNote": "Rândurile sunt grupate după cât de expusă este fiecare conexiune.",
+      "sortHint": "Apasă ca să sortezi (adăugare)"
+    },
+    "scopes": {
+      "all": "Toate",
+      "connected": "Conectate",
+      "listening": "În ascultare",
+      "public": "Publice",
+      "udp": "UDP",
+      "localIpc": "IPC local"
+    },
+    "columns": {
+      "application": "Aplicație",
+      "protocol": "Protocol",
+      "state": "Stare",
+      "local": "Punct local",
+      "remote": "Remote / serviciu",
+      "exposure": "Expunere",
+      "type": "Tip",
+      "pathOrName": "Cale sau nume",
+      "executable": "Executabil",
+      "user": "Utilizator"
+    },
+    "states": {
+      "closed": "Închisă",
+      "listening": "În ascultare",
+      "synSent": "SYN trimis",
+      "synReceived": "SYN primit",
+      "established": "Stabilită",
+      "finWait1": "Așteptare FIN 1",
+      "finWait2": "Așteptare FIN 2",
+      "closeWait": "Așteptare la închidere",
+      "closing": "Se închide",
+      "lastAck": "ACK final",
+      "timeWait": "Așteptare de timp",
+      "deleteTcb": "Șterge TCB",
+      "datagram": "Datagramă",
+      "unconnected": "Neconectat",
+      "connecting": "Se conectează",
+      "connected": "Conectată",
+      "disconnecting": "Se deconectează"
+    },
+    "ipc": {
+      "stream": "Flux",
+      "datagram": "Datagramă",
+      "seqPacket": "Pachet secvențial",
+      "unnamed": "(fără nume)",
+      "gap": {
+        "note": {
+          "windows": "indisponibil pe Windows",
+          "macos": "indisponibil pe acest sistem"
+        },
+        "summary": {
+          "windows": "Inventarul IPC local este indisponibil pe Windows.",
+          "macos": "Inventarul IPC local nu este disponibil pe acest sistem."
+        }
+      }
+    },
+    "exposure": {
+      "internet": "Internet",
+      "allInterfaces": "Toate interfețele",
+      "localNetwork": "Rețea locală",
+      "loopback": "Loopback",
+      "unspecified": "Nespecificată",
+      "notes": {
+        "allInterfaces": "Acest socket acceptă trafic pe fiecare interfață de rețea potrivită. Regulile paravanului de protecție și ale routerului decid în continuare dacă poate fi atins.",
+        "loopback": "Acest socket este limitat la programele care rulează pe acest calculator.",
+        "localNetwork": "Acest punct este într-o rețea privată, link-local sau locală IPv6.",
+        "internet": "Punctul remote este în afara intervalelor de adrese locale. O adresă partajată sau CDN poate reprezenta mai multe servicii.",
+        "unspecified": "Datele disponibile despre socket nu sunt suficiente ca să clasifice expunerea.",
+        "localIpc": "Socket-urile Unix-domain transportă comunicare locală între procese și nu ajung în rețea."
+      }
+    },
+    "status": {
+      "collecting": "Se colectează inventarul conexiunilor.",
+      "unavailable": "Inventarul conexiunilor nu este disponibil momentan.",
+      "partialLimit": "Inventar parțial · limitat la 20.000 de rânduri",
+      "partial": "Inventarul conexiunilor este parțial sau limitat la 20.000 de rânduri.",
+      "full_other": "Inventar complet: {count} din maximum 20.000 de rânduri"
+    },
+    "settings": {
+      "whenOpens": "Când se deschide pagina",
+      "scope": "Deschide pe domeniul",
+      "group": "Grupează rândurile după expunere",
+      "sortBy": "Sortează după",
+      "descending": "Ordine descrescătoare",
+      "descendingHint": "Se aplică la Sortează după",
+      "traffic": "Arată traficul sistemului",
+      "summary": "Sumar",
+      "tile": "Arată o cartelă în Sumar",
+      "tileHint": "Ascultătoare și conexiuni publice"
+    },
+    "summary": {
+      "publicListeners_one": "{count} ascultător public",
+      "publicListeners_other": "{count} ascultători publici",
+      "connections_one": "{count} conexiune",
+      "connections_other": "{count} conexiuni",
+      "open": "Deschide conexiunile"
+    },
+    "processColumn": {
+      "title": "Conexiuni",
+      "menuItem": "Mergi la conexiuni"
+    },
+    "grant": {
+      "offer": "Citește fiecare proprietar…",
+      "asking": "Se cere permisiunea de administrator ca să citească fiecare proprietar…",
+      "failed": "Proprietarii nu au fost citiți: {why}. Tabelele nu s-au schimbat.",
+      "unowned_one": "{count} conexiune aparține procesului unui alt utilizator: proprietarul ei poate fi citit cu permisiune de administrator, pentru o singură citire.",
+      "unowned_other": "{count} conexiuni aparțin proceselor altor utilizatori: proprietarii lor pot fi citiți cu permisiune de administrator, pentru o singură citire."
+    },
+    "band": {
+      "headlineNone": "Niciun socket nu ascultă pe toate interfețele",
+      "headline_one": "{count} socket ascultă pe toate interfețele",
+      "headline_other": "{count} socket-uri ascultă pe toate interfețele",
+      "subtitleNone": "Niciun program nu acceptă conexiuni pe fiecare interfață de rețea.",
+      "subtitle_one": "Pe {ports}, de la {processes}: {groups}. Regulile paravanului de protecție și ale routerului decid în continuare dacă poate fi atins.",
+      "subtitle_other": "Pe {ports}, de la {processes}: {groups}. Regulile paravanului de protecție și ale routerului decid în continuare dacă pot fi atinse.",
+      "ports_one": "{count} port",
+      "ports_other": "{count} porturi",
+      "processes_one": "{count} proces",
+      "processes_other": "{count} procese",
+      "windowsComponents_one": "{count} componentă Windows",
+      "windowsComponents_other": "{count} componente Windows",
+      "otherPrograms_one": "{count} alt program",
+      "otherPrograms_other": "{count} alte programe",
+      "group": "{group} ({names})",
+      "namesAndMore": "{names} și încă {more}",
+      "both": "{first} și {second}",
+      "showPublic": "Arată domeniul Public",
+      "tiles": {
+        "connections": "Conexiuni",
+        "listening": "În ascultare",
+        "public": "Publice",
+        "processes": "Procese",
+        "traffic": "Trafic sistem ↓/↑"
+      }
+    },
+    "groups": {
+      "show": "Arată {hidden}",
+      "showMore": "Arată încă {hidden}",
+      "public": "Publice: {tcp} și {udp}",
+      "tcpListeners_one": "{count} ascultător TCP",
+      "tcpListeners_other": "{count} ascultători TCP",
+      "udpSockets_one": "{count} socket UDP",
+      "udpSockets_other": "{count} socket-uri UDP",
+      "internet": "conexiuni care ies",
+      "home": "dispozitive acasă",
+      "homeSubnet": "dispozitive acasă, {subnet}.x",
+      "loopback": "programe de pe acest PC care comunică între ele",
+      "unspecified": "date insuficiente despre socket pentru clasificare"
+    },
+    "panel": {
+      "empty": "Selectează un rând ca să îi vezi ruta și proprietarul",
+      "otherNotes": "Celelalte note de expunere",
+      "actions": "Acțiuni",
+      "local": "Local",
+      "remote": "Remote",
+      "observed": "Observat",
+      "noOthers": "Nicio altă conexiune a acestui proces",
+      "others_one": "{count} altă conexiune a acestui proces",
+      "others_other": "{count} alte conexiuni ale acestui proces",
+      "seconds": "{seconds} s",
+      "hours": "{hours} h {minutes} min"
+    },
+    "actions": {
+      "end": "Încheie procesul…",
+      "goTo": "Mergi la proces",
+      "copyDetails": "Copiază detaliile",
+      "copyAddress": "Copiază adresa remote",
+      "search": "Caută online",
+      "systemReason": "Acesta este chiar sistemul Windows și nu poate fi încheiat.",
+      "confirmTitle": "Încheiezi procesul?",
+      "confirmQuestion": "Încheiezi „{name}” (PID {pid})?",
+      "confirmWarning": "Conexiunile lui se închid odată cu el. Lucrul nesalvat din el se poate pierde.",
+      "confirmEnd": "Încheie procesul",
+      "cancel": "Anulează"
+    },
+    "globe": {
+      "title": "Conexiuni globale",
+      "described": {
+        "unavailable": "Grafica conexiunilor globale. Inventarul conexiunilor nu este disponibil momentan.",
+        "partial": "Grafica conexiunilor globale. Inventarul este parțial sau limitat la 20.000 de rânduri. Selectează o conexiune ca să îi vezi ruta și proprietarul.",
+        "full": "Grafica conexiunilor globale. Selectează o conexiune ca să îi vezi ruta și proprietarul."
+      },
+      "partial": "Inventarul este parțial sau limitat la 20.000 de rânduri."
+    },
+    "a11y": {
+      "ipcSummary": "Domeniu {scope}. {sockets} socket-uri IPC locale, {listening} în ascultare, din {processes} procese.",
+      "ipcCount": "{count} socket-uri IPC locale.",
+      "summary": "Domeniu {scope}. {connections} conexiuni, {listening} în ascultare, {public} ascultători publici, din {processes} procese. {ipc}",
+      "ipcRow": "{application}, PID {pid}. {type}, {state}. Cale sau nume {name}. Proprietar {owner}.",
+      "row": "{application}, PID {pid}. {protocol}, {state}. Local {local}. Remote {remote}. Expunere {exposure}. Proprietar {owner}.",
+      "scope": "Domeniul conexiunilor: {scope}"
+    }
+  },
+  "installedApps": {
+    "name": "Aplicații instalate",
+    "use": {
+      "network": "La verificări și actualizări",
+      "disk": "La instalare și dezinstalare"
+    },
+    "newer_one": "{count} aplicație are o versiune mai nouă",
+    "newer_other": "{count} aplicații au o versiune mai nouă",
+    "settings": {
+      "updates": "Actualizări",
+      "checkOnOpen": "Verifică actualizările când se deschide pagina",
+      "list": "Listă",
+      "allPackages": "Listează fiecare pachet instalat",
+      "allPackagesHint": "Oprit: doar aplicațiile de desktop, pachetele cu o intrare în meniul aplicațiilor",
+      "summary": "Sumar",
+      "tile": "Arată o cartelă în Sumar",
+      "tileHint": "Aplicații cu o versiune mai nouă, după ce verifici"
+    },
+    "report": {
+      "about_one": "{count} aplicație cu versiune și sursă",
+      "about_other": "{count} aplicații cu versiune și sursă"
+    },
+    "source": {
+      "registry": "Registru",
+      "bundle": "Pachet de aplicație",
+      "cask": "cask Homebrew",
+      "desktopEntry": "Intrare de desktop"
+    },
+    "scope": {
+      "user": "Utilizatorul curent",
+      "machine": "Calculator: toți cei de pe acest PC"
+    },
+    "blocker": {
+      "noRemove": "Windows marchează {name} ca pe o aplicație care nu poate fi dezinstalată."
+    },
+    "busy": {
+      "checking": "Se întreabă winget de versiuni mai noi…",
+      "updating_one": "Se actualizează {count} aplicație — programele de instalare pot cere permisiunea…",
+      "updating_other": "Se actualizează {count} aplicații — programele de instalare pot cere permisiunea…",
+      "updatingOne": "Se actualizează {name} la {version} — programul lui de instalare poate cere permisiunea…",
+      "updatingOf": "Se actualizează {name} ({index} din {count}) — programele de instalare pot cere permisiunea…",
+      "updatingPackages_one": "Se actualizează {count} aplicație…",
+      "updatingPackages_other": "Se actualizează {count} aplicații…",
+      "updatingWith": "Se actualizează {names} cu {source}…",
+      "uninstalling_one": "Se dezinstalează {count} aplicație…",
+      "uninstalling_other": "Se dezinstalează {count} aplicații…",
+      "uninstallingWith": "Se dezinstalează {names} cu {source}…",
+      "waitingUninstaller": "Se așteaptă dezinstalatorul lui {name} — răspunde întrebărilor lui în propria fereastră…",
+      "uninstallingOf": "Se dezinstalează {name} ({index} din {count}) — răspunde întrebărilor din propria fereastră…",
+      "waitingSetup": "Se așteaptă terminarea instalării lui {name}…",
+      "waitingRepair": "Se așteaptă terminarea reparației lui {name}…"
+    },
+    "message": {
+      "wingetNoList": "winget nu a returnat o listă de aplicații. Vezi ieșirea de mai jos.",
+      "setupClosed": "Instalarea lui {name} s-a închis.",
+      "repairClosed": "Reparația lui {name} s-a închis.",
+      "setupStopped": "Am încetat să așteptăm; instalarea lui {name} ar putea fi încă deschisă.",
+      "repairStopped": "Am încetat să așteptăm; reparația lui {name} ar putea fi încă deschisă.",
+      "setupTimedOut": "Instalarea lui {name} a rulat încă după o oră.",
+      "repairTimedOut": "Reparația lui {name} a rulat încă după o oră.",
+      "stillIn": "{name} este încă în {folder}.",
+      "brewFailed": "Homebrew nu a putut dezinstala {name} (codul de ieșire {code}). {why}",
+      "brewNotStarted": "{name} nu a putut fi dezinstalat: Homebrew nu a pornit.",
+      "stoppedUninstalling": "Dezinstalarea lui {name} a fost oprită."
+    },
+    "linux": {
+      "systemImage": "{name} face parte din imaginea sistemului: aici nu poate fi dezinstalat sau actualizat.",
+      "exitCode": "{program} s-a încheiat cu codul de ieșire {code}",
+      "notRead": "{program} nu și-a putut citi înregistrările ({why})",
+      "notStarted": "{program} nu a pornit",
+      "otherUser": "{name} aparține altui utilizator: doar el îl poate dezinstala.",
+      "readOnlyStore": "{name} este într-un depozit doar pentru citire, cum este cel al Nix: instrumentul care l-a instalat îl elimină.",
+      "unsafeFolder": "Doar root poate elimina {name}, dar dintr-un dosar pe care îl poți modifica: de acolo nu este eliminat ca root.",
+      "dpkgUnread": "fișierul lui de stare nu a putut fi citit ({error})",
+      "newerBuild": "versiune mai nouă",
+      "flatpakSystemUnread": "dosarul {kind} al instalării de sistem nu a putut fi citit ({error})",
+      "flatpakUserUnread": "dosarul {kind} al instalării tale nu a putut fi citit ({error})",
+      "flatpakNamedUnread": "dosarul {kind} al instalării {name} nu a putut fi citit ({error})",
+      "flatpakMoved": "{name} este în instalarea de sistem pe care FLATPAK_SYSTEM_DIR o mută în {dir}: aici nu poate fi dezinstalat sau actualizat, pentru că în schimb comanda rulată ca root ar modifica /{system}.",
+      "pacmanUnread": "baza lui de date locală nu a putut fi citită ({error})",
+      "pacmanRecords_one": "înregistrările a {count} pachet din baza lui de date locală nu au putut fi citite",
+      "pacmanRecords_other": "înregistrările a {count} pachete din baza lui de date locală nu au putut fi citite",
+      "noCheckupdates": "verificările de actualizare au nevoie de pacman-contrib (checkupdates nu este instalat)",
+      "noFrontEnd": "Nu s-a găsit niciun manager de pachete suportat (dnf, yum sau zypper): {name} nu poate fi dezinstalat sau actualizat aici."
+    },
+    "page": {
+      "ago": {
+        "today": "Azi",
+        "yesterday": "Ieri",
+        "ago": "acum {span}",
+        "days_one": "{count} zi",
+        "days_other": "{count} zile",
+        "months_one": "{count} lună",
+        "months_other": "{count} luni",
+        "years_one": "{count} an",
+        "years_other": "{count} ani"
+      },
+      "names": {
+        "last": "{names} și {last}",
+        "more": "{names} și încă {count}"
+      },
+      "list": {
+        "scanning": "Se scanează",
+        "reading": "Se citește inventarul aplicațiilor calculatorului și al utilizatorului curent.",
+        "noneReported": "Nu a fost raportată nicio aplicație instalată",
+        "noMatch": "Nicio aplicație sau editor nu corespunde celor scrise.",
+        "noUpdate": "Nicio aplicație nu are o versiune mai nouă.",
+        "noApps": "Nicio aplicație aici."
+      },
+      "kind": {
+        "msix": "Aplicație Microsoft Store",
+        "msi": "Windows Installer (MSI)",
+        "registry": "Program de instalare clasic",
+        "bundle": "Pachet de aplicație",
+        "appStore": "Aplicație Mac App Store",
+        "cask": "cask Homebrew",
+        "pacman": "pachet pacman",
+        "dpkg": "pachet apt",
+        "rpm": "pachet rpm",
+        "flatpak": "aplicație Flatpak",
+        "desktopEntry": "Intrare de desktop"
+      },
+      "details": {
+        "onWinget": "({version} pe winget)",
+        "notSeen": "neobservată"
+      },
+      "moreActions": "Mai multe acțiuni",
+      "exportCsv": "Exportă lista ca CSV…",
+      "checkingNewer": "Se verifică versiunile mai noi…",
+      "output": "Ieșirea ultimei rulări winget",
+      "groups": {
+        "updates": "Actualizări",
+        "all": "Toate aplicațiile",
+        "store": "Aplicații din Store"
+      },
+      "readingList": "Se citește lista…",
+      "measuring": "Se măsoară dosarele aplicațiilor, {done} din {all}…",
+      "hidden_one": "{count} pachet ascuns: sunt listate doar aplicațiile de desktop.",
+      "hidden_other": "{count} pachete ascunse: sunt listate doar aplicațiile de desktop.",
+      "showAllPackages": "Arată toate pachetele",
+      "search": "Caută o aplicație sau un editor",
+      "incomplete": "Lista este incompletă: unele surse nu au putut fi citite.",
+      "band": {
+        "notChecked": "Aplicațiile nu au fost încă verificate pentru versiuni mai noi",
+        "upToDate": "Fiecare aplicație pe care o cunoaște winget este la zi",
+        "checkedAt": "Verificat azi la {time} cu winget",
+        "keepUsing": "Poți continua să folosești aplicația cât timp rulează asta.",
+        "checkExplain": "Verificarea întreabă winget (App Installer) care dintre aplicațiile tale are o versiune mai nouă. Durează câteva secunde și nu are nevoie de drepturi de administrator.",
+        "stopWaiting": "Încetează să aștepți",
+        "check": "Verifică actualizările",
+        "checkAgain": "Verifică din nou",
+        "sourcesNotChecked": "Versiunile mai noi nu sunt verificate pe acest PC",
+        "packagesUpToDate": "Fiecare pachet este la zi",
+        "asRoot": "Rulează cu drepturi de administrator, deci nu poate fi oprit de aici. Poți continua să folosești aplicația cât timp rulează.",
+        "sourcesExplain": "Nicio sursă de pe acest PC nu poate spune fără drepturi de administrator. Pentru pacman, instalează pacman-contrib (checkupdates).",
+        "stop": "Oprește",
+        "updateAll": "Actualizează tot ({count})"
+      },
+      "cards": {
+        "recent": "deschise în ultimele 6 luni",
+        "tools": "unelte și părți ale altor programe",
+        "unused": "nedeschise de peste 6 luni",
+        "toolsBody": "{names}. Windows nu le-a văzut deschise din Start, deci alte programe le pot folosi.",
+        "unusedBody_one": "{names}. Dezinstalarea lui eliberează {size}.",
+        "unusedBody_other": "{names}. Dezinstalarea lor eliberează {size}.",
+        "updateOne": "Actualizează {name}",
+        "updateThese": "Actualizează aceste {count}",
+        "permission": "Programele de instalare pot cere permisiunea",
+        "review": "Verifică {count}"
+      },
+      "columns": {
+        "application": "Aplicație",
+        "version": "Versiune",
+        "lastOpened": "Ultima deschidere",
+        "size": "Mărime",
+        "lastOpenedHint": "Windows înregistrează aplicațiile deschise din Start, din bara de activități sau din Explorer. Liniuța înseamnă că nu a văzut aplicația deschisă astfel."
+      },
+      "tickAll": "Bifează toate aplicațiile afișate",
+      "sections": {
+        "recent": "Deschise în ultimele 6 luni",
+        "unused": "Nedeschise de peste 6 luni",
+        "unusedHint": "Ia în calcul dezinstalarea",
+        "tools": "Unelte și părți ale altor programe",
+        "toolsHint": "Nevăzute deschise din Start"
+      },
+      "held": "blocată",
+      "uninstallMenu": "Dezinstalează…",
+      "openFolder": "Deschide dosarul",
+      "copyDetails": "Copiază detaliile",
+      "detailsCopied": "Detalii copiate",
+      "showFewer": "Arată mai puține",
+      "showMore": "Arată încă {count}",
+      "showAll": "Arată toate cele {count}",
+      "ticked": {
+        "count_one": "{count} aplicație bifată",
+        "count_other": "{count} aplicații bifate",
+        "size": "{size} în dosarele lor",
+        "more": "și încă {count}",
+        "update": "Actualizează {count} cu o versiune mai nouă",
+        "uninstall": "Dezinstalează {count} aplicații…",
+        "clear": "Șterge bifările"
+      },
+      "side": {
+        "installedOn": "instalată {date}",
+        "installed": "Instalată",
+        "from": "Din {source}",
+        "onWinget": "Pe winget",
+        "onWingetStore": "Pe winget (Microsoft Store)",
+        "version": "Versiune",
+        "noNewerFrom": "Nicio versiune mai nouă din {source}.",
+        "sourceCantTell": "Sursa ei nu poate raporta versiuni mai noi pe acest PC.",
+        "upToDate": "La zi pe winget",
+        "wingetUnknown": "winget nu cunoaște această aplicație, deci nu poate spune dacă există o versiune mai nouă.",
+        "notChecked": "Nu a fost încă verificată pentru o versiune mai nouă.",
+        "notOpenedFor": "Nedeschisă de {span} (ultima dată pe {date}).",
+        "frees": "Dezinstalarea ei eliberează {size}.",
+        "lastOpened": "Ultima deschidere {ago} ({date}).",
+        "neverSeen": "Windows nu a văzut-o deschisă din Start, din bara de activități sau din Explorer. Alte programe o pot folosi totuși.",
+        "updateToNewer": "Actualizează la versiunea mai nouă",
+        "updateTo": "Actualizează la {version}",
+        "installerNote": "Programul de instalare poate cere permisiunea. Închide mai întâi {name} dacă este deschisă.",
+        "modify": "Modifică",
+        "modifyHint": "Pornește instalarea proprie a aplicației ca să adauge sau să elimine părți din ea",
+        "repair": "Repară",
+        "repairHint": "Windows Installer repune fișierele lipsă sau deteriorate",
+        "website": "Site web"
+      },
+      "facts": {
+        "publisher": "Editor",
+        "version": "Versiune",
+        "installed": "Instalată",
+        "lastOpened": "Ultima deschidere",
+        "size": "Mărime",
+        "sizeMeasured": "{size} în dosarul ei",
+        "sizeReported": "{size} (raportată de aplicație)",
+        "unknown": "Necunoscută",
+        "scope": "Domeniu",
+        "source": "Sursă",
+        "package": "Pachet",
+        "installation": "Instalare",
+        "held": "Blocată",
+        "desktopEntry": "Intrare de desktop",
+        "registryKey": "Cheie de registru",
+        "folder": "Dosar",
+        "wingetId": "ID winget",
+        "uninstall": "Dezinstalare"
+      },
+      "dialog": {
+        "updateOne": "Actualizezi {name}?",
+        "updateMany": "Actualizezi {count} aplicații?",
+        "wingetNote": "winget descarcă și rulează pe rând fiecare program de instalare. Programele de instalare pot cere permisiunea de administrator, iar o aplicație deschisă poate trebui închisă mai întâi.",
+        "update": "Actualizează",
+        "updateApps": "Actualizează {count} aplicații",
+        "cancel": "Anulează",
+        "uninstallOne": "Dezinstalezi {name}?",
+        "uninstallMany": "Dezinstalezi {count} aplicații?",
+        "sourcesNote": "Fiecare sursă își elimină pachetele, cele ale unei surse dintr-o singură comandă; întâi cere parola pentru pachetele instalate pentru toți. Aceasta nu poate fi anulată de aici.",
+        "appsNote": "Sunt eliminate una după alta: dezinstalatorul propriu al fiecărei aplicații pornește pe rând, iar Windows elimină o aplicație din Store pentru contul tău. Un dezinstalator poate pune întrebări proprii. Aceasta nu poate fi anulată de aici.",
+        "uninstall": "Dezinstalează",
+        "uninstallApps": "Dezinstalează {count} aplicații"
+      },
+      "saved": "Salvat {path}",
+      "notSaved": "Nu s-a putut salva: {error}",
+      "notes": {
+        "updatePacman": "pacman sincronizează bazele sale de date și actualizează tot sistemul cu aceste pachete: Arch nu suportă actualizări parțiale. Întâi cere parola ta.",
+        "updateSource": "Sursa lor le actualizează și întâi cere parola ta.",
+        "uninstallMsix": "Windows elimină această aplicație din Store pentru contul tău. Aceasta nu poate fi anulată de aici.",
+        "uninstallBundle": "Aplicația este mutată în Coș; Finder-ul cere parola când aplicația nu este a ta. O poți pune înapoi din Coș.",
+        "uninstallCask": "Homebrew dezinstalează acest cask și aplicația pe care a instalat-o. Aceasta nu poate fi anulată de aici.",
+        "uninstallRegistry": "Dezinstalatorul propriu al aplicației va porni. Poate pune întrebări proprii și decide ce este eliminat. Aceasta nu poate fi anulată de aici.",
+        "uninstallEntryUser": "Fișierele de mai jos sunt mutate în Coș; nu se cere nicio parolă. Le poți pune înapoi din Coș.",
+        "uninstallEntrySystem": "Fișierele de mai jos sunt mutate în Coșul lui root după ce dai parola, nu în al tău: nu le poți pune înapoi din Coșul tău. Aceasta nu poate fi anulată de aici.",
+        "uninstallPackageUser": "Este eliminat din contul tău de sursa lui; nu se cere nicio parolă. Aceasta nu poate fi anulată de aici.",
+        "uninstallPackage": "Este eliminat de sursa lui (pacman, apt, …), care întâi cere parola ta. Aceasta nu poate fi anulată de aici.",
+        "trash": "Mutat în Coș:"
+      }
+    },
+    "words": {
+      "description": {
+        "windows": "Programe instalate, actualizările și dezinstalarea lor, prin winget.",
+        "linux": "Pachete și aplicații instalate din sursele sistemului, actualizările și dezinstalarea lor.",
+        "macos": "Aplicații instalate, aplicații din Mac App Store și cask-uri Homebrew, și dezinstalarea lor."
+      },
+      "programs": {
+        "apt": {
+          "linux": "apt (sisteme dpkg)"
+        },
+        "rpm": {
+          "linux": "rpm, dnf, yum sau zypper"
+        },
+        "checkupdates": {
+          "linux": "checkupdates (pacman-contrib, pentru actualizări)"
+        },
+        "gio": {
+          "linux": "gio (ca să mute în Coș intrările de desktop instalate manual)"
+        },
+        "homebrew": {
+          "macos": "Homebrew (pentru cask-uri)"
+        }
+      },
+      "note": {
+        "windows": "Actualizările au nevoie de internet și de winget (App Installer); aplicațiile din Store sunt citite cu PowerShell. Drepturile de administrator sunt cerute prin UAC doar când un program de instalare sau dezinstalare le cere: nu porni această aplicație ca administrator.",
+        "linux": "Lista este citită din baza de date locală a pacman, din fișierul de stare dpkg (apt elimină și actualizează pachetele sale), din instalările Flatpak, snap și din baza de date rpm (dnf, yum sau zypper elimină și actualizează pachetele sale). Dezinstalarea sau actualizarea unui pachet instalat pentru tot sistemul cere parola ta prin pkexec: nu porni această aplicație ca root; Flatpak-urile tale nu cer nimic. Versiunile mai noi sunt verificate cu checkupdates, care are nevoie de internet, cu snap, în listele de pachete pe care apt le-a descărcat deja, în metadatele pe care dnf, yum sau zypper le-au descărcat deja, iar pentru Flatpak în metadatele deja preluate de Flatpak. Intrările de desktop pe care niciun pachet nu le deține (AppImage și alte aplicații instalate manual) sunt listate și ele; dezinstalarea uneia o mută, împreună cu AppImage-ul ei, în Coșul tău (cu gio, altfel direct), sau în Coșul lui root cu gio pentru una instalată pentru toți. Pe sistemele bazate pe imagine (rpm-ostree sau un /usr doar pentru citire) pachetele imaginii sunt listate fără Dezinstalează sau Actualizează.",
+        "macos": "Aplicațiile sunt citite din /Applications și ~/Applications, cask-urile din Caskroom-ul Homebrew, iar momentul ultimei deschideri din Spotlight. Dezinstalarea mută o aplicație în Coș prin Finder, care cere parola când aplicația nu este a ta; un cask este dezinstalat cu Homebrew."
+      },
+      "nothingReported": {
+        "windows": "Windows nu a publicat nicio intrare vizibilă de dezinstalare.",
+        "linux": "Sursele de pachete de pe acest PC nu listează niciun pachet.",
+        "macos": "Nu s-a găsit niciun pachet de aplicație sau cask Homebrew în dosarele de aplicații."
+      },
+      "noSource": {
+        "linux": "Nu s-a găsit nicio sursă de pachete pe acest PC: nicio bază de date pacman, dpkg sau rpm, nicio instalare Flatpak și niciun snapd."
+      },
+      "essentialPackage": {
+        "linux": "{name} este esențial pentru sistem: apt nu îl elimină."
+      },
+      "heldPackage": {
+        "linux": "apt îl menține la această versiune: actualizările îl lasă neschimbat (apt-mark hold)."
+      },
+      "settingsLink": {
+        "windows": "Deschide Setări Windows › Aplicații instalate"
+      }
+    }
+  },
+  "drivers": {
+    "name": "Drivere",
+    "use": {
+      "network": "La verificările de actualizare",
+      "disk": "La instalare"
+    },
+    "kinds": {
+      "display": "Afișaj",
+      "network": "Rețea",
+      "sound": "Sunet",
+      "input": "Mouse-uri, tastaturi și controlere",
+      "bluetooth": "Bluetooth",
+      "cameras": "Camere",
+      "printers": "Imprimante",
+      "storage": "Stocare",
+      "usb": "USB",
+      "system": "Chipset și sistem",
+      "software": "Componente software",
+      "monitors": "Monitoare",
+      "security": "Securitate",
+      "ports": "Porturi",
+      "other": "Altele"
+    },
+    "notes": {
+      "reading": "Se citesc driverele…",
+      "failed": "Driverele nu au putut fi enumerate",
+      "nothingReported": "Niciun driver nu a fost raportat",
+      "noMatchingDrivers": "Niciun driver corespunzător.",
+      "noProblem": "Niciun dispozitiv nu are o problemă.",
+      "noDriversHere": "Niciun driver aici.",
+      "noMatch": "Niciun driver sau producător nu corespunde celor scrise.",
+      "storeReading": "Se citește depozitul de drivere…",
+      "storeFailed": "Depozitul de drivere nu a putut fi citit",
+      "storeNothingReported": "Depozitul de drivere nu conține pachete",
+      "noPackagesHere": "Niciun pachet aici.",
+      "storeNoMatch": "Niciun pachet, INF, furnizor sau dispozitiv nu corespunde celor scrise.",
+      "filtersReading": "Se citesc filtrele…",
+      "filtersFailed": "Filtrele nu au putut fi listate",
+      "filtersNoMatch": "Niciun filtru nu corespunde celor scrise.",
+      "noFilters": "Niciun filtru nu este încărcat.",
+      "kernelNoMatch": "Niciun nume de driver, nume afișat sau producător nu corespunde filtrului."
+    },
+    "hints": {
+      "device": "Caută un driver sau un producător",
+      "kernel": "Numele driverului, serviciul sau producătorul",
+      "filter": "Numele filtrului",
+      "store": "Pachet, INF, furnizor sau dispozitiv"
+    },
+    "panel": {
+      "selectDevice": "Selectează un dispozitiv ca să îi vezi detaliile.",
+      "selectKernel": "Selectează un modul de kernel ca să vezi unde se află, cât memorie ocupă și dacă poate fi descărcat.",
+      "connected": "conectat, {status}",
+      "notConnected": "neconectat",
+      "installUpdate": "Instalează actualizarea",
+      "someNeedRestart": "{who}. Unele drivere au nevoie de repornire.",
+      "installAnyway": "Instalează oricum {version}…",
+      "makerDownloads": "Deschide descărcările de drivere ale lui {maker}",
+      "searchNewer": "Caută un driver mai nou",
+      "protected": "Acesta este un {kind}: dezactivarea, repornirea sau revenirea lui cer o confirmare mai puternică."
+    },
+    "band": {
+      "showThem": "Arată-le",
+      "keepUsing": "Poți continua să folosești aplicația cât timp rulează asta.",
+      "makerSite": "Plăcile video și unele alte dispozitive pot avea drivere mai noi pe site-ul producătorului.",
+      "showDriver": "Arată acest driver",
+      "needsRestart": "Are nevoie de repornire ca să se termine.",
+      "needsShutdown": "Are nevoie de oprire ca să se termine: o repornire nu este suficientă.",
+      "andMore": "și încă {count}",
+      "olderThanYours": "care este mai veche decât {version} pe care îl ai, deci este lăsată afară.",
+      "notNewer": "care nu este mai nou decât driverul instalat, deci este lăsat afară.",
+      "installAnyway": "Instalează-l oricum",
+      "check": "Verifică actualizările",
+      "install_one": "Instalează actualizarea",
+      "install_other": "Instalează {count} actualizări",
+      "checkAgain": "Verifică din nou",
+      "checkedAt": "Verificat azi la {time}"
+    },
+    "say": {
+      "noPath": "Calea executabilului nu este disponibilă pentru acest element.",
+      "fileNotFound": "Fișierul {path} nu a fost găsit.",
+      "shaCopied": "SHA-256 copiat.",
+      "saved": "Salvat {path}",
+      "notSaved": "Nu s-a putut salva: {error}"
+    },
+    "kernel": {
+      "unknownAmount": "o cantitate necunoscută",
+      "memoryNote": "Lista modulelor de kernel încărcate nu a putut fi citită, deci memoria kernelului nu este cunoscută.",
+      "shown_one": "{count} afișat",
+      "shown_other": "{count} afișate",
+      "updated": "Actualizat {time}",
+      "drivers": "Drivere",
+      "loaded": "Încărcate",
+      "loadedSub": "Legate în kernel acum",
+      "thirdParty": "Terță parte",
+      "memory": "Memoria kernelului",
+      "memorySub": "Ocupată de imaginile driverelor încărcate",
+      "serviceName": "Numele serviciului",
+      "kind": "Tip",
+      "loadIndex": "Indice de încărcare",
+      "loadOrderGroup": "Grup de ordine de încărcare",
+      "dependsOn": "Depinde de",
+      "location": "Locație",
+      "unload": "Descarcă",
+      "group": "{group} (grup)"
+    },
+    "menu": {
+      "more": "Mai multe acțiuni",
+      "installInf": "Instalează dintr-un fișier INF…",
+      "scan": "Scanează schimbările de hardware",
+      "exportCsv": "Exportă lista ca CSV…"
+    },
+    "page": {
+      "lastOutput": "Ieșirea ultimului instrument",
+      "showDisconnected": "Arată neconectate",
+      "security": "Securitate"
+    },
+    "tabs": {
+      "hardware": "Drivere hardware",
+      "problems": "Probleme",
+      "kernel": "Module de kernel",
+      "store": "Depozit de drivere",
+      "filters": "Filtre de drivere"
+    },
+    "columns": {
+      "class": "Clasă",
+      "driver": "Driver",
+      "maker": "Producător",
+      "version": "Versiune",
+      "date": "Dată",
+      "name": "Nume",
+      "state": "Stare",
+      "startType": "Tip de pornire",
+      "type": "Tip",
+      "vendor": "Furnizor",
+      "signature": "Semnătură",
+      "filter": "Filtru",
+      "altitude": "Altitudine",
+      "instances": "Instanțe",
+      "frame": "Cadru",
+      "package": "Pachet",
+      "provider": "Furnizor",
+      "signer": "Semnatar",
+      "usedBy": "Folosit de"
+    },
+    "list": {
+      "checkMaker_one": "{count} an vechi: verifică producătorul",
+      "checkMaker_other": "{count} ani vechi: verifică producătorul",
+      "folded_one": "{count} intrare unită într-una",
+      "folded_other": "{count} intrări unite într-una",
+      "notConnected": "Neconectat",
+      "new": "Nou: {version}",
+      "upToDate": "La zi"
+    },
+    "actions": {
+      "openFolder": "Deschide dosarul driverului",
+      "copyDetails": "Copiază detaliile",
+      "searchOnline": "Caută online",
+      "device": "Dispozitiv",
+      "openDeviceManager": "Deschide în Managerul de dispozitive",
+      "openFileLocation": "Deschide locația fișierului",
+      "openDeviceManagerShort": "Deschide Managerul de dispozitive",
+      "advanced": "Avansat",
+      "copyService": "Copiază numele serviciului",
+      "copySha": "Copiază SHA-256",
+      "virusTotal": "Caută pe VirusTotal",
+      "unload": "Descarcă…"
+    },
+    "details": {
+      "maker": "Producător",
+      "version": "Versiune",
+      "released": "Lansat",
+      "package": "Pachet",
+      "entries": "Intrări",
+      "identicalEntries_one": "{count} intrare identică",
+      "identicalEntries_other": "{count} intrări identice"
+    },
+    "problems": {
+      "code": "Cod {code}: {explanation}",
+      "try": "Încearcă:",
+      "fixDriver": "Actualizează sau reinstalează driverul",
+      "fixRestart": "Repornește dispozitivul",
+      "fixEnable": "Activează dispozitivul",
+      "unknown": "Windows a raportat o problemă cu acest dispozitiv.",
+      "band_one": "{count} dispozitiv are o problemă",
+      "band_other": "{count} dispozitive au o problemă",
+      "code1": "Dispozitivul nu este configurat corect.",
+      "code3": "Driverul poate fi deteriorat, sau calculatorul are puțină memorie.",
+      "code10": "Dispozitivul nu poate porni.",
+      "code12": "Dispozitivul nu poate găsi suficiente resurse libere ca să fie folosit.",
+      "code14": "Dispozitivul nu poate funcționa corect până la repornirea calculatorului.",
+      "code16": "Windows nu poate identifica toate resursele pe care le folosește dispozitivul.",
+      "code18": "Driverele acestui dispozitiv trebuie reinstalate.",
+      "code19": "Registrul are informații incomplete sau deteriorate despre dispozitiv.",
+      "code21": "Windows elimină dispozitivul.",
+      "code22": "Dispozitivul este dezactivat.",
+      "code24": "Dispozitivul nu funcționează corect sau nu are instalate toate driverele.",
+      "code28": "Niciun driver nu este instalat.",
+      "code29": "Dispozitivul este dezactivat pentru că firmware-ul lui nu i-a dat nicio resursă.",
+      "code31": "Windows nu poate încărca driverele de care are nevoie acest dispozitiv.",
+      "code32": "Un serviciu de driver pentru acest dispozitiv este dezactivat.",
+      "code33": "Windows nu poate stabili ce resurse are nevoie dispozitivul.",
+      "code34": "Windows nu poate stabili setările dispozitivului.",
+      "code35": "Firmware-ul acestui calculator nu are suficiente informații ca să configureze dispozitivul.",
+      "code36": "Dispozitivul cere o întrerupere care este deja folosită.",
+      "code37": "Windows nu poate porni driverul dispozitivului.",
+      "code38": "Windows nu poate încărca driverul pentru că o copie anterioară este încă în memorie.",
+      "code39": "Windows nu poate încărca driverul: poate fi deteriorat sau lipsă.",
+      "code40": "Windows nu poate ajunge la dispozitiv pentru că intrarea lui de serviciu din registru lipsește sau este greșită.",
+      "code41": "Windows a încărcat driverul, dar nu poate găsi dispozitivul.",
+      "code42": "Windows nu poate încărca driverul pentru că alt dispozitiv are același identificator.",
+      "code43": "Windows a oprit dispozitivul pentru că a raportat probleme.",
+      "code44": "O aplicație sau un serviciu a oprit dispozitivul.",
+      "code45": "Dispozitivul nu este conectat.",
+      "code46": "Windows nu poate folosi dispozitivul pentru că calculatorul se oprește.",
+      "code47": "Windows nu poate folosi dispozitivul pentru că a fost pregătit pentru scoatere în siguranță.",
+      "code48": "Windows a blocat software-ul acestui dispozitiv din cauza unor probleme cunoscute.",
+      "code49": "Windows nu poate porni dispozitive noi pentru că setările lui de sistem sunt prea mari.",
+      "code50": "Windows nu poate aplica toate proprietățile dispozitivului.",
+      "code51": "Dispozitivul așteaptă ca alt dispozitiv să pornească.",
+      "code52": "Windows nu poate verifica semnătura digitală a driverului.",
+      "code53": "Dispozitivul este rezervat pentru depanatorul de kernel Windows.",
+      "code54": "Dispozitivul a eșuat și Windows îl resetează."
+    },
+    "store": {
+      "devices_one": "{count} dispozitiv",
+      "devices_other": "{count} dispozitive",
+      "removeCount": "Elimină {count}…",
+      "removeOld": "Elimină pachetele vechi",
+      "remove": "Elimină…",
+      "backUpSelected": "Fă copie de rezervă pentru selectate",
+      "backUpAll": "Fă copie de rezervă pentru drivere…",
+      "force": "Elimină chiar dacă este folosit…",
+      "removeSelectedNote": "Niciodată forțat. Pachetele folosite sunt refuzate.",
+      "removeOldNote": "Doar pachetele marcate Vechi și care nu sunt În uz.",
+      "unknown": "necunoscut",
+      "packages": "pachete",
+      "thirdParty": "terță parte",
+      "old": "vechi",
+      "used": "folosit",
+      "canBeFreed": "poate fi eliberat",
+      "noDevice": "Niciun dispozitiv",
+      "originalInf": "INF original",
+      "size": "Mărime",
+      "flags": "Indicatori",
+      "flagOld": "Vechi",
+      "flagInUse": "În uz",
+      "flagInbox": "Inbox",
+      "inUseReason": "un dispozitiv îl folosește",
+      "notRemovedInUse": "Neeliminat: un dispozitiv îl folosește.",
+      "notInStore": "nu este în depozitul de drivere",
+      "removed_one": "Am eliminat {count} pachet.",
+      "removed_other": "Am eliminat {count} pachete.",
+      "removedFreed_one": "Am eliminat {count} pachet, am eliberat {size}.",
+      "removedFreed_other": "Am eliminat {count} pachete, am eliberat {size}.",
+      "notRemoved": "Neeliminat: {name} ({why})",
+      "restoreNote": "Restaurează o copie de rezervă cu „Instalează dintr-un fișier INF…”, câte un INF pe pachet.",
+      "backedUp_one": "Am făcut copia de rezervă a {count} pachet de drivere în {folder}.",
+      "backedUp_other": "Am făcut copia de rezervă a {count} pachete de drivere în {folder}.",
+      "notBackedUp": "Fără copie de rezervă: {name} ({why})"
+    },
+    "dialogs": {
+      "sendSha": "Trimite SHA-256",
+      "sendShaAsk": "Trimiți SHA-256 al acestui fișier către VirusTotal? Fișierul în sine nu este încărcat.",
+      "askedOnce": "Întrebat o singură dată. Dezactivat implicit în Setări › Add-on-uri › Drivere.",
+      "unloadTitle": "Descarci acest driver?",
+      "unload": "Descarcă",
+      "unloadEffect": "Dispozitivele care îl folosesc încetează să funcționeze până se încarcă din nou sau până {restart}.",
+      "installVersion": "Instalează {version}",
+      "olderTitle": "Instalezi un driver mai vechi?",
+      "olderNote": "Nu este mai nou decât driverul pe care îl ai. Instalează-l doar ca să revii la acea versiune.",
+      "install": "Instalează",
+      "infTitle": "Instalezi acest pachet de drivere?",
+      "infWhat": "{path} va fi adăugat și instalat pe dispozitivele potrivite.",
+      "restoreTitle": "Punctul de restaurare nu a fost creat",
+      "continue": "Continuă",
+      "restoreAsk": "Continui fără un punct de restaurare nou?",
+      "removeOld_one": "Elimini {count} pachet vechi?",
+      "removeOld_other": "Elimini {count} pachete vechi?",
+      "removeForced": "Elimini {name} chiar dacă este folosit?",
+      "removeOne": "Elimini {name}?",
+      "removePackages_one": "Elimini {count} pachet de drivere?",
+      "removePackages_other": "Elimini {count} pachete de drivere?",
+      "removeEvenInUse": "Elimină chiar dacă este folosit",
+      "remove": "Elimină",
+      "aDeviceStops": "Un dispozitiv încetează să funcționeze și poate să nu mai revină până când reinstalezi driverul lui.",
+      "devicesStop": "{devices} încetează să funcționeze și poate să nu mai revină până când reinstalezi driverul lui.",
+      "inUseRefused": "În uz: va fi refuzat",
+      "runsPnputil": "Rulează pnputil /delete-driver {name} /uninstall /force.",
+      "backUpAll": "Fă copie de rezervă pentru fiecare driver terță parte",
+      "backUpSelected_one": "Fă copie de rezervă pentru {count} pachet selectat",
+      "backUpSelected_other": "Fă copie de rezervă pentru {count} pachete selectate",
+      "backUp_one": "Fă copie de rezervă pentru {count} pachet",
+      "backUp_other": "Fă copie de rezervă pentru {count} pachete",
+      "folder": "Dosar",
+      "chooseFolder": "Alege un dosar",
+      "browse": "Răsfoiește…",
+      "datedSubfolder": "Se creează un subdosar datat ({folder}).",
+      "backUpTo": "Fă copie de rezervă a driverelor în",
+      "choose": "Alege"
+    },
+    "compare": {
+      "installed": "Instalat",
+      "download": "Descărcare",
+      "onThisPc": "Pe acest PC"
+    },
+    "copy": {
+      "device": "Dispozitiv",
+      "class": "Clasă",
+      "manufacturer": "Producător",
+      "service": "Serviciu",
+      "status": "Stare",
+      "instanceId": "ID instanță",
+      "hardwareIds": "ID-uri hardware",
+      "newer": "mai nou",
+      "notNewer": "nu este mai nou"
+    },
+    "status": {
+      "notConnected": "Neconectat",
+      "disabled": "Dezactivat",
+      "problem": "Problemă (cod {code})",
+      "working": "Funcționează",
+      "notStarted": "Nepornit"
+    },
+    "state": {
+      "stopped": "Oprit",
+      "startPending": "Pornire în curs",
+      "stopPending": "Oprire în curs",
+      "running": "În rulare",
+      "continuePending": "Reluare în curs",
+      "pausePending": "Pauză în curs",
+      "paused": "În pauză"
+    },
+    "unload": {
+      "notLoaded": "Nu este încărcat.",
+      "offered": "Oferit.",
+      "unreadable": "Neoferit: configurația lui nu a putut fi citită.",
+      "mostRefuse": "Oferit: majoritatea driverelor refuză cererea cât timp sistemul rulează."
+    },
+    "scope": {
+      "all": "Toate",
+      "loaded": "Încărcate",
+      "notLoaded": "Neîncărcate",
+      "thirdParty": "Terță parte",
+      "unsigned": "Nesemnate"
+    },
+    "kind": {
+      "kernel": "Kernel",
+      "fileSystem": "Sistem de fișiere",
+      "recognizer": "Recunoaștere",
+      "adapter": "Adaptor"
+    },
+    "device": {
+      "disable": "Dezactivează dispozitivul",
+      "enable": "Activează dispozitivul",
+      "restart": "Repornește dispozitivul",
+      "rollback": "Revino la driverul anterior",
+      "askDisable": "Dezactivezi {name}?",
+      "askEnable": "Activezi {name}?",
+      "askRestart": "Repornești {name}?",
+      "askRollback": "Revii la driverul anterior pentru {name}?",
+      "disableConsequence": "Dispozitivul încetează să funcționeze până îl activezi din nou.",
+      "restartConsequence": "Dispozitivul se oprește o clipă și pornește din nou.",
+      "storage": "dispozitiv de stocare",
+      "display": "adaptor de afișaj",
+      "system": "dispozitiv de sistem",
+      "strongWarning": "Acesta este un {kind}: poți pierde ecranul sau discul de pornire până {restart}."
+    },
+    "engine": {
+      "busy": "Rulează altă sarcină cu drivere. Așteapt-o să se termine.",
+      "installingPackage": "Se instalează pachetul de drivere",
+      "removing_one": "Se elimină {count} pachet de drivere",
+      "removing_other": "Se elimină {count} pachete de drivere",
+      "removalFailed": "Eliminarea a eșuat: {error}",
+      "nothingToBackUp": "Nu există niciun pachet de drivere terță parte pentru copie de rezervă.",
+      "backingUp_one": "Se face copia de rezervă a {count} pachet de drivere",
+      "backingUp_other": "Se face copia de rezervă a {count} pachete de drivere",
+      "backupFailed": "Copia de rezervă a eșuat: {error}",
+      "cancelled": "Anulat: nu s-a schimbat nimic.",
+      "disabling": "Se dezactivează dispozitivul",
+      "enabling": "Se activează dispozitivul",
+      "restarting": "Se repornește dispozitivul",
+      "rollingBack": "Se revine la driverul anterior",
+      "scanning": "Se scanează schimbările de hardware",
+      "unloading": "Se cere driverului să se descarce",
+      "cannotRead": "{path} nu a putut fi citit: {error}",
+      "unsupported": "Acest sistem nu poate face asta.",
+      "readingSecurity": "Se citesc setările de securitate…"
+    },
+    "setting": {
+      "on": "Pornit",
+      "off": "Oprit",
+      "unreadable": "nu a putut fi citit"
+    },
+    "filters": {
+      "needsAdmin": "Are nevoie de drepturi de administrator ca să listeze filtrele.",
+      "intro": "Minifiltre de sistem de fișiere încărcate acum, așa cum le arată fltmc.",
+      "readOnly": "Doar citire: descărcarea unui filtru poate dezactiva software-ul de securitate.",
+      "side": "Driverele de filtrare sunt listate doar informativ.",
+      "answered": "Filter Manager a răspuns {code}."
+    },
+    "signature": {
+      "signed": "Semnat",
+      "unsigned": "Nesemnat",
+      "couldNotCheck": "Nu s-a putut verifica: {reason}",
+      "notChecked": "Neverificat",
+      "doesNotVerify": "semnătura nu se verifică ({why})"
+    },
+    "win": {
+      "cancelled": "Anulat la fereastra Windows: nu s-a schimbat nimic.",
+      "restoreCreated": "Punct de restaurare creat.",
+      "restoreOff": "Restaurarea sistemului este dezactivată pe discul {drive}.",
+      "restoreRecent": "Windows a creat deja un punct de restaurare în ultimele 24 de ore.",
+      "restoreFailedWhy": "Punctul de restaurare nu a putut fi creat: {error}",
+      "restoreFailed": "Punctul de restaurare nu a putut fi creat.",
+      "installFailed": "Instalarea a eșuat: {error}",
+      "aborted": "{title} (întrerupt)",
+      "installedFailed": "Instalate {count}; eșuate: {failed}",
+      "installedWithErrors_one": "Am instalat {count} actualizare de driver ({errors} cu erori).",
+      "installedWithErrors_other": "Am instalat {count} actualizări de drivere ({errors} cu erori).",
+      "installed_one": "Am instalat {count} actualizare de driver.",
+      "installed_other": "Am instalat {count} actualizări de drivere.",
+      "noPreviousDriver": "Niciun driver anterior nu este păstrat pentru acest dispozitiv.",
+      "done": "Gata.",
+      "restartToFinish": "Repornește Windows ca să termini.",
+      "refused": "Windows a refuzat: {why}",
+      "doneRestart": "Gata. Repornește Windows ca să termini.",
+      "infInstalled": "Pachetul de drivere a fost instalat.",
+      "infNotNeeded": "Pachetul a fost adăugat, dar niciun dispozitiv nu avea nevoie de el (driverul lui nu este mai nou sau nu se potrivește).",
+      "scanFinished": "Scanarea hardware s-a terminat.",
+      "unloadAsked": "Driverului i s-a cerut să se descarce.",
+      "notLoaded": "Driverul nu este încărcat.",
+      "refusedUnload": "Driverul a refuzat să se descarce; rămâne încărcat până se repornește Windows.",
+      "dependents": "Nedescărcat: alte drivere depind de el.",
+      "finishedWithCode": "Terminat cu codul {code}. Vezi ieșirea de mai jos."
+    },
+    "linux": {
+      "modulesUnread": "Lista de module încărcate a kernelului nu a putut fi citită.",
+      "otherModulesUseIt": "Neoferit: alte module îl folosesc.",
+      "inUse": "Neoferit: este în uz.",
+      "cannotUnload": "Neoferit: kernelul nu îl poate descărca.",
+      "notSettled": "Neoferit: se încarcă sau se descarcă.",
+      "mounted": "Neoferit: un sistem de fișiere montat îl folosește.",
+      "storage": "Neoferit: acționează un dispozitiv de stocare.",
+      "graphics": "Neoferit: acționează o placă video în uz.",
+      "network": "Neoferit: acționează o conexiune de rețea în uz.",
+      "fwupdMissing": "Actualizările de firmware au nevoie de fwupd, care nu este instalat: instalează pachetul „fwupd”.",
+      "exitCode": "Codul de ieșire fwupdmgr {code}.",
+      "didNotStart": "fwupdmgr nu a pornit ({why}).",
+      "stopped": "a fost oprit.",
+      "problem": {
+        "acPower": "conectează calculatorul la curent alternativ",
+        "battery": "încarcă mai întâi bateria",
+        "lid": "deschide capacul laptopului",
+        "pending": "o actualizare așteaptă deja ca calculatorul să se repornească",
+        "inProgress": "o altă actualizare a lui este în curs",
+        "inUse": "dispozitivul este în uz",
+        "display": "conectează un afișaj",
+        "unreachable": "dispozitivul nu poate fi atins",
+        "locked": "firmware-ul lui este blocat",
+        "insecure": "setările firmware-ului sistemului nu sunt sigure",
+        "lowerPriority": "un alt dispozitiv instalează această actualizare",
+        "license": "dispozitivul nu are licență pentru ea",
+        "emulated": "dispozitivul este emulat",
+        "other": "Neoferit acum: fwupd raportează „{problem}”.",
+        "notNow": "Neoferit acum: {why}."
+      },
+      "devicesUnread": "Lista de dispozitive a kernelului nu a putut fi citită.",
+      "refreshFailed": "Lista actualizărilor de firmware nu a putut fi reîmprospătată: {why}",
+      "checkFailed": "Nu s-au putut verifica actualizările de firmware: {why}",
+      "badId": "„{id}” nu este un ID valid de dispozitiv firmware: nu s-a instalat nimic.",
+      "rereadFailed": "Actualizările de firmware nu au putut fi citite din nou: {why} Nu s-a instalat nimic.",
+      "noLongerOffered": "Dispozitivul {id} nu a fost actualizat: fwupd nu mai oferă o actualizare pentru el.",
+      "notUpdatedWhy": "{name} nu a fost actualizat. {why}",
+      "promptClosedNothing": "Fereastra de permisiune a fost închisă: nu s-a instalat nimic.",
+      "promptClosedFor": "Fereastra de permisiune a fost închisă pentru {name}: nu a fost actualizat.",
+      "notUpdated": "{name} nu a fost actualizat: {why}",
+      "mayNotBeUpdated": "{name} s-ar putea să nu fi fost actualizat: dispozitivele fwupd nu au putut fi citite din nou.",
+      "leftAt": "{name} nu a fost actualizat: fwupd l-a lăsat la versiunea {version}.",
+      "installed_one": "Am instalat {count} actualizare de firmware.",
+      "installed_other": "Am instalat {count} actualizări de firmware.",
+      "shutDown": "Oprește calculatorul și pornește-l din nou ca să termini {name}.",
+      "notUnloaded": "„{service}” nu a fost descărcat: {why}",
+      "notLoaded": "nu este încărcat.",
+      "notUnloadedBecause": "„{service}” nu a fost descărcat. {why}",
+      "unloaded": "„{service}” a fost descărcat.",
+      "passwordClosed": "Fereastra de parolă a fost închisă: nu s-a schimbat nimic.",
+      "notUnloadedCode": "„{service}” nu a fost descărcat (codul de ieșire modprobe {code}).",
+      "pkexecDidNotStart": "pkexec nu a pornit ({why})."
+    },
+    "cli": {
+      "invalidScope": "{value} (domenii valide: {valid})"
+    },
+    "macos": {
+      "profileNotRun": "Profilul hardware (system_profiler) nu a putut fi rulat.",
+      "toolsNotRun": "Instrumentele extensiilor (kmutil, systemextensionsctl) nu au putut fi rulate.",
+      "profileUnreadable": "Profilul hardware nu a putut fi citit: {error}"
+    },
+    "startType": {
+      "boot": "Pornire sistem",
+      "system": "Sistem",
+      "automatic": "Automată",
+      "manual": "Manuală",
+      "disabled": "Dezactivată",
+      "unknown": "Necunoscută",
+      "loaded": "Încărcat",
+      "systemExtension": "Extensie de sistem"
+    },
+    "description": {
+      "windows": "Drivere instalate, versiunile lor și actualizările disponibile.",
+      "linux": "Drivere instalate și versiunile lor.",
+      "macos": "Dispozitive, extensii de kernel și de sistem, versiunile și semnăturile lor."
+    },
+    "needs": {
+      "windows": "Căutarea actualizărilor de drivere are nevoie de internet și de serviciul Windows Update. Drepturile de administrator sunt cerute prin UAC doar ca să instalezi, să scanezi schimbările de hardware, să descarci drivere, să elimini pachete de drivere, să faci copii de rezervă, să dezactivezi, să activezi, să repornești sau să revii la driverul anterior al unui dispozitiv și să creezi un punct de restaurare (cu PowerShell, pnputil și sc): nu porni această aplicație ca administrator. Citirea listelor, problemelor, semnăturilor, depozitului de drivere, setărilor de securitate și driverelor de filtrare are nevoie doar de drepturi normale. \nInternetul este folosit și de „Caută pe VirusTotal”, care este dezactivat implicit și trimite doar SHA-256-ul unui fișier.",
+      "macos": "Citirea dispozitivelor (profilul hardware), a extensiilor de kernel încărcate, a extensiilor de sistem, a semnăturilor lor și a setărilor de securitate (SIP și Gatekeeper) are nevoie doar de drepturi normale; nu se schimbă nimic. \nInternetul este folosit doar de „Caută pe VirusTotal”, care este dezactivat implicit și trimite doar SHA-256-ul unui fișier."
+    },
+    "sys": {
+      "kernelDriversTile": {
+        "windows": "Înregistrate la Windows",
+        "linux": "Module de kernel cunoscute de sistem",
+        "macos": "Extensii de kernel și de sistem"
+      },
+      "kernelThirdPartyTile": {
+        "windows": "Nelivrate de Microsoft",
+        "linux": "Nelivrate cu sistemul",
+        "macos": "Nu sunt de la Apple"
+      },
+      "kernelReading": {
+        "windows": "Se cere managerului de servicii să listeze fiecare driver înregistrat pe acest calculator.",
+        "linux": "Se citesc modulele de kernel…",
+        "macos": "Se citesc extensiile de kernel și de sistem de pe acest Mac…"
+      },
+      "nothingReported": {
+        "windows": "Windows nu a publicat înregistrări de drivere.",
+        "linux": "Sistemul nu a raportat drivere.",
+        "macos": "macOS nu a raportat dispozitive sau extensii."
+      },
+      "storeNothingReported": {
+        "windows": "Windows nu a raportat pachete de drivere terță parte.",
+        "linux": "Sistemul nu a raportat pachete de drivere.",
+        "macos": "macOS nu a raportat pachete de drivere."
+      },
+      "storeInboxNote": {
+        "windows": "Pachet inbox (Microsoft): nu este oferit pentru eliminare.",
+        "linux": "Pachet al sistemului: nu este oferit pentru eliminare.",
+        "macos": "Pachet al macOS: nu este oferit pentru eliminare."
+      },
+      "storeStripNote": {
+        "windows": "Citit fără drepturi de administrator. Pachetele inbox Microsoft nu sunt niciodată oferite pentru eliminare.",
+        "linux": "Citit fără drepturi de administrator. Pachetele sistemului nu sunt niciodată oferite pentru eliminare.",
+        "macos": "Citit fără drepturi de administrator. Pachetele macOS nu sunt niciodată oferite pentru eliminare."
+      },
+      "shippedWithSystem": {
+        "windows": "Cu Windows"
+      },
+      "driverRow": {
+        "windows": "Serviciu",
+        "linux": "Driver",
+        "macos": "Serviciu"
+      },
+      "updateColumn": {
+        "windows": "Windows Update",
+        "linux": "Actualizări",
+        "macos": "Actualizări"
+      },
+      "restartToFinish": {
+        "windows": "Repornește Windows ca să termini instalarea driverelor.",
+        "linux": "Repornește calculatorul ca să termini instalarea actualizărilor de firmware.",
+        "macos": "Repornește Mac-ul ca să termini instalarea driverelor."
+      },
+      "adminPrompt": {
+        "windows": "Windows cere permisiunea de administrator",
+        "linux": "Sistemul cere permisiunea",
+        "macos": "macOS cere permisiunea de administrator"
+      },
+      "unloadAsked": {
+        "windows": "Windows va fi rugat să oprească „{service}”.",
+        "linux": "Sistemul va fi rugat să oprească „{service}”.",
+        "macos": "macOS va fi rugat să oprească „{service}”."
+      },
+      "checkOnOpen": {
+        "windows": "Verifică Windows Update când se deschide pagina",
+        "linux": "Verifică actualizările de firmware când se deschide pagina",
+        "macos": "Verifică actualizările de drivere când se deschide pagina"
+      },
+      "selectHint": {
+        "windows": "Selectează un driver ca să îi vezi detaliile și ce oferă Windows Update pentru el.",
+        "linux": "Selectează un driver ca să îi vezi detaliile.",
+        "macos": "Selectează un driver ca să îi vezi detaliile și actualizarea oferită pentru el."
+      },
+      "allUpToDate": {
+        "windows": "Toate driverele sunt la zi pe Windows Update",
+        "linux": "Toate dispozitivele au cel mai nou firmware",
+        "macos": "Toate driverele sunt la zi"
+      },
+      "checkExplained": {
+        "windows": "Verificarea compară fiecare driver cu Windows Update. Durează până la un minut și nu are nevoie de drepturi de administrator.",
+        "linux": "Verificarea cere fwupd actualizările de firmware pentru dispozitivele acestui PC, după ce descarcă lista lui cea mai nouă de pe internet. Nu are nevoie de drepturi de administrator.",
+        "macos": "Verificarea compară fiecare driver cu actualizările oferite. Durează până la un minut și nu are nevoie de drepturi de administrator."
+      },
+      "searches": {
+        "windows": "Caută în Windows Update",
+        "linux": "Caută actualizări de firmware",
+        "macos": "Caută actualizări de drivere"
+      },
+      "downloadFrom": {
+        "windows": "De la {provider}, lansat {date}. Descărcare de {size} din Windows Update.",
+        "linux": "De la {provider}, lansat {date}. Descărcare de {size}.",
+        "macos": "De la {provider}, lansat {date}. Descărcare de {size}."
+      },
+      "alsoOffers": {
+        "windows": "Windows Update oferă și {name} {version}, {comparison}",
+        "linux": "Oferit și: {name} {version}, {comparison}",
+        "macos": "Oferit și: {name} {version}, {comparison}"
+      },
+      "olderOffer": {
+        "windows": "Windows Update oferă versiunea mai veche {version}",
+        "linux": "Se oferă o versiune mai veche, {version}",
+        "macos": "Se oferă o versiune mai veche, {version}"
+      },
+      "notCompared": {
+        "windows": "Nu a fost încă comparat cu Windows Update.",
+        "linux": "Nu a fost încă verificat pentru actualizări.",
+        "macos": "Nu a fost încă verificat pentru actualizări."
+      },
+      "newerAvailable": {
+        "windows": "Un driver mai nou este pe Windows Update",
+        "linux": "Se oferă un driver mai nou",
+        "macos": "Se oferă un driver mai nou"
+      },
+      "olderThanThis": {
+        "windows": "Windows Update oferă {version}, care este mai veche decât acesta.",
+        "linux": "Actualizarea oferită, {version}, este mai veche decât acesta.",
+        "macos": "Actualizarea oferită, {version}, este mai veche decât acesta."
+      },
+      "nothingNewer": {
+        "windows": "Nimic mai nou pe Windows Update",
+        "linux": "Nu se oferă nimic mai nou",
+        "macos": "Nu se oferă nimic mai nou"
+      },
+      "offeredColumn": {
+        "windows": "Pe Windows Update",
+        "linux": "Oferit",
+        "macos": "Oferit"
+      },
+      "makerFirst": {
+        "windows": "Driverele de grafică ajung de obicei pe site-ul {maker} înainte de Windows Update.",
+        "linux": "Driverele de grafică ajung de obicei pe site-ul {maker} înaintea actualizărilor sistemului.",
+        "macos": "Driverele de grafică ajung de obicei pe site-ul {maker} înaintea actualizărilor sistemului."
+      },
+      "makerMay": {
+        "windows": "Acest driver este din {date}. Windows Update nu are nimic mai nou; site-ul producătorului poate avea.",
+        "linux": "Acest driver este din {date}. Nu se oferă nimic mai nou; site-ul producătorului poate avea.",
+        "macos": "Acest driver este din {date}. Nu se oferă nimic mai nou; site-ul producătorului poate avea."
+      },
+      "olderConfirm": {
+        "windows": "Windows Update oferă {model} ({version}).",
+        "linux": "Oferit: {model} ({version}).",
+        "macos": "Oferit: {model} ({version})."
+      },
+      "detailsLine": {
+        "windows": "Windows Update oferă: {title} ({version}, {comparison})",
+        "linux": "Actualizare oferită: {title} ({version}, {comparison})",
+        "macos": "Actualizare oferită: {title} ({version}, {comparison})"
+      },
+      "notChecked": {
+        "windows": "Driverele nu au fost încă verificate pentru actualizări",
+        "linux": "Firmware-ul nu a fost încă verificat pentru actualizări",
+        "macos": "Driverele nu au fost încă verificate pentru actualizări"
+      },
+      "installTitle": {
+        "windows": "Instalezi actualizările de drivere?",
+        "linux": "Instalezi actualizările de firmware?",
+        "macos": "Instalezi actualizările de drivere?"
+      },
+      "searching": {
+        "windows": "Se verifică Windows Update pentru actualizări de drivere…",
+        "linux": "Se verifică actualizările de firmware…",
+        "macos": "Se verifică actualizările de drivere…"
+      },
+      "searchFailed": {
+        "windows": "Nu s-a putut verifica Windows Update",
+        "linux": "Nu s-au putut verifica actualizările de firmware",
+        "macos": "Nu s-au putut verifica actualizările de drivere"
+      },
+      "confirmPrompt": {
+        "windows": "confirmă fereastra Windows",
+        "linux": "confirmă fereastra de permisiune",
+        "macos": "confirmă fereastra de administrator"
+      },
+      "startedAtBoot": {
+        "windows": "Neoferit: Windows l-a încărcat la pornire, iar kernelul refuză să oprească un driver pe care l-a pornit singur.",
+        "linux": "Neoferit: sistemul l-a încărcat la pornire, iar kernelul refuză să oprească un driver pe care l-a pornit singur.",
+        "macos": "Neoferit: macOS l-a încărcat la pornire, iar kernelul refuză să oprească un driver pe care l-a pornit singur."
+      },
+      "unloadAsksRights": {
+        "windows": "Are nevoie de drepturi de administrator (Windows va cere); majoritatea driverelor refuză cererea cât timp sistemul rulează.",
+        "linux": "Are nevoie de drepturi de administrator (sistemul va cere).",
+        "macos": "Are nevoie de drepturi de administrator (macOS va cere); majoritatea driverelor refuză cererea cât timp sistemul rulează."
+      },
+      "enableConsequence": {
+        "windows": "Windows pornește din nou dispozitivul.",
+        "linux": "Sistemul pornește din nou dispozitivul.",
+        "macos": "macOS pornește din nou dispozitivul."
+      },
+      "rollbackConsequence": {
+        "windows": "Windows revine la driverul anterior pe care l-a păstrat pentru acest dispozitiv.",
+        "linux": "Sistemul revine la driverul anterior pe care l-a păstrat pentru acest dispozitiv.",
+        "macos": "macOS revine la driverul anterior pe care l-a păstrat pentru acest dispozitiv."
+      },
+      "systemRestarts": {
+        "windows": "Windows se repornește",
+        "linux": "calculatorul se repornește",
+        "macos": "Mac-ul se repornește"
+      },
+      "shipsWithSystem": {
+        "windows": "vine cu Windows",
+        "linux": "vine cu sistemul",
+        "macos": "vine cu macOS"
+      },
+      "bothUnreadable": {
+        "windows": "Windows nu ne-a lăsat să citim aceste setări, deci nu ghicim.",
+        "linux": "Aceste setări nu sunt citite pe acest sistem, deci nu ghicim.",
+        "macos": "macOS nu ne-a spus aceste setări, deci nu ghicim."
+      },
+      "firstUnreadable": {
+        "windows": "Windows nu ne-a lăsat să citim Integritatea memoriei, deci nu ghicim.",
+        "linux": "Verificările semnăturii driverelor nu au putut fi citite, deci nu ghicim.",
+        "macos": "macOS nu ne-a spus dacă Protecția integrității sistemului este pornită, deci nu ghicim."
+      },
+      "secondUnreadable": {
+        "windows": "Windows nu ne-a lăsat să citim lista de blocare a driverelor vulnerabile, deci nu ghicim.",
+        "linux": "Protecția kernelului nu a putut fi citită, deci nu ghicim.",
+        "macos": "macOS nu ne-a spus dacă Gatekeeper este pornit, deci nu ghicim."
+      },
+      "firstOff": {
+        "windows": "Integritatea memoriei este oprită: Windows nu izolează kernelul de codul nesigur.",
+        "linux": "Verificările semnăturii driverelor sunt oprite: driverele fără o semnătură validă pot fi încărcate.",
+        "macos": "Protecția integrității sistemului este oprită: macOS nu își protejează propriile fișiere și kernelul de modificări."
+      },
+      "secondOff": {
+        "windows": "Lista de blocare este oprită: Windows nu blochează driverele vulnerabile cunoscute.",
+        "linux": "Protecția kernelului este oprită: kernelul care rulează poate fi modificat.",
+        "macos": "Gatekeeper este oprit: aplicațiile de oriunde se deschid fără verificare."
+      },
+      "readOnly": {
+        "windows": "Doar citire: schimbă-le în Securitatea Windows.",
+        "linux": "Doar citire: această pagină nu le schimbă niciodată.",
+        "macos": "Doar citire: schimbă-le în Setări sistem (SIP doar din Recuperarea macOS)."
+      },
+      "noDriver": {
+        "linux": "Niciunul: niciun driver nu este legat de el"
+      },
+      "installWarning": {
+        "linux": "Nu deconecta dispozitivul sau alimentarea cât timp se instalează."
+      },
+      "first": {
+        "linux": "Verificările semnăturii driverelor",
+        "macos": "Protecția integrității sistemului",
+        "windows": "Integritatea memoriei"
+      },
+      "second": {
+        "linux": "Protecția kernelului",
+        "macos": "Gatekeeper",
+        "windows": "Lista de blocare a driverelor vulnerabile"
+      },
+      "link": {
+        "windows": "Deschide Securitatea Windows",
+        "macos": "Deschide Confidențialitate și securitate"
+      },
+      "builtinTab": {
+        "windows": "Integrat în Windows",
+        "linux": "Integrat în sistem",
+        "macos": "Integrat în Mac"
+      },
+      "readyHeadline": {
+        "windows_one": "{count} driver mai nou este gata pentru acest PC",
+        "windows_other": "{count} drivere mai noi sunt gata pentru acest PC",
+        "linux_one": "{count} actualizare de firmware este gata pentru acest PC",
+        "linux_other": "{count} actualizări de firmware sunt gata pentru acest PC",
+        "macos_one": "{count} driver mai nou este gata pentru acest PC",
+        "macos_other": "{count} drivere mai noi sunt gata pentru acest PC"
+      },
+      "installConfirm": {
+        "windows_one": "Windows Update va descărca și instala {count} actualizare de driver.",
+        "windows_other": "Windows Update va descărca și instala {count} actualizări de drivere.",
+        "linux_one": "{count} actualizare de firmware va fi descărcată și instalată.",
+        "linux_other": "{count} actualizări de firmware vor fi descărcate și instalate.",
+        "macos_one": "{count} actualizare de driver va fi descărcată și instalată.",
+        "macos_other": "{count} actualizări de drivere vor fi descărcate și instalate."
+      },
+      "installing": {
+        "windows_one": "Se instalează {count} actualizare de driver",
+        "windows_other": "Se instalează {count} actualizări de drivere",
+        "linux_one": "Se instalează {count} actualizare de firmware",
+        "linux_other": "Se instalează {count} actualizări de firmware",
+        "macos_one": "Se instalează {count} actualizare de driver",
+        "macos_other": "Se instalează {count} actualizări de drivere"
+      }
+    },
+    "summary": {
+      "newer_one": "{count} driver mai nou",
+      "newer_other": "{count} drivere mai noi"
+    },
+    "settings": {
+      "updates": "Actualizări",
+      "makerYears": "Sugerează verificarea site-ului producătorului pentru drivere mai vechi de",
+      "years": "ani",
+      "kernelModules": "Module de kernel",
+      "offerVirusTotal": "Oferă „Caută pe VirusTotal”",
+      "offerVirusTotalHint": "Trimite doar SHA-256-ul fișierului către VirusTotal, după ce accepți o dată; fișierul nu este încărcat",
+      "summary": "Sumar",
+      "summaryTile": "Arată o cartelă în Sumar",
+      "summaryTileHint": "Drivere mai noi, după ce verifici"
+    }
+  },
+  "diskSpace": {
+    "name": "Spațiu pe disc",
+    "description": "Spațiu liber și folosit pe fiecare disc, plus dosarele și fișierele care îl ocupă.",
+    "note": "Citește fiecare dosar al discului scanat și salvează fiecare scanare terminată în Istoric.",
+    "use": {
+      "disk": "Ridicat în timpul scanării",
+      "when": "Doar când pornești o scanare"
+    },
+    "group": {
+      "fileSize": "Mărime fișier",
+      "fileType": "Tip fișier",
+      "folderSize": "Mărime dosar"
+    },
+    "drawing": {
+      "balls": "Bile",
+      "block": "Bloc"
+    },
+    "category": {
+      "media": "Media",
+      "documents": "Documente",
+      "code": "Cod",
+      "archives": "Arhive",
+      "applications": "Aplicații",
+      "system": "Sistem",
+      "other": "Altele"
+    },
+    "phase": {
+      "idle": "Inactiv",
+      "running": "Se măsoară…",
+      "pausePending": "Pauză în curs",
+      "paused": "În pauză",
+      "stopping": "Se oprește…",
+      "finished": "Încheiată",
+      "stopped": "Parțială"
+    },
+    "strip": {
+      "done": "Gata {when}",
+      "partial": "Parțială {when}",
+      "notScanned": "Nescanat",
+      "keepsRunning": "Scanarea continuă dacă schimbi filele sau ascunzi fereastra."
+    },
+    "when": {
+      "dayAt": "{day} la {time}",
+      "today": "azi",
+      "yesterday": "ieri",
+      "daysAgo": "acum {days} zile"
+    },
+    "stop": {
+      "title": "Oprești scanarea lui {root}?",
+      "textAt": "Scanarea este la {percent}. Oprirea păstrează pe ecran ce s-a măsurat până acum, dar nu o salvează în istoric.",
+      "textPartway": "Scanarea este pe jumătate. Oprirea păstrează pe ecran ce s-a măsurat până acum, dar nu o salvează în istoric.",
+      "dontAsk": "Nu mai întreba",
+      "stopScanning": "Oprește scanarea",
+      "keepScanning": "Continuă scanarea"
+    },
+    "actions": {
+      "moved": "Este posibil ca acest element să fi fost mutat sau șters de la scanare.",
+      "unavailable": "Element indisponibil",
+      "openFolder": "Deschide dosarul",
+      "copyPath": "Copiază calea",
+      "notTrashable": "Dosarul scanat și discurile nu pot fi mutate în coș.",
+      "trashCancelled": "Elementul nu a putut fi mutat în coș: operația a fost anulată.",
+      "trashFailed": "Elementul nu a putut fi mutat în coș.",
+      "trashFailedWhy": "Elementul nu a putut fi mutat în coș. {why}",
+      "trashed": "Mutat în coș: {path}. Scanează din nou ca să actualizezi mărimile.",
+      "seeIn": "Vezi {item} în {page}",
+      "reveal": {
+        "windows": "Arată în Explorer",
+        "linux": "Deschide locația",
+        "macos": "Deschide locația"
+      },
+      "trash": {
+        "windows": "Mută în coș",
+        "linux": "Mută în coș",
+        "macos": "Mută în coș"
+      },
+      "reasons": {
+        "gio": {
+          "linux": "necesită gio"
+        }
+      }
+    },
+    "trash": {
+      "title": "Muți în coș?",
+      "text": "Muți „{name}”{size} în coș?\n{path}",
+      "confirm": "Mută în coș"
+    },
+    "clear": {
+      "confirm": "Golește istoricul",
+      "cancel": "Anulează"
+    },
+    "menu": {
+      "start": "Pornește",
+      "pause": "Pauză",
+      "resume": "Reia",
+      "stop": "Oprește",
+      "target": "Țintă",
+      "chooseFolder": "Alege dosarul…",
+      "group": "Grupare",
+      "view": "Vizualizare",
+      "clearHistory": "Golește istoricul…",
+      "measure": "Pornește: măsoară {name}",
+      "measureAgain": "Pornește: măsoară din nou {name}",
+      "pickTitle": "Alege un dosar de măsurat",
+      "pickButton": "Alege"
+    },
+    "notice": "Spațiu pe disc a terminat măsurarea lui {root}: {size} în {files}.",
+    "mostly": "în mare parte {category}",
+    "history": {
+      "tooBig": "Istoricul scanării nu a putut fi salvat, pentru că rezultatul păstrat depășește limita de siguranță de 16 MiB.",
+      "noFolder": "Dosarul istoricului scanărilor nu a putut fi găsit.",
+      "unreadableFolder": "Dosarul istoricului scanărilor nu a putut fi citit.",
+      "badId": "Istoricul scanării nu a putut fi salvat, pentru că identificatorul scanării este malformat.",
+      "tooMany": "Istoricul scanării nu a putut fi salvat, pentru că dosarul lui conține prea multe intrări ca să fie gestionate în siguranță.",
+      "notWritten": "Istoricul scanării nu a putut fi salvat: fișierul instantaneu nu a putut fi scris.",
+      "empty": "Scanările terminate sunt salvate aici.",
+      "savedNote": "Salvată în Istoric când se termină",
+      "saved": "Salvată în Istoric",
+      "clearTitle": "Golești istoricul scanărilor?",
+      "leftOut_one": "O scanare salvată nu a putut fi citită și a fost lăsată din Istoric.",
+      "leftOut_other": "{count} scanări salvate nu au putut fi citite și au fost lăsate din Istoric.",
+      "clearText_one": "O scanare salvată va fi ștearsă. Nu se poate anula.",
+      "clearText_other": "{count} scanări salvate vor fi șterse. Nu se poate anula."
+    },
+    "nav": {
+      "otherFiles_one": "{count} alt fișier",
+      "otherFiles_other": "{count} alte fișiere",
+      "otherItems_one": "{count} alt element",
+      "otherItems_other": "{count} alte elemente",
+      "thisFolder": "acest dosar"
+    },
+    "page": {
+      "nothingYet": "Nimic măsurat încă.",
+      "veil": "Măsoară {name}",
+      "largestFolders_one": "Cel mai mare dosar",
+      "largestFolders_other": "Cele mai mari {count} dosare",
+      "largestFiles_one": "Cel mai mare fișier",
+      "largestFiles_other": "Cele mai mari {count} fișiere",
+      "clickSelects": "Un clic selectează dosarul pe canvas; acțiunile lui sunt în cartela Selectat de mai sus.",
+      "noDrive": "Niciun disc",
+      "groupBy": "Grupare: {name}",
+      "viewAs": "Vizualizare: {name}",
+      "history": "Istoric",
+      "availableAtEnd": "Disponibil când se termină scanarea",
+      "measuring": "Se măsoară {root}",
+      "stopped": "Oprită în timpul măsurării lui {root}: {size} în {files}.",
+      "notSaved": "Scanările oprite nu sunt salvate în Istoric.",
+      "largestFolder": "Cel mai mare dosar",
+      "largestFile": "Cel mai mare fișier",
+      "selected": "Selectat",
+      "hideExamples": "Ascunde exemplele",
+      "seeExamples": "Vezi până la {count} exemple",
+      "dismiss": "Închide",
+      "removable": "amovibil",
+      "driveSpace": "{free} liberi din {total}  ({used}% folosit)"
+    },
+    "canvas": {
+      "filesHere": "fișiere aici",
+      "restTip": "fișiere aici · {size} · fișiere libere din {of} și elemente prea mici ca să fie desenate",
+      "smallItems": "elemente mici",
+      "smallTip": "elemente mici · {size} · fișiere libere din {of} și elemente prea mici ca să fie desenate. Dă dublu clic ca să privești mai de aproape.",
+      "empty": "Nimic în acest dosar încă.",
+      "closedTip": "{tip}\ninchis: dă dublu clic ca să vezi înăuntru",
+      "thisLevel": "acest nivel",
+      "files": "Fișiere",
+      "closed": "Dosare, închise",
+      "small": "Elemente mici, grupate",
+      "balls_one": "{count} bilă",
+      "balls_other": "{count} bile",
+      "dashedBalls_one": "{count} bilă punctată",
+      "dashedBalls_other": "{count} bile punctate",
+      "oneFile": "un fișier",
+      "onePerFile": "câte una per fișier",
+      "filesSub": "{balls}, {what}",
+      "closedSub": "{balls} · dă dublu clic pe una ca să vezi înăuntru",
+      "smallSub": "{balls} · fișiere libere și elemente prea mici ca să fie desenate",
+      "stripTitle": "Ce arată bilele din {of}",
+      "stripTotal": "{size} · fiecare byte este într-una din aceste trei",
+      "kindHint": "Indică un tip ca să aprinzi bilele lui pe canvas; un clic le menține aprinse.",
+      "enterHint": "Enter: {action}",
+      "veilHint": "Dă clic sau apasă Enter ca să începi",
+      "parent": "Părinte",
+      "thisFolderOnly": "Doar acest dosar"
+    },
+    "text": {
+      "files_one": "1 fișier",
+      "files_other": "{count} fișiere",
+      "fileTypes_one": "1 tip de fișier",
+      "fileTypes_other": "{count} tipuri de fișiere",
+      "progress": "{files} · {size} până acum",
+      "finished": "Terminată {day} la {time}, după {duration}: {size} în {files}.",
+      "where": {
+        "nearlyAll": "{name} ocupă {size}, aproape tot ce a numărat scanarea pe {root}.",
+        "most": "{name} ocupă {size}, cea mai mare parte din ce a numărat scanarea pe {root}.",
+        "overHalf": "{name} ocupă {size}, mai mult de jumătate din ce a numărat scanarea pe {root}.",
+        "almostHalf": "{name} ocupă {size}, aproape jumătate din ce a numărat scanarea pe {root}.",
+        "share": "{name} ocupă {size}, {share}% din ce a numărat scanarea pe {root}."
+      },
+      "unmeasured": "{gap} din cei {inUse} folosiți pe {root} nu au fost măsurați: instantanee, datele proprii ale sistemului de fișiere sau dosare pe care scanarea nu le-a putut citi.",
+      "unreadable_one": "Un dosar nu a putut fi citit, deci totalul este o limită inferioară.",
+      "unreadable_other": "{count} dosare nu au putut fi citite, deci totalul este o limită inferioară.",
+      "unreadableUnknown": "Unele elemente nu au putut fi citite, deci totalul este o limită inferioară.",
+      "skippedHeading": "Scanare terminată cu elemente sărite",
+      "skippedCount_one": "Un element nu a putut fi măsurat",
+      "skippedCount_other": "{count} elemente nu au putut fi măsurate",
+      "skippedSentence": "Scanarea s-a terminat. Aceste elemente nu au putut fi numărate, deci totalul este incomplet.",
+      "left": "încă aproximativ {duration}",
+      "example": "De exemplu {example}.",
+      "exampleOneSystem": "De exemplu {example}. Este lizibil doar de sistem.",
+      "exampleManySystem": "De exemplu {example}. Sunt lizibile doar de sistem.",
+      "examplesNote": "Sunt afișate până la opt exemple. Unele elemente protejate de sistem sau indisponibile pot fi totuși sărite.",
+      "hardLinkLimit": "Limita de urmărire a legăturilor hard a fost atinsă. Scanează un dosar mai mic."
+    },
+    "target": {
+      "allDisks": "Toate discurile",
+      "allDisksLabel_one": "{name}   {count} disc local",
+      "allDisksLabel_other": "{name}   {count} discuri locale",
+      "driveLabel": "{mount}   {used} folosit, {free} liber",
+      "notConnectedLabel": "{mount}   neconectat",
+      "noLocal": "Niciun disc local.",
+      "notConnected": "{mount} nu este conectat."
+    },
+    "tile": {
+      "drive": "{mount}   {free} liberi din {total}",
+      "reading": "Se citesc discurile…",
+      "last": "Ultima scanare: {root} {when}",
+      "none": "Nicio scanare încă"
+    },
+    "settings": {
+      "scans": "Scanări",
+      "askStop": "Întreabă înainte să oprești o scanare",
+      "listLength": "Elemente în listele celor mai mari fișiere și dosare",
+      "items": "elemente",
+      "history": "Istoric",
+      "keepLatest": "Păstrează doar cele mai recente scanări",
+      "keepLatestHint": "Scanările mai vechi sunt șterse când se salvează următoarea",
+      "keep": "Scanări de păstrat în Istoric",
+      "scansUnit": "scanări",
+      "folder": "Dosarul istoricului",
+      "reset": "Revino la implicit",
+      "pickTitle": "Alege dosarul pentru istoricul scanărilor",
+      "summary": "Sumar",
+      "tile": "Arată o cartelă în Sumar",
+      "tileHint": "Spațiul liber și ultima scanare"
+    }
+  },
+  "benchmarks": {
+    "name": "Benchmark-uri",
+    "description": "Teste rapide de viteză pentru CPU, GPU, memorie, disc și internet.",
+    "note": "Folosește internetul doar pentru testul de internet, când îl pornești. Testul de disc are nevoie de spațiu liber în dosarul lui de test. Nu cere niciodată drepturi de administrator.",
+    "use": {
+      "network": "Doar în timpul testului de internet",
+      "when": "Doar când pornești un test"
+    },
+    "tests": {
+      "cpu": "CPU",
+      "gpu": "GPU",
+      "memory": "Memorie",
+      "disk": "Disc",
+      "internet": "Internet"
+    },
+    "views": {
+      "cpu": "Benchmark CPU",
+      "gpu": "Benchmark GPU",
+      "disk": "Benchmark disc",
+      "internet": "Benchmark internet",
+      "memory": "Benchmark memorie"
+    },
+    "about": {
+      "cpu": "Calcule pe un nucleu timp de 2 secunde, apoi pe fiecare nucleu timp de 2 secunde.",
+      "gpu": "Rulează un shader de calcul, apoi desenează cu un pixel shader, pe placa video aleasă: aproximativ 4 secunde.",
+      "memory": "Copiază un bloc de 256 MB de opt ori.",
+      "disk": "Scrie și citește un fișier de 256 MB în dosarul de test, apoi îl șterge.",
+      "internet": "Descarcă, apoi încarcă, blocuri de dimensiune tot mai mare. Doar când apeși Pornește."
+    },
+    "figures": {
+      "singleCore": "Un nucleu",
+      "multiCore": "Mai multe nuclee",
+      "copySpeed": "Viteză de copiere",
+      "writeSpeed": "Viteză de scriere",
+      "readSpeed": "Viteză de citire",
+      "compute": "Calcul",
+      "graphics": "Grafică",
+      "download": "Descărcare",
+      "upload": "Încărcare"
+    },
+    "phase": {
+      "oneCore": "Se testează un nucleu CPU",
+      "allCores": "Se testează toate nucleele CPU",
+      "memory": "Se testează memoria",
+      "gpuCompute": "Se testează calculul GPU",
+      "gpuGraphics": "Se testează grafica GPU",
+      "diskWrite": "Se scrie fișierul de test",
+      "diskRead": "Se citește fișierul de test",
+      "download": "Se testează viteza de descărcare",
+      "upload": "Se testează viteza de încărcare"
+    },
+    "status": {
+      "cancelling": "Se anulează",
+      "complete": "Test încheiat",
+      "cancelled": "Anulat",
+      "failed": "Testul {test} a eșuat: {error}",
+      "stoppedUnexpectedly": "testul s-a oprit neașteptat"
+    },
+    "runAll": {
+      "button": "Rulează toate benchmark-urile",
+      "tooltip": "CPU → GPU → Disc → Internet, apoi scorul",
+      "line": "CPU → GPU → Disc → Internet. Scorul se actualizează la final.",
+      "testing": "se testează {test}",
+      "done": "{test} gata",
+      "failed": "{test} a eșuat",
+      "cancelled": "{test} anulat",
+      "now": "Se rulează toate benchmark-urile: acum {now}",
+      "progress": "Se rulează toate benchmark-urile: {ended}, acum {now}"
+    },
+    "band": {
+      "ready": "Gata",
+      "readyLine": "Alege un test și apasă Pornește, sau rulează-le pe toate. 100 = calculatorul de referință.",
+      "failedLine": "Rezultatele anterioare sunt păstrate.",
+      "cancelledLine": "Rezultatele anterioare nu s-au schimbat.",
+      "running": "{test}: {phase}"
+    },
+    "rail": {
+      "notRun": "Nerulat încă",
+      "waiting": "Se așteaptă",
+      "running": "Se rulează · {percent}%",
+      "failed": "Eșuat · ultimul rezultat păstrat",
+      "added": "Adăugat",
+      "notAvailable": "Încă indisponibil"
+    },
+    "when": {
+      "todayAt": "azi la {time}",
+      "yesterdayAt": "ieri la {time}",
+      "daysAgo_one": "acum {count} zi",
+      "daysAgo_other": "acum {count} zile"
+    },
+    "view": {
+      "start": "Pornește",
+      "cancel": "Anulează",
+      "cancelling": "Se anulează…",
+      "testedOn": "Testat pe {hardware}",
+      "lastRun": "ultima rulare {when}",
+      "uses": "Folosește {host}",
+      "referencePc": "Calculator de referință {value}",
+      "yourBest": "Cel mai bun al tău {value}",
+      "lastRuns_one": "{count} rulare recentă · {low} – {high}",
+      "lastRuns_other": "{count} rulări recente · {low} – {high}",
+      "closeApps": "Închide aplicațiile grele ca rezultatele să fie mai stabile. Utilizare CPU acum: {percent}%",
+      "free": "{size} liberi",
+      "chooseFolder": "Alege…"
+    },
+    "picker": {
+      "title": "Alege un dosar de pe discul de testat",
+      "button": "Alege"
+    },
+    "card": {
+      "label": "Placă video",
+      "hint": "Placa video pe care rulează testul plăcii video"
+    },
+    "hardware": {
+      "cpu": "{cpu} · {cores} nuclee, {threads} fire de execuție",
+      "ram": "{size} RAM",
+      "testFolder": "Dosar de test {folder}",
+      "thisConnection": "Această conexiune"
+    },
+    "score": {
+      "name": "Scorul Ultimate",
+      "reference": "100 este calculatorul de referință: un AMD Ryzen 5 7600X cu un NVIDIA GeForce RTX 4080 și un Samsung 980 PRO.",
+      "note": "Comparațiile de scor sunt valabile doar în cadrul fiecărei versiuni.",
+      "noScoreTests": "Internetul și memoria nu au scor.",
+      "how": "Media geometrică a CPU, GPU și discului",
+      "hardware": "Calculator de referință = 100 · din ultimele rulări CPU, GPU și disc",
+      "rail": "CPU, GPU și disc față de 100",
+      "none": "Fără scor",
+      "noneYet": "Încă fără scor",
+      "figure": "Scor {score}",
+      "lastRun": "Ultima rulare {date}"
+    },
+    "history": {
+      "title": "Istoricul {test}",
+      "runs_one": "{count} rulare",
+      "runs_other": "{count} rulări",
+      "clear": "Golește istoricul…",
+      "clearQuestion": "Golești istoricul benchmark-ului {test}?",
+      "cantUndo": "Nu se poate anula.",
+      "keep": "Păstrează",
+      "clearButton": "Golește",
+      "columns": {
+        "run": "Rulare",
+        "score": "Scor",
+        "version": "Versiune"
+      },
+      "empty": "Rulările de benchmark vor apărea aici pe măsură ce se termină.",
+      "ifFails": "Dacă un test eșuează, bara de stare spune de ce, cu roșu, iar rezultatele anterioare rămân.",
+      "gpuPurged": "Rezultatele GPU mai vechi au fost șterse: testul GPU s-a schimbat",
+      "unreadable": "Istoricul benchmark-urilor nu a putut fi citit ({error}); rulările noi nu vor fi salvate.",
+      "setAside": "Istoricul benchmark-urilor nu a putut fi citit. A fost pus deoparte ca {file} și a fost început unul nou.",
+      "notReplaced": "Istoricul benchmark-urilor nu a putut fi citit și nu a putut fi înlocuit ({error}).",
+      "purgeFailed": "Rezultatele GPU mai vechi nu au putut fi șterse ({error}); rămân deocamdată.",
+      "saveFailed": "Istoricul benchmark-urilor nu a putut fi salvat: {error}"
+    },
+    "tips": {
+      "closeApps": "Închide aplicațiile grele și rulează-l din nou.",
+      "gpu": "Actualizează driverul plăcii video sau alege altă placă video.",
+      "disk": "Alege un dosar de test în care poți scrie, pe un disc cu 256 MB liberi.",
+      "internet": "Verifică conexiunea: testul are nevoie de speed.cloudflare.com."
+    },
+    "debug": {
+      "warning": "Rulezi o versiune de depanare, benchmark-urile nu sunt valabile",
+      "notSaved": "Rulările nu sunt salvate."
+    },
+    "settings": {
+      "tests": "Teste",
+      "testFolder": "Dosarul de test",
+      "testFolderHint": "Testul de disc rulează pe discul acestui dosar",
+      "summary": "Sumar",
+      "tile": "Arată o cartelă în Sumar",
+      "tileHint": "Ultimul scor și data lui"
+    },
+    "errors": {
+      "disk": {
+        "notEnoughSpace": "Nu există suficient spațiu liber ca să ruleze testul.",
+        "directIo": "Acest disc nu permite I/O direct.",
+        "create": "Nu s-a putut crea fișierul de test.",
+        "write": "Scrierea fișierului de test a eșuat.",
+        "flush": "Golirea fișierului de test a eșuat.",
+        "rewind": "Rebobinarea fișierului de test a eșuat.",
+        "read": "Citirea fișierului de test a eșuat.",
+        "noDefaultFolder": {
+          "windows": "Windows nu a putut găsi dosarul temporar.",
+          "linux": "Nu s-a putut găsi dosarul de cache.",
+          "macos": "Nu s-a putut găsi dosarul temporar."
+        }
+      },
+      "gpu": {
+        "shaders": "Shaderele benchmark-ului GPU nu au putut fi compilate.",
+        "pipelines": "Pipeline-urile benchmark-ului GPU nu au putut fi create.",
+        "resources": "Resursele benchmark-ului GPU nu au putut fi alocate.",
+        "compute": "Calculul pe GPU a eșuat.",
+        "graphics": "Lucrul grafic pe GPU a eșuat.",
+        "noGpu": {
+          "windows": "Un GPU hardware cu Direct3D 12 nu este disponibil pe acest sistem.",
+          "linux": "Nu s-a găsit niciun GPU hardware Vulkan. Instalează driverul Vulkan al distribuției tale pentru placa video.",
+          "macos": "Un GPU hardware Metal nu este disponibil pe acest sistem."
+        },
+        "noCard": {
+          "windows": "Nu s-a găsit niciun GPU Direct3D 12",
+          "linux": "Nu s-a găsit niciun GPU Vulkan: instalează driverul Vulkan al distribuției tale",
+          "macos": "Nu s-a găsit niciun GPU Metal"
+        }
+      },
+      "internet": {
+        "request": "Nu s-a putut crea o cerere pentru testul de viteză.",
+        "connect": "Nu s-a putut conecta la serviciul de test de viteză.",
+        "status": "Serviciul de test de viteză a respins un transfer (HTTP {code}).",
+        "refusing": "Serviciul de test de viteză a tot refuzat transferurile.",
+        "downloadTimedOut": "Descărcarea de la testul de viteză a expirat fără să primească date.",
+        "uploadTimedOut": "Încărcarea la testul de viteză a expirat fără să trimită date.",
+        "incomplete": "Transferul testului de viteză nu s-a încheiat.",
+        "certRevoked": "Certificatul serverului a fost revocat.",
+        "certExpired": "Certificatul serverului a expirat sau nu este încă valabil. Verifică data și ora acestui calculator.",
+        "certNotForServers": "Certificatul serverului nu este valabil pentru securizarea unui server.",
+        "certInvalid": "Certificatul serverului nu este valabil.",
+        "certOtherName": "Certificatul serverului a fost emis pentru alt nume.",
+        "certUntrusted": "Certificatul serverului nu este de încredere pe acest calculator. Un proxy, un VPN sau un program de securitate poate intercepta conexiunile securizate. Cere celui care îl administrează să excludă {host} din inspecția HTTPS.",
+        "certRevocationUnknown": "Windows nu a putut verifica dacă certificatul serverului a fost revocat."
+      }
+    }
+  },
+  "packageManager": {
+    "name": "Manager de pachete",
+    "use": {
+      "network": "În timpul verificării, căutării sau instalării",
+      "disk": "În timpul instalării",
+      "when": "Doar cât timp este deschisă pagina lui sau rulează o sarcină"
+    },
+    "notice": {
+      "interrupted": "Manager de pachete: ultima rulare a fost întreruptă",
+      "interruptedDone": "{notice} ({done} din {total} gata)",
+      "interruptedHover": "Deschide Managerul de pachete ca să continui sau să ignori",
+      "agreements": "Acordurile de licență sunt acceptate automat: instalarea acceptă acordurile pachetului și ale catalogului fără să întrebe. Poți dezactiva asta în Setări.",
+      "agreementsShown": "(afișat până la prima instalare)"
+    },
+    "exitCode": "codul de ieșire {code}",
+    "installSelected": "Instalează selectatele ({count})",
+    "openLog": "Deschide jurnalul",
+    "lastLines": "Ultimele linii",
+    "lastLinesFrom": "Ultimele linii de la {name}",
+    "waitingNote": "Căutarea, pachetele și lista instalată apar când {source} este gata.",
+    "search": {
+      "searching": "Se caută în catalogi „{query}”…",
+      "noMatch": "Niciun pachet nu se potrivește cu „{query}”.",
+      "installedUnknown": "Nu se știe ce pachete sunt instalate: {error}",
+      "hint": "Caută în catalogi și apasă Enter",
+      "prompt": "Scrie un nume și apasă Enter. Nu se caută nimic până nu faci asta.",
+      "tickNote": "Bifează mai multe pachete ca să le instalezi unul după altul. Pachetele care cer administrator merg primele."
+    },
+    "outcome": {
+      "notStarted": "{name} nu a fost pornit: {why}",
+      "installedNotFound": "{name} a fost instalat conform winget ({code}), dar nu este găsit printre pachetele instalate.",
+      "installed": "{name} a fost instalat ({code}).",
+      "installedRestart": "{name} a fost instalat; {words}.",
+      "skipped": "{name} a fost sărit: {words}.",
+      "cancelled": "{name} a fost anulat: {words}.",
+      "failed": "{name} a început instalarea, dar a eșuat: {words}.",
+      "installedNotFoundReason": "instalat conform winget ({code}), dar nu este găsit printre pachetele instalate"
+    },
+    "columns": {
+      "name": "Nume",
+      "id": "ID",
+      "version": "Versiune",
+      "catalog": "Catalog",
+      "available": "Disponibilă"
+    },
+    "errors": {
+      "logFolder": "dosarul de jurnal {folder} nu a putut fi creat ({error}).",
+      "logFolderTitle": "Dosarul de jurnal {folder} nu a putut fi creat ({error}).",
+      "stopped": "a fost oprit.",
+      "unexpected": "Managerul de pachete s-a oprit neașteptat",
+      "alreadyInstalled": "deja instalat",
+      "catalogUnavailable": "catalogul său „{catalog}” nu este disponibil",
+      "turnedOff": "Managerul de pachete a fost oprit",
+      "seriesStopped": "seria a fost oprită"
+    },
+    "busy": {
+      "installing": "Se instalează {name}…",
+      "building": "Se construiește {name}…",
+      "uninstalling": "Se dezinstalează {name}…",
+      "installingAny": "Se instalează…",
+      "doingOne": "{doing} {name}…",
+      "doingMany_one": "{doing} {count} pachet…",
+      "doingMany_other": "{doing} {count} pachete…",
+      "doingNth": "{doing} {name} ({index} din {total})…"
+    },
+    "queue": {
+      "holder": "Coada de instalare: {doing}.",
+      "holderWaiting_one": "Coada de instalare: {doing}; {count} element așteaptă.",
+      "holderWaiting_other": "Coada de instalare: {doing}; {count} elemente așteaptă."
+    },
+    "catalogs": {
+      "updating": "Se actualizează catalogurile… Prima actualizare poate dura un minut.",
+      "updated": "Catalogurile sunt la zi.",
+      "failed": "Catalogurile nu au putut fi actualizate: {why}"
+    },
+    "close": {
+      "installs": "Rulează o serie de instalări ({done} din {total} gata). Închiderea lasă pachetul curent să se termine și nu pornește altele; restul pot fi continuate la următoarea pornire.",
+      "updates": "Rulează o serie de actualizări ({done} din {total} gata). Închiderea lasă pachetul curent să se termine și nu pornește altele; restul pot fi continuate la următoarea pornire."
+    },
+    "settings": {
+      "installs": "Instalări",
+      "acceptWhy": "Instalările acceptă acordurile pachetului și ale catalogului fără să întrebe, ca o serie să nu se oprească la o întrebare",
+      "accept": "Acceptă automat acordurile de licență",
+      "bundleFolder": "Dosarul pachetelor",
+      "reset": "Revino la implicit",
+      "chooseFolder": "Alege dosarul pentru pachete",
+      "choose": "Alege"
+    },
+    "band": {
+      "checking": "Se verifică {source}…",
+      "checkingNote": "Verificarea rulează când se deschide această pagină, niciodată când pornește aplicația.",
+      "registering": "Se înregistrează App Installer…",
+      "registeringNote": "Rulează Add-AppxPackage pentru contul tău prin PowerShell. Durează câteva secunde.",
+      "checkAgain": "Verifică din nou",
+      "installWait": "Butoanele de instalare așteaptă până se termină aceasta."
+    },
+    "scopes": {
+      "results": "Rezultatele căutării",
+      "installed": "Pachete instalate",
+      "bundles": "Pachete grupate"
+    },
+    "result": {
+      "installed": "Instalat",
+      "install": "Instalează"
+    },
+    "kind": {
+      "installing": "Se instalează",
+      "updating": "Se actualizează",
+      "installed": "Instalat",
+      "updated": "Actualizat"
+    },
+    "status": {
+      "waiting": "Așteaptă",
+      "running": "{doing}…",
+      "okRestart": "{done}; repornește Windows ca să termini",
+      "skipped": "Sărit: {why}",
+      "cancelled": "Anulat",
+      "failed": "Eșuat: {why}",
+      "notStarted": "Nepornit: {why}",
+      "manual": "De instalat manual: {url}"
+    },
+    "series": {
+      "running": "{doing} {index} din {total}: {name}",
+      "progress": "{done} gata · {waiting} în așteptare",
+      "stopping": "Se oprește după pachetul curent…",
+      "stopAfter": "Oprește după acesta",
+      "turningOff": "Managerul de pachete se oprește când se termină pachetul curent. Restul nu vor porni.",
+      "retry": "Reîncearcă pe cele eșuate",
+      "retryNote": "Reîncercarea rulează din nou pachetele eșuate și cele nepornite, în aceeași ordine.",
+      "headlineInstall": "{done} din {total} instalate",
+      "headlineUpdate": "{done} din {total} actualizate",
+      "failed": " · {count} eșuate",
+      "notStarted": " · {count} nepornite",
+      "thisRun": "Rularea aceasta",
+      "thisSeries": "Seria aceasta",
+      "packages_one": "{count} pachet",
+      "packages_other": "{count} pachete",
+      "openSite": "Deschide site-ul",
+      "needsAdmin": "necesită administrator",
+      "thePackage": "pachetul",
+      "openLogs": "Deschide dosarul de jurnale"
+    },
+    "summary": {
+      "notDone": "{name} nu este încă gata.",
+      "installed": "{name} a fost instalat.",
+      "updated": "{name} a fost actualizat.",
+      "installedRestart": "{name} a fost instalat; repornește Windows ca să termini.",
+      "updatedRestart": "{name} a fost actualizat; repornește Windows ca să termini.",
+      "skipped": "{name} a fost sărit: {why}.",
+      "cancelled": "{name} a fost anulat.",
+      "failed": "{name} a eșuat: {why}.",
+      "notStarted": "{name} nu a fost pornit: {why}.",
+      "manual": "{name} trebuie instalat manual: {url}",
+      "allInstalled": "Toate cele {count} pachete au fost instalate.",
+      "allUpdated": "Toate cele {count} pachete au fost actualizate.",
+      "class": "{class}: {list}.",
+      "classInstalled": "Instalate",
+      "classInstalledRestart": "Instalate, repornește Windows ca să termini",
+      "classUpdated": "Actualizate",
+      "classUpdatedRestart": "Actualizate, repornește Windows ca să termini",
+      "classSkipped": "Sărite",
+      "classCancelled": "Anulate",
+      "classFailed": "Eșuate",
+      "classNotStarted": "Nepornite",
+      "classManual": "De instalat manual"
+    },
+    "panel": {
+      "placeholder": "Selectează o singură intrare pentru detalii.",
+      "ticked": "pachete bifate",
+      "tickedNote": "Se instalează unul după altul. Poți opri după oricare; restul sunt listate ca nepornite.",
+      "clearTicks": "Șterge bifările",
+      "fromCatalog": "din catalogul {catalog}",
+      "notInstalled": "Neinstalat",
+      "onThisPc": "Pe acest PC",
+      "alreadyInstalled": "Deja instalat",
+      "install": "Instalează {name}",
+      "updateTo": "Actualizează la {version}",
+      "aboutBundle": "Despre acest pachet grupat",
+      "entries": "Intrări",
+      "entriesValue": "{count} · {ticked} bifate",
+      "byHand": "Manual",
+      "byHandValue": "{count} cu un link",
+      "problems": "Probleme",
+      "problemsValue": "{count} nu pot fi instalate aici",
+      "folder": "Dosar",
+      "bundleNote": "Versiunea goală înseamnă ultima. Domeniul implicit lasă programul de instalare să decidă."
+    },
+    "installed": {
+      "checkUpdates": "Verifică actualizările",
+      "adminHint": "Dezinstalarea cere drepturi de administrator: repornește aplicația ca administrator și încearcă din nou.",
+      "shortened_one": "{count} pachet nu este afișat: winget i-a scurtat ID-ul.",
+      "shortened_other": "{count} pachete nu sunt afișate: winget le-a scurtat ID-ul.",
+      "updatedVersionNotFound": "actualizat conform winget ({code}), dar versiunea {version} nu este găsită printre pachetele instalate",
+      "updatedNotFound": "actualizat conform winget ({code}), dar nu este găsit printre pachetele instalate",
+      "needsAdmin": "{name} nu a putut fi dezinstalat: {words}. {hint}",
+      "stillAfterUninstaller": "{name} este încă instalat după ce s-a închis dezinstalatorul său.",
+      "uninstalled": "{name} a fost dezinstalat.",
+      "stillAfterWinget": "{name} este încă instalat după ce winget l-a dezinstalat ({code}).",
+      "uninstalledRestart": "{name} a fost dezinstalat; {words}.",
+      "notUninstalled": "{name} nu a fost dezinstalat: {words}.",
+      "couldNotUninstall": "{name} nu a putut fi dezinstalat: {words}.",
+      "waitingUninstaller": "Se așteaptă dezinstalatorul lui {name} — răspunde întrebărilor lui în propria fereastră…",
+      "stopWaiting": "Încetează să aștepți",
+      "notRead": "Listează ce vede winget pe acest PC și ce pachete au o versiune mai nouă.",
+      "reading": "Se listează pachetele instalate…",
+      "allCurrent": "Fiecare pachet este la zi.",
+      "newer_one": "{count} pachet are o versiune mai nouă",
+      "newer_other": "{count} pachete au o versiune mai nouă",
+      "updateAll": "Actualizează tot ({count})",
+      "uninstall": "Dezinstalează",
+      "update": "Actualizează",
+      "newerGroup": "Versiune mai nouă disponibilă",
+      "currentGroup": "La zi",
+      "showFewer": "Arată mai puține",
+      "showAll": "Arată toate cele {count}"
+    },
+    "journal": {
+      "interrupted": "Ultima rulare a fost întreruptă: {done} din {total} gata.",
+      "ignore": "Ignoră",
+      "continue": "Continuă"
+    },
+    "bundle": {
+      "notABundleWhy": "Acest fișier nu este un pachet grupat: {why}.",
+      "notABundle": "Acest fișier nu este un pachet grupat.",
+      "noSchema": "Acest fișier nu este un pachet grupat: nu are schema_version.",
+      "noEntries": "Acest fișier nu este un pachet grupat: nu are o listă de intrări.",
+      "entrySkipped": "Intrarea {index} a fost sărită: {why}.",
+      "notAnEntry": "nu este o intrare",
+      "badManual": "câmpul lui manual nu este nici adevărat, nici fals",
+      "notText": "{field} nu este text",
+      "manualNeedsName": "o intrare manuală are nevoie de un nume",
+      "manualNeedsLink": "o intrare manuală are nevoie de un link",
+      "noCatalog": "nu numește niciun catalog",
+      "noId": "nu are un ID",
+      "badScope": "domeniul său „{scope}” nu este nici user, nici machine",
+      "emptyField": "{field} este gol",
+      "longField": "{field} este prea lung (peste {max} caractere)",
+      "badField": "{field} „{value}” nu este permis",
+      "notWeb": "linkul „{url}” nu este o adresă web (http sau https)",
+      "noEquivalent": "niciun echivalent pe acest sistem",
+      "catalogUnavailable": "catalog indisponibil",
+      "sourceLeftOut": "aplicațiile lui {source} nu sunt în pachet: {error}",
+      "notAdded": "Intrarea nu a fost adăugată: {why}.",
+      "versionNotChanged": "Versiunea nu a fost schimbată: {why}.",
+      "saved": "Salvat în {path}.",
+      "notSaved": "{path} nu a putut fi salvat: {error}",
+      "notRead": "{path} nu a putut fi citit: {error}",
+      "newer": "O versiune mai nouă a aplicației a creat acest pachet: sunt afișate doar intrările pe care le cunoaște această versiune.",
+      "create": "Creează un pachet din aplicațiile instalate",
+      "open": "Deschide un pachet…",
+      "about": "Un pachet este o listă de pachete, cu versiune și domeniu, salvată ca fișier pe care îl poți deschide pe alt PC ca să le instalezi pe toate.",
+      "reading": "Se citesc pachetele instalate…",
+      "newTitle": "Pachet nou de pe acest PC",
+      "save": "Salvează pachetul…",
+      "manualNote": "Adaugă un program pe care winget nu îl are; este listat pentru instalare manuală, cu linkul lui.",
+      "link": "Link",
+      "add": "Adaugă",
+      "openedTitle": "Pachet deschis",
+      "opened": "Deschis",
+      "entries_one": "{count} intrare",
+      "entries_other": "{count} intrări",
+      "close": "Închide",
+      "export": "Exportă pentru winget…",
+      "idOrLink": "ID sau link",
+      "scope": "Domeniu",
+      "installsAs": "se instalează ca {catalog} {id}",
+      "manual": "manual",
+      "latest": "ultima",
+      "byHand": "instalare manuală",
+      "defaultScope": "domeniu implicit",
+      "scopeUser": "utilizator",
+      "scopeMachine": "calculator"
+    },
+    "winget": {
+      "notAnExportWhy": "Acest fișier nu este un export winget: {why}.",
+      "notAnExport": "Acest fișier nu este un export winget.",
+      "noSources": "Acest fișier nu este un export winget: nu are o listă de surse.",
+      "packageSkipped": "Pachetul {index} a fost sărit: {why}.",
+      "noCatalog": "sursa lui nu numește niciun catalog",
+      "notExported": "Nu s-a putut exporta {path}: {error}",
+      "exported": "Exportat pentru winget în {path}.",
+      "manualLeftOut_one": " {count} intrare manuală a fost lăsată afară.",
+      "manualLeftOut_other": " {count} intrări manuale au fost lăsate afară."
+    },
+    "readiness": {
+      "missing": "winget nu este instalat",
+      "notRegistered": "winget nu este înregistrat",
+      "tooOld": "winget {version} este prea vechi",
+      "ready": "{source} {version} este gata",
+      "notInstalled": "{source} nu este instalat",
+      "aurMissing": "Niciun ajutor AUR nu este instalat",
+      "aurReady": "AUR prin {helper} este gata",
+      "missingDetail": "Managerul de pachete are nevoie de winget, care vine cu App Installer. Edițiile Windows fără Microsoft Store (cum este LTSC) nu îl includ: ia-l de pe pagina Microsoft, apoi verifică din nou.",
+      "notRegisteredDetail": "App Installer este pe acest PC, dar winget nu pornește pentru contul tău. De obicei, înregistrarea din nou a App Installer rezolvă; nu sunt necesare drepturi de administrator.",
+      "tooOldDetail": "Managerul de pachete are nevoie de winget {version} sau mai nou. Actualizează App Installer din Microsoft Store, apoi verifică din nou.",
+      "readyDetail": "Poți căuta și instala programe din catalogurile winget.",
+      "homebrewMissingDetail": "Managerul de pachete instalează, actualizează și elimină programe cu Homebrew. Instalează Homebrew de pe site-ul lui, apoi verifică din nou.",
+      "homebrewReadyDetail": "Poți căuta și instala formule și cask-uri Homebrew.",
+      "flatpakMissingDetail": "Managerul de pachete instalează, actualizează și elimină aplicații cu Flatpak. Instalează pachetul „flatpak” cu managerul de pachete al distribuției tale, apoi verifică din nou.",
+      "flatpakReadyDetail": "Poți căuta și instala aplicații Flatpak.",
+      "packageKitMissingDetail": "Managerul de pachete instalează, actualizează și elimină pachetele distribuției tale cu PackageKit. Instalează pachetul „packagekit” cu managerul de pachete al distribuției tale, apoi verifică din nou.",
+      "packageKitReadyDetail": "Poți căuta și instala pachetele distribuției tale.",
+      "snapMissingDetail": "Aplicațiile snap nu sunt oferite: comanda snap nu este pe acest PC, sau serviciul ei snapd nu răspunde. Ca să le adaugi, instalează pachetul „snapd” cu managerul de pachete al distribuției tale și pornește-i serviciul, apoi verifică din nou.",
+      "snapReadyDetail": "Poți căuta și instala aplicații Snap.",
+      "aurMissingDetail": "Pachetele AUR sunt oferite pe sistemele bazate pe Arch cu paru sau yay instalat.",
+      "aurReadyDetail": "Poți căuta pachete AUR; fiecare este construit doar după ce confirmi că i-ai citit PKGBUILD-ul.",
+      "getAppInstaller": "Ia App Installer",
+      "register": "Înregistrează App Installer",
+      "updateInStore": "Actualizează în Microsoft Store",
+      "getHomebrew": "Ia Homebrew",
+      "setUpFlatpak": "Configurează Flatpak",
+      "setUpSnap": "Configurează Snap"
+    },
+    "catalog": {
+      "registerFailed": "Înregistrarea App Installer a eșuat (codul de ieșire {code}). {output}",
+      "searchFailed": "Căutarea a eșuat: {why}.",
+      "notListed": "winget nu a listat pachetele instalate.",
+      "listFailed": "winget nu a putut lista pachetele instalate: {why}.",
+      "listUnreadable": "Lista de pachete instalate a winget nu a putut fi citită: {error}"
+    },
+    "source": {
+      "didNotStart": "{program} nu a pornit.",
+      "searchFailed": "Căutarea a eșuat (codul de ieșire {code}). {output}",
+      "notInstalled": "{name} nu este instalat.",
+      "dependents": "alte pachete depind de el: {names}. Nu s-a schimbat nimic.",
+      "promptClosed": "fereastra de permisiune a fost închisă, nu s-a schimbat nimic (codul de ieșire {code})",
+      "notAuthorised": "permisiunea nu a fost acordată (codul de ieșire {code})",
+      "named": "{source}: {error}"
+    },
+    "aur": {
+      "readPkgbuild": "Citește PKGBUILD-ul",
+      "page": "Pagina AUR",
+      "reviewDetail": "Versiunea {version}, ultima modificare {changed}. Construirea rulează scriptul lui ca tine și importă cheile PGP pe care le numește.",
+      "confirm": "Am citit PKGBUILD-ul — construiește {name} {version}",
+      "needsReview": "necesită verificare: pachetele AUR sunt scripturi de construire scrise de întreținătorii lor, pe care nu le verifică nimeni. Citește PKGBUILD-ul lui la {pkgbuild} (pagina lui: {page}). Construirea lui importă și cheile PGP pe care le numește PKGBUILD-ul. Apoi alege „{confirm}”; instalările și actualizările în serie nu îl construiesc niciodată.",
+      "noHelper": "niciun ajutor AUR (paru sau yay) nu este instalat.",
+      "notAName": "„{name}” nu este un nume de pachet AUR.",
+      "yayUnreadable": "Setările yay nu au putut fi citite, deci nu se știe dacă sudoloop-ul lui este oprit.",
+      "yaySudoloop": "Setările yay activează sudoloop, care rulează „pkexec -v” și eșuează. Setează „sudoloop” pe false în config.json-ul yay, apoi construiește-l din nou.",
+      "yayUnknown": "Setările yay nu spun dacă sudoloop-ul lui este oprit.",
+      "paruUnreadable": "Setările paru nu au putut fi citite, deci nu se știe dacă SudoFlags este gol.",
+      "paruSudoFlags": "Setările paru setează SudoFlags, pe care paru le-ar trimite către pkexec. Golește SudoFlags din paru.conf, apoi construiește-l din nou.",
+      "listFailed": "pacman nu a putut lista pachetele AUR (codul de ieșire {code}). {output}",
+      "depUnchecked": "dependența lui „{dependency}” nu poate fi verificată.",
+      "depsFailed": "pacman nu și-a putut verifica dependențele (codul de ieșire {code}). {output}",
+      "depUnmet": "dependența lui „{dependency}” nu este satisfăcută: depozitele au {name} {version}.",
+      "depNoVersion": "dependența lui „{dependency}” nu poate fi verificată: depozitele nu numesc nicio versiune a lui {name}.",
+      "settingsFailed": "{program} nu și-a putut arăta setările (codul de ieșire {code}).",
+      "notInAur": "{name} nu este în AUR.",
+      "needsAurPackages": "are nevoie de aceste pachete AUR, care nu sunt instalate: {names}. Instalează fiecare întâi prin instalarea lui AUR proprie, apoi pe acesta."
+    },
+    "flatpak": {
+      "listFailed": "Flatpak nu a putut lista aplicațiile instalate (codul de ieșire {code}). {output}",
+      "notAnId": "„{id}” nu este un ID de aplicație Flatpak.",
+      "refreshFailed": "Flatpak nu a putut actualiza listele de aplicații ale remote-urilor (codul de ieșire {code}). {output}"
+    },
+    "snap": {
+      "notAName": "„{name}” nu este un nume snap.",
+      "needsClassic": "{id} are nevoie de confinare classic: poate modifica sistemul în afara sandbox-ului în care rulează de obicei snap-urile, deci această aplicație nu îl instalează. Ca să îl instalezi oricum, rulează „snap install --classic {id}” într-un terminal.",
+      "classic": "confinare classic",
+      "listFailed": "Snap nu a putut lista snap-urile instalate (codul de ieșire {code}). {output}"
+    },
+    "homebrew": {
+      "listFailed": "Homebrew nu a putut lista pachetele instalate (codul de ieșire {code}). {output}",
+      "listUnreadable": "Lista de pachete instalate a Homebrew nu a putut fi citită: {error}",
+      "updateFailed": "Homebrew nu a putut actualiza (codul de ieșire {code}). {output}"
+    },
+    "packageKit": {
+      "notAName": "„{id}” nu este un pachet al distribuției tale.",
+      "ended": "{what}: PackageKit s-a încheiat cu codul de ieșire {code}.",
+      "why": "{what}: {why}",
+      "listFailed": "PackageKit nu a putut lista pachetele instalate",
+      "updatesFailed": "PackageKit nu a putut lista actualizările",
+      "notFound": "PackageKit nu a putut să-l găsească",
+      "nothingToDo": "nu era nimic de făcut (codul de ieșire {code})",
+      "cancelled": "permisiunea nu a fost acordată, nu s-a schimbat nimic (codul de ieșire {code})",
+      "needsConfirmation": "are nevoie de confirmarea ta în instrumentul de software al sistemului, nu s-a schimbat nimic (codul de ieșire {code})",
+      "untrusted": "un pachet nu este semnat cu o cheie în care are încredere acest sistem, nu s-a schimbat nimic (codul de ieșire {code})",
+      "failed": "PackageKit nu a putut să o facă (codul de ieșire {code})",
+      "searchFailed": "Căutarea a eșuat",
+      "notInRepos": "{id} nu este în depozitele distribuției tale.",
+      "removalFailed": "PackageKit nu a putut calcula eliminarea"
+    },
+    "words": {
+      "description": {
+        "windows": "Instalează, actualizează și elimină programe din catalogurile winget.",
+        "linux": "Instalează, actualizează și elimină aplicații Flatpak, aplicații Snap, pachetele distribuției tale și pachete AUR.",
+        "macos": "Instalează, actualizează și elimină formule și cask-uri Homebrew."
+      },
+      "programs": {
+        "aur": {
+          "linux": "paru sau yay (AUR)"
+        }
+      },
+      "needs": {
+        "windows": "Instalarea are nevoie de internet și de winget (App Installer). Unele programe de instalare cer drepturi de administrator prin propria lor fereastră UAC; această aplicație nu pornește ca administrator.",
+        "linux": "Căutarea și instalarea au nevoie de internet și de Flatpak. Aplicațiile din instalarea ta Flatpak se instalează fără fereastră de confirmare; modificările instalării sistemului cer permisiunea prin pkexec. Pachetele distribuției tale vin prin PackageKit, când este instalat: pentru modificările lor, sistemul cere singur permisiunea. Aplicațiile Snap vin prin snapd, când este instalat. Pachetele AUR sunt oferite când paru sau yay este instalat: fiecare este construit de tine doar după ce confirmi că ai citit PKGBUILD-ul său, și este instalat prin pkexec.",
+        "macos": "Căutarea și instalarea au nevoie de internet și de Homebrew (brew.sh). Homebrew rulează cu drepturile tale; programul de instalare al unei aplicații poate cere singur parola ta."
+      },
+      "reasons": {
+        "winget": {
+          "windows": "necesită winget"
+        },
+        "homebrew": {
+          "windows": "necesită Homebrew",
+          "linux": "necesită Homebrew",
+          "macos": "necesită Homebrew"
+        },
+        "flatpak": {
+          "windows": "necesită Flatpak",
+          "linux": "necesită Flatpak",
+          "macos": "necesită Flatpak"
+        }
+      }
+    }
+  },
+  "systemReport": {
+    "generate": "Generează raport",
+    "back": "Înapoi la informațiile sistemului",
+    "name": "Raport de sistem",
+    "description": "Un raport text despre acest PC, pentru suport: alegi secțiunile și datele personale de eliminat, vezi textul exact, apoi îl salvezi sau îl copiezi.",
+    "note": "Raportul în sine este mereu scris în engleză, indiferent de limba aplicației, ca suportul să îl poată citi.",
+    "use": {
+      "disk": "La salvare",
+      "when": "Cât timp este deschisă pagina lui"
+    },
+    "page": {
+      "pickOne": "Alege cel puțin o secțiune",
+      "ready_one": "Raport gata: {count} secțiune",
+      "ready_other": "Raport gata: {count} secțiuni",
+      "save": "Salvează raportul…",
+      "copy": "Copiază",
+      "copied": "Copiat",
+      "savedTo": "Salvat în {path}",
+      "saved": "Salvat {path}",
+      "saveFailed": "Nu s-a putut salva raportul: {error}",
+      "whatGoesIn": "Ce intră în raport",
+      "addonOff": "Add-on-ul {name} este oprit.",
+      "turnOn": "Pornește-l",
+      "removePersonal": "Elimină datele personale",
+      "preview": "Previzualizare",
+      "previewSub": "Exact ce este salvat și copiat",
+      "noneHere": "Niciuna în acest raport",
+      "valuesRemoved_one": "{count} valoare eliminată",
+      "valuesRemoved_other": "{count} valori eliminate",
+      "valuesShown_one": "{count} valoare afișată",
+      "valuesShown_other": "{count} valori afișate",
+      "noneRemoved": "Nu este eliminată nicio valoare personală. Citește previzualizarea înainte să o trimiți.",
+      "removed_one": "{count} valoare personală este eliminată. Citește previzualizarea înainte să o trimiți.",
+      "removed_other": "{count} valori personale sunt eliminate. Citește previzualizarea înainte să o trimiți.",
+      "facts_one": "{count} informație despre hardware și sistem",
+      "facts_other": "{count} informații despre hardware și sistem",
+      "sensorsAbout": "Utilizarea, temperaturile, puterea și starea discului acum"
+    },
+    "sections": {
+      "systemInfo": "Informații sistem",
+      "sensors": "Senzori",
+      "drivers": "Drivere cu probleme",
+      "installedApps": "Aplicații instalate"
+    },
+    "personal": {
+      "userName": "Numele utilizatorului",
+      "computerName": "Numele calculatorului",
+      "serialNumbers": "Numere de serie",
+      "macAddresses": "Adrese MAC",
+      "ipAddresses": "Adrese IP"
+    }
+  },
+  "shell": {
+    "pages": {
+      "summary": "Sumar",
+      "performance": "Performanță",
+      "processes": "Procese",
+      "systemInfo": "Informații sistem",
+      "appHistory": "Istoricul aplicației",
+      "startup": "Aplicații de pornire",
+      "users": "Utilizatori",
+      "services": "Servicii",
+      "settings": "Setări"
+    },
+    "nav": {
+      "addons": "Add-on-uri"
+    },
+    "menu": {
+      "file": "Fișier",
+      "exit": "Ieșire",
+      "view": "Vizualizare",
+      "refreshNow": "Reîmprospătează acum",
+      "updateSpeed": "Viteza de actualizare",
+      "alwaysOnTop": "Mereu deasupra",
+      "darkMode": "Mod întunecat",
+      "help": "Ajutor",
+      "tagline": "Managerul tău de activități, construit de la zero."
+    },
+    "header": {
+      "refresh": "Reîmprospătează",
+      "refreshTip": "Reîmprospătează acum (F5)"
+    },
+    "status": {
+      "paused": "Actualizările sunt în pauză",
+      "healthy": "Furnizorii nativi funcționează",
+      "degraded": "Furnizorii nativi funcționează parțial",
+      "unavailable": "Furnizorii nativi nu sunt disponibili",
+      "starting": "Se pornește…",
+      "processes_one": "{count} proces",
+      "processes_other": "{count} procese",
+      "ip": "IP {ip}",
+      "generation": "Generația {generation}"
+    },
+    "run": {
+      "title": "Rulează o sarcină nouă",
+      "prompt": "Scrie numele unui program, dosar, document sau resursă de pe internet și se va deschide pentru tine.",
+      "admin": "Creează această sarcină cu drepturi de administrator",
+      "ok": "OK",
+      "cancel": "Anulează",
+      "asking": "Se cere permisiunea de administrator ca să pornească „{name}”",
+      "started": "Pornit „{name}”"
+    },
+    "close": {
+      "title": "Închizi aplicația?",
+      "closing": "Se închide când se termină pasul curent…",
+      "close": "Închide",
+      "cancel": "Anulează"
+    },
+    "unsaved": {
+      "turnOff": "Oprești {name}?",
+      "title": "{name} are lucru nesalvat",
+      "save": "Salvează",
+      "discard": "Renunță",
+      "cancel": "Anulează"
+    },
+    "notify": {
+      "ended": "Am încheiat {name}",
+      "endedMany_one": "Am încheiat {count} proces",
+      "endedMany_other": "Am încheiat {count} procese",
+      "suspended": "Am suspendat {name}",
+      "suspendedMany_one": "Am suspendat {count} proces",
+      "suspendedMany_other": "Am suspendat {count} procese",
+      "resumed": "Am reluat {name}",
+      "resumedMany_one": "Am reluat {count} proces",
+      "resumedMany_other": "Am reluat {count} procese",
+      "efficiency": "Modul Eficiență pornit pentru {name}",
+      "efficiencyMany_one": "Modul Eficiență pornit pentru {count} proces",
+      "efficiencyMany_other": "Modul Eficiență pornit pentru {count} procese",
+      "affinity": "Afinitatea procesorului setată pentru {name}",
+      "affinityMany_one": "Afinitatea procesorului setată pentru {count} proces",
+      "affinityMany_other": "Afinitatea procesorului setată pentru {count} procese",
+      "priority": "Prioritate setată la {priority}",
+      "saved": "Salvat {path}",
+      "notSaved": "Nu s-a putut salva: {error}",
+      "copied": "Copiat „{text}”",
+      "serviceStarted": "Am pornit {name}",
+      "serviceStopped": "Am oprit {name}",
+      "serviceRestarted": "Am repornit {name}",
+      "serviceAtBoot": "{name} va porni la pornirea sistemului",
+      "serviceNotAtBoot": "{name} nu va porni la pornirea sistemului",
+      "startupEnabled": "{name} activată",
+      "startupDisabled": "{name} dezactivată",
+      "scheduledOn": "{name} activată",
+      "scheduledOff": "{name} dezactivată",
+      "scheduledStarted": "Am pornit {name}"
+    },
+    "errors": {
+      "fileDialog": "Fereastra de selectare a fișierului nu a putut fi afișată: {reason}.",
+      "reveal": "Explorer-ul de fișiere nu a putut arăta acest element.",
+      "notificationQueue": "Notificarea nu a putut fi pusă în coadă.",
+      "notificationThread": "Firul de execuție al notificării nu a putut porni: {error}",
+      "notificationExit": "Notificarea nu a putut fi afișată ({tool}, codul de ieșire {code}). {said}",
+      "notificationNotStarted": "Notificarea nu a putut fi afișată: {tool} nu a pornit.",
+      "noNotificationService": "Acest desktop nu are un serviciu de notificări."
+    },
+    "switch": {
+      "on": "Pornit",
+      "off": "Oprit"
+    },
+    "confirm": {
+      "cancel": "Anulează"
+    }
+  },
+  "performance": {
+    "cpu": {
+      "handles": {
+        "windows": "Descriptori:",
+        "linux": "Descriptori de fișiere:",
+        "macos": "Descriptori:"
+      }
+    },
+    "title": "Performanță",
+    "menu": {
+      "changeGraph": "Schimbă graficul în",
+      "overall": "Utilizarea generală",
+      "logical": "Procesoare logice",
+      "kernel": "Arată timpii de nucleu",
+      "copy": "Copiază",
+      "copied": "Copiat"
+    },
+    "devices": {
+      "cpu": "CPU",
+      "memory": "Memorie",
+      "network": "Rețea",
+      "cpuPower": "Putere CPU",
+      "disk": "Disc {number}",
+      "diskLetters": "Disc {number} ({letters})",
+      "logicalProcessors_one": "{count} procesor logic",
+      "logicalProcessors_other": "{count} procesoare logice",
+      "interfaces_one": "{count} interfață de rețea",
+      "interfaces_other": "{count} interfețe de rețea",
+      "interfacesCombined_one": "{count} interfață de rețea combinată",
+      "interfacesCombined_other": "{count} interfețe de rețea combinate",
+      "sentReceived": "T: {sent}  P: {received}",
+      "gpuAdapter": "Adaptor GPU",
+      "cpuPackage": "Pachet CPU"
+    },
+    "graphs": {
+      "utilization": "% Utilizare",
+      "memory": "Utilizarea memoriei",
+      "activeTime": "% Timp activ",
+      "throughput": "Debit",
+      "byEngine": "% Utilizare pe motor",
+      "packagePower": "Puterea pachetului CPU",
+      "byLogical": "% Utilizare pe procesor logic",
+      "hardFaults": "Erori grave, pagini citite de pe disc (inclusiv paginarea din fișiere)",
+      "diskTransfer": "Rata de transfer a discului",
+      "engines": "Motoare",
+      "overall": "General",
+      "core": "CPU {index}",
+      "dedicated": "Memorie GPU dedicată",
+      "shared": "Memorie GPU partajată"
+    },
+    "groups": {
+      "now": "Acum",
+      "chip": "Cip",
+      "power": "Putere",
+      "system": "Sistem",
+      "swap": "Swap",
+      "modules": "Module",
+      "sinceStart": "De la pornire",
+      "drive": "Unitate",
+      "interfaces": "Interfețe",
+      "card": "Placă"
+    },
+    "stats": {
+      "utilization": "Utilizare",
+      "speed": "Viteză",
+      "processes": "Procese",
+      "threads": "Fire de execuție",
+      "upTime": "Timp de funcționare",
+      "fastStartup": "Pornire rapidă:",
+      "maxSpeed": "Viteză maximă:",
+      "baseSpeed": "Viteză de bază:",
+      "sockets": "Socket-uri:",
+      "physicalCores": "Nuclee fizice:",
+      "performanceCores": "Nuclee de performanță:",
+      "efficiencyCores": "Nuclee de eficiență:",
+      "logicalProcessors": "Procesoare logice:",
+      "virtualization": "Virtualizare:",
+      "virtualMachine": "Mașină virtuală:",
+      "l1": "Cache L1:",
+      "l2": "Cache L2:",
+      "l3": "Cache L3:",
+      "frequencyDriver": "Driver de frecvență:",
+      "frequencyGovernor": "Guvernator de frecvență:",
+      "powerPreference": "Preferința de alimentare:",
+      "pressure": "Presiune:",
+      "inUse": "În uz",
+      "available": "Disponibilă",
+      "committed": "Alocată",
+      "cached": "În cache",
+      "swapUsed": "Swap folosit",
+      "swapAvailable": "Swap disponibil",
+      "slotsUsed": "Sloturi utilizate",
+      "formFactor": "Factor de formă",
+      "type": "Tip",
+      "compressed": "Comprimată",
+      "pageIns": "Pagini aduse în memorie",
+      "hardFaults": "Erori grave",
+      "wired": "Blocată:",
+      "readSpeed": "Viteză de citire",
+      "writeSpeed": "Viteză de scriere",
+      "totalRead": "Total citit",
+      "totalWritten": "Total scris",
+      "activeTime": "Timp activ",
+      "responseTime": "Timp mediu de răspuns",
+      "capacity": "Capacitate",
+      "formatted": "Formatat",
+      "systemDisk": "Discul sistemului",
+      "receive": "Primire",
+      "send": "Trimitere",
+      "totalReceived": "Total primit",
+      "totalSent": "Total trimis",
+      "interfaceName": "Numele interfeței",
+      "connectionType": "Tip de conexiune",
+      "hardwareAddress": "Adresa hardware",
+      "ipv4": "Adresă IPv4",
+      "ipv6": "Adresă IPv6",
+      "receiveBits": "Primire (rată în biți):",
+      "sendBits": "Trimitere (rată în biți):",
+      "clockSpeed": "Frecvența de ceas",
+      "powerDraw": "Consum de putere",
+      "sharedMemory": "Memorie GPU partajată:",
+      "videoEncode": "Codare video:",
+      "videoDecode": "Decodare video:",
+      "temperature": "Temperatură:",
+      "graphicsApi": "API grafic:",
+      "pciExpress": "PCI Express:",
+      "driverVersion": "Versiunea driverului:",
+      "physicalLocation": "Locație fizică:",
+      "average": "Medie",
+      "peak": "Vârf",
+      "source": "Sursă",
+      "machineFacts": "Informații despre calculator:"
+    },
+    "values": {
+      "yes": "Da",
+      "no": "Nu",
+      "enabled": "Activat",
+      "disabled": "Dezactivat",
+      "unavailable": "Indisponibil",
+      "multiple": "Mai multe",
+      "allInterfaces": "Toate interfețele",
+      "combined": "Combinate",
+      "notAvailable": "N/A",
+      "slotsOf": "{used} din {total}",
+      "pagesPerSecond": "{count} pagini/s",
+      "milliseconds": "{value} ms",
+      "energyMeter": "Contorul de energie Windows"
+    },
+    "pressure": {
+      "normal": "Normală",
+      "warning": "Avertisment",
+      "critical": "Critică"
+    }
+  },
+  "elevation": {
+    "cancelled": {
+      "windows": "Anulat: Windows nu a primit permisiunea de administrator.",
+      "linux": "Anulat: Linux nu a primit permisiunea de administrator.",
+      "macos": "Anulat: macOS nu a primit permisiunea de administrator."
+    }
+  },
+  "services": {
+    "title": "Servicii",
+    "filter": "Filtrează serviciile",
+    "readFailed": "Serviciile nu au putut fi citite",
+    "couldNotRead": "Nu s-a putut citi {notice}",
+    "protectedBySip": "Protejat de Protecția integrității sistemului: macOS nu permite modificarea acestei sarcini.",
+    "sourceNote": {
+      "windows": "Din Service Control Manager, citite la deschiderea paginii, la Reîmprospătează și după fiecare pornire, oprire sau repornire.",
+      "linux": "Din managerii de servicii ai acestui sistem, citite la deschiderea paginii și la Reîmprospătează.",
+      "macos": "Din launchd, citite la deschiderea paginii, la Reîmprospătează și după fiecare pornire, oprire sau repornire."
+    },
+    "headline": {
+      "count_one": "{count} serviciu",
+      "count_other": "{count} servicii",
+      "running_one": "{count} în rulare",
+      "running_other": "{count} în rulare",
+      "stopped_one": "{count} oprit",
+      "stopped_other": "{count} oprite",
+      "failed_one": "{count} eșuat",
+      "failed_other": "{count} eșuate",
+      "withParts": "{services} ({parts})"
+    },
+    "columns": {
+      "name": "Nume",
+      "pid": "PID",
+      "description": "Descriere",
+      "status": "Stare",
+      "startType": "Tip de pornire",
+      "scope": "Domeniu",
+      "source": "Sursă"
+    },
+    "actions": {
+      "start": "Pornește",
+      "stop": "Oprește",
+      "restart": "Repornește",
+      "disableAtBoot": "Dezactivează la pornirea sistemului",
+      "disableAtLogin": "Dezactivează la autentificare",
+      "enableAtBoot": "Activează la pornirea sistemului",
+      "enableAtLogin": "Activează la autentificare",
+      "goToProcess": "Mergi la proces",
+      "copyName": "Copiază numele",
+      "searchOnline": "Caută online"
+    },
+    "value": {
+      "running": "În rulare",
+      "stopped": "Oprit",
+      "failed": "Eșuat",
+      "starting": "Se pornește",
+      "stopping": "Se oprește",
+      "paused": "În pauză",
+      "pausing": "Se pune în pauză",
+      "resuming": "Se reia",
+      "activating": "Se activează",
+      "deactivating": "Se dezactivează",
+      "reloading": "Se reîncarcă",
+      "exited": "Încheiat",
+      "unknown": "Necunoscut",
+      "automatic": "Automată",
+      "manual": "Manuală",
+      "enabled": "Activată",
+      "disabled": "Dezactivată",
+      "static": "Statică",
+      "masked": "Mascată",
+      "generated": "Generată",
+      "indirect": "Indirectă",
+      "boot": "Pornire sistem",
+      "system": "Sistem",
+      "user": "Utilizator",
+      "atBoot": "La pornirea sistemului",
+      "atLogin": "La autentificare",
+      "disabledAtBoot": "Dezactivată la pornirea sistemului",
+      "disabledAtLogin": "Dezactivată la autentificare",
+      "onDemand": "La cerere",
+      "maintenance": "Întreținere",
+      "refreshing": "Se reîmprospătează",
+      "reload": "Reîncărcare",
+      "reloadSignal": "Semnal de reîncărcare",
+      "reloadNotify": "Notificare de reîncărcare",
+      "enabledRuntime": "Activată la rulare",
+      "linked": "Legată",
+      "linkedRuntime": "Legată la rulare",
+      "alias": "Alias",
+      "maskedRuntime": "Mascată la rulare",
+      "transient": "Tranzitorie",
+      "bad": "Defectă",
+      "inactive": "Inactivă",
+      "hotplugged": "Conectată la cald",
+      "scheduled": "Programată"
+    },
+    "errors": {
+      "openList": "Lista de servicii nu poate fi deschisă.",
+      "readList": "Lista de servicii nu poate fi citită.",
+      "accessDenied": "Acces refuzat pentru „{name}”. Rulează aplicația ca administrator ca să modifici serviciile.",
+      "notAName": "„{name}” nu este un nume de serviciu.",
+      "unknownManager": "„{name}” aparține unui manager de servicii pe care această aplicație nu îl cunoaște.",
+      "cannotControl": "Serviciile din {source} nu pot fi pornite sau oprite de aici.",
+      "runitMissing": "Dosarul din care runit își supraveghează serviciile nu a fost găsit.",
+      "notAnAction": "„{action}” nu este o acțiune pe care un serviciu o poate executa.",
+      "noServiceFolder": "„{name}” nu are un dosar de serviciu la care să se lege.",
+      "sipRefused": "macOS a refuzat: această sarcină este protejată de Protecția integrității sistemului.",
+      "keptAlive": "launchd menține această sarcină în viață și ar porni-o din nou imediat. Dezactivează-o ca să nu mai pornească la pornirea sistemului sau la autentificare.",
+      "systemctlNotFound": "systemctl nu a fost găsit pe acest sistem.",
+      "systemctlNotStarted": "systemctl nu a putut fi pornit: {error}",
+      "programFailed": "{program} a eșuat (cod de ieșire {code}).",
+      "programEnded": "{program} s-a încheiat cu codul {code}",
+      "programNotStarted": "{program} nu a putut fi pornit."
+    }
+  },
+  "startup": {
+    "title": "Aplicații de pornire",
+    "unavailable": "Aplicațiile de pornire nu sunt listate pe acest sistem",
+    "couldNotRead": "Nu s-a putut citi {notice}",
+    "invalidTab": "{value} (file valide: apps, scheduled)",
+    "band": {
+      "sub": "{sources}, citite la deschiderea paginii și la „Reîmprospătează”.",
+      "subWithOff_one": "{count} dintre ele este oprită. {sources}, citite la deschiderea paginii și la „Reîmprospătează”.",
+      "subWithOff_other": "{count} dintre ele sunt oprite. {sources}, citite la deschiderea paginii și la „Reîmprospătează”."
+    },
+    "headline": {
+      "none": "Nu s-au găsit aplicații de pornire",
+      "enabled_one": "{count} din {total} aplicații de pornire este activată",
+      "enabled_other": "{count} din {total} aplicații de pornire sunt activate"
+    },
+    "columns": {
+      "name": "Nume",
+      "status": "Stare",
+      "location": "Locație",
+      "command": "Comandă"
+    },
+    "actions": {
+      "enable": "Activează",
+      "disable": "Dezactivează",
+      "remove": "Elimină",
+      "addBack": "Adaugă înapoi",
+      "openLocation": "Deschide locația fișierului",
+      "searchOnline": "Caută online"
+    },
+    "status": {
+      "enabled": "Activată",
+      "disabled": "Dezactivată",
+      "removed": "Eliminată"
+    },
+    "location": {
+      "loginItem": "Element de conectare",
+      "userLaunchAgent": "LaunchAgent al utilizatorului",
+      "macLaunchAgent": "LaunchAgent la nivelul Mac-ului",
+      "launchDaemon": "LaunchDaemon",
+      "registryUser": "Registru (utilizatorul curent)",
+      "registryAll": "Registru (toți utilizatorii)",
+      "startupFolder": "Dosarul de pornire",
+      "userService": "Serviciu de utilizator",
+      "userAutostart": "Pornire automată a utilizatorului",
+      "systemAutostart": "Pornire automată a sistemului"
+    },
+    "sources": {
+      "windows": "Din cheile Run și din dosarele de pornire",
+      "linux": "Din dosarele de pornire automată ale utilizatorului și ale sistemului și din serviciile systemd ale utilizatorului",
+      "macos": "Din Elementele de conectare, din LaunchAgent-urile tale și din LaunchAgent-urile și LaunchDaemon-urile la nivelul Mac-ului"
+    },
+    "notice": {
+      "autostartFolders": "dosarele de pornire automată",
+      "systemdUserServices": "serviciile systemd ale utilizatorului",
+      "loginItems": "Elementele de conectare",
+      "yourLaunchAgents": "LaunchAgent-urile tale",
+      "macLaunchAgents": "LaunchAgent-urile la nivelul Mac-ului",
+      "launchDaemons": "LaunchDaemon-urile"
+    },
+    "errors": {
+      "gone": "Aplicația de pornire nu mai este în listă",
+      "accessDenied": "Acces refuzat. Rulează aplicația ca administrator ca să modifici această intrare.",
+      "rememberRemoved": "Nu s-a putut reține Elementul de conectare eliminat: {error}",
+      "programEnded": "{program} s-a încheiat cu codul {code}",
+      "programFailed": "{program} a eșuat (cod de ieșire {code}).",
+      "launchctlNotStarted": "launchctl nu a putut fi pornit.",
+      "osascriptNotStarted": "osascript nu a putut fi pornit.",
+      "notALaunchdJob": "„{label}” nu este o sarcină launchd.",
+      "notALoginItem": "„{name}” nu este un Element de conectare.",
+      "automationDenied": "permite acestei aplicații să controleze System Events în Setări sistem › Confidențialitate și securitate › Automatizare ca să le vezi",
+      "systemctlUnavailable": "systemctl nu este disponibil.",
+      "userManagerNotRunning": "Managerul de servicii al utilizatorului nu rulează.",
+      "userAutostartUnknown": "Dosarul de pornire automată al utilizatorului nu este cunoscut.",
+      "couldNotChange": "Nu s-a putut modifica {key}: {error}"
+    },
+    "tabs": {
+      "apps": "Aplicații",
+      "scheduled": "Programate"
+    },
+    "scheduled": {
+      "unavailable": "Sarcinile programate nu sunt listate pe acest sistem",
+      "bandSub": "{sources}, citite la deschiderea filei și la „Reîmprospătează”.",
+      "headline": {
+        "none": "Nu s-au găsit sarcini programate",
+        "on_one": "{count} din {total} sarcină este activată",
+        "on_other": "{count} din {total} sarcini sunt activate",
+        "listed_one": "{count} sarcină este listată",
+        "listed_other": "{count} sarcini sunt listate"
+      },
+      "notShown_one": "{count} sarcină nu este afișată: acest cont nu o poate citi",
+      "notShown_other": "{count} sarcini nu sunt afișate: acest cont nu le poate citi",
+      "showSystem": "Arată sarcinile sistemului",
+      "columns": {
+        "name": "Nume",
+        "unitStarted": "Unitate pornită",
+        "program": "Program",
+        "lastRun": "Ultima rulare",
+        "nextRun": "Următoarea rulare",
+        "status": "Stare",
+        "trigger": "Declanșator",
+        "lastResult": "Ultimul rezultat",
+        "publisher": "Editor"
+      },
+      "status": {
+        "on": "Activată",
+        "off": "Dezactivată",
+        "none": "—"
+      },
+      "rowSpoken": "{name}, {status}",
+      "actions": {
+        "turnOff": "Dezactivează",
+        "turnOn": "Activează",
+        "runNow": "Rulează acum"
+      },
+      "sources": {
+        "macos": "Din LaunchAgent-urile tale și din LaunchAgent-urile și LaunchDaemon-urile la nivelul Mac-ului care rulează după un calendar sau la un interval",
+        "linux": "Din timer-ele systemd ale utilizatorului și ale sistemului și din tabelele cron pe care utilizatorul le poate citi",
+        "windows": "Din Task Scheduler"
+      },
+      "notice": {
+        "systemdUserTimers": "timer-ele systemd ale utilizatorului",
+        "systemdSystemTimers": "timer-ele systemd ale sistemului",
+        "cronTables": "tabelele cron",
+        "taskScheduler": "Task Scheduler"
+      },
+      "viewOnly": {
+        "cron": "Sarcinile cron pot fi doar vizualizate aici: aplicația nu modifică niciodată crontab-ul."
+      },
+      "errors": {
+        "gone": "Sarcina programată nu mai este în listă",
+        "cannotChange": "Sarcina „{name}” nu poate fi activată sau dezactivată",
+        "cannotRun": "Sarcina „{name}” nu poate fi rulată acum",
+        "notATimer": "Acesta nu este un timer systemd",
+        "noSystemd": "systemd nu rulează aici",
+        "adminToChange": "Este nevoie de administrator ca să modifici această sarcină",
+        "adminToRun": "Este nevoie de administrator ca să rulezi această sarcină",
+        "notATask": "Aceasta nu este o sarcină Task Scheduler",
+        "taskSchedulerUnreadable": "Nu s-a putut citi Task Scheduler: {error}",
+        "taskSchedulerSaid": "Task Scheduler a răspuns {code}",
+        "foldersNotRead_one": "{count} folder de sarcini pe care acest cont nu îl poate deschide",
+        "foldersNotRead_other": "{count} foldere de sarcini pe care acest cont nu le poate deschide"
+      },
+      "trigger": {
+        "onEvent": "La un eveniment",
+        "oneTime": "O singură dată",
+        "daily": "Zilnic",
+        "weekly": "Săptămânal",
+        "monthly": "Lunar",
+        "onIdle": "La inactivitate",
+        "atCreation": "La crearea sarcinii",
+        "atStartup": "La pornire",
+        "atLogOn": "La autentificare",
+        "onSessionChange": "La schimbarea sesiunii",
+        "custom": "Personalizat"
+      },
+      "result": {
+        "success": "Succes (0x0)",
+        "running": "Rulează (0x41301)"
+      },
+      "interval": {
+        "day_one": "În fiecare zi",
+        "day_other": "La fiecare {count} zile",
+        "hour_one": "În fiecare oră",
+        "hour_other": "La fiecare {count} ore",
+        "minute_one": "În fiecare minut",
+        "minute_other": "La fiecare {count} minute",
+        "second_one": "În fiecare secundă",
+        "second_other": "La fiecare {count} secunde"
+      },
+      "calendar": {
+        "weekdays": {
+          "sunday": "Duminica",
+          "monday": "Lunea",
+          "tuesday": "Marțea",
+          "wednesday": "Miercurea",
+          "thursday": "Joia",
+          "friday": "Vinerea",
+          "saturday": "Sâmbăta"
+        },
+        "months": {
+          "january": "ianuarie",
+          "february": "februarie",
+          "march": "martie",
+          "april": "aprilie",
+          "may": "mai",
+          "june": "iunie",
+          "july": "iulie",
+          "august": "august",
+          "september": "septembrie",
+          "october": "octombrie",
+          "november": "noiembrie",
+          "december": "decembrie"
+        },
+        "dayOfMonth": "Ziua {day} a lunii",
+        "inMonth": "în {month}",
+        "everyDay": "În fiecare zi",
+        "atTime": "la {time}",
+        "everyMinuteOfHour": "în fiecare minut între {from} și {to}",
+        "everyHourAt": "în fiecare oră, la minutul {minute}",
+        "everyMinute": "în fiecare minut",
+        "whenAtTime": "{when} {time}",
+        "whenThenTime": "{when}, {time}"
+      }
+    }
+  },
+  "summary": {
+    "title": "Sumar",
+    "headings": {
+      "resources": "Resurse · ultimul minut",
+      "devices": "Dispozitive"
+    },
+    "metrics": {
+      "cpu": {
+        "title": "CPU",
+        "busy": "PC-ul tău este ocupat: CPU la {value}",
+        "saturated": "PC-ul tău este încărcat: CPU-ul este saturat",
+        "mostGoesTo": "Cea mai mare parte din CPU merge la {name} ({figure})",
+        "unused": "Niciun proces nu folosește CPU-ul"
+      },
+      "memory": {
+        "title": "Memorie",
+        "busy": "PC-ul tău este ocupat: memoria la {value}",
+        "saturated": "PC-ul tău este încărcat: memoria este saturată",
+        "mostGoesTo": "Cea mai mare parte din memorie merge la {name} ({figure})",
+        "unused": "Niciun proces nu folosește memoria"
+      },
+      "disk": {
+        "title": "Disc",
+        "busy": "PC-ul tău este ocupat: discul la {value}",
+        "saturated": "PC-ul tău este încărcat: discul este saturat",
+        "mostGoesTo": "Cea mai mare parte din disc merge la {name} ({figure})",
+        "unused": "Niciun proces nu folosește discul"
+      },
+      "network": {
+        "title": "Rețea",
+        "busy": "PC-ul tău este ocupat: rețeaua la {value}",
+        "saturated": "PC-ul tău este încărcat: rețeaua este saturată",
+        "mostGoesTo": "Cea mai mare parte din rețea merge la {name} ({figure})",
+        "unused": "Niciun proces nu folosește rețeaua"
+      },
+      "gpu": {
+        "title": "GPU",
+        "busy": "PC-ul tău este ocupat: GPU la {value}",
+        "saturated": "PC-ul tău este încărcat: GPU-ul este saturat",
+        "mostGoesTo": "Cea mai mare parte din GPU merge la {name} ({figure})",
+        "unused": "Niciun proces nu folosește GPU-ul"
+      }
+    },
+    "pressure": {
+      "calm": "Liniștit",
+      "busy": "Ocupat",
+      "saturated": "Saturat"
+    },
+    "chip": {
+      "calm": "Totul e în regulă",
+      "busy": "Ocupat",
+      "saturated": "Încărcat"
+    },
+    "verdict": {
+      "waiting": "Se așteaptă prima măsurătoare",
+      "nothing": "Nu există încă nimic pe baza căruia să judecăm",
+      "calm": "PC-ul tău funcționează fluent"
+    },
+    "network": {
+      "noAdapter": "Niciun adaptor",
+      "adapters_one": "{count} adaptor",
+      "adapters_other": "{count} adaptoare combinate"
+    },
+    "disk": {
+      "readWrite": "C {read}  S {write}"
+    },
+    "cpu": {
+      "processors": "{count} procesoare logice",
+      "processorsAndSpeed": "{count} procesoare logice · Viteză {speed}"
+    },
+    "memory": {
+      "footer": "Disponibilă {available} · În cache {cached} · Swap {swap}"
+    },
+    "band": {
+      "line": "CPU {cpu} · memorie {memory} · {processes}",
+      "lineWithSpeed": "CPU {cpu} la {speed} · memorie {memory} · {processes}",
+      "processes_one": "{count} proces",
+      "processes_other": "{count} procese"
+    },
+    "consumers": {
+      "title": "Cine îl folosește",
+      "disk": "Disc și I/O",
+      "diskNote": "citiri și scrieri ale proceselor",
+      "seeAll": "Vezi fiecare proces →"
+    },
+    "tiles": {
+      "noReading": "Nicio citire",
+      "noGpuReading": "temperatură și putere: nicio citire",
+      "readWrite": "Citire {read}  Scriere {write}",
+      "active": "Activ {active}",
+      "gpu": "GPU",
+      "gpus": "GPU-uri",
+      "cpuPackage": "Pachet CPU",
+      "cpuPower": "Putere CPU"
+    }
+  },
+  "systemInfo": {
+    "title": "Informații sistem",
+    "header": {
+      "up": "{identity} · activ de {up}"
+    },
+    "copyAll": "Copiază tot",
+    "showText": "Arată ca text",
+    "hideText": "Ascunde textul",
+    "sections": {
+      "memory": "Memorie",
+      "storage": "Stocare",
+      "board": "Placa de bază și firmware",
+      "network": "Rețea",
+      "security": "Securitate"
+    },
+    "fields": {
+      "computerName": "Numele calculatorului",
+      "operatingSystem": "Sistem de operare",
+      "version": "Versiune",
+      "kernel": "Nucleu",
+      "architecture": "Arhitectură",
+      "processor": "Procesor",
+      "cores": "Nuclee",
+      "logicalProcessors": "Procesoare logice",
+      "maxSpeed": "Viteză maximă",
+      "baseSpeed": "Viteză de bază",
+      "speed": "Viteză",
+      "cache": "Cache",
+      "virtualization": "Virtualizare",
+      "usableMemory": "Memorie utilizabilă",
+      "installedMemory": "Memorie instalată",
+      "memoryType": "Tip de memorie",
+      "slots": "Sloturi",
+      "swap": "Swap",
+      "pageFile": "Fișier de paginare",
+      "graphics": "Grafică",
+      "disks": "Discuri",
+      "localIp": "IP local",
+      "networkAdapters": "Adaptoare de rețea",
+      "upTime": "Timp de funcționare",
+      "session": "Sesiune",
+      "desktop": "Desktop",
+      "vendor": "Producător",
+      "board": "Placă",
+      "biosMaker": "Producătorul BIOS-ului",
+      "bios": "BIOS",
+      "model": "Model",
+      "sip": "Protecția integrității sistemului (SIP)",
+      "gatekeeper": "Gatekeeper"
+    },
+    "values": {
+      "enabled": "Activat",
+      "disabled": "Dezactivat",
+      "slotsUsed": "{used} din {total} utilizate",
+      "driver": "driver {version}",
+      "systemDisk": "discul sistemului",
+      "graphics": "Grafică",
+      "makerGraphics": "Grafică {maker}"
+    },
+    "bands": {
+      "upTo": "până la {speed}",
+      "base": "bază {speed}",
+      "cores": "{count} nuclee",
+      "threads": "{count} fire de execuție",
+      "slotsUsed": "{used} din {total} sloturi utilizate",
+      "usable": "utilizabilă de sistem",
+      "more": "încă {count}",
+      "disks_one": "{count} disc",
+      "disks_other": "{count} discuri",
+      "free": "{size} liberi",
+      "desktopOn": "{desktop} pe {session}"
+    }
+  },
+  "users": {
+    "title": "Utilizatori",
+    "columns": {
+      "user": "Utilizator",
+      "cpu": "CPU",
+      "memory": "Memorie",
+      "processes": "Procese"
+    },
+    "system": "Sistem",
+    "band": {
+      "sub": "{processes} · CPU {cpu} · memorie {memory}"
+    },
+    "processes_one": "{count} proces",
+    "processes_other": "{count} procese",
+    "sessions_one": "{count} sesiune",
+    "sessions_other": "{count} sesiuni",
+    "headline": {
+      "none": "Nu a fost raportată nicio sesiune de utilizator",
+      "loggedIn_one": "{count} cont este autentificat",
+      "loggedIn_other": "{count} conturi sunt autentificate",
+      "onlyOne": "Doar {name} rulează procese",
+      "running_one": "{count} cont rulează procese",
+      "running_other": "{count} conturi rulează procese"
+    },
+    "pid": "PID {pid}",
+    "loggedIn": "Autentificat",
+    "session": {
+      "id": "Sesiunea {id}",
+      "from": "de la {host}",
+      "on": "pe {seat}",
+      "local": "local",
+      "since": "din {time}",
+      "states": {
+        "active": "activă",
+        "online": "online",
+        "closing": "se închide",
+        "unknown": "necunoscută"
+      }
+    }
+  },
+  "history": {
+    "title": "Istoricul aplicației",
+    "delete": "Șterge istoricul de utilizare",
+    "question": "Ștergi istoricul de utilizare? Fiecare total numărat până acum se pierde.",
+    "confirm": "Șterge",
+    "cancel": "Anulează",
+    "sinceNow": "Utilizarea resurselor de la acest moment",
+    "since_one": "Utilizarea resurselor din ultimul {count} minut",
+    "since_other": "Utilizarea resurselor din ultimele {count} minute",
+    "note": "Se numără doar cât timp este deschisă această aplicație.",
+    "columns": {
+      "name": "Nume",
+      "cpuTime": "Timp CPU",
+      "disk": "Citire + scriere pe disc"
+    }
+  },
+  "processes": {
+    "title": "Procese",
+    "filter": "Filtrează după nume, utilizator sau PID",
+    "noMatch": "Golește câmpul de căutare ca să revii la toate rândurile de procese.",
+    "view": {
+      "button": "Vizualizare procese",
+      "tree": "Arbore de procese",
+      "smooth": "Citiri CPU netede",
+      "showExited": "Arată procesele încheiate",
+      "expandAll": "Extinde tot",
+      "collapseAll": "Restrânge tot"
+    },
+    "toolbar": {
+      "columns": "Coloane {shown} din {total}",
+      "export": "Exportă în CSV",
+      "updateSpeed": "Viteza de actualizare",
+      "pause": "Pauză",
+      "resume": "Reia"
+    },
+    "columns": {
+      "name": "Nume",
+      "pid": "PID",
+      "status": "Stare",
+      "user": "Nume utilizator",
+      "cpu": "CPU",
+      "memory": "Memorie",
+      "diskRead": "Citire disc",
+      "diskWrite": "Scriere disc",
+      "threads": "Fire de execuție",
+      "gpu": "GPU",
+      "peakMemory": "Memorie de vârf",
+      "cpuTime": "Timp CPU",
+      "pageFaults": "Erori de pagină",
+      "handles": "Descriptori",
+      "priority": "Prioritate",
+      "architecture": "Arhitectură",
+      "command": "Comandă",
+      "publisher": "Editor",
+      "description": "Descriere"
+    },
+    "groups": {
+      "apps": "Aplicații ({count})",
+      "background": "Procese de fundal ({count})"
+    },
+    "serviceRow": "Serviciu: {name} ({display})",
+    "status": {
+      "running": "În rulare",
+      "suspended": "Suspendat",
+      "notResponding": "Nu răspunde",
+      "exited": "Încheiat"
+    },
+    "priorities": {
+      "realtime": "Timp real",
+      "high": "Ridicată",
+      "aboveNormal": "Peste normal",
+      "normal": "Normală",
+      "belowNormal": "Sub normal",
+      "low": "Scăzută"
+    },
+    "band": {
+      "running": "Rulează acum",
+      "noun_one": "proces",
+      "noun_other": "procese",
+      "shown_one": "{count} afișat pentru „{query}”",
+      "shown_other": "{count} afișate pentru „{query}”",
+      "processor": "Procesor",
+      "memory": "Memorie",
+      "disk": "Disc",
+      "ghz": "{value} GHz",
+      "logical_one": "{count} procesor logic",
+      "logical_other": "{count} procesoare logice",
+      "memoryOf": "{used} din {total}",
+      "diskRates": "citire {read} · scriere {write}",
+      "busiest": "Cele mai active acum",
+      "cpuFigure": "{value}% CPU",
+      "memoryFigure": "{value} memorie"
+    },
+    "questions": {
+      "showMicrosoft": "Procesele nu listează acest proces cât timp „Ascunde serviciile și procesele Microsoft” este pornit. O oprești?",
+      "dump": "Arăt în Explorer-ul de fișiere?",
+      "efficiency": "Modul Eficiență scade prioritatea și consumul de energie ale acestui proces. Continui?",
+      "realtime": "Prioritatea în timp real poate face sistemul să nu mai răspundă. Continui?",
+      "dontAsk": "Nu mai întreba",
+      "yes": "Da",
+      "no": "Nu",
+      "turnOff": "Oprește",
+      "cancel": "Anulează",
+      "continue": "Continuă"
+    },
+    "end": {
+      "question_one": "Încheiezi {count} proces selectat?",
+      "question_other": "Încheiezi {count} procese selectate?",
+      "questionOne": "Încheiezi {name}?",
+      "forceQuit": "Forțezi închiderea sarcinilor selectate?",
+      "tree": "Încheiezi arborele de procese selectat?",
+      "noteMany": "Datele nesalvate din aceste procese se pot pierde.",
+      "noteOne": "Datele nesalvate din acest proces se pot pierde.",
+      "noteTree": "Aceasta încheie procesul și fiecare proces pe care l-a pornit. Lucrul nesalvat se poate pierde."
+    },
+    "said": {
+      "explorerRestarted": "Am repornit Windows Explorer"
+    },
+    "details": {
+      "pick": "Alege un proces ca să vezi ce este, ce folosește și ce l-a pornit.",
+      "many": "{count} procese selectate. Alege unul ca să îi vezi detaliile.",
+      "pid": "PID {pid}",
+      "exitedParent": "{pid} (încheiat)",
+      "endTask": "Încheie sarcina",
+      "groups": {
+        "identity": "IDENTITATE",
+        "processor": "PROCESOR",
+        "memory": "MEMORIE",
+        "io": "I/O",
+        "service": "SERVICIU"
+      }
+    },
+    "fields": {
+      "process": "Proces",
+      "pid": "PID",
+      "parent": "Părinte",
+      "session": "Sesiune",
+      "user": "Utilizator",
+      "status": "Stare",
+      "architecture": "Arhitectură",
+      "imagePath": "Cale imagine",
+      "group": "Grup",
+      "threads": "Fire de execuție",
+      "cpuTime": "Timp CPU",
+      "kernelTime": "Timp de nucleu",
+      "userTime": "Timp de utilizator",
+      "gpu": "GPU",
+      "priority": "Prioritate",
+      "basePriority": "Prioritate de bază",
+      "workingSet": "Set de lucru",
+      "peakWorkingSet": "Set de lucru de vârf",
+      "privateMemory": "Memorie privată",
+      "commitSize": "Dimensiune alocată",
+      "pageFaults": "Erori de pagină",
+      "handles": "Descriptori",
+      "diskRead": "Citire disc",
+      "diskWrite": "Scriere disc",
+      "ioRead": "Citire I/O",
+      "ioWrite": "Scriere I/O",
+      "ioOther": "Alte I/O",
+      "ioReadOps": "Operații de citire I/O",
+      "ioWriteOps": "Operații de scriere I/O",
+      "serviceName": "Numele serviciului",
+      "displayName": "Nume afișat",
+      "description": "Descriere",
+      "hostProcess": "Proces gazdă",
+      "registration": "Înregistrare"
+    },
+    "menu": {
+      "inspect": "Inspectează",
+      "endTask": "Încheie sarcina",
+      "forceQuit": "Forțează închiderea",
+      "endTree": "Încheie arborele de procese",
+      "forceQuitTree": "Forțează închiderea arborelui de procese",
+      "endTaskMany": "Încheie sarcinile selectate",
+      "forceQuitMany": "Forțează închiderea sarcinilor selectate",
+      "endTreeMany": "Încheie arborii de procese selectați",
+      "forceQuitTreeMany": "Forțează închiderea arborilor de procese selectați",
+      "suspend": "Suspendă",
+      "suspendMany": "Suspendă sarcinile selectate",
+      "resume": "Reia",
+      "resumeMany": "Reia sarcinile selectate",
+      "efficiency": "Mod Eficiență",
+      "efficiencyMany": "Mod Eficiență pentru sarcinile selectate",
+      "restart": "Repornește",
+      "follow": "Urmărește procesul",
+      "stopFollowing": "Oprește urmărirea",
+      "goToServices": "Mergi la serviciu(i)",
+      "view": "Vizualizare",
+      "resourceValues": "Valorile resurselor",
+      "values": "Valori",
+      "percents": "Procente",
+      "setPriority": "Setează prioritatea",
+      "setAffinity": "Setează afinitatea",
+      "affinityAll": "Toate procesoarele",
+      "affinityGroups": "Indisponibilă pentru această topologie de grupuri de procesoare",
+      "affinityLast": "Trebuie să rămână selectat cel puțin un procesor.",
+      "cpu": "CPU {n}",
+      "waitChain": "Analizează lanțul de așteptare",
+      "fileActivity": "Activitatea fișierelor",
+      "uac": "Virtualizare UAC",
+      "dump": "Creează fișier de dump al memoriei",
+      "bringToFront": "Adu în față",
+      "openLocation": "Deschide locația fișierului",
+      "searchOnline": "Caută online",
+      "copyName": "Copiază numele procesului"
+    },
+    "errors": {
+      "affinity": "Windows nu a putut schimba afinitatea procesorului.",
+      "dump": "Windows nu a putut scrie fișierul de dump al memoriei.",
+      "uac": "Windows nu a putut schimba virtualizarea UAC.",
+      "toolFailed": "{program} a eșuat (codul de ieșire {code}).",
+      "toolMissing": "{program} nu a fost găsit pe acest sistem.",
+      "toolNotStarted": "{program} nu a putut fi pornit: {error}",
+      "notAPriority": "„{class}” nu este o prioritate.",
+      "lastProcessor": "Un proces trebuie să aibă voie să ruleze pe cel puțin un procesor.",
+      "alreadyEnded": "Procesul s-a încheiat deja.",
+      "notEnded": "Procesul nu a putut fi încheiat.",
+      "denied": "Acces refuzat: acest proces nu poate fi modificat.",
+      "noSuspendCall": "Windows nu a oferit apelul pentru suspendarea proceselor.",
+      "notSuspended": "Procesul nu a putut fi suspendat ({code}).",
+      "notResumed": "Procesul nu a putut fi reluat ({code}).",
+      "explorerNotRestarted": "Managerul de activități a încheiat Windows Explorer, dar nu a mai pornit din nou. Folosește Rulează o sarcină nouă ca să pornești explorer.exe.",
+      "explorerNotEnded": "Managerul de activități nu a putut încheia Windows Explorer."
+    },
+    "inspector": {
+      "title": "Inspectorul de procese",
+      "exited": "Procesul s-a încheiat înainte ca detaliile lui să poată fi citite.",
+      "denied": "Acces refuzat",
+      "unavailable": "Indisponibil",
+      "untitled": "Fereastră fără titlu",
+      "noWindows": "Nicio fereastră",
+      "titlesHidden": "Titlurile ferestrelor sunt ascunse: permite Înregistrarea ecranului pentru această aplicație în Setări sistem > Confidențialitate și securitate ca să le vezi.",
+      "resourcesLoading": "Fișiere și chei deschise: Se încarcă",
+      "loading": "Se încarcă",
+      "openFile": "Fișier deschis",
+      "registryKey": "Cheie de registru",
+      "socket": "Socket",
+      "property": "Proprietate",
+      "value": "Valoare",
+      "variable": "Variabilă",
+      "type": "Tip",
+      "name": "Nume",
+      "commandLine": "Linia de comandă",
+      "workingFolder": "Dosar de lucru",
+      "windows": "Ferestre",
+      "environment": "Mediu",
+      "filter": "Filtru",
+      "copy": "Copiază",
+      "copied_one": "Am copiat {count} variabilă de mediu",
+      "copied_other": "Am copiat {count} variabile de mediu",
+      "openResources": "Resurse deschise",
+      "resourcesWithKeys": "{files} fișiere, {keys} chei, {sockets} conducte/socket-uri",
+      "resources": "{files} fișiere, {sockets} conducte/socket-uri",
+      "windowCount_one": "{count} fereastră",
+      "windowCount_other": "{count} ferestre"
+    },
+    "waitChain": {
+      "title": "Analizează lanțul de așteptare",
+      "loading": "Se încarcă",
+      "analyzed": "Fire de execuție analizate",
+      "refused": "Fire de execuție refuzate",
+      "skipped": "Fire de execuție sărite",
+      "blocked": "Lanțuri de așteptare blocate",
+      "deadlocks": "Cicluri de blocaj reciproc",
+      "truncated": "Lanțuri trunchiate"
+    },
+    "fileActivity": {
+      "title": "Activitatea fișierelor",
+      "needsAdmin": "Sunt necesare privilegii de administrator",
+      "restart": "Repornește ca administrator",
+      "starting": "Se pornește urmărirea",
+      "tracingSince": "Urmărire din {time}",
+      "stopped": "Urmărirea s-a oprit.",
+      "failed": "Urmărirea nu a putut porni (eroarea {code}).",
+      "noneYet": "Nicio activitate a fișierelor văzută încă.",
+      "noneMatch": "Nicio activitate a fișierelor nu corespunde filtrului.",
+      "lost_one": "1 eveniment pierdut de urmărire",
+      "lost_other": "{count} evenimente pierdute de urmărire",
+      "unnamed_one": "1 pe fișiere pe care urmărirea nu le-a văzut numite",
+      "unnamed_other": "{count} pe fișiere pe care urmărirea nu le-a văzut numite",
+      "unlisted_one": "încă 1 fișier nelistat",
+      "unlisted_other": "încă {count} fișiere nelistate",
+      "unlistedAtLeast_one": "cel puțin încă 1 fișier nelistat",
+      "unlistedAtLeast_other": "cel puțin încă {count} fișiere nelistate",
+      "note": "Operații văzute de la pornirea urmăririi, nu descriptorii deschiși ai procesului; Inspectează îi listează.",
+      "copy": "Copiază",
+      "clear": "Golește",
+      "copied_one": "Am copiat 1 operație cu fișiere",
+      "copied_other": "Am copiat {count} operații cu fișiere",
+      "recent": "Activitate recentă",
+      "filter": "Filtru",
+      "totals": "Totaluri pe fișier",
+      "ops": {
+        "open": "Deschidere",
+        "read": "Citire",
+        "write": "Scriere",
+        "delete": "Ștergere",
+        "rename": "Redenumire"
+      },
+      "columns": {
+        "time": "Ora",
+        "operation": "Operație",
+        "bytes": "Octeți",
+        "path": "Cale",
+        "read": "Citit",
+        "written": "Scris",
+        "operations": "Operații",
+        "lastSeen": "Ultima dată văzut"
+      }
+    }
+  },
+  "availability": {
+    "unavailable": "Nu este disponibil pe acest sistem: {reason}.",
+    "notRead": "Nu este disponibil pe acest sistem.",
+    "reasons": {
+      "cpuClocksRoot": {
+        "macos": "necesită root"
+      },
+      "processNetworkUsage": "aplicația nu citește utilizarea rețelei pentru fiecare proces"
+    }
+  },
+  "colors": {
+    "band": {
+      "default": "Culorile graficelor tale sunt paleta implicită",
+      "differ": "Culorile graficelor tale diferă de paleta implicită",
+      "sub": "Fiecare dispozitiv are o culoare implicită fixă. „Folosește implicita” o readuce pe cea a unui grafic.",
+      "useDefaultEverywhere": "Folosește paleta implicită peste tot"
+    },
+    "palette": {
+      "pick": "Alege propria culoare",
+      "same": "la fel",
+      "useDefault": "Folosește implicita",
+      "note": "Poți alege propria culoare pentru un grafic din rândul lui.",
+      "defaultIs": "Implicită {color}",
+      "subWithDefault": "{sub} · implicită {color}"
+    },
+    "panel": {
+      "title": "Grafic CPU",
+      "sub": "În culoarea salvată aici"
+    },
+    "graphs": {
+      "cpu": "CPU",
+      "memory": "Memorie",
+      "disk": "Disc",
+      "network": "Rețea",
+      "values": "Cifre și valori",
+      "cpuSub": "Cadrul graficului",
+      "diskSub": "Citire / timp activ",
+      "valuesSub": "Accent"
+    }
+  }
+}
