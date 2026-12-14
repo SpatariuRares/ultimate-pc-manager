@@ -116,9 +116,15 @@ fn at_the_minimized_rate_the_process_list_refreshes_less_often_and_the_totals_ev
     let (sampler, ticks) = sampler_numbering_refreshes(&script, 50);
     sampler.set_process_interval_ms(500);
     ticks.lock().unwrap().clear();
+    let started = std::time::Instant::now();
     let samples: Vec<Snapshot> = (0..20).map(|_| sampler.rx.recv_timeout(Duration::from_secs(10)).expect("a sample per tick")).collect();
+    let elapsed = started.elapsed();
     let refreshed = ticks.lock().unwrap().iter().take(20).filter(|p| p.refreshed()).count();
-    assert!((1..=6).contains(&refreshed), "about every 10th tick of 20 refreshes the list: {refreshed}");
+    // The list follows the clock, not the tick count: a slow machine takes
+    // longer over 20 ticks, so it may refresh more often, never more than once
+    // per 500 ms (one more for the refresh that may open the window).
+    let most = elapsed.as_millis() as usize / 500 + 2;
+    assert!((1..=most).contains(&refreshed), "at most one refresh per 500 ms: {refreshed} in {elapsed:?}");
     for s in &samples {
         assert_eq!(s.cpu_total, 7.0, "the totals on every tick");
         assert_eq!(s.procs.len(), 1, "every sample carries the rows of the last refresh");
