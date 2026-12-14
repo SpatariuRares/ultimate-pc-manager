@@ -371,7 +371,8 @@ const MIN_PAGE_BODY: f32 = 420.0;
 /// The proportional face of `size` points, made smaller (down to 9) when
 /// `text` would be wider than `width` in it.
 fn fitting_font(ui: &Ui, text: &str, size: f32, width: f32) -> egui::FontId {
-    let natural = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), Color32::WHITE).size().x;
+    // Laid out only to measure it: the colour is never drawn.
+    let natural = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), crate::theme::UNTINTED).size().x;
     let fitted = if natural > width { (size * width / natural).max(9.0) } else { size };
     egui::FontId::proportional(fitted)
 }

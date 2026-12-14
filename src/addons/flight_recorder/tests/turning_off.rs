@@ -255,12 +255,14 @@ fn the_summary_tile_line_has_the_time_and_samples() {
 
 #[test]
 fn its_page_has_no_status_bar_controls_busiest_moments_or_clear() {
-    // flight_recorder.rs and what was split out of it; export.rs writes the CSV.
-    for path in ["src/addons/flight_recorder.rs", "src/addons/flight_recorder/addon.rs"] {
-        let source = crate::test_sources::file(path);
-        let code = source.text.split("#[cfg(test)]").next().unwrap();
+    for source in crate::test_sources::shipped("src/addons/flight_recorder.rs") {
+        let code = crate::test_ui::non_test_code(&source.text);
         for gone in ["fn status_bar(", "Busiest moments", "\"Clear\"", "RecSample", "to_csv"] {
-            assert!(!code.contains(gone), "{path} still has {gone}");
+            // The CSV export is its own module; only the page lost its CSV.
+            if gone == "to_csv" && source.path == "src/addons/flight_recorder/export.rs" {
+                continue;
+            }
+            assert!(!code.contains(gone), "{} still has {gone}", source.path);
         }
     }
 }
@@ -269,7 +271,7 @@ fn its_page_has_no_status_bar_controls_busiest_moments_or_clear() {
 fn the_platform_keeps_no_recorder_code() {
     for crate::test_sources::Source { path: file, text: src, .. } in &crate::test_sources::shipped("src/app.rs") {
         for word in ["Recorder", "recorder", "RecSample", "RECORD_LIMIT"] {
-            let code = src.split("#[cfg(test)]").next().unwrap();
+            let code = crate::test_ui::non_test_code(src);
             let hits = code.lines().filter(|l| l.contains(word)).count();
             assert_eq!(hits, 0, "{file} still mentions {word}");
         }

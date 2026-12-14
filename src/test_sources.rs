@@ -19,6 +19,11 @@ pub struct Source {
 /// Every source file reachable from the crate roots (`src/main.rs`, and
 /// `src/lib.rs`, which Cargo also builds), each module before its children.
 pub fn all() -> Vec<Source> {
+    static ALL: std::sync::OnceLock<Vec<Source>> = std::sync::OnceLock::new();
+    ALL.get_or_init(read_all).clone()
+}
+
+fn read_all() -> Vec<Source> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut out = Vec::new();
     for crate_root in ["src/main.rs", "src/lib.rs"] {
@@ -51,24 +56,34 @@ pub fn file(path: &str) -> Source {
 }
 
 /// Reads `file`, then every module it declares with `mod name;`. A file that
-/// owns its directory (`main.rs`, `mod.rs`) keeps children beside it; any
-/// other `foo.rs` keeps them in `foo/`.
+/// owns its directory (`main.rs`, `mod.rs`, or one loaded with `#[path]`)
+/// keeps children beside it; any other `foo.rs` keeps them in `foo/`. Not
+/// followed: `mod name;` inside an inline `mod name { … }` (none in this
+/// crate; `every_file_under_src_is_reached_from_main` would notice).
 fn visit(file: &Path, owns_dir: bool, test_only: bool, root: &Path, out: &mut Vec<Source>) {
     let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
     let here = file.parent().expect("a file has a folder");
     let children = if owns_dir { here.to_path_buf() } else { here.join(file.file_stem().expect("a file name")) };
     out.push(Source { path: relative(file, root), text: text.clone(), test_only });
-    let mut attributes: Vec<&str> = Vec::new();
+    // Attributes seen since the last item, each with its whitespace removed;
+    // one may span several lines until its brackets close.
+    let mut attributes: Vec<String> = Vec::new();
+    let mut open = 0i32;
     for line in text.lines().map(str::trim) {
-        if line.starts_with("#[") {
-            attributes.push(line);
+        if open > 0 || line.starts_with("#[") {
+            let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+            open += compact.matches('[').count() as i32 - compact.matches(']').count() as i32;
+            match attributes.last_mut() {
+                Some(last) if !line.starts_with("#[") => last.push_str(&compact),
+                _ => attributes.push(compact),
+            }
             continue;
         }
         if let Some(name) = declared_module(line) {
             let in_test = test_only || attributes.iter().any(|a| is_test_cfg(a));
-            let path_attr = attributes.iter().find_map(|a| a.strip_prefix("#[path = \"").and_then(|p| p.strip_suffix("\"]")));
+            let path_attr = attributes.iter().find_map(|a| a.strip_prefix("#[path=\"").and_then(|p| p.strip_suffix("\"]")));
             let (child, child_owns_dir) = match path_attr {
-                Some(p) => (here.join(p), false),
+                Some(p) => (here.join(p), true),
                 None if children.join(format!("{name}.rs")).is_file() => (children.join(format!("{name}.rs")), false),
                 None => (children.join(name).join("mod.rs"), true),
             };
@@ -80,19 +95,24 @@ fn visit(file: &Path, owns_dir: bool, test_only: bool, root: &Path, out: &mut Ve
     }
 }
 
-/// `name` for a line `mod name;` / `pub(…) mod name;`, `None` for anything else
-/// (an inline `mod name { … }` has no file of its own).
+/// `name` for a line `mod name;` / `pub mod name;` / `pub(…) mod name;`,
+/// `None` for anything else (an inline `mod name { … }` has no file of its own).
 fn declared_module(line: &str) -> Option<&str> {
-    let rest = line.strip_suffix(';')?;
-    let rest = rest.strip_prefix("pub").map_or(rest, |r| r.trim_start_matches(|c| c != ' ').trim_start());
+    let mut rest = line.strip_suffix(';')?;
+    if let Some(after) = rest.strip_prefix("pub") {
+        rest = match after.trim_start().strip_prefix('(') {
+            Some(scope) => &scope[scope.find(')')? + 1..],
+            None => after,
+        }
+        .trim_start();
+    }
     let name = rest.strip_prefix("mod ")?.trim();
     name.chars().all(|c| c.is_alphanumeric() || c == '_').then_some(name)
 }
 
 /// `#[cfg(test)]` or `#[cfg(all(test, …))]`: code that exists only in tests.
 /// `#[cfg(any(windows, test))]` also ships, so it is not one.
-fn is_test_cfg(attribute: &str) -> bool {
-    let compact: String = attribute.chars().filter(|c| !c.is_whitespace()).collect();
+fn is_test_cfg(compact: &str) -> bool {
     compact == "#[cfg(test)]" || (compact.starts_with("#[cfg(all(") && (compact.contains("(test,") || compact.contains(",test)") || compact.contains(",test,")))
 }
 
@@ -122,6 +142,21 @@ mod tests {
         assert!(find("src/app/tests/language.rs").test_only, "below a test module, whatever its name");
         assert!(!find("src/addons/drivers/windows.rs").test_only, "cfg(windows) code ships");
         assert!(!find("src/sensors/system_counters/linux/disk.rs").test_only, "reached through #[path]");
+    }
+
+    #[test]
+    fn declarations_and_attributes_are_read_in_every_spelling() {
+        assert_eq!(declared_module("mod a;"), Some("a"));
+        assert_eq!(declared_module("pub mod a;"), Some("a"));
+        assert_eq!(declared_module("pub(crate) mod a;"), Some("a"));
+        assert_eq!(declared_module("pub(in crate::addons) mod a;"), Some("a"));
+        assert_eq!(declared_module("mod a {"), None);
+        assert_eq!(declared_module("use a::b;"), None);
+        assert!(is_test_cfg("#[cfg(test)]"));
+        assert!(is_test_cfg("#[cfg(all(test,windows))]"));
+        assert!(is_test_cfg("#[cfg(all(not(target_os=\"linux\"),test))]"));
+        assert!(!is_test_cfg("#[cfg(any(windows,test))]"));
+        assert!(!is_test_cfg("#[cfg(not(test))]"));
     }
 
     #[test]

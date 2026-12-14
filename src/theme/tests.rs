@@ -353,8 +353,8 @@ fn colours_come_from_the_theme_outside_the_files_still_to_align() {
         .into_iter()
         .filter(|s| !s.test_only && s.path != "src/theme.rs")
         .filter_map(|s| {
-            let code = s.text.split("#[cfg(test)]").next().unwrap();
-            writes_a_colour(code).then(|| s.path.trim_start_matches("src/").to_string())
+            let code = crate::test_ui::non_test_code(&s.text);
+            writes_a_colour(&code).then(|| s.path.trim_start_matches("src/").to_string())
         })
         .collect();
     writing.sort();

@@ -297,7 +297,7 @@ pub(super) fn process_icon(ui: &mut Ui, texture: Option<egui::TextureId>) {
     let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
     if let Some(texture) = texture {
         let whole = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-        ui.painter().image(texture, rect, whole, egui::Color32::WHITE);
+        ui.painter().image(texture, rect, whole, crate::theme::UNTINTED);
     }
 }
 

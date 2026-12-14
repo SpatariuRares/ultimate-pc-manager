@@ -287,10 +287,11 @@ fn the_app_names_no_addon() {
     ] {
         sources.extend(crate::test_sources::shipped(&format!("src/{module}.rs")));
     }
-    // Submodules these files always had are not "the app": the icon table
-    // and the shared parts draw each add-on's own figure, and platform's
-    // docs give add-on names as examples. platform.rs is read alone.
-    sources.retain(|s| !s.path.starts_with("src/widgets/icons") && !s.path.starts_with("src/widgets/parts"));
+    // Files that draw an add-on's own figure name it by design: the icon
+    // table and three shared parts. platform.rs is read alone: its
+    // submodules' docs give add-on names as examples.
+    let draws_an_addon = ["src/widgets/icons.rs", "src/widgets/parts/figures.rs", "src/widgets/parts/report.rs", "src/widgets/parts/telemetry.rs"];
+    sources.retain(|s| !draws_an_addon.contains(&s.path.as_str()));
     sources.push(crate::test_sources::file("src/platform.rs"));
     let host = AddonHost::standard();
     let mut found = Vec::new();
