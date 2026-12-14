@@ -119,7 +119,7 @@ fn ids_are_stable_lowercase_and_unique() {
     let mut seen = std::collections::HashSet::new();
     for id in ids {
         assert!(!id.is_empty());
-        assert!(id.chars().all(|c| c == '-' || c.is_ascii_lowercase() || c.is_ascii_digit()), "{id} is not lowercase");
+        assert!(id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{id} is not lowercase");
         assert!(seen.insert(id), "duplicate id {id}");
     }
 }

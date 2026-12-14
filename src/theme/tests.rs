@@ -330,17 +330,6 @@ fn writes_a_colour(code: &str) -> bool {
     })
 }
 
-fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            sources(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 #[test]
 fn the_guard_sees_literal_colours_and_nothing_else() {
     assert!(writes_a_colour("let c = Color32::from_rgb(0x20, 0x20, 0x20);"));
@@ -359,19 +348,13 @@ fn the_guard_sees_literal_colours_and_nothing_else() {
 
 #[test]
 fn colours_come_from_the_theme_outside_the_files_still_to_align() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    sources(&root, &mut files);
-    let mut writing: Vec<String> = files
-        .iter()
-        .filter_map(|path| {
-            let name = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-            if name == "theme.rs" || path.file_name().is_some_and(|f| f == "tests.rs") {
-                return None;
-            }
-            let text = std::fs::read_to_string(path).unwrap();
-            let code = text.split("#[cfg(test)]").next().unwrap();
-            writes_a_colour(code).then_some(name)
+    // Shipped files only: a module's tests, in any file, may paint by hand.
+    let mut writing: Vec<String> = crate::test_sources::all()
+        .into_iter()
+        .filter(|s| !s.test_only && s.path != "src/theme.rs")
+        .filter_map(|s| {
+            let code = s.text.split("#[cfg(test)]").next().unwrap();
+            writes_a_colour(code).then(|| s.path.trim_start_matches("src/").to_string())
         })
         .collect();
     writing.sort();

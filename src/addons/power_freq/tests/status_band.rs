@@ -107,12 +107,14 @@ fn page_requests_reach_it_by_its_alias() {
 
 #[test]
 fn the_platform_keeps_no_power_and_freq_code() {
-    for (file, src) in [("app.rs", include_str!("../../../app.rs")), ("page_perf.rs", include_str!("../../../page_perf.rs"))] {
+    let platform = [crate::test_sources::shipped("src/app.rs"), crate::test_sources::shipped("src/page_perf.rs")].concat();
+    for crate::test_sources::Source { path: file, text: src, .. } in &platform {
         for word in ["freq_hist", "power_info", concat!("Power", "Info"), "power_freq"] {
             assert!(!src.contains(word), "{file} still has {word}");
         }
     }
-    let addon = include_str!("../../power_freq.rs");
-    assert!(!addon.contains(concat!("Power", "Info")), "the power info block left the add-on");
-    assert!(!addon.contains(concat!("fn on_", "sample")), "the clock history lives in the sensor service");
+    for crate::test_sources::Source { path: file, text: addon, .. } in &crate::test_sources::shipped("src/addons/power_freq.rs") {
+        assert!(!addon.contains(concat!("Power", "Info")), "the power info block left the add-on ({file})");
+        assert!(!addon.contains(concat!("fn on_", "sample")), "the clock history lives in the sensor service ({file})");
+    }
 }

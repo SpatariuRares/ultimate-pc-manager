@@ -90,7 +90,7 @@ fn the_update_speed_menu_names_each_speed_not_its_key() {
     shell_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
     let words = crate::test_ui::texts(&shell_frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]));
     assert!(words.iter().any(|w| w.ends_with("Normal — 1/sec")), "{words:?}");
-    assert!(!words.iter().any(|w| w.contains(concat!("settings.general", ".speeds"))),"{words:?}");
+    assert!(!words.iter().any(|w| w.contains("settings.general.speeds")),"{words:?}");
 }
 
 #[test]

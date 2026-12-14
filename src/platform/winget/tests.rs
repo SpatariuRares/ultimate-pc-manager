@@ -9,29 +9,16 @@ Antigravity 2.5.0          Google.Antigravity               2.5.0     2.32.1    
 Canva                      XP8K17RNMM8MTN                   1.119.0   1.128.0   msstore\n\
 Xbox TCUI                  MSIX\\Xbox.TCUI_1.24_x64__8       1.24.1\n";
 
-/// The add-ons' sources (src/addons and below), without their tests.
-fn addon_sources() -> Vec<(std::path::PathBuf, String)> {
-    fn walk(dir: &std::path::Path, out: &mut Vec<(std::path::PathBuf, String)>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            // A module's tests in their own file (`tests.rs`, `tests/`) are not shipped.
-            if path.file_name().is_some_and(|f| f == "tests" || f == "tests.rs") {
-                continue;
-            }
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                let text = std::fs::read_to_string(&path).unwrap();
-                let production = text.split("#[cfg(test)]\nmod tests").next().unwrap_or_default().split("#[cfg(test)]\r\nmod tests").next().unwrap_or_default().to_string();
-                out.push((path, production));
-            }
-        }
-    }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut out = Vec::new();
-    walk(&root.join("addons"), &mut out);
-    out.push((root.join("addons.rs"), std::fs::read_to_string(root.join("addons.rs")).unwrap().split("#[cfg(test)]").next().unwrap().to_string()));
-    out
+/// The add-ons' shipped sources (src/addons.rs and below), without their
+/// tests: neither test-only files nor a file's own `mod tests`.
+fn addon_sources() -> Vec<(String, String)> {
+    crate::test_sources::shipped("src/addons.rs")
+        .into_iter()
+        .map(|s| {
+            let production = s.text.split("#[cfg(test)]\nmod tests").next().unwrap_or_default().split("#[cfg(test)]\r\nmod tests").next().unwrap_or_default().to_string();
+            (s.path, production)
+        })
+        .collect()
 }
 
 #[test]
@@ -40,7 +27,7 @@ fn no_addon_reads_winget_tables_or_names_its_exit_codes_itself() {
     assert!(sources.len() > 20, "the add-ons' sources were found");
     for (path, text) in sources {
         for (pattern, what) in [("0x8A15", "a winget exit code"), ("0x8a15", "a winget exit code"), ("c == '-')", "winget's table header line")] {
-            assert!(!text.contains(pattern), "{} has {what} of its own ({pattern:?}): use platform::winget", path.display());
+            assert!(!text.contains(pattern), "{path} has {what} of its own ({pattern:?}): use platform::winget");
         }
     }
 }

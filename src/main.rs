@@ -56,6 +56,8 @@ mod signature;
 #[cfg(test)]
 mod test_paths;
 #[cfg(test)]
+mod test_sources;
+#[cfg(test)]
 mod test_ui;
 mod theme;
 mod version_info;

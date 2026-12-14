@@ -503,8 +503,8 @@ mod tests {
 
     #[test]
     fn the_page_reads_the_theme_not_the_old_palette() {
-        for source in [include_str!("page.rs"), include_str!("../flight_recorder.rs")] {
-            let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        for source in crate::test_sources::shipped("src/addons/flight_recorder.rs") {
+            let code = source.text.split("#[cfg(test)]").next().unwrap_or_default();
             assert!(!code.contains("palette("), "the page still reads widgets::palette");
         }
     }

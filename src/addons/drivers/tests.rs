@@ -197,13 +197,11 @@ fn turned_off_it_asks_for_no_program() {
 
 #[test]
 fn the_platform_keeps_no_drivers_code() {
-    let sources = [
-        ("app.rs", include_str!("../../app.rs")),
-        ("main.rs", include_str!("../../main.rs")),
-        ("page_settings.rs", include_str!("../../page_settings.rs")),
-        ("platform.rs", include_str!("../../platform.rs")),
-    ];
-    for (file, src) in sources {
+    let mut sources = vec![crate::test_sources::file("src/main.rs")];
+    for module in ["src/app.rs", "src/page_settings.rs", "src/platform.rs"] {
+        sources.extend(crate::test_sources::shipped(module));
+    }
+    for crate::test_sources::Source { path: file, text: src, .. } in &sources {
         for word in [concat!("drivers", "::"), concat!("page_", "drivers"), concat!("drv", "_ui"), concat!("self.", "drv")] {
             assert!(!src.contains(word), "{file} still has Drivers code ({word})");
         }
@@ -220,7 +218,7 @@ fn shipped_code(src: &str) -> String {
 
 #[test]
 fn the_shared_engine_runs_no_script_and_says_no_windows_word() {
-    let engine = shipped_code(include_str!("engine.rs"));
+    let engine: String = crate::test_sources::shipped("src/addons/drivers/engine.rs").iter().map(|s| shipped_code(&s.text)).collect::<Vec<_>>().join("\n");
     let words = [
         concat!("Power", "Shell"),
         concat!("power", "shell("),
@@ -239,13 +237,13 @@ fn the_shared_engine_runs_no_script_and_says_no_windows_word() {
 
 #[test]
 fn the_add_on_asks_the_availability_module_about_neither_powershell_nor_the_device_setup_api() {
-    let sources = [
-        ("drivers.rs", shipped_code(include_str!("../drivers.rs"))),
-        ("engine.rs", shipped_code(include_str!("engine.rs"))),
-        ("page.rs", shipped_code(include_str!("page.rs"))),
-        ("store.rs", shipped_code(include_str!("store.rs"))),
-        ("action.rs", shipped_code(include_str!("action.rs"))),
-    ];
+    // The add-on's shared code: drivers.rs itself (its platform adapters do
+    // ask) and the shared modules with everything split out of them.
+    let mut files = vec![crate::test_sources::file("src/addons/drivers.rs")];
+    for module in ["engine", "page", "store", "action"] {
+        files.extend(crate::test_sources::shipped(&format!("src/addons/drivers/{module}.rs")));
+    }
+    let sources: Vec<(String, String)> = files.into_iter().map(|s| (s.path, shipped_code(&s.text))).collect();
     for (file, src) in &sources {
         for word in [concat!("SystemFacility::", "PowerShell"), concat!("SystemFacility::", "DeviceSetupApi"), concat!("avail", "ability::")] {
             assert!(!src.contains(word), "{file} asks the availability module ({word})");

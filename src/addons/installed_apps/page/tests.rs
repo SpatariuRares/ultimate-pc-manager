@@ -50,20 +50,7 @@ fn a_mac_bundle_goes_to_the_trash_and_a_cask_through_homebrew() {
 /// Installed Apps must keep working with Drivers turned off.
 #[test]
 fn installed_apps_uses_nothing_from_the_drivers_add_on() {
-    for (file, src) in [
-        ("apps.rs", include_str!("../apps.rs")),
-        ("apps/hub.rs", include_str!("../apps/hub.rs")),
-        ("apps/model.rs", include_str!("../apps/model.rs")),
-        ("apps/paths.rs", include_str!("../apps/paths.rs")),
-        ("apps/usage.rs", include_str!("../apps/usage.rs")),
-        ("page.rs", include_str!("../page.rs")),
-        ("page/dialogs.rs", include_str!("dialogs.rs")),
-        ("page/format.rs", include_str!("format.rs")),
-        ("page/layout.rs", include_str!("layout.rs")),
-        ("page/list.rs", include_str!("list.rs")),
-        ("page/side.rs", include_str!("side.rs")),
-        ("installed_apps.rs", include_str!("../../installed_apps.rs")),
-    ] {
+    for crate::test_sources::Source { path: file, text: src, .. } in &crate::test_sources::shipped("src/addons/installed_apps.rs") {
         assert!(!src.contains(concat!("crate::", "drivers")), "{file} uses the Drivers module");
         assert!(!src.contains(concat!("crate::", "page_drivers")), "{file} uses the Drivers page");
         assert!(!src.contains(concat!("addons::", "drivers")) && !src.contains(concat!("super::", "drivers")), "{file} uses the Drivers add-on");

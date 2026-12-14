@@ -273,47 +273,44 @@ fn a_failed_service_control_says_the_error_and_still_rereads() {
     assert_eq!(fake.service_reads(), 1);
 }
 
-/// The app's own code: app.rs and the files it is split into.
-const APP_SOURCES: [(&str, &str); 6] = [
-    ("app.rs", include_str!("../../app.rs")),
-    ("app/actions.rs", include_str!("../actions.rs")),
-    ("app/chrome.rs", include_str!("../chrome.rs")),
-    ("app/dialogs.rs", include_str!("../dialogs.rs")),
-    ("app/setup.rs", include_str!("../setup.rs")),
-    ("app/state.rs", include_str!("../state.rs")),
-];
+/// The app's own code: app.rs and every shipped file it is split into.
+fn app_sources() -> Vec<crate::test_sources::Source> {
+    crate::test_sources::shipped("src/app.rs")
+}
 
 #[test]
 fn the_app_names_no_addon() {
-    let sources = APP_SOURCES.into_iter().chain([
-        ("page_settings.rs", include_str!("../../page_settings.rs")),
-        ("platform.rs", include_str!("../../platform.rs")),
-        ("widgets.rs", include_str!("../../widgets.rs")),
-        ("settings.rs", include_str!("../../settings.rs")),
-        ("process_view.rs", include_str!("../../process_view.rs")),
-        ("inspector.rs", include_str!("../../inspector.rs")),
-        ("wait_chain.rs", include_str!("../../wait_chain.rs")),
-        ("file_activity.rs", include_str!("../../file_activity.rs")),
-        ("list_pages.rs", include_str!("../../list_pages.rs")),
-        ("page_perf.rs", include_str!("../../page_perf.rs")),
-        ("summary_view.rs", include_str!("../../summary_view.rs")),
-        ("summary_tiles.rs", include_str!("../../summary_tiles.rs")),
-    ]);
+    let mut sources = app_sources();
+    for module in [
+        "page_settings", "widgets", "settings", "process_view", "inspector", "wait_chain",
+        "file_activity", "list_pages", "page_perf", "summary_view", "summary_tiles",
+    ] {
+        sources.extend(crate::test_sources::shipped(&format!("src/{module}.rs")));
+    }
+    // Submodules these files always had are not "the app": the icon table
+    // and the shared parts draw each add-on's own figure, and platform's
+    // docs give add-on names as examples. platform.rs is read alone.
+    sources.retain(|s| !s.path.starts_with("src/widgets/icons") && !s.path.starts_with("src/widgets/parts"));
+    sources.push(crate::test_sources::file("src/platform.rs"));
     let host = AddonHost::standard();
-    for (file, src) in sources {
+    let mut found = Vec::new();
+    for crate::test_sources::Source { path: file, text: src, .. } in &sources {
         let code = crate::test_ui::non_test_code(src);
         for (addon, _) in host.addons() {
             for word in [addon.id(), addon.name()] {
-                assert!(!code.contains(word), "{file} names the {} add-on ({word})", addon.name());
+                if code.contains(word) {
+                    found.push(format!("{file} names the {} add-on ({word})", addon.name()));
+                }
             }
         }
     }
+    assert!(found.is_empty(), "\n{}", found.join("\n"));
 }
 
 #[test]
 fn the_registry_is_the_only_list_of_core_ids_and_names() {
     let host = AddonHost::standard();
-    for (file, src) in APP_SOURCES {
+    for crate::test_sources::Source { path: file, text: src, .. } in &app_sources() {
         let code = crate::test_ui::non_test_code(src);
         for (entry, _) in host.entries().filter(|(e, _)| host.is_core(e.id())) {
             assert!(!code.contains(&format!("\"{}\"", entry.id())), "{file} repeats the core id {}", entry.id());

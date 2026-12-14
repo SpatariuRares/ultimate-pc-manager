@@ -304,27 +304,15 @@ impl Report {
     }
 }
 
-/// Every `.rs` file under `src/` but this one, `(path from the crate root
-/// with `/`, source)`.
+/// Every shipped `.rs` file of the crate but this one, `(path from the
+/// crate root with `/`, source)`. Test-only files are left out like a
+/// file's own `#[cfg(test)]` items: a key only tests name is not used.
 fn crate_sources() -> Vec<(String, String)> {
-    fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, String)>) {
-        let mut entries: Vec<_> = std::fs::read_dir(dir).expect("read src/").filter_map(Result::ok).map(|e| e.path()).collect();
-        entries.sort();
-        for path in entries {
-            if path.is_dir() {
-                walk(&path, root, out);
-            } else if path.extension().is_some_and(|x| x == "rs") {
-                let rel = path.strip_prefix(root).unwrap_or(&path).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
-                if rel != "src/i18n/audit.rs" {
-                    out.push((rel, std::fs::read_to_string(&path).expect("read a source file")));
-                }
-            }
-        }
-    }
-    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let mut out = Vec::new();
-    walk(&root.join("src"), &root, &mut out);
-    out
+    crate::test_sources::all()
+        .into_iter()
+        .filter(|s| !s.test_only && s.path != "src/i18n/audit.rs")
+        .map(|s| (s.path, s.text))
+        .collect()
 }
 
 #[cfg(test)]
