@@ -263,10 +263,9 @@ cargo test --release
 ```
 
 Runs the unit tests, which do not touch the system. They include a limit on
-source length: no `.rs` file may pass 600 lines (`tests/source_file_length.rs`).
-Files that were longer when the limit arrived are listed with their length in
-`tests/source_file_length_baseline.txt`; they may only shrink, and come off the
-list once under 600. `sh scripts/long-files.sh 600 rs` lists the long files.
+source length: no `.rs` file may pass 600 lines (`tests/source_file_length.rs`);
+split a longer one into submodules. `sh scripts/long-files.sh 600 rs` lists the
+long files.
 
 Other tests read this PC's
 real data and are excluded by default:
