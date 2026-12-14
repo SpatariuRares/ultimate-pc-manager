@@ -34,6 +34,7 @@ pub use model::*;
 mod state;
 pub use state::*;
 mod hub;
+#[cfg(test)]
 use hub::*;
 mod jobs;
 mod updates;
