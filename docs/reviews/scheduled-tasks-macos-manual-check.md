@@ -32,4 +32,4 @@ Check, on a real Mac, of the Scheduled tab of Startup apps (PRD #185, ticket #34
 ## Owner check
 
 - 2026-12-16: the owner confirmed in the window that the tab works (switch and Run now).
-- Not recorded separately: a Mac-wide job (`com.google.GoogleUpdater.wake.system`) through the administrator prompt, including Cancel at the prompt.
+- 2026-12-16: the owner confirmed a Mac-wide job (`com.google.GoogleUpdater.wake.system`) through the administrator prompt.
