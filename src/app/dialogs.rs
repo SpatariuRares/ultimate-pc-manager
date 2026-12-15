@@ -30,8 +30,9 @@ impl TaskApp {
         if let Some(answer) = Self::ask_unsaved(ctx, &title, q.question) {
             if self.addons.answer_close(answer) {
                 crate::window_state::quit(ctx);
-            } else if answer == crate::addons::OffAnswer::Cancel {
-                // Kept open: X follows the close-button setting again.
+            } else if self.addons.close_save_question().is_none() {
+                // Kept open (Cancel, or a Save that failed): X follows the
+                // close-button setting again.
                 crate::window_state::forget_quit(ctx);
             }
         }

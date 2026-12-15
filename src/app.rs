@@ -412,8 +412,6 @@ impl Done {
 
 /// Run new task's shortcut, in the File menu.
 const RUN_NEW_TASK: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N);
-/// macOS's close-window shortcut, Cmd+W (see `TaskApp::shortcuts`).
-const CLOSE_WINDOW: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::MAC_CMD, egui::Key::W);
 
 #[cfg(test)]
 mod system_words;

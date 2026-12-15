@@ -119,6 +119,12 @@ impl AddonHost {
         !self.closing
     }
 
+    /// Whether an add-on that is on holds unsaved work: closing the app
+    /// would ask first.
+    pub fn holds_unsaved_work(&mut self) -> bool {
+        self.first_unsaved().is_some()
+    }
+
     /// The save question to ask before closing the app: the same as turning off
     /// ([`OffQuestion`]), for the next add-on whose work would be lost.
     pub fn close_save_question(&mut self) -> Option<OffQuestion> {

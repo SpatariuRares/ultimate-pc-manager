@@ -257,3 +257,64 @@ fn on_macos_cmd_w_closes_the_window_as_x_does() {
     let out = frame(&mut app, &ctx, true);
     assert!(minimizes(&out), "and that request follows the setting");
 }
+
+#[test]
+fn after_a_failed_save_in_the_close_question_the_close_button_minimizes_again() {
+    let ctx = context();
+    let mut app = app_with(CloseButton::Minimize, true);
+    file_exit(&mut app, &ctx);
+    frame(&mut app, &ctx, true);
+    let asked = question(&mut app, &ctx).expect("File › Exit asks about the unsaved work");
+    // The notebook cannot save: the app stays open.
+    click(&mut app, &ctx, &asked, "Save");
+    assert!(
+        question(&mut app, &ctx).is_none(),
+        "the question is gone, the app stays open"
+    );
+    let out = frame(&mut app, &ctx, true);
+    assert!(minimizes(&out), "X follows the setting again");
+    assert!(question(&mut app, &ctx).is_none());
+}
+
+/// The system quits the app (macOS's Cmd+Q, the Dock's Quit): with work
+/// to ask about, the app answers itself and runs the quit path, whatever
+/// the close-button setting says.
+#[test]
+fn a_system_quit_with_unsaved_work_asks_the_unsaved_work_question() {
+    let ctx = context();
+    let mut app = app_with(CloseButton::Minimize, true);
+    frame(&mut app, &ctx, false);
+    assert!(
+        crate::window_state::system_quit(&ctx),
+        "the app asks first: the system's quit is cancelled"
+    );
+    let out = frame(&mut app, &ctx, false);
+    assert!(
+        commands(&out).contains(&egui::ViewportCommand::Close),
+        "the app asks to close"
+    );
+    assert!(
+        commands(&out).contains(&egui::ViewportCommand::Minimized(false)),
+        "a minimized window comes back to show the question"
+    );
+    let out = frame(&mut app, &ctx, true);
+    assert!(!minimizes(&out), "a system quit never minimizes");
+    assert!(cancels(&out), "held back for the unsaved work");
+    assert!(
+        question(&mut app, &ctx).is_some(),
+        "the unsaved-work question is asked"
+    );
+}
+
+#[test]
+fn a_system_quit_with_nothing_to_ask_lets_the_system_quit() {
+    let ctx = context();
+    let mut app = app_with(CloseButton::Minimize, false);
+    frame(&mut app, &ctx, false);
+    assert!(
+        !crate::window_state::system_quit(&ctx),
+        "nothing to ask: the system quits the app as before"
+    );
+    let out = frame(&mut app, &ctx, false);
+    assert!(!commands(&out).contains(&egui::ViewportCommand::Close));
+}

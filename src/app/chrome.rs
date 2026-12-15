@@ -15,10 +15,12 @@ impl TaskApp {
         if ctx.input_mut(|i| i.consume_shortcut(&RUN_NEW_TASK)) {
             self.run_dialog.get_or_insert_with(String::new);
         }
-        // macOS: winit's app menu has no Close Window item, so Cmd+W is the
-        // app's. It asks to close as X does and follows the same setting.
-        if cfg!(target_os = "macos") && ctx.input_mut(|i| i.consume_shortcut(&CLOSE_WINDOW)) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        // The close-window shortcut the app handles itself (macOS's Cmd+W)
+        // closes as X does and follows the same setting.
+        if let Some(shortcut) = crate::window_state::CLOSE_WINDOW_SHORTCUT {
+            if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
+                crate::window_state::close_window(ctx);
+            }
         }
     }
 

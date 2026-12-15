@@ -330,6 +330,10 @@ impl eframe::App for TaskApp {
         self.pull_samples();
         self.settle_addons();
         self.addons.tell_package_changes();
+        // What quitting would ask first, as `guard_close` and
+        // `close_question` do: the system's quit (macOS) then asks too.
+        let must_ask = self.closing || self.addons.holds_unsaved_work() || !self.addons.close_questions().is_empty();
+        crate::window_state::follow_system_quit(ctx, must_ask);
         let quit = self.close_request(ctx);
         self.guard_close(ctx, quit);
         // Minimized, the frame only takes the samples (eframe 0.33 has no

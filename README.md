@@ -26,7 +26,7 @@ macOS, the desktop's shortcut on Linux) then minimize the window to the taskbar
 or the Dock, and everything keeps running as when you minimize it by hand
 (graphs, history, a Flight Recorder recording, Power & Freq alerts). **File ›
 Exit** always quits, asking first about unsaved work as closing does; on macOS
-Cmd+Q and the Dock's Quit quit too.
+Cmd+Q and the Dock's Quit quit too, with the same questions.
 
 > Earlier versions were called **My Task Manager**. At the first start, the app
 > renames the old `MyTaskManager` data folders to `UltimatePCManager`, so settings
