@@ -220,9 +220,10 @@ impl StartupPage {
                         .cell_layout(Layout::left_to_right(Align::Center))
                         .column(Column::initial(220.0).clip(true))
                         .column(Column::initial(80.0))
-                        .column(Column::initial(220.0).clip(true))
-                        .column(Column::initial(140.0))
-                        .column(Column::remainder())
+                        // Takes what is left so the times stay in view (re-sized each frame only when not resizable).
+                        .column(Column::remainder().resizable(false).clip(true))
+                        .column(Column::initial(120.0))
+                        .column(Column::initial(120.0))
                         .header(TABLE_HEADER_HEIGHT, |mut h| {
                             for t in SCHEDULED_HEADINGS {
                                 h.col(|ui| parts::column_heading(ui, tr(t)));

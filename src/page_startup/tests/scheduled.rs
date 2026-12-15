@@ -143,6 +143,33 @@ fn a_scheduled_row_shows_its_name_the_unit_it_starts_and_its_last_and_next_run()
 }
 
 #[test]
+fn every_scheduled_heading_is_in_view_at_the_default_window_size() {
+    let env = Env::new();
+    env.system.script_scheduled(two_timers());
+    let mut page = StartupPage::default();
+    let ui = ui_ctx();
+    click(&ui, &mut page, &env.ctx(), "Scheduled");
+    // The page's share of the default window (1335 points wide) beside the side menu.
+    let size = (1120.0, 800.0);
+    // The first frame at this size lays the table out, the second is read.
+    crate::test_ui::run(&ui, size, vec![], |ui| page.draw(ui, &env.ctx(), &mut Vec::new()));
+    let out = crate::test_ui::run(&ui, size, vec![], |ui| page.draw(ui, &env.ctx(), &mut Vec::new()));
+    // A text is in view when its clip rectangle holds all of it.
+    let mut in_view = Vec::new();
+    fn walk(shape: &egui::Shape, clip: egui::Rect, in_view: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, clip, in_view)),
+            egui::Shape::Text(t) if clip.expand(0.5).contains_rect(t.visual_bounding_rect()) => in_view.push(t.galley.text().trim().to_string()),
+            _ => {}
+        }
+    }
+    out.shapes.iter().for_each(|c| walk(&c.shape, c.clip_rect, &mut in_view));
+    for heading in SCHEDULED_HEADINGS.map(tr) {
+        assert!(in_view.iter().any(|w| w == heading), "{heading} in view: {in_view:?}");
+    }
+}
+
+#[test]
 fn the_scheduled_band_names_where_the_list_comes_from_and_how_many_timers_are_on() {
     let env = Env::new();
     env.system.script_scheduled(two_timers());

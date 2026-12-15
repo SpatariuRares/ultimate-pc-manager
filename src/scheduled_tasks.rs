@@ -209,10 +209,11 @@ pub fn sources_note() -> &'static str {
     tr("startup.scheduled.sources.windows")
 }
 
-/// What the tab calls what a task starts.
-#[cfg(not(windows))]
+/// What the tab calls what a task starts: the unit a systemd timer starts,
+/// the program of a Task Scheduler task or a launchd job.
+#[cfg(not(any(windows, target_os = "macos")))]
 pub const PROGRAM_LABEL: &str = "startup.scheduled.columns.unitStarted";
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub const PROGRAM_LABEL: &str = "startup.scheduled.columns.program";
 
 /// Why `task` can only be viewed here, as its side panel says it (a cron
@@ -419,6 +420,18 @@ mod tests {
     #[test]
     fn the_scheduled_tasks_are_offered_on_macos() {
         assert_eq!(FACILITIES, [SystemFacility::ScheduledTasks]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn on_macos_the_column_names_the_program_a_job_starts() {
+        assert_eq!(tr(PROGRAM_LABEL), "Program");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn on_linux_the_column_names_the_unit_a_timer_starts() {
+        assert_eq!(tr(PROGRAM_LABEL), "Unit started");
     }
 
     #[test]
