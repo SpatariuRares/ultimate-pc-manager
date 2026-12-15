@@ -497,6 +497,13 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availab
     ai_client_rows(ui, s, ai, actions);
     group_heading(ui, tr("settings.general.window"));
     setting_switch(ui, tr("settings.general.alwaysOnTop"), Some(tr("settings.general.alwaysOnTopHint")), &mut s.always_on_top);
+    use crate::settings::CloseButton;
+    let current = CloseButton::CHOICES.iter().find(|(c, _)| *c == s.close_button).map_or("", |(_, key)| tr(key));
+    setting_combo(ui, "close_button", tr("settings.general.closeButton"), Some(tr("settings.general.closeButtonHint")), current, |ui| {
+        for (choice, key) in CloseButton::CHOICES {
+            ui.selectable_value(&mut s.close_button, choice, tr(key));
+        }
+    });
 }
 
 /// AI clients: the switch, what the endpoint is doing and the command

@@ -6,6 +6,9 @@
 //! winit's `is_maximized` at runtime deadlocks, emilk/egui#3494), so the
 //! flag stays `false` after the user minimizes the window. There the app
 //! asks the window itself; see [`native_hidden`].
+//!
+//! It also keeps the quit intent: whether a close request means quitting
+//! the app or follows the close-button setting (see [`quit`]).
 
 /// Whether the window is minimized or hidden. `egui_minimized` is egui's
 /// flag for the window; `native_hidden` is what the system reports itself,
@@ -46,6 +49,32 @@ pub fn native_hidden(frame: &eframe::Frame) -> Option<bool> {
 #[cfg(not(target_os = "macos"))]
 pub fn native_hidden(_frame: &eframe::Frame) -> Option<bool> {
     None
+}
+
+/// Where the quit intent is kept, in the context's memory.
+fn quit_id() -> egui::Id {
+    egui::Id::new("quit-requested")
+}
+
+/// The app quits (File › Exit, a restart as administrator): the close
+/// request this sends runs the quit path (questions about unsaved work,
+/// waiting for operations) whatever the close-button setting says. The
+/// window's own close requests (X, Alt+F4) cannot be told apart by the
+/// window system, so they follow the setting.
+pub fn quit(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(quit_id(), true));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+}
+
+/// Whether [`quit`] was asked and the quit is still on its way.
+pub fn quit_requested(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp(quit_id())).unwrap_or(false)
+}
+
+/// The quit was cancelled (the user kept the app open): the next close
+/// request follows the close-button setting again.
+pub fn forget_quit(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<bool>(quit_id()));
 }
 
 #[cfg(test)]

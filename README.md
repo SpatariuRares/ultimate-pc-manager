@@ -19,6 +19,15 @@ Open **System Info → Generate report** to choose sections, remove personal dat
 and preview the English report before copying or saving it. If the button is
 missing, enable **System report** in **Settings → Add-ons**.
 
+Closing the window quits the app. To keep it running instead, set
+**Settings › General › Window › Close button** to **Minimize the window**: the
+close button (X) and the system's close shortcut (Alt+F4 on Windows, Cmd+W on
+macOS, the desktop's shortcut on Linux) then minimize the window to the taskbar
+or the Dock, and everything keeps running as when you minimize it by hand
+(graphs, history, a Flight Recorder recording, Power & Freq alerts). **File ›
+Exit** always quits, asking first about unsaved work as closing does; on macOS
+Cmd+Q and the Dock's Quit quit too.
+
 > Earlier versions were called **My Task Manager**. At the first start, the app
 > renames the old `MyTaskManager` data folders to `UltimatePCManager`, so settings
 > and histories are kept.

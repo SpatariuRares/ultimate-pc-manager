@@ -15,13 +15,37 @@ impl TaskApp {
         if ctx.input_mut(|i| i.consume_shortcut(&RUN_NEW_TASK)) {
             self.run_dialog.get_or_insert_with(String::new);
         }
+        // macOS: winit's app menu has no Close Window item, so Cmd+W is the
+        // app's. It asks to close as X does and follows the same setting.
+        if cfg!(target_os = "macos") && ctx.input_mut(|i| i.consume_shortcut(&CLOSE_WINDOW)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    /// The single entry point of the window's close requests: true when
+    /// this frame's request quits the app (the close guards below then run
+    /// as they always did). With the close button set to minimize, a
+    /// request that is not a quit ([`crate::window_state::quit`], File ›
+    /// Exit) is cancelled and the window is minimized instead; the app keeps
+    /// running as when minimized by hand.
+    pub(super) fn close_request(&mut self, ctx: &egui::Context) -> bool {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return false;
+        }
+        let minimize = self.settings.close_button == crate::settings::CloseButton::Minimize && !self.closing && !crate::window_state::quit_requested(ctx);
+        if minimize {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+        !minimize
     }
 
     /// Asks before closing while an add-on works (e.g. a series of
     /// installs). Once confirmed, the add-ons stop as when turned off and
-    /// the window closes when their current steps end.
-    pub(super) fn guard_close(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) {
+    /// the window closes when their current steps end. `quit`: the window
+    /// asked to close this frame ([`TaskApp::close_request`]).
+    pub(super) fn guard_close(&mut self, ctx: &egui::Context, quit: bool) {
+        if quit {
             if self.closing {
                 if !self.addons.can_close() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -37,7 +61,7 @@ impl TaskApp {
             }
         }
         if self.closing && self.addons.can_close() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            crate::window_state::quit(ctx);
         }
         let Some(questions) = self.close_questions.clone() else { return };
         let sub = self.sub_text();
@@ -74,7 +98,10 @@ impl TaskApp {
                 self.closing = true;
                 ctx.request_repaint();
             }
-            Some(false) => self.close_questions = None,
+            Some(false) => {
+                self.close_questions = None;
+                crate::window_state::forget_quit(ctx);
+            }
             None => {}
         }
     }
@@ -96,7 +123,7 @@ impl TaskApp {
                         }
                         ui.separator();
                         if ui.button(tr("shell.menu.exit")).clicked() {
-                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                            crate::window_state::quit(ui.ctx());
                         }
                     });
                     ui.menu_button(tr("shell.menu.view"), |ui| {

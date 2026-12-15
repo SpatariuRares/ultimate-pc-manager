@@ -19,16 +19,20 @@ impl TaskApp {
     /// Closing the window (X, File › Exit, Alt+F4) while an add-on holds
     /// unsaved work: the close is held back and the same question is asked
     /// (see [`AddonHost::request_close`]); the window closes once every
-    /// such add-on saved or discarded its work.
-    pub(super) fn close_question(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.addons.request_close() {
+    /// such add-on saved or discarded its work. `quit`: the window asked to
+    /// close this frame ([`TaskApp::close_request`]).
+    pub(super) fn close_question(&mut self, ctx: &egui::Context, quit: bool) {
+        if quit && !self.addons.request_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
         let Some(q) = self.addons.close_save_question() else { return };
         let title = tf("shell.unsaved.title", &[("name", &q.name)]);
         if let Some(answer) = Self::ask_unsaved(ctx, &title, q.question) {
             if self.addons.answer_close(answer) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                crate::window_state::quit(ctx);
+            } else if answer == crate::addons::OffAnswer::Cancel {
+                // Kept open: X follows the close-button setting again.
+                crate::window_state::forget_quit(ctx);
             }
         }
     }
