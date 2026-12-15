@@ -81015,8 +81015,10 @@ function buildBoard(g) {
     box(vrm, -60 + i*3.45, 124, 16, 1.8, 16, 8, steel);
   }
   const io = group(g, 'Rear I/O', -122, 30, 0);
-  box(io, 0, 53, 14, 1, 106, 28, steel);
-  const jacks = group(io, 'Audio jacks', 0, 0, 0);
+  // Bridge the space between the motherboard and the outside of the rear plate.
+  box(io, -3, 53, 14, 6, 106, 28, steel);
+  const ports = group(io, 'External connectors', -5.6, 0, 0);
+  const jacks = group(ports, 'Audio jacks', 0, 0, 0);
   jacks.rotation.y = -Math.PI/2;
   for (const [i, color] of [0xe19aaf, mint, 0x75afdb].entries()) {
     cyl(jacks, 12, 5 + i*8, 1, 3.5, 2, color);
@@ -81026,11 +81028,11 @@ function buildBoard(g) {
   for (const y of [35, 55, 75, 95]) {
     box(io, 9.5, y, 10, 19, 18, 20, metal);
     if (y === 35) {
-      box(io, -0.8, y, 11, 0.85, 15, 13, black);
-      for (let i = 0; i < 8; i++) box(io, -1.3, y - 5.25 + 1.5*i, 8, 0.3, 0.6, 5, gold);
+      box(ports, -0.8, y, 11, 0.85, 15, 13, black);
+      for (let i = 0; i < 8; i++) box(ports, -1.3, y - 5.25 + 1.5*i, 8, 0.3, 0.6, 5, gold);
     } else for (const z of [5.5, 14.5]) {
-      box(io, -0.8, y, z, 0.85, 13.5, 6.6, black);
-      box(io, -1.28, y, z, 0.25, 11.6, 1.9, y === 95 ? resin : 0x397ca3);
+      box(ports, -0.8, y, z, 0.85, 13.5, 6.6, black);
+      box(ports, -1.28, y, z, 0.25, 11.6, 1.9, y === 95 ? resin : 0x397ca3);
     }
   }
   box(io, 14, 53, 24.5, 27, 106, 9, graphite);
@@ -81213,6 +81215,13 @@ function buildSsd(g) {
 }
 
 function buildGpu(g) {
+  const graphite = 0x303a44, bevel = 0x85909b, recess = 0x101419;
+  function fastener(parent, x, y, z) {
+    cyl(parent, x, y, z, 2.35, .45, recess);
+    cyl(parent, x, y, z + .24, 1.8, .36, bevel);
+    for (const angle of [0, Math.PI / 2])
+      box(parent, x, y, z + .46, 2.25, .48, .1, recess).rotation.z = angle + .4;
+  }
   const pcb = group(g, 'Graphics board', 0, 0, 0);
   box(pcb, 35, 0, 62, 224, 1.6, 114, 0x152a2c);
   for (const [x, width] of [[-37, 12], [7, 72]]) {
@@ -81231,18 +81240,38 @@ function buildGpu(g) {
   for (let i = 0; i < 22; i++) box(io, -53 + 5 * i, -9, 1.1, 2.8, 16, .2, 0x141b22).rotation.z = -.23;
   const top = group(g, 'Vented backplate', 65, 3.5, 65);
   top.rotation.x = -Math.PI / 2;
-  box(top, -30, 0, 0, 224, 120, 3, 0x333e48);
+  const plate = box(top, -30, 0, 0, 224, 120, 3, graphite);
+  plate.material = new T.MeshStandardMaterial({color:0x363e48, map:steel, roughness:.72, metalness:.55});
   box(top, 138, 0, 0, 12, 120, 3, 0x414f5a);
   for (const sign of [-1, 1]) box(top, 107, sign * 53, 0, 50, 14, 3, 0x414f5a);
   for (let i = 0; i < 12; i++)
     box(top, 107, -42 + i * 7.6, 0, 51, 3.4, 2.6, 0x65727b).rotation.z = .17;
-  for (const x of [-134, -63, 12, 74, 138]) for (const y of [-51, 51]) {
-    cyl(top, x, y, 1.56, 2.4, .12, 0x131b21);
-    cyl(top, x, y, 1.68, 1.6, .18, 0x82919b);
+  for (const x of [-134, -63, 12, 74, 138])
+    for (const y of [-51, 51]) fastener(top, x, y, 1.65);
+
+  // Exposed passives inside the four spring-loaded arms of the retention frame.
+  const brace = group(top, 'GPU retention frame', -49, 0, 1.6);
+  box(brace, 0, 0, .1, 31, 31, .3, 0x162327);
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++)
+    box(brace, i * 3.8, j * 3.8, .7, 2.4, 1.5, 1, (i+j)%3 ? 0xb89464 : bevel);
+  for (let i = 0; i < 4; i++) {
+    const arm = group(brace, 'Spring arm');
+    arm.rotation.z = i * Math.PI / 2;
+    box(arm, 0, 17, 1, 35, 5, 2, graphite);
+    box(arm, 23, 23, 1, 21, 6, 2, graphite).rotation.z = Math.PI / 4;
+    cyl(arm, 30, 30, 1.2, 4, 2.4, recess);
+    fastener(arm, 30, 30, 2.5);
   }
-  for (let i = 0; i < 5; i++)
-    box(top, 9 * i, 0, 1.59, 2.1, 129, .18, 0x586673).rotation.z = -.46;
-  label(top, 'UPM', -76, 0, 1.8, 52, 18, 0xa8b5bd);
+  for (let i = 0; i < 5; i++) {
+    box(top, 8 + 9 * i, 0, 1.58, 3, 83, .14, recess).rotation.z = -.46;
+    box(top, 10 + 9 * i, 0, 1.6, .75, 83, .18, bevel).rotation.z = -.46;
+  }
+  brand(top, -109, 0, 1.8, 15);
+  for (let i = 0; i < 28; i++) {
+    const x = -68 + 7.5 * i;
+    box(pcb, x, -2.6, 118, 4.8, 3.4, 3, recess);
+    for (const dx of [-1.9,1.9]) box(pcb, x + dx, -2.6, 119.6, .8, 2.6, .3, 0xbea576);
+  }
   const sink = group(g, 'Fin stacks', 0, -17, 67);
   box(sink, 31, 13, 0, 208, 6.4, 99, 0x545e68);
   for (const start of [-75, 20, 115]) for (let i = 0; i < 38; i++) {
@@ -81251,19 +81280,38 @@ function buildGpu(g) {
     box(sink, x, 0, -recess / 2, 1.06, 21, 111 - recess, 0x75828f);
   }
   for (const z of [-38, -20, 19, 37]) cyl(sink, 65, 4, z, 3.5, 280, 0xae7554).rotation.y = Math.PI / 2;
+  for (const z of [-38, -20, 19, 37]) {
+    cyl(sink, 205, 4, z, 3.8, 2, 0xcd8454).rotation.y = Math.PI / 2;
+    cyl(sink, 206, 4, z, 2.5, 1, 0x985032).rotation.y = Math.PI / 2;
+  }
   const shell = group(g, 'Triple fan shroud', 0, -38, 68);
   for (const z of [-53, 53]) box(shell, 65, 0, z, 286, 19, 12, 0x29343e);
   for (const x of [-73, 19.5, 110.5, 204]) box(shell, x, 0, 0, 7, 19, 95, 0x394651);
   for (const x of [-26, 65, 156]) {
     const rotor = fan(shell, x, -5, 0, 42);
     rotor.rotation.x = Math.PI / 2;
+    const bezel = group(shell, 'Machined fan surround', x, -9.5, 0);
+    bezel.rotation.x = Math.PI / 2;
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+      const corner = group(bezel, 'Corner gusset', sx * 35, sy * 35, 0);
+      corner.rotation.z = -sx * sy * Math.PI / 4;
+      box(corner, 0, 0, -2, 26, 12, 5, graphite);
+      box(corner, 0, -sx * 5.5, .6, 24, .6, .4, bevel);
+      fastener(corner, 0, 0, .65);
+    }
+    for (const r of [3, 5, 7])
+      place(bezel, new T.Mesh(new T.TorusGeometry(r,.22,4,36), material(bevel)), 0, 0, .8);
+    brand(bezel, 0, 0, 1.1, 4);
   }
   const side = group(g, 'Outer rail', 65, -38, 125);
   box(side, 0, 0, 0, 282, 20, 4.1, 0x232c36);
   box(side, 0, 9, .8, 280, 1.8, 2.6, 0x95a1a9);
-  box(side, -64, 0, 2.1, 147, 2.6, .2, 0x10191f);
-  box(side, -64, 0, 2.26, 143, 1.1, .16, 0x73e2b9);
-  label(side, 'UPM  /  GRAPHICS', 75, 0, 2.35, 107, 9.6, 0xe2ecef);
+  box(side, -68, 0, 2.1, 128, 2.6, .2, 0x10191f);
+  box(side, -68, 0, 2.26, 124, 1.1, .16, 0x73e2b9);
+  label(side, 'UPM  /  GRAPHICS', 40, 0, 2.35, 71, 8, 0xe2ecef);
+  for (const x of [-136, 135]) fastener(side, x, -5, 2.35);
+  for (let i = 0; i < 4; i++)
+    box(side, 108 + i * 6, 0, 2.2, 3, 11, .26, recess).rotation.z = -.52;
   const power = group(g, 'Auxiliary power socket', 154, -10, 127);
   box(power, -3, 7.6, -13, 17, 3.2, 10, 0x242c32);
   box(power, 0, 0, -9, 23, 12, 18, 0x151b21);
@@ -81271,7 +81319,64 @@ function buildGpu(g) {
     box(power, -9 + i * 3.6, y, .1, 2.8, 3, .2, 0x05070a);
 }
 
-// Open-sided tower prototype. The chassis origin is the center of the motherboard.
+// The side panel is a visual overlay, outside the pickable chassis meshes.
+// Reflected studio strips move with the eye, even without an environment map.
+function buildGlass(parent){
+ const panel=group(parent,'Smoked tempered glass',72.5,-5,188)
+ const surface=new T.ShaderMaterial({
+  transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+  uniforms:{coverage:{value:1}},
+  vertexShader:`
+   varying vec3 eye;
+   varying vec2 coord;
+   void main(){
+    vec4 p=modelViewMatrix*vec4(position,1.);
+    eye=-p.xyz;
+    coord=uv;
+    gl_Position=projectionMatrix*p;
+   }`,
+  fragmentShader:`
+   uniform float coverage;
+   varying vec3 eye;
+   varying vec2 coord;
+   void main(){
+    vec3 v=normalize(eye);
+    vec3 n=normalize(cross(dFdx(eye),dFdy(eye)));
+    float facing=abs(dot(v,n));
+    vec3 r=reflect(-v,n);
+    float band=coord.x-.35*coord.y+.28*r.x;
+    float strip=1.-smoothstep(.067,.084,abs(band-.05));
+    float glow=1.-smoothstep(.0,.24,abs(band-.10));
+    float rim=pow(1.-facing,3.);
+    vec2 edge=min(coord,1.-coord)*vec2(407.,465.);
+    float d=min(edge.x,edge.y);
+    float border=1.-smoothstep(4.,6.,d);
+    float polish=1.-smoothstep(.55,1.8,d);
+    float reflection=(.19*strip+.09*glow+.32*rim)*(1.-border)+.67*polish;
+    float alpha=mix(.14,.86,border)+reflection;
+    vec3 color=mix(vec3(.009,.021,.033),vec3(.69,.85,1.),reflection/alpha);
+    gl_FragColor=vec4(color,min(1.,alpha)*coverage);
+    #include <colorspace_fragment>
+   }`
+ })
+ for(const x of [-203,203])box(panel,x,0,-.55,1,465,1.35,0x617986)
+ for(const y of [-232,232])box(panel,0,y,-.55,406,1,1.35,0x617986)
+ const pane=place(panel,new T.Mesh(new T.PlaneGeometry(407,465),surface),0,0,0)
+ pane.renderOrder=5
+ const cap=new T.MeshStandardMaterial({color:0x26303b,metalness:.65,roughness:.32,transparent:true})
+ for(const x of [-186.5,185.5])for(const y of [-226,226]){
+  const bolt=place(panel,new T.Mesh(cylinder,cap),x,y,1.5)
+  bolt.scale.set(5.5,5.5,3)
+  bolt.renderOrder=6
+ }
+ return (closed,k)=>{
+  const fade=surface.uniforms.coverage
+  fade.value+=((closed?1:0)-fade.value)*k
+  cap.opacity=fade.value
+  panel.visible=fade.value>.005
+ }
+}
+
 function buildChassis(g) {
   const dark = 0x14191f, paint = 0x29323d, trim = 0x505c68, steel = 0x98a6af, mint = 0x77f0d0;
   const half = Math.PI / 2;
@@ -81292,7 +81397,7 @@ function buildChassis(g) {
     }
     const shape = outline(new T.Shape(), 0, 0, w, h, radius);
     for (const hole of holes) shape.holes.push(outline(new T.Path(), ...hole));
-    const geometry = new T.ExtrudeGeometry(shape, {depth: thickness, bevelEnabled: false, curveSegments: 5});
+    const geometry = new T.ExtrudeGeometry(shape, {depth: thickness, bevelEnabled: true, bevelSize:.4, bevelThickness:.35, bevelSegments:2, curveSegments: 5});
     geometry.translate(0, 0, -thickness / 2);
     const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({color, roughness: .48, metalness: .52}));
     parent.add(mesh);
@@ -81320,65 +81425,125 @@ function buildChassis(g) {
     box(g, x, 35, -14, 4, 275, 6, trim);
     for (const y of [-76, 8, 92, 161]) box(g, x, y, -19, 17, 7, 5, dark);
   }
-  const rear = group(g, 'Rear bulkhead', -130, -5, 70);
-  rear.rotation.y = -half;
-  const apertures = [[-47, 92.5, 46, 115, 1], [4, -55, 141, 63, 2],
-    [6, -191, 151, 84, 1], [42, 95, 102, 102, 49]];
-  for (let i = 0; i < 3; i++) apertures.push([4, -98 - i * 19, 136, 15, 2]);
-  sheet(rear, 228, 468, 3, paint, apertures);
-  for (let i = 0; i < 3; i++) {
-    const slot = group(rear, 'PCI slot cover', 4, -98 - 19 * i, 0);
-    sheet(slot, 144, 16, 1, trim, Array.from({length: 9}, (_, j) => [-52 + j * 13, 0, 10, 7, 2]));
-    screw(slot, 73, 0, .7);
+  // Assembly coordinates are shared with the landing. X runs rear to front.
+  const side=group(g,'Cable compartment cover',72.5,-5,-47.5);
+  side.rotation.y=Math.PI;
+  sheet(side,408,468,2.4,paint,[],3);
+  for(const x of [-192,192]){
+    box(side,x,0,1.8,1,438,.6,dark);
+    for(const y of [-220,220]) screw(side,x,y,1.8);
   }
-  const exhaust = group(rear, 'Rear exhaust', 42, 95, -7);
-  fan(exhaust, 0, 0, 0, 54);
-  for (let i = -4; i <= 4; i++) box(rear, 42, 95 + i * 11, 1, 104, 1.6, 1.5, trim);
-  const face = group(g, 'Front intake frame', 273, 0, 71);
-  face.rotation.y = half;
-  sheet(face, 226, 456, 4, paint, [-137, 0, 137].map(y => [0, y, 124, 124, 58]));
-  for (const y of [-137, 0, 137]) {
-    const intake = group(face, 'Intake fan', 0, y, -9);
-    fan(intake, 0, 0, 0, 64);
-    for (const x of [-57, 57]) for (const dy of [-57, 57]) screw(face, x, y + dy, 2.2);
+  for(const y of [-216,216]) box(side,0,y,1.8,361,1.2,.6,trim);
+  for(let i=0;i<5;i++) box(side,147+i*6,-183,1.9,2,31,.6,trim).rotation.z=-.42;
+
+  // Perforated steel uses a repeating cutout texture, keeping the open area visible.
+  const pattern=document.createElement('canvas');
+  pattern.width=pattern.height=128;
+  const pen=pattern.getContext('2d');
+  // Stagger the holes and give their pressed edges a light and a dark lip.
+  pen.fillStyle='#b1bac5';
+  pen.fillRect(0,0,128,128);
+  for(const p of [32,96]){
+    const edge=pen.createLinearGradient(p-22,p-28,p+22,p+28);
+    edge.addColorStop(0,'#39424c');
+    edge.addColorStop(1,'#ffffff');
+    pen.fillStyle=edge;
+    pen.beginPath();
+    pen.arc(p,p,42,0,Math.PI*2);
+    pen.fill();
+    pen.globalCompositeOperation='destination-out';
+    pen.beginPath();
+    pen.arc(p,p,36,0,Math.PI*2);
+    pen.fill();
+    pen.globalCompositeOperation='source-over';
   }
-  for (let x = -63; x <= 63; x += 9) box(face, x, 0, 2.7, 1.1, 420, 1.8, dark);
-  for (const x of [-75, 75]) box(face, x, 0, 2.5, 2, 424, 2, steel);
-  brand(face, 90, 181, 2.1, 18);
-  const roof = group(g, 'Vented roof', 72.5, 228, 70);
-  roof.rotation.x = -half;
-  sheet(roof, 409, 232, 4, paint, [[-30.5, -21, 242, 111, 8], [150, -20, 32, 148, 4]]);
-  for (let i = -14; i <= 14; i++) box(roof, -30.5 + i * 8, -21, 0, 2, 114, 3, trim);
-  const controls = group(roof, 'Front I/O', 150, 0, .5);
-  box(controls, 0, -20, -1, 32, 148, 2, dark);
-  cyl(controls, 0, -76, .2, 10, 1, mint);
-  cyl(controls, 0, -76, .8, 8.6, 1, dark);
-  box(controls, 0, -76, 1.35, 1, 5, .2, steel);
-  for (const y of [-47, -25, -3]) {
-    box(controls, 0, y, .2, 16, 7, .7, steel);
-    box(controls, 0, y, .6, 14, 5, .4, dark);
-    box(controls, 0, y - 1, .9, 12, 1.5, .3, mint);
+  function grille(parent,x,y,z,w,h,pitch){
+    const map=new T.CanvasTexture(pattern);
+    map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.repeat.set(w/pitch,h/pitch);
+    map.anisotropy=8;
+    map.colorSpace=T.SRGBColorSpace;
+    const finish=new T.MeshStandardMaterial({color:0x8795a3,map,roughness:.54,metalness:.48,
+      side:T.DoubleSide,transparent:true,depthWrite:false,forceSinglePass:true});
+    const screen=place(parent,new T.Mesh(new T.PlaneGeometry(w,h),finish),x,y,z);
+    screen.renderOrder=1;
   }
-  for (const y of [20, 35]) {
-    cyl(controls, 0, y, .35, 4, 1, steel);
-    cyl(controls, 0, y, .9, 2.7, .4, dark);
+  const front=group(g,'Front intake',273,-5,70);
+  front.rotation.y=half;
+  sheet(front,232,469,4,paint,[-137,0,137].map(y=>[0,y+5,124,124,56]),2);
+  for(const y of [-137,0,137])for(const x of [-57,57])for(const dy of [-57,57])
+    screw(front,x,y+dy+5,2.5);
+  sheet(group(front,'Intake bezel',0,0,4.6),206,451,3,dark,[[0,0,186,431,5]],6);
+  for(const y of [-137,0,137])fan(front,0,y+5,-10,64);
+  grille(front,0,0,6.3,188,433,9);
+  for(const x of [-96,96])box(front,x,0,6.5,1.3,431,.8,trim);
+  box(front,0,191,7,32,32,2,dark);
+  brand(front,0,191,8.2,21);
+
+  const rear=group(g,'Rear bulkhead',-130,-5,70);
+  rear.rotation.y=-half;
+  // The cutouts sit inside the edges of the installed I/O shield, GPU bracket and PSU.
+  const apertures=[[-56,88,26,104,1],[4,-53,120,42,1],[6,-193,144,76,1],[42,95,102,102,49]];
+  for(let i=0;i<3;i++)apertures.push([4,-98-i*19,136,15,2]);
+  sheet(rear,232,469,3,paint,apertures,2);
+  for(let i=0;i<3;i++){
+    const slot=group(rear,'PCI slot cover',4,-98-i*19,2.8);
+    sheet(slot,145,16,1,trim,Array.from({length:9},(_,j)=>[-52+j*13,0,10,7,2]));
+    screw(slot,69,0,1.1);
   }
-  box(g, 72.5, -240, 70, 409, 2, 232, paint);
-  for (const z of [-41, 181]) {
-    for (const x of [-126, 271]) box(g, x, -5, z, 12, 469, 9.4, paint);
-    for (const y of [-231, 221]) {
-      box(g, 72.5, y, z, 408, 14, 8, paint);
-      box(g, 72.5, y + 4, z, 391, 1.4, 8.3, trim);
-      if (z > 0) for (const x of [-114, 258]) screw(g, x, y, z + 4);
-    }
-    for (const x of [-95, 240]) box(g, x, -242.5, z > 0 ? 160 : -20, 47, 3, 36, dark);
+  fan(rear,42,95,-9,54);
+  grille(rear,42,95,2,106,106,7);
+  for(const x of [-52,52])for(const y of [-52,52])screw(rear,42+x,95+y,2.4);
+  for(const radius of [18,32,46,52])
+    place(rear,new T.Mesh(new T.TorusGeometry(radius,1,6,64),material(trim)),42,95,3.8);
+  for(const sign of [-1,1])box(rear,42,95,3,146,1.8,1.5,trim).rotation.z=sign*Math.PI/4;
+  const roof=group(g,'Roof',72.5,228,70);
+  roof.rotation.x=-half;
+  sheet(roof,409,232,4,paint,[[-30.5,-21,242,111,8]],2);
+  grille(roof,-30.5,-21,2.6,246,115,9);
+  for(const x of [-91,30])for(const dx of [-52,52])for(const y of [-81,39])
+    screw(roof,x+dx,y,2.6);
+  const controls=group(roof,'Top I/O',150,0,3);
+  sheet(group(controls,'Recess'),34,190,1,dark,[],6);
+  cyl(controls,0,-76,1,10,1,mint);
+  cyl(controls,0,-76,1.6,8.7,1,dark);
+  brand(controls,0,-76,2.2,11);
+  for(const y of [-45,-22,1]){
+    box(controls,0,y,1,16,7,.6,steel);
+    box(controls,0,y,1.4,14,5,.3,dark);
+    box(controls,0,y-1,1.8,12,1.5,.4,mint);
   }
-  box(g, 266.5, 149, 185.7, 2, 94, .6, mint);
+  for(const y of [28,48]){
+    cyl(controls,0,y,1,4,1,steel);
+    cyl(controls,0,y,1.6,2.8,.4,dark);
+  }
+  const base=group(g,'Base',72.5,-240,70);
+  base.rotation.x=half;
+  sheet(base,409,232,2,paint,[[-120,6,118,116,8]],2);
+  grille(base,-120,6,1.6,122,120,9);
+  for(const x of [-168,168])for(const y of [-88,88]){
+    cyl(base,x,y,5,16,8,trim);
+    cyl(base,x,y,10,15,4,dark);
+    screw(base,x,y,12.2);
+  }
+  for(const z of [-41,181]){
+    for(const x of [-126,271])box(g,x,-5,z,12,469,9.4,paint);
+    for(const y of [-231,221])box(g,72.5,y,z,408,15,9.4,paint);
+  }
+  for(const x of [-126,271])for(const y of [-231,221])
+    box(g,x,y,70,10,12,224,paint);
+  // A continuous folded lip surrounds the removable pane.
+  const lip=group(g,'Window seal',72.5,-5,186.5);
+  sheet(lip,408,468,1,dark,[[0,0,380,434,8]],3);
+  for(const x of [-186.5,185.5])for(const y of [-226,226])cyl(lip,x,y,.95,3,.6,trim);
 }
 
 function buildPsu(g) {
   const black = 0x0b0f14, shell = 0x222933, trim = 0x50606d, mint = 0x77f0d0;
-  box(g, 0, 0, 0, 151, 80, 148, shell);
+  // Leave the bottom intake open to the filtered floor of the chassis.
+  box(g, 0, 8, 0, 151, 64, 148, shell);
+  for (const x of [-74,74]) box(g, x, -32, 0, 3, 16, 148, shell);
+  for (const z of [-72,72]) box(g, 0, -32, z, 145, 16, 4, shell);
   for (const x of [-54, 54]) box(g, x, -40.5, 0, 8, 1, 136, black);
   const panel = group(g, 'Power supply nameplate', 0, 0, 74);
   box(panel, 0, 0, 0, 147, 72, 1, black);
@@ -81404,9 +81569,11 @@ function buildPsu(g) {
     for (const dy of [-2.5, 2.5]) for (const dx of [-7.5, -2.5, 2.5, 7.5])
       box(ports, x + dx, y + dy, 1.6, 3.4, 3.4, .4, trim);
   }
-  const guard = group(g, 'Power supply fan guard', 0, 40, 0);
-  guard.rotation.x = -Math.PI / 2;
-  cyl(guard, 0, 0, .15, 64, .3, black);
+  const guard = group(g, 'Power supply fan guard', 0, -40, 0);
+  guard.rotation.x = Math.PI / 2;
+  fan(guard, 0, 0, -8, 60);
+  for (const x of [-68,68]) for (const z of [-66,66])
+    cyl(g, x, 40.1, z, 2, .5, trim).rotation.x = Math.PI / 2;
   for (let i = -9; i <= 9; i++) box(guard, 0, i * 6, .6, 2 * Math.sqrt(4096 - i * i * 36), 1.6, .75, trim);
 }
 
@@ -81588,7 +81755,10 @@ function mount(name,id,buildPart,origin,offset){
  units.push({root,id,origin:new T.Vector3(...origin),offset:new T.Vector3(...offset)})
  return root
 }
+// Raise the assembly so the feet rest on the desktop at y = -244.
+pc.position.y=9.6
 const chassis=mount('Case',9,buildChassis,[0,0,0],[205,0,-125])
+const updateGlass=buildGlass(chassis)
 const board=mount('Motherboard',5,buildBoard,[0,0,0],[35,0,206])
 mount('Retention plate',5,buildBackplate,[0,0,0],[35,0,206])
 mount('CPU',0,buildCpu,[-20,62,6],[-73,50,335])
@@ -81625,11 +81795,101 @@ function pill(g,x,y,z,w,h,d,r,c){
  const geom=new T.ExtrudeGeometry(shape,{depth:d,bevelEnabled:false,curveSegments:5})
  return place(g,new T.Mesh(geom,material(c)),x,y,z-d/2)
 }
-device('Desk',-1,-347,-257,181,g=>{
- const top=pill(g,0,0,0,1550,936,26,28,0x29303a);top.rotation.x=-Math.PI/2;top.material=new T.MeshLambertMaterial({color:0x202631})
- const pad=pill(g,-104,14,254,719,292,2,20,0x151b21);pad.rotation.x=-Math.PI/2;pad.material=new T.MeshLambertMaterial({color:0x0f141b})
- box(g,0,-1,468,1440,1.3,1,alloy)
-})
+// Local Y runs from the underside of the top (0) to the working surface (26).
+function buildDesk(g){
+ const ink=0x141920,frame=0x28313b,trim=0x576472
+ function horizontal(x,y,z,w,d,h,r,color){
+  const m=pill(g,x,y,z,w,d,h,r,color)
+  m.position.z=z
+  m.rotation.x=-Math.PI/2
+  return m
+ }
+ // Project in millimetres so the grain and stitching follow the cut outline.
+ function finish(m,w,d,cloth){
+  const c=document.createElement('canvas')
+  c.width=2048;c.height=cloth?832:1236
+  const ctx=c.getContext('2d')
+  let seed=93
+  const rand=()=> (seed=seed*16807%2147483647)/2147483647
+  ctx.fillStyle=cloth?'#151b22':'#2b2e32';ctx.fillRect(0,0,c.width,c.height)
+  if(cloth){
+   for(let y=0;y<c.height;y+=3){
+    ctx.fillStyle='#252c32'
+    for(let x=y%2*2;x<c.width;x+=4)ctx.fillRect(x,y,2,2)
+   }
+   ctx.lineWidth=3;ctx.strokeStyle='#49545d';ctx.setLineDash([6,4])
+   ctx.beginPath();ctx.roundRect(9,9,c.width-18,c.height-18,49);ctx.stroke()
+   ctx.fillStyle='#81bfae'
+   for(let i=0;i<3;i++)ctx.fillRect(c.width-100+i*13,c.height-53,7,18)
+  }else{
+   for(let i=0;i<10500;i++){
+    const x=rand()*2500-452,y=rand()*c.height,len=12+rand()**3*470
+    ctx.strokeStyle=rand()<.52?'#100f0e':'#92887a'
+    ctx.globalAlpha=.025+rand()*.115;ctx.lineWidth=.4+rand()*1.25
+    ctx.beginPath()
+    for(let j=0;j<=12;j++){
+     const u=x+len*j/12
+     ctx.lineTo(u,y+4*Math.sin(u/188+y/80)+2*Math.sin(u/98-y/50))
+    }
+    ctx.stroke()
+   }
+  }
+  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8
+  const {position,uv}=m.geometry.attributes
+  for(let i=0;i<position.count;i++)uv.setXY(i,.5+position.getX(i)/w,.5+position.getY(i)/d)
+  m.material=new T.MeshStandardMaterial({map,roughness:cloth?.94:.84})
+ }
+ // A rolled edge surrounds the laminate and both through-holes.
+ const outline=new T.Shape()
+ outline.moveTo(-747,-465)
+ for(const [x,y,a] of [[747,-440,-1],[747,440,0],[-747,440,1],[-747,-440,2]])
+  outline.absarc(x,y,25,a*Math.PI/2,(a+1)*Math.PI/2,false)
+ const ports=[-540,100]
+ for(const x of ports){
+  const hole=new T.Path()
+  hole.absarc(x,360,34,0,Math.PI*2,true)
+  outline.holes.push(hole)
+ }
+ const slab=new T.ExtrudeGeometry(outline,{depth:20,bevelSize:3,bevelThickness:3,bevelSegments:4,curveSegments:16})
+ const top=place(g,new T.Mesh(slab,material(frame)),0,3,0)
+ top.rotation.x=-Math.PI/2
+ finish(top,1550,936,false)
+ for(const x of ports){
+  const ring=new T.Shape();ring.absarc(0,0,37,0,Math.PI*2)
+  const slot=new T.Path();slot.absarc(0,0,26,0,Math.PI*2,true);ring.holes.push(slot)
+  const rim=new T.ExtrudeGeometry(ring,{depth:1.6,bevelEnabled:false,curveSegments:24})
+  place(g,new T.Mesh(rim,material(trim)),x,26,-360).rotation.x=-Math.PI/2
+  const sleeve=new T.CylinderGeometry(30,30,26,48,1,true)
+  place(g,new T.Mesh(sleeve,new T.MeshStandardMaterial({color:ink,side:T.DoubleSide})),x,13,-360)
+  for(const s of [-1,1])box(g,x+s*17,25,-360,20,2,39,ink)
+ }
+ finish(horizontal(-104,26,254,719,292,2,20,ink),719,292,true)
+ // Telescoping T-frame with mounting rails, collars and levelling pads.
+ for(const s of [-1,1]){
+  const x=s*650
+  horizontal(x,-22,0,118,728,22,12,frame)
+  horizontal(x,-318,0,76,108,296,9,trim)
+  horizontal(x,-680,0,90,122,376,10,frame)
+  horizontal(x,-314,0,94,126,12,11,ink)
+  horizontal(x,-710,0,105,756,30,19,frame)
+  horizontal(x,-685,0,101,736,8,18,0x414c56)
+  for(const side of [-1,1]){
+   horizontal(x,-724,side*320,66,72,14,24,ink)
+   for(const dx of [-37,37])cyl(g,x+dx,-23,side*314,6,3,trim).rotation.x=Math.PI/2
+  }
+  box(g,0,-34,s*46,1224,58,27,frame)
+ }
+ // Rear cable basket with open ends, retaining lips and bolted hangers.
+ box(g,-220,-89,-360,816,4,138,frame)
+ for(const z of [-427,-293]){
+  box(g,-220,-74,z,816,28,4,frame)
+  for(const x of [-596,156]){
+   box(g,x,-42,z,28,84,5,frame)
+   cyl(g,x,-74,z,5,8,trim)
+  }
+ }
+}
+device('Desk',-1,-347,-257,181,buildDesk)
 const displayMat=new T.MeshBasicMaterial({color:0xffffff})
 const displayTextures=new Map()
 function loadPanel(n){
@@ -81643,65 +81903,377 @@ function loadPanel(n){
 loadPanel(panelPage)
 addEventListener('panelchange',()=>loadPanel(panelPage))
 let display
-const monitor=device('Monitor',10,-524,36,38,g=>{
- const foot=pill(g,0,-275,0,265,215,10,19,alloy);foot.rotation.x=-Math.PI/2
- box(g,0,-151,-13,49,245,30,graphite)
- box(g,0,-133,4,36,214,5,alloy)
- pill(g,0,0,-8,488,261,40,28,graphite)
- pill(g,0,-5,18,628,395,24,10,rubber)
- pill(g,0,-193,31,622,15,2,5,graphite)
- brand(g,0,-193,32.5,12)
- box(g,295,-193,32,8,1.7,1,accent)
- display=place(g,new T.Mesh(new T.PlaneGeometry(610,610*812/1335),displayMat),0,0,31)
- for(let n=-18;n<=18;n++)box(g,n*10,110,-29,4,17,3,rubber)
-})
-monitor.rotation.y=.13
-const keyboard=device('Keyboard',11,-510,-233,420,g=>{
- const deck=group(g,'Key bed')
- deck.rotation.x=-Math.PI/2-.045
- pill(deck,0,0,0,383,131,15,8,alloy)
- pill(deck,0,0,7,376,125,4,6,rubber)
- const rows=['Esc 1 2 3 4 5 6 7 8 9 0 - = Del Home','Tab Q W E R T Y U I O P [ ] / End','Caps A S D F G H J K L : @ Enter PgUp','Shift Z X C V B N M , . ? Shift ↑ PgDn','Ctrl Alt Cmd Space Cmd Alt Fn ← ↓ →']
- rows.forEach((text,row)=>{
-  let x=-182
-  const keys=text.split(' '),wide={Tab:32,Caps:37,Enter:42,Shift:41,Space:151,Del:41,Ctrl:29,Cmd:28,Alt:25}
-  const sizes=keys.map(key=>wide[key]||22)
-  const scale=364/sizes.reduce((a,b)=>a+b,0)
-  keys.forEach((key,i)=>{
-   const w=sizes[i]*scale,y=43-row*21.6
-   const c=['Esc','Enter'].includes(key)?accent:key.length>1&&key!=='Space'?0x485966:0x303b48
-   box(deck,x+w/2,y,13,w-2,19.5,9,c)
-   if(key!=='Space'){
-    const face=document.createElement('canvas');face.width=160;face.height=80
-    const ctx=face.getContext('2d');ctx.font='600 44px Arial';ctx.textAlign='center';ctx.textBaseline='middle'
-    ctx.fillStyle='white';ctx.fillText(key,80,40,152)
-    decal(deck,new T.CanvasTexture(face),x+w/2,y,17.8,Math.min(w-3,22),10,c===accent?rubber:0xe5e8ed)
-   }
-   x+=w
-  })
- })
-})
-const mouse=device('Mouse',12,-222,-222,424,g=>{
- const shell=place(g,new T.Mesh(new T.SphereGeometry(1,36,24),material(0x445363)),0,0,0)
- shell.scale.set(36,20,60)
- tube(g,[[0,19,0],[0,19.5,-15],[0,17,-32],[0,11,-50],[0,2,-59]],1,rubber)
- for(const z of [-8,11])box(g,-34,3,z,3,5,14,alloy)
- const wheel=cyl(g,0,19,-21,8,6,0x808d93);wheel.rotation.y=Math.PI/2
- box(g,0,18,23,11,1.4,2,accent)
-})
-mouse.rotation.y=-.12
-const router=device('Router',13,-967,-222,97,g=>{
- const body=pill(g,0,0,0,176,114,42,12,graphite);body.rotation.x=-Math.PI/2
- for(let j=-10;j<=10;j++)box(g,j*7,21.5,0,3,1.5,79,rubber)
- for(const x of [-70,70]){
-  const arm=group(g,'Antenna',x,13,-44);arm.rotation.z=-Math.sign(x)*.115
-  const rod=cyl(arm,0,78,0,4.8,156,alloy);rod.rotation.x=Math.PI/2
+function buildMonitor(g){
+ // The active area and its UVs are the hit surface for the app's sidebar.
+ const black=0x080c10, edge=0x444e59, silver=0x939fae
+ const satin=new T.MeshStandardMaterial({color:0x8794a2,metalness:.4,roughness:.67,map:steel})
+ const powder=new T.MeshStandardMaterial({color:0x29323c,metalness:.32,roughness:.56,map:paint})
+ function plate(parent,x,y,z,w,h,d,r,finish,holes=[]){
+  const shape=new T.Shape()
+  function outline(path,x,y,a,b,r){
+   const l=x-a/2,t=y+b/2,right=x+a/2,low=y-b/2
+   path.moveTo(l+r,low);path.lineTo(right-r,low);path.quadraticCurveTo(right,low,right,low+r)
+   path.lineTo(right,t-r);path.quadraticCurveTo(right,t,right-r,t)
+   path.lineTo(l+r,t);path.quadraticCurveTo(l,t,l,t-r)
+   path.lineTo(l,low+r);path.quadraticCurveTo(l,low,l+r,low)
+   return path
+  }
+  outline(shape,0,0,w,h,r)
+  for(const hole of holes)shape.holes.push(outline(new T.Path(),...hole))
+  const geo=new T.ExtrudeGeometry(shape,{depth:d,bevelThickness:.45,bevelSize:.45,bevelSegments:2,curveSegments:6})
+  geo.translate(0,0,-d/2)
+  // Brushed grain follows the face, independent of the dimensions in millimetres.
+  const uv=geo.attributes.uv
+  for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/180,uv.getY(i)/180)
+  return place(parent,new T.Mesh(geo,finish),x,y,z)
  }
- for(let j=0;j<6;j++)box(g,-56+j*11,0,57,4,2.4,1,j===4?0x576473:accent)
- label(g,'LAN',51,0,57.3,23,9,0xc0c9d4)
-})
-tube(desk,[[-964,-222,40],[-915,-238,-108],[-493,-238,-148],[-188,-233,-99],[-173,-114,-8],[-172,65,10],[-121,65,10]],3,0x425862)
-tube(desk,[[-500,-54,16],[-483,-226,-32],[-313,-239,-64],[-175,-190,20],[-177,-48,40],[-123,-48,40]],3.5,rubber)
+ function screw(parent,x,y,z){
+  cyl(parent,x,y,z,2.9,.8,black)
+  cyl(parent,x,y,z+.45,2.1,.55,alloy)
+  for(const angle of [0,Math.PI/2])box(parent,x,y,z+.8,3.1,.57,.2,black).rotation.z=angle+.35
+ }
+ const base=group(g,'Weighted aluminium foot',0,-273,-18)
+ base.rotation.x=-Math.PI/2
+ plate(base,0,0,0,265,215,8,18,satin)
+ plate(base,0,0,-4.6,261,211,1.3,17,material(rubber))
+ for(const x of [-107,107])for(const y of [-82,82]){
+  cyl(base,x,y,-6.25,10,1.5,rubber)
+  cyl(base,x,y,-7,4,.1,graphite)
+ }
+ plate(base,0,55,5,80,54,3,11,powder)
+ plate(base,0,55,7,74,49,1,9,satin)
+ const stand=group(g,'Stand with cable guide',0,-141,-73)
+ plate(stand,0,0,0,61,249,28,8,satin,[[0,-59,37,57,15]])
+ const back=group(stand,'Rear rail')
+ back.rotation.y=Math.PI
+ plate(back,0,48,15,51,146,1.5,6,powder)
+ for(const x of [-19,19])box(back,x,32,16.3,1.5,145,.7,edge)
+ brand(back,0,-100,14.7,14)
+ const shell=group(g,'Panel housing',0,-5,0)
+ plate(shell,0,0,18,628,395,21,9,powder)
+ plate(shell,0,0,29,625,392,1.3,8,material(black))
+ plate(shell,0,0,30.1,622,389,1,7,material(0x101419))
+ display=place(g,new T.Mesh(new T.PlaneGeometry(610,610*812/1335),displayMat),0,0,31.25)
+ plate(g,0,-193.6,31.2,622,14,1.4,4,powder)
+ brand(g,0,-193.6,32.6,11)
+ box(g,293,-193.5,32.5,11,2,.4,black)
+ box(g,293,-193.5,32.8,8,1.2,.25,accent)
+ const rear=group(g,'Rear enclosure',0,0,7)
+ rear.rotation.y=Math.PI
+ plate(rear,0,0,5,512,276,12,24,material(rubber))
+ plate(rear,0,0,17,504,268,16,21,powder)
+ plate(rear,0,0,26,497,261,2,18,material(graphite))
+ for(const sign of [-1,1]){
+  for(let i=0;i<37;i++){
+   const x=sign*(34+5.25*i)
+   box(rear,x,108,27.7,2.7,21,.6,black)
+   box(rear,x+1.6,108,27.7,.45,21,.4,edge)
+  }
+  for(const y of [-113,113])screw(rear,sign*228,y,27.8)
+  for(let i=0;i<22;i++)box(rear,sign*224,-71+i*6,27.8,24,2.6,.6,black)
+ }
+ label(rear,'UPM',0,158,.95,68,16,0x8995a2)
+ // Four-point mount, sliding carriage and horizontal tilt bearing.
+ plate(rear,0,0,30,128,128,5,13,powder)
+ plate(rear,0,0,34,113,113,3,11,material(rubber))
+ for(const x of [-50,50])for(const y of [-50,50])screw(rear,x,y,36)
+ plate(rear,0,0,47,63,76,23,9,powder)
+ const pivot=group(rear,'Tilt hinge',0,-18,80)
+ pivot.rotation.y=Math.PI/2
+ cyl(pivot,0,0,0,25,76,graphite)
+ for(const sign of [-1,1]){
+  cyl(pivot,0,0,sign*38,22,3,silver)
+  cyl(pivot,0,0,sign*40,16,2,rubber)
+  cyl(pivot,0,0,sign*41,8,2,alloy)
+ }
+ box(rear,0,-12,64,52,36,19,graphite)
+ // The connector bank faces away from the screen. The cable plugs into DP.
+ const bank=group(rear,'Connector bank',-121,-84,28)
+ plate(bank,0,0,1.5,158,42,3,5,material(black))
+ for(const [x,name,w] of [[-60,'DC',11],[-28,'HDMI',19],[8,'DP',21],[43,'USB',16],[65,'AUX',8]]){
+  label(bank,name,x,11,3.8,Math.min(w+6,25),5.5,0xbecad4)
+  if(name==='DC'||name==='AUX'){
+   cyl(bank,x,-4,4,w/2,1.4,alloy)
+   cyl(bank,x,-4,4.9,w/2-1.3,.5,black)
+  }else{
+   box(bank,x,-4,4,w,9,1.4,silver)
+   box(bank,x,-4,4.8,w-2,7,.6,black)
+   box(bank,x,-5,5.25,w-4,2,.45,name==='USB'?0x416fac:alloy)
+  }
+ }
+ const badge=group(rear,'Model plate',135,-86,28)
+ plate(badge,0,0,0,120,37,1,3,material(rubber))
+ label(badge,'UPM   /   DISPLAY',-13,6,1,78,8,0xbac6cf)
+ for(let i=0;i<40;i++)box(badge,-51+i*1.9,-7,1,.6+i%3*.38,8,.35,0x85909b)
+ for(let i=0;i<5;i++)box(rear,254+i*10,-197,1,7,4,3,graphite)
+ cyl(rear,278,-165,2,8,3,black)
+ cyl(rear,278,-165,5,5,5,alloy)
+}
+const monitor=device('Monitor',10,-524,49,38,buildMonitor)
+monitor.rotation.y=.13
+// Device origins sit on the contact surface. Profiles are drawn in local XY.
+const ink=0x0c1118,trimMetal=0x74828e
+function slab(parent,x,y,z,w,h,d,r,color,bevel=.35){
+ const shape=new T.Shape(),a=w/2-bevel,b=h/2-bevel
+ r=Math.min(a,b,r)
+ shape.moveTo(-a+r,-b)
+ shape.lineTo(a-r,-b);shape.quadraticCurveTo(a,-b,a,-b+r)
+ shape.lineTo(a,b-r);shape.quadraticCurveTo(a,b,a-r,b)
+ shape.lineTo(-a+r,b);shape.quadraticCurveTo(-a,b,-a,b-r)
+ shape.lineTo(-a,-b+r);shape.quadraticCurveTo(-a,-b,-a+r,-b)
+ const depth=d-2*bevel
+ const geo=new T.ExtrudeGeometry(shape,{depth,bevelThickness:bevel,bevelSize:bevel,bevelSegments:2,curveSegments:5})
+ geo.translate(0,0,-depth/2)
+ const uv=geo.attributes.uv
+ for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/95,uv.getY(i)/95)
+ return place(parent,new T.Mesh(geo,material(color)),x,y,z)
+}
+function horizontal(parent,x,y,z,w,h,d,r,color,bevel){
+ const plate=slab(parent,x,y,z,w,h,d,r,color,bevel)
+ plate.rotation.x=-Math.PI/2
+ return plate
+}
+function fasten(parent,x,y,z){
+ cyl(parent,x,y,z,1.9,.45,ink)
+ cyl(parent,x,y,z+.25,1.45,.38,trimMetal)
+ for(const angle of [.4,.4+Math.PI/2])box(parent,x,y,z+.48,2.1,.38,.12,ink).rotation.z=angle
+}
+function usbC(parent,x,y,z){
+ slab(parent,x,y,z,10.6,4.4,1,1.9,trimMetal,.14)
+ slab(parent,x,y,z+.52,9.5,3.4,.4,1.6,ink,.1)
+ box(parent,x,y,z+.78,6,.58,.2,alloy)
+}
+function buildRouter(g){
+ horizontal(g,0,4,0,168,109,4,11,rubber)
+ horizontal(g,0,20,0,176,114,29,12,graphite,1)
+ horizontal(g,0,35,0,174,112,2,11,ink)
+ horizontal(g,0,39,0,176,114,6,12,0x35414d,1)
+ const top=group(g,'Lid',0,42,0)
+ top.rotation.x=-Math.PI/2
+ brand(top,0,0,.2,20)
+ for(const sign of [-1,1]){
+  const flank=group(g,'Side vents',sign*88,20,0)
+  flank.rotation.y=sign*Math.PI/2
+  for(let i=-9;i<=9;i++){
+   box(flank,i*4.4,0,.06,2.15,14,.32,ink).rotation.z=-.22
+   box(flank,i*4.4+1.24,0,.08,.42,14,.32,alloy).rotation.z=-.22
+  }
+  for(let j=0;j<2;j++)for(let i=0;i<15;i++)
+   box(top,sign*(23+i*3.4),25+j*5,.08,1.65,3,.25,ink)
+  const joint=group(g,'Swivel antenna',sign*71,36,-46)
+  cyl(joint,0,0,-12,7,18,rubber)
+  cyl(joint,0,0,-17,7.5,2,trimMetal)
+  const arm=group(joint,'Antenna mast',0,1,-22)
+  arm.rotation.z=-sign*.115
+  cyl(arm,0,0,0,7,15,graphite).rotation.y=Math.PI/2
+  cyl(arm,0,0,0,4.5,16,alloy).rotation.y=Math.PI/2
+  cyl(arm,0,8,0,5.4,15,ink).rotation.x=Math.PI/2
+  cyl(arm,0,16,0,6.1,3,trimMetal).rotation.x=Math.PI/2
+  place(arm,new T.Mesh(new T.CylinderGeometry(4.5,6,139,24),material(0x394550)),0,87,0)
+  cyl(arm,0,156.7,0,4.4,1.1,graphite).rotation.x=Math.PI/2
+ }
+ for(const [i,name] of ['PWR','WAN','2.4G','5G','LAN','WPS'].entries()){
+  const x=-60+i*17
+  cyl(g,x,22,57,2.65,.8,ink)
+  cyl(g,x,22,57.5,1.65,.54,i===5?alloy:accent)
+  label(g,name,x,13,57.2,15,4.6,0xc3cdd5)
+ }
+ label(g,'UPM',54,20,57.2,36,9,0xd4dce4)
+ const rear=group(g,'Router I/O',0,0,-57)
+ rear.rotation.y=Math.PI
+ for(const [i,name] of ['WAN','LAN 1','LAN 2','LAN 3','LAN 4'].entries()){
+  const x=-44+i*18.5
+  box(rear,x,18,.5,17.4,14,1.5,i===0?0x4d83b7:alloy)
+  box(rear,x,19,1.4,14,10,.5,ink)
+  box(rear,x,13,1.4,6,3,.5,ink)
+  for(let pin=0;pin<8;pin++)box(rear,x-4.2+pin*1.2,21,1.8,.52,4,.32,0xc39652)
+  label(rear,name,x,29,.22,16,4.2,0xc9d2dc)
+ }
+ cyl(rear,46,19,1,5,2,trimMetal)
+ cyl(rear,46,19,2.1,4,1,ink)
+ cyl(rear,46,19,2.7,1,.6,trimMetal)
+ label(rear,'DC IN',46,29,.24,12,3.5,0xc9d2dc)
+ cyl(rear,62,18,.4,1.3,1,ink)
+ label(rear,'RESET',62,29,.24,12,3.5,0xc9d2dc)
+ const underside=group(g,'Router feet',0,2,0)
+ underside.rotation.x=Math.PI/2
+ for(const x of [-70,70])for(const y of [-40,40]){
+  cyl(underside,x,y,1,7,2,rubber)
+  fasten(underside,x*.81,y,0)
+ }
+ for(let i=-13;i<=13;i++)box(underside,i*4,-29,.1,2.3,14,.3,ink)
+ box(underside,0,5,.25,78,33,.5,graphite)
+ label(underside,'UPM   /   Wi-Fi',0,1,.57,58,8,0x93a1ad)
+}
+function buildKeyboard(g){
+ horizontal(g,0,6,0,383,131,8,9,alloy,1.1)
+ horizontal(g,0,10,0,380,128,3,8,trimMetal,.65)
+ horizontal(g,0,11,0,376,124,3,7,graphite)
+ horizontal(g,0,12,0,368,113,2,5,ink)
+ const base=group(g,'Bottom plate',0,2,0)
+ base.rotation.x=Math.PI/2
+ for(const x of [-161,161])for(const y of [-49,49]){
+  slab(base,x,y,1,40,9,2,4,rubber)
+  fasten(base,x*.83,y,0)
+ }
+ slab(base,0,0,.4,103,30,.8,3,graphite,.15)
+ label(base,'UPM  /  KEYBOARD',0,0,1,78,9,0xacb9c5)
+ const rear=group(g,'Charging port',0,6,-65.5)
+ rear.rotation.y=Math.PI
+ usbC(rear,115,0,0)
+ const rows=[
+  'Esc 1 2 3 4 5 6 7 8 9 0 - = Backspace Home',
+  'Tab Q W E R T Y U I O P [ ] \\ End',
+  "Caps A S D F G H J K L ; ' Enter PgUp",
+  'Shift Z X C V B N M , . / Shift ↑ PgDn',
+  'Ctrl Alt Cmd Space Cmd Alt Fn ← ↓ →'
+ ]
+ const widths={Tab:32,Caps:37,Enter:44,Shift:41,Space:151,Backspace:43,Ctrl:29,Cmd:28,Alt:25}
+ // One transparent legend sheet per row keeps text sharp without a draw call per glyph.
+ rows.forEach((row,j)=>{
+  const keys=row.split(' '),sizes=keys.map(k=>widths[k]||22)
+  const scale=364/sizes.reduce((a,b)=>a+b,0)
+  const face=document.createElement('canvas')
+  face.width=2048;face.height=112
+  const ctx=face.getContext('2d')
+  ctx.scale(2048/364,112/20);ctx.textAlign='center';ctx.textBaseline='middle'
+  const z=(j-2)*21.6,level=26-j*1.15
+  let left=-182
+  keys.forEach((key,i)=>{
+   const w=sizes[i]*scale,x=left+w/2
+   const mint=key==='Esc'||key==='Enter'
+   const finish=mint?0x60bba1:key.length>1&&key!=='Space'?0x485868:0x323d4a
+   box(g,x,14,z,w-4,4,15,rubber)
+   horizontal(g,x,(level+15)/2,z,w-1.6,19.5,level-15,2.3,finish,1.35)
+   if(key!=='Space'){
+    ctx.fillStyle=mint?'#102b28':'#edf1f7'
+    ctx.font='600 '+(key.length>1?5:6.5)+'px Arial'
+    ctx.fillText(key,x+182,10,w-5)
+   }
+   if(key==='F'||key==='J')box(g,x,level+.12,z+5.6,5,.24,.8,trimMetal)
+   left+=w
+  })
+  const map=new T.CanvasTexture(face)
+  map.colorSpace=T.SRGBColorSpace;map.anisotropy=8
+  decal(g,map,0,level+.08,z,364,20,0xffffff).rotation.x=-Math.PI/2
+ })
+ for(let i=0;i<3;i++)box(g,151+i*6,12.7,-59,3.6,.6,1.5,i===0?accent:rubber)
+}
+function buildMouse(g){
+ // Cross sections follow the palm swell, narrowing at the thumb and nose.
+ const width=t=>33.5*Math.pow(Math.max(0,1-t*t),.34)*(1+.09*t-.085*Math.exp(-((t+.18)**2)/.08))
+ const crown=t=>13+28*Math.pow(Math.max(0,1-t*t),.53)*(1+.36*t)
+ const shellPoint=(t,a)=>[width(t)*Math.sin(a),12+(crown(t)-12)*Math.cos(a),60*t]
+ function surface(rows,cols,point,color){
+  const vertices=[],uv=[],indices=[]
+  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+   vertices.push(...point(j/rows,i/cols))
+   uv.push(i/cols,j/rows)
+   if(i<cols&&j<rows){
+    const a=j*(cols+1)+i,b=a+cols+1
+    indices.push(a,b,a+1,b,b+1,a+1)
+   }
+  }
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  geo.setIndex(indices);geo.computeVertexNormals()
+  const finish=material(color).clone()
+  finish.side=T.DoubleSide
+  place(g,new T.Mesh(geo,finish),0,0,0)
+ }
+ const half=Math.PI/2
+ // The dark inner skin is visible through the gaps between moving parts.
+ surface(64,40,(v,u)=>{
+  const [x,y,z]=shellPoint(Math.sin((v-.5)*Math.PI),(2*u-1)*half)
+  return [x*.984,y*.965,z*.995]
+ },ink)
+ surface(64,22,(v,u)=>{
+  const t=Math.sin((v-.5)*Math.PI),a=(2*u-1)*half
+  return [width(t)*Math.sin(a),11.1-9.9*Math.cos(a)**.37,60*t]
+ },rubber)
+ const finish=0x465564
+ surface(40,40,(v,u)=>shellPoint(Math.sin(.09+v*(half-.09)),(2*u-1)*half),finish)
+ for(const sign of [-1,1]){
+  surface(48,22,(v,u)=>{
+   const t=Math.sin(-half+v*(half+.063))
+   const slot=Math.max(0,1-((t+.39)/.24)**2)
+   const gap=Math.asin(Math.min(.96,(.62+5.25*Math.sqrt(slot))/Math.max(.7,width(t))))
+   return shellPoint(t,sign*(gap+u*(half-gap)))
+  },finish)
+ }
+ const wheel=group(g,'Rubber scroll wheel',0,31.7,-23.4)
+ wheel.rotation.y=Math.PI/2
+ cyl(wheel,0,0,0,10.6,8.5,graphite)
+ for(const side of [-1,1]){
+  cyl(wheel,0,0,side*4.3,9,.65,trimMetal)
+  cyl(wheel,0,0,side*4.8,6,.45,ink)
+ }
+ for(let i=0;i<36;i++){
+  const a=i*Math.PI/18
+  box(wheel,10.7*Math.cos(a),10.7*Math.sin(a),0,1.05,1,7.8,alloy).rotation.z=a
+ }
+ for(const z of [-11,6]){
+  const button=group(g,'Thumb button',-width(z/60)+.7,16,z)
+  button.rotation.y=-half
+  slab(button,0,0,.7,15,5.2,3.8,2,graphite,.7)
+ }
+ const led=group(g,'Status light',0,crown(.38),22.8)
+ led.rotation.x=-half+.045
+ slab(led,0,0,0,12,2.4,.85,1,ink,.18)
+ slab(led,0,0,.49,9.5,1.3,.46,.58,accent,.12)
+ const sole=group(g,'Glides and optical sensor',0,1.2,0)
+ sole.rotation.x=half
+ slab(sole,0,0,-1.7,47,98,3.5,22,rubber,.5)
+ for(const y of [-39,39])slab(sole,0,y,.5,34,8,1.4,4,0x89949e,.22)
+ cyl(sole,0,0,.35,9,.6,ink)
+ cyl(sole,0,0,.76,6,.4,alloy)
+ slab(sole,0,0,1,6,8,.35,2,0x131b29,.1)
+ cyl(sole,0,0,1.16,1.8,.08,0x425c75)
+ slab(sole,14,2,.52,5,14,.8,2,ink,.2)
+ slab(sole,14,5,.97,3.5,6,.45,1.2,accent,.1)
+ label(sole,'UPM',0,22,.55,16,6,0x96a6b0)
+}
+
+// The rotated desk slab starts at -257 and is 26 mm thick. The mat adds 2 mm.
+const desktopY=-257+26,matY=desktopY+2
+const keyboard=device('Keyboard',11,-510,matY,420,buildKeyboard)
+const mouse=device('Mouse',12,-222,matY,424,buildMouse)
+mouse.rotation.y=-.12
+const router=device('Router',13,-967,desktopY,97,buildRouter)
+// The plug origin is the socket face. Local +Z points away from the device.
+function cableEnd(parent,position,angle,lan){
+ const plug=group(parent,lan?'RJ45 plug':'DisplayPort plug',...position)
+ plug.rotation.y=angle
+ const jacket=lan?0x425862:rubber
+ if(lan){
+  slab(plug,0,0,3,12.5,9.5,7,1,0x82929a)
+  slab(plug,0,0,10,14,11,10,1.6,jacket)
+  box(plug,0,-5.7,6,5,1.3,12,trimMetal).rotation.x=.15
+ }else{
+  slab(plug,0,0,1.5,16,5.6,4,.7,trimMetal)
+  slab(plug,0,0,13,20,10,20,1.6,rubber)
+  slab(plug,0,5,12,10,1,8,.35,graphite)
+  for(const s of [-1,1])for(let i=0;i<4;i++)box(plug,s*10,0,10+i*2.6,.6,6,1,graphite)
+ }
+ const neck=lan?15:23
+ cyl(plug,0,0,neck+5,3.8,11,jacket)
+ for(let i=0;i<5;i++)cyl(plug,0,0,neck+1+i*2.2,5.2-i*.31,1.45,lan?jacket:graphite)
+ plug.updateWorldMatrix(true,false)
+ return new T.Vector3(0,0,neck+10).applyMatrix4(plug.matrixWorld).toArray()
+}
+// Keep the PC plugs with the desk so they disconnect in the exploded view.
+const lanStart=cableEnd(router,[25.5,19,-58.65],Math.PI,true)
+const lanEnd=cableEnd(desk,[-128.8,pc.position.y+65,11],-Math.PI/2,true)
+tube(desk,[lanStart,[-941.5,-213,-2],[-903,-225,-99],[-887,-217,-150],[-887,-231,-179],[-887,-292,-179],
+ [-839,-337,-179],[-540,-339,-179],[-297,-337,-179],[-247,-292,-179],[-247,-231,-179],
+ [-234,-214,-155],[-188,-218,-99],[-193,-114,-8],[-194,46,11],[-182,70,11],[-167,74.6,11],lanEnd],3,0x425862)
+// Monitor DP to the first output on the GPU bracket.
+const videoStart=cableEnd(monitor,[113,-88,-26.1],Math.PI,false)
+const videoEnd=cableEnd(desk,[-127.45,pc.position.y-48,32],-Math.PI/2,false)
+const lead=[[113,-88,-76],[111,-105,-110],[64,-155,-132],[9,-194,-110],[0,-200,-73],
+ [9,-211,-33],[65,-244,-19],[128,-269,-81]].map(p=>new T.Vector3(...p).applyMatrix4(monitor.matrix).toArray())
+tube(desk,[videoStart,...lead,[-313,-226,-64],[-209,-190,32],[-210,-70,32],[-197,-45,32],[-178,-38.4,32],videoEnd],3.5,rubber)
 const deskTargets=[...devices,...targets]
 function screenHit(h){
  if(h.object!==display||selected!==10)return h.object.userData.id
@@ -81714,7 +82286,7 @@ const pins=parts.map(([name,short,c],i)=>{
  const b=document.createElement('button');b.className='pin';b.textContent=short;b.style.setProperty('--dot',c);b.onclick=()=>selectPart(i);stage.append(b);return b
 })
 const devicePins=[
- ['Monitor',10,-524,231,62],['PC',-1,74,237,80],
+ ['Monitor',10,-524,244,62],['PC',-1,74,237,80],
  ['Keyboard',11,-510,-196,511],['Mouse',12,-222,-188,475],['Router',13,-967,-137,98]
 ].map(([title,id,x,y,z])=>{
  const b=document.createElement('button');b.className='pin';b.textContent=title;b.style.setProperty('--dot','#7fd9b0')
@@ -81758,19 +82330,19 @@ canvas.onpointerup=e=>{
 const poses=[
  [-20,64,39,349,.10,.08],    // CPU sits under the pump.
  [53,62,32,390,.32,.11],     // Keep the socket and power connector in view.
- [19,-57,94,692,.26,.18],
+ [19,-57,94,610,.23,.36],
  [14,-18,11,245,.13,.12],    // Look over the GPU at the M.2 slot.
- [-123,80,16,351,-1.55,.03], // Ethernet faces out through the rear panel.
+ [-128,80,14,351,-1.55,.03], // Ethernet faces out through the rear panel.
  [0,0,13,735,.12,.08],
  [-39,-187,143,466,.18,.09],
  [-20,75,47,384,-.16,.09],
  [39,189,90,625,.14,-.27],
  [72,-5,70,1080,.82,.22],
- [-520,31,69,735,.13,.015],
- [-510,-230,420,525,.08,1.21],
- [-222,-220,424,328,.52,.90],
- [-967,-148,97,465,.48,.41],
- [-296,-18,186,1590,.32,.36]
+ [-520,44,69,735,.13,.015],
+ [-510,-215,420,525,.08,1.21],
+ [-222,-208,424,268,-.63,.88],
+ [-967,-132,97,482,.48,.36],
+ [-347,-401,181,2480,.27,.34]
 ]
 const center=new T.Vector3(-296,-18,186),goal=new T.Vector3(),reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
 let shadowProgress=-1
@@ -81782,6 +82354,7 @@ function frame(t){
   desk.visible=selected>=10
   renderer.shadowMap.needsUpdate=true
  }
+ updateGlass(selected>=10,k)
  const spread=home&&exploded
  const pose=home?(spread?[40,32,144,1770,.78,.28]:[72,-5,70,1100,.53,.23]):poses[selected]
  progress+=((spread?1:0)-progress)*k
@@ -81796,13 +82369,14 @@ function frame(t){
   shadowProgress=progress
  }
  goal.fromArray(pose)
+ if(selected<10)goal.add(pc.position)
  const da=pose[4]+yaw-az
  const turn=Math.atan2(Math.sin(da),Math.cos(da))
  // Swing around the outside when travelling between rear ports and the open side.
  const transit=reduce?0:Math.min(1,Math.max(0,(Math.abs(turn)-.3)*1.6))
  const framing=Math.max(transit,spread?0:progress)
  center.lerp(goal,k)
- const minWidth=[1050,735,430,452,2330][selected-10]||0
+ const minWidth=[1050,735,315,452,3450][selected-10]||0
  const target=selected>=10?Math.max(pose[3],minWidth/camera.aspect):(pose[3]+Math.max(0,920-pose[3])*framing)/Math.min(1,camera.aspect)
  distance+=(target-distance)*(target>distance?k*(2-k):k)
  az+=turn*k
@@ -81829,7 +82403,7 @@ function frame(t){
   const unit=units.find(u=>u.id===(i===4?5:i))
   b.hidden=!showPins||Math.cos(az)<.34||(!spread&&i>=7)||(spread&&i===4)||Math.abs(progress-(spread?1:0))>.12
   if(b.hidden)return
-  v.fromArray(parts[i][3]).addScaledVector(unit.offset,progress).project(camera)
+  v.fromArray(parts[i][3]).add(pc.position).addScaledVector(unit.offset,progress).project(camera)
   const x=(v.x+1)*50+(i===4?-4:0),y=(1-v.y)*50
   const px=x*stage.clientWidth/100,py=(y-(i===0?6:0))*stage.clientHeight/100
   const w=b.offsetWidth,h=b.offsetHeight
