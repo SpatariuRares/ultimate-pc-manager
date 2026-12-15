@@ -72,7 +72,13 @@
       },
       "window": "Window",
       "alwaysOnTop": "Always on top",
-      "alwaysOnTopHint": "Keep the app above other windows"
+      "alwaysOnTopHint": "Keep the app above other windows",
+      "closeButton": "Close button",
+      "closeButtonHint": "Minimized, the app keeps running (graphs, history, recordings, alerts). File › Exit always quits.",
+      "closeButtons": {
+        "quit": "Quit the app",
+        "minimize": "Minimize the window"
+      }
     },
     "appearance": {
       "language": "Language",

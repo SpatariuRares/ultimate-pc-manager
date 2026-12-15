@@ -433,3 +433,18 @@ fn each_graph_colour_row_is_marked_with_the_colour_saved_here() {
         .collect();
     assert!(marks.iter().any(|r| r.width() <= 4.5 && r.height() >= 20.0), "a thin bar in the saved colour: {marks:?}");
 }
+
+#[test]
+fn general_offers_the_close_button_choice_and_says_how_to_quit() {
+    let mut b = Bench::new();
+    let words = b.words();
+    for w in ["Close button", "Quit the app"] {
+        assert!(words.iter().any(|x| x == w), "{w:?} in {words:?}");
+    }
+    assert!(words.iter().any(|x| x.contains("keeps running") && x.contains("File › Exit")), "{words:?}");
+    let before = b.settings.clone();
+    let mut expected = before.clone();
+    expected.close_button = crate::settings::CloseButton::Minimize;
+    b.click("Quit the app");
+    assert_eq!(b.click("Minimize the window"), [Action::ChangeSettings(crate::settings::SettingsChange::new(&before, expected))]);
+}

@@ -312,7 +312,7 @@ impl TaskApp {
             if let Err(e) = image::save_buffer(&path, &bytes, w as u32, h as u32, image::ColorType::Rgba8) {
                 eprintln!("could not save screenshot: {e}");
             }
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            crate::window_state::quit(ctx);
         }
     }
 }
@@ -330,7 +330,12 @@ impl eframe::App for TaskApp {
         self.pull_samples();
         self.settle_addons();
         self.addons.tell_package_changes();
-        self.guard_close(ctx);
+        // What quitting would ask first, as `guard_close` and
+        // `close_question` do: the system's quit (macOS) then asks too.
+        let must_ask = self.closing || self.addons.holds_unsaved_work() || !self.addons.close_questions().is_empty();
+        crate::window_state::follow_system_quit(ctx, must_ask);
+        let quit = self.close_request(ctx);
+        self.guard_close(ctx, quit);
         // Minimized, the frame only takes the samples (eframe 0.33 has no
         // `App::logic`): [`repaint_on_sample`] brings one per sample, so
         // the add-ons and the histories keep up, nothing is drawn and no
@@ -353,7 +358,7 @@ impl eframe::App for TaskApp {
         self.end_frame();
         self.dialogs(ctx, &mut actions);
         self.off_question(ctx);
-        self.close_question(ctx);
+        self.close_question(ctx, quit);
         for a in actions {
             self.run_action(ctx, a);
         }

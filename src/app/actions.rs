@@ -239,7 +239,7 @@ impl TaskApp {
             }
             Action::RestartAsAdministrator => match self.actions.restart_elevated(Core::Processes.id()) {
                 // The elevated copy takes over; this one closes.
-                Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                Ok(()) => crate::window_state::quit(ctx),
                 Err(e) => self.say(e),
             },
             Action::ResourceValues { percents } => {

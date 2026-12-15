@@ -32,6 +32,9 @@ pub struct Settings {
     /// [`MINIMIZED_PROCESS_RATES`] (every 5 s by default).
     pub minimized_process_list: usize,
     pub always_on_top: bool,
+    /// What the window's close button (X, the system's close shortcut)
+    /// does: quit (the default) or minimize. File › Exit always quits.
+    pub close_button: CloseButton,
     /// The interface language: a catalog code ("en", "it"), or empty to
     /// follow the system (see `i18n::resolve`).
     pub language: String,
@@ -96,6 +99,23 @@ pub struct Settings {
     /// The saved `dark` while `--theme` replaces it for this run.
     #[serde(skip)]
     saved_dark: Option<bool>,
+}
+
+/// What the window's close button does. #198 adds a third choice, hiding
+/// to the notification area.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseButton {
+    /// The app quits (after its usual questions).
+    #[default]
+    Quit,
+    /// The window is minimized; the app keeps running.
+    Minimize,
+}
+
+impl CloseButton {
+    /// Every choice, with the catalog key of its name, in the order shown.
+    pub const CHOICES: [(CloseButton, &'static str); 2] = [(CloseButton::Quit, "settings.general.closeButtons.quit"), (CloseButton::Minimize, "settings.general.closeButtons.minimize")];
 }
 
 /// A table sorted by a click on a column heading: the column, by its
@@ -179,6 +199,7 @@ impl Default for Settings {
             speed: 2,
             minimized_process_list: 1,
             always_on_top: false,
+            close_button: CloseButton::Quit,
             language: String::new(),
             start_page: "Last used".into(),
             last_page: "summary".into(),
