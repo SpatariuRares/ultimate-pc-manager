@@ -12,7 +12,7 @@ use crate::core_page::{page_title, CorePage, PageCtx};
 use crate::i18n::{t as tr, tf, tn};
 use crate::mcp::endpoint::Status;
 use crate::platform::{Action, PageContext};
-use crate::settings::{GraphColor, Settings, MINIMIZED_PROCESS_RATES, SPEEDS};
+use crate::settings::{CloseButton, GraphColor, Settings, MINIMIZED_PROCESS_RATES, SPEEDS};
 use crate::theme::{self, Theme};
 use crate::widgets::parts::{
     category_heading, facts, group_heading, link_button, neutral_note, outline_button, panel, primary_button, row_fill, segmented,
@@ -497,6 +497,12 @@ fn general_rows(ui: &mut Ui, s: &mut Settings, host: Option<&AddonHost>, availab
     ai_client_rows(ui, s, ai, actions);
     group_heading(ui, tr("settings.general.window"));
     setting_switch(ui, tr("settings.general.alwaysOnTop"), Some(tr("settings.general.alwaysOnTopHint")), &mut s.always_on_top);
+    let current = CloseButton::CHOICES.iter().find(|c| c.0 == s.close_button).map(|c| tr(c.1)).unwrap_or("");
+    setting_combo(ui, "close_button", tr("settings.general.closeButton"), Some(tr("settings.general.closeButtonHint")), current, |ui| {
+        for (choice, key) in CloseButton::CHOICES {
+            ui.selectable_value(&mut s.close_button, choice, tr(key));
+        }
+    });
 }
 
 /// AI clients: the switch, what the endpoint is doing and the command

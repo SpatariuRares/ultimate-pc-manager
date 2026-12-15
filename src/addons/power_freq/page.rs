@@ -118,7 +118,7 @@ impl PowerFreq {
             notice::Offer::Restart => {
                 let r = self.restart_as_administrator();
                 if r.is_ok() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    crate::window_state::quit(ui.ctx());
                 }
                 r
             }
@@ -302,7 +302,7 @@ impl PowerFreq {
             // elsewhere a copy restarts elevated.
             let elevated = words::SMART_PROBE_IN_PLACE || self.context.as_ref().is_some_and(|c| c.is_admin());
             match self.manual_smart_probe() {
-                Ok(()) if !elevated => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+                Ok(()) if !elevated => crate::window_state::quit(ui.ctx()),
                 Ok(()) => {}
                 Err(e) => page.actions.push(Action::Say(e)),
             }

@@ -263,3 +263,13 @@ fn a_theme_the_user_picks_during_a_theme_run_is_saved() {
     let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
     assert_eq!(saved["dark"], json!(false), "the user's choice replaces the saved theme");
 }
+
+#[test]
+fn the_close_button_setting_is_saved_and_starts_on_quit() {
+    assert_eq!(Settings::from_json(r#"{ "dark": false }"#).close_button, CloseButton::Quit, "a file from before the setting");
+    let s = Settings::from_json(r#"{ "close_button": "minimize" }"#);
+    assert_eq!(s.close_button, CloseButton::Minimize);
+    let saved: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
+    assert_eq!(saved["close_button"], json!("minimize"));
+    assert_eq!(Settings::from_json(r#"{ "close_button": "tray" }"#).close_button, CloseButton::Quit, "an unknown choice falls back to quit");
+}

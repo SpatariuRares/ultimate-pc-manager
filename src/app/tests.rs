@@ -9,6 +9,7 @@ use crate::page_processes::{DUMP_QUESTION, SHOW_MICROSOFT_QUESTION};
 use crate::addons::fake::test_registry;
 use serde_json::json;
 
+mod closing;
 mod frames;
 mod language;
 mod navigation;
