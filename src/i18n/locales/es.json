@@ -72,7 +72,13 @@
       },
       "window": "Ventana",
       "alwaysOnTop": "Siempre encima",
-      "alwaysOnTopHint": "Mantiene la aplicación por encima de otras ventanas"
+      "alwaysOnTopHint": "Mantiene la aplicación por encima de otras ventanas",
+      "closeButton": "Botón de cierre",
+      "closeButtonHint": "Con la ventana minimizada, la aplicación sigue funcionando (gráficos, historial, grabaciones, alertas). Archivo › Salir siempre cierra la aplicación.",
+      "closeButtons": {
+        "quit": "Cerrar la aplicación",
+        "minimize": "Minimizar la ventana"
+      }
     },
     "appearance": {
       "language": "Idioma",

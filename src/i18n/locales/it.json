@@ -72,7 +72,13 @@
       },
       "window": "Finestra",
       "alwaysOnTop": "Sempre in primo piano",
-      "alwaysOnTopHint": "Tiene l'app sopra le altre finestre"
+      "alwaysOnTopHint": "Tiene l'app sopra le altre finestre",
+      "closeButton": "Pulsante di chiusura",
+      "closeButtonHint": "A finestra ridotta, l'app continua a funzionare (grafici, cronologia, registrazioni, avvisi). File › Esci chiude sempre l'app.",
+      "closeButtons": {
+        "quit": "Esci dall'app",
+        "minimize": "Riduci la finestra"
+      }
     },
     "appearance": {
       "language": "Lingua",

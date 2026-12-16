@@ -72,7 +72,13 @@
       },
       "window": "窗口",
       "alwaysOnTop": "窗口置顶",
-      "alwaysOnTopHint": "让应用保持在其他窗口之上"
+      "alwaysOnTopHint": "让应用保持在其他窗口之上",
+      "closeButton": "关闭按钮",
+      "closeButtonHint": "最小化后，应用会继续运行（图表、历史记录、录制和提醒）。文件 › 退出 始终会退出应用。",
+      "closeButtons": {
+        "quit": "退出应用",
+        "minimize": "最小化窗口"
+      }
     },
     "appearance": {
       "language": "语言",

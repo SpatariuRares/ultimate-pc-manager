@@ -72,7 +72,13 @@
       },
       "window": "Fereastră",
       "alwaysOnTop": "Mereu deasupra",
-      "alwaysOnTopHint": "Ține aplicația deasupra celorlalte ferestre"
+      "alwaysOnTopHint": "Ține aplicația deasupra celorlalte ferestre",
+      "closeButton": "Buton de închidere",
+      "closeButtonHint": "Minimizată, aplicația continuă să ruleze (grafice, istoric, înregistrări, alerte). Fișier › Ieșire închide mereu aplicația.",
+      "closeButtons": {
+        "quit": "Ieși din aplicație",
+        "minimize": "Minimizează fereastra"
+      }
     },
     "appearance": {
       "language": "Limbă",

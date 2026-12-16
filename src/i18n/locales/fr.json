@@ -72,7 +72,13 @@
       },
       "window": "Fenêtre",
       "alwaysOnTop": "Toujours au premier plan",
-      "alwaysOnTopHint": "Garder l'application au-dessus des autres fenêtres"
+      "alwaysOnTopHint": "Garder l'application au-dessus des autres fenêtres",
+      "closeButton": "Bouton de fermeture",
+      "closeButtonHint": "Fenêtre réduite, l'application continue de tourner (graphiques, historique, enregistrements, alertes). Fichier › Quitter arrête toujours l'application.",
+      "closeButtons": {
+        "quit": "Quitter l'application",
+        "minimize": "Réduire la fenêtre"
+      }
     },
     "appearance": {
       "language": "Langue",
